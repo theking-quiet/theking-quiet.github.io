@@ -1,6 +1,6 @@
 {
-  "total": 73804,
-  "generated_from": "obgyn-merged-v2.json",
+  "total": 62979,
+  "generated_from": "obgyn-merged-v3.json",
   "shards": [
     {
       "file": "questions-0.js",
@@ -144,38 +144,10 @@
     },
     {
       "file": "questions-20.js",
-      "count": 3000,
+      "count": 2979,
       "first_id": "obgyn-60001",
-      "last_id": "obgyn-63000",
-      "bytes": 2395935
-    },
-    {
-      "file": "questions-21.js",
-      "count": 3000,
-      "first_id": "obgyn-63001",
-      "last_id": "obgyn-66000",
-      "bytes": 2999114
-    },
-    {
-      "file": "questions-22.js",
-      "count": 3000,
-      "first_id": "obgyn-66001",
-      "last_id": "obgyn-69000",
-      "bytes": 2894171
-    },
-    {
-      "file": "questions-23.js",
-      "count": 3000,
-      "first_id": "obgyn-69001",
-      "last_id": "obgyn-72000",
-      "bytes": 2933638
-    },
-    {
-      "file": "questions-24.js",
-      "count": 1804,
-      "first_id": "obgyn-72001",
-      "last_id": "obgyn-73804",
-      "bytes": 1670643
+      "last_id": "obgyn-62979",
+      "bytes": 2371746
     }
   ],
   "sources": {
@@ -183,17 +155,13 @@
     "cmexam": 1572,
     "medical-quiz": 722,
     "mlec-qa": 1022,
-    "fuchan-quiz": 738,
-    "medmcqa": 9278,
-    "medqa-usmle": 908,
-    "afrimedqa": 639
+    "fuchan-quiz": 738
   },
   "by_lang": {
-    "zh": 62979,
-    "en": 10825
+    "zh": 62979
   },
   "by_specialty": {
-    "妇产科": 21584,
+    "妇产科": 10759,
     "内科": 5474,
     "全科": 3370,
     "心血管内科与呼吸内科": 540,
@@ -286,18 +254,9 @@
     "消化内科主治医师": 152,
     "妇产科学副主任、主任医师职称考试": 3003,
     "妇产科护理学": 394,
-    "妇产科主管护师": 322,
-    "Indian NEET PG / AIIMS entrance exam": 9278,
-    "USMLE Step 2": 574,
-    "USMLE Step 1": 334,
-    "African medical licensing exam": 639
+    "妇产科主管护师": 322
   },
   "obgyn_chinese": 10759,
-  "english_by_exam": {
-    "MedMCQA (Indian NEET PG / AIIMS)": 9278,
-    "MedQA-USMLE": 908,
-    "AfriMed-QA (African medical licensing)": 639
-  },
   "explained_by_source": {
     "cmb": {
       "total": 58925,
@@ -318,18 +277,6 @@
     "fuchan-quiz": {
       "total": 738,
       "explained": 738
-    },
-    "medmcqa": {
-      "total": 9278,
-      "explained": 8996
-    },
-    "medqa-usmle": {
-      "total": 908,
-      "explained": 0
-    },
-    "afrimedqa": {
-      "total": 639,
-      "explained": 0
     }
   }
 }

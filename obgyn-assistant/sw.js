@@ -1,5 +1,5 @@
-/* 妇产科主治题库 · 离线缓存（v2） */
-const CACHE = 'obgyn-assistant-v2';
+/* 妇产科主治题库 · 离线缓存（v3，纯中文） */
+const CACHE = 'obgyn-assistant-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -27,11 +27,7 @@ const ASSETS = [
   './data/questions-17.js',
   './data/questions-18.js',
   './data/questions-19.js',
-  './data/questions-20.js',
-  './data/questions-21.js',
-  './data/questions-22.js',
-  './data/questions-23.js',
-  './data/questions-24.js'
+  './data/questions-20.js'
 ];
 self.addEventListener('install', (event) => {
   event.waitUntil(
