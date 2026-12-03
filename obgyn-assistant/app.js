@@ -1,8 +1,8 @@
-/* 妇产科主治题库 v2.0 — 离线单页应用
- * 题库：window.OBGYN_QUESTIONS（data/questions-*.js，73,804 道）
+/* 妇产科主治题库 v3.0 — 离线单页应用（纯中文）
+ * 题库：window.OBGYN_QUESTIONS（data/questions-*.js，62,979 道）
  * 知识库：window.OBGYN_KNOWLEDGE（data/knowledge.js，16 讲）
  * 记录全部存在 localStorage（键名前缀 obgyn-），卸载/清浏览器数据会丢失。
- * 分区：妇产科中文（默认）/ 妇产科英文 / 其他 42 个专科，各区题目互不混。
+ * 分区：妇产科中文（默认）/ 其他 42 个专科，各区题目互不混。
  * 级别标注：cmb 旧库 = 中级职称真题；cmexam/mlec-qa = 执业医师级；
  * medical-quiz/fuchan-quiz = 本科水平练习题；cmb-extra 各专科按来源 level 原样标注。
  * 多选题计分：全部选对且不多选才算答对（exact-match，无部分分）。 */
@@ -20,29 +20,19 @@
     '24.不孕症', '25.计划生育', '26.妇女保健', '27.妇产科常用特殊检查',
     '28.盆底', '29.妊娠抗磷脂综合征', '30.其他', '未分类'
   ];
-  var EN_CHAPTERS = [
-    'English · Obstetrics & Gynecology', 'English · Obstetrics',
-    'English · Gynecology', 'English · Reproductive Health'
-  ];
   var SOURCE_LABEL = {
     cmb: '中级职称真题',
     cmexam: '执业医师级',
     'mlec-qa': '执业医师级',
     'medical-quiz': '本科水平练习题',
-    'fuchan-quiz': '本科水平练习题',
-    medmcqa: 'MedMCQA',
-    'medqa-usmle': 'USMLE',
-    afrimedqa: 'AfriMed-QA'
+    'fuchan-quiz': '本科水平练习题'
   };
   var SOURCE_FULL = {
     cmb: '中级职称真题（妇产科主治医师）',
     cmexam: '执业医师级（非职称真题）',
     'mlec-qa': '执业医师级（非职称真题）',
     'medical-quiz': '本科水平练习题（非职称真题）',
-    'fuchan-quiz': '本科水平练习题（非职称真题）',
-    medmcqa: 'MedMCQA（印度 NEET PG / AIIMS）',
-    'medqa-usmle': 'MedQA-USMLE',
-    afrimedqa: 'AfriMed-QA（非洲医师执照考试）'
+    'fuchan-quiz': '本科水平练习题（非职称真题）'
   };
   /* cmb-extra 各专科的 level 按来源原样显示；只有妇产科中文区的几个级别需要一句说明 */
   var LEVEL_NOTE = {
@@ -71,8 +61,7 @@
   /* ---------- 分区 ---------- */
   function buildSections() {
     var secs = [
-      { key: 'obgyn-zh', label: '妇产科（中文）', specialty: '妇产科', lang: 'zh', filterKind: 'level' },
-      { key: 'en', label: '妇产科 · English', specialty: '妇产科', lang: 'en', filterKind: 'exam' }
+      { key: 'obgyn-zh', label: '妇产科（中文）', specialty: '妇产科', lang: 'zh', filterKind: 'level' }
     ];
     var bySpec = {};
     QUESTIONS.forEach(function (q) {
@@ -118,7 +107,7 @@
     var pool = sectionPool(sec);
     var present = {};
     pool.forEach(function (q) { present[q.chapter] = true; });
-    var all = sec.lang === 'en' ? EN_CHAPTERS : (sec.specialty === '妇产科' ? CHAPTERS : [sec.specialty]);
+    var all = sec.specialty === '妇产科' ? CHAPTERS : [sec.specialty];
     return all.filter(function (c) { return present[c]; });
   }
 
@@ -252,9 +241,7 @@
     });
     var sec = currentSection();
     $('section-note').textContent = sec.key === 'obgyn-zh'
-      ? '默认分区：妇产科中文题。模拟考与刷题只抽本区题目，不混入其他专科或英文题。'
-      : sec.key === 'en'
-      ? '英文区：题目未翻译，按来源考试区分（MedMCQA / USMLE / AfriMed），与中文区完全分开。'
+      ? '默认分区：妇产科中文题。模拟考与刷题只抽本区题目，不混入其他专科。'
       : '专科分区：' + sec.label + '题目，与妇产科分开练习、单独模拟考。';
   }
   function renderFilters() {
@@ -303,17 +290,14 @@
       ('本区已做 ' + answered + ' / ' + pool.length + ' 题，答对 ' + correct + ' 题') :
       '还没开始刷题，从下面选一个章节开始吧';
     $('source-mix').textContent = '本区来源构成：' + (poolSourceLine(pool) || '无');
-    $('global-mix').textContent = '全库共 ' + QUESTIONS.length + ' 道（中文 ' +
-      QUESTIONS.filter(function (q) { return q.lang === 'zh'; }).length + ' · 英文 ' +
-      QUESTIONS.filter(function (q) { return q.lang === 'en'; }).length + '）· 当前分区：' +
+    $('global-mix').textContent = '全库共 ' + QUESTIONS.length + ' 道 · 当前分区：' +
       sec.label + (state.filter !== '全部' ? ' · 筛选：' + state.filter : '');
     $('exam-entry-text').textContent = '全真模拟：50 / 100 / 300 题，计时交卷，交卷后看分章节正确率与逐题解析。'
       + '只抽「' + sec.label + (state.filter !== '全部' ? ' · ' + state.filter : '') + '」范围内的题。'
       + '多选题按全部选对计分。';
 
     var chapters = sectionChapters(sec);
-    $('chapter-title').textContent = sec.lang === 'en' ? '按类别刷题（英文）'
-      : sec.specialty === '妇产科' ? '按章节刷题（30 章 + 未分类）' : '按本科刷题';
+    $('chapter-title').textContent = sec.specialty === '妇产科' ? '按章节刷题（30 章 + 未分类）' : '按本科刷题';
     var html = '';
     chapters.forEach(function (c) {
       var st = chapterStats(c, pool);
