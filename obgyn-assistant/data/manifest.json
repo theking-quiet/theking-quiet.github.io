@@ -1,0 +1,35 @@
+{
+  "total": 3525,
+  "shards": [
+    {
+      "file": "questions-0.js",
+      "count": 882,
+      "first_id": "obgyn-0001",
+      "last_id": "obgyn-0882"
+    },
+    {
+      "file": "questions-1.js",
+      "count": 882,
+      "first_id": "obgyn-0883",
+      "last_id": "obgyn-1764"
+    },
+    {
+      "file": "questions-2.js",
+      "count": 882,
+      "first_id": "obgyn-1765",
+      "last_id": "obgyn-2646"
+    },
+    {
+      "file": "questions-3.js",
+      "count": 879,
+      "first_id": "obgyn-2647",
+      "last_id": "obgyn-3525"
+    }
+  ],
+  "generated_from": "obgyn-clean.json",
+  "sources": {
+    "cmb": 2544,
+    "cmexam": 259,
+    "medical-quiz": 722
+  }
+}

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="妇产科主治题库">
+<meta name="theme-color" content="#9d174d">
+<title>妇产科主治题库</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="app-header">
+  <div class="app-title">妇产科主治题库</div>
+  <div class="app-subtitle">妇产科主治医师（中级职称）· 刷题与知识库</div>
+</header>
+
+<main id="main">
+  <!-- 首页 -->
+  <section id="view-home" class="view">
+    <div class="card stats-card">
+      <div class="stats-row">
+        <div class="stat"><div class="stat-num" id="stat-total">0</div><div class="stat-label">题库总量</div></div>
+        <div class="stat"><div class="stat-num" id="stat-answered">0</div><div class="stat-label">已做题数</div></div>
+        <div class="stat"><div class="stat-num" id="stat-rate">—</div><div class="stat-label">正确率</div></div>
+        <div class="stat"><div class="stat-num" id="stat-wrong">0</div><div class="stat-label">错题</div></div>
+      </div>
+      <div class="progress-bar"><div id="progress-fill" class="progress-fill" style="width:0%"></div></div>
+      <div class="progress-note" id="progress-note"></div>
+      <div class="source-mix" id="source-mix"></div>
+    </div>
+
+    <div class="section-title">按章节刷题（30 章 + 未分类）</div>
+    <div id="chapter-list" class="subject-list"></div>
+
+    <div class="section-title">模拟考</div>
+    <div class="card exam-entry">
+      <div class="exam-entry-text">全真模拟：50 / 100 / 300 题，计时交卷，交卷后看分章节正确率与逐题解析。多选题按全部选对计分。</div>
+      <button class="btn primary" id="btn-go-exam">去模拟考</button>
+    </div>
+
+    <div class="footnote">
+      题库来源（Apache-2.0 开源，回忆版真题，仅限个人学习使用）：CMB 2,544 道（中级职称真题·妇产科主治医师）、CMExam 259 道（执业医师级）、sagirimo/medical-quiz 722 道（本科水平练习题）。每道题都标明来源，CMExam 与 medical-quiz 的题不是职称真题。
+      抽样筛查错误率（160 道分层抽样）：CMB 6.7%（4/60），CMExam 答案错误率 0%（抽样跑题率 7.5%，已全库排查剔除 9 道），medical-quiz 0%（0/60，但该来源 README 自认有错题，残留错误无法排除）。按 CMB 抽样率外推，其保留的 2,544 道中仍可能有约 170 道答案存疑。遇到想不通的题先怀疑答案，可用“报错”标记。
+      仅 245 道题带解析（全部来自 CMExam，占全库 7.0%），其余 3,280 道暂无解析，本应用不编造解析。
+      本应用不是真实考试，不隶属于任何考试机构。
+    </div>
+  </section>
+
+  <!-- 刷题 -->
+  <section id="view-practice" class="view" hidden>
+    <div id="practice-setup" class="card">
+      <div class="setup-row">
+        <label for="practice-chapter">章节</label>
+        <select id="practice-chapter"></select>
+      </div>
+      <div class="setup-row">
+        <label>模式</label>
+        <div class="seg" id="practice-mode">
+          <button data-mode="seq" class="seg-btn active">顺序</button>
+          <button data-mode="rand" class="seg-btn">随机 10 题</button>
+        </div>
+      </div>
+      <div class="setup-note">随机 10 题为一组，答完显示本组得分，过关线 60%（≥6/10）。顺序模式按题库顺序刷完整章。多选题计分规则：必须全部选对、且不多选，才算答对。</div>
+      <button class="btn primary block" id="btn-start-practice">开始刷题</button>
+      <div class="setup-note" id="practice-setup-note"></div>
+    </div>
+    <div id="practice-area" hidden>
+      <div class="q-meta"><span id="practice-pos"></span><span id="practice-chapter-name"></span></div>
+      <div id="practice-card"></div>
+      <div id="practice-set-result" class="card" hidden></div>
+      <div class="card-actions">
+        <button class="btn" id="btn-practice-prev">上一题</button>
+        <button class="btn primary" id="btn-practice-next">下一题</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 模拟考 -->
+  <section id="view-exam" class="view" hidden>
+    <div id="exam-setup" class="card">
+      <div class="section-title">选择题量</div>
+      <div class="seg big" id="exam-size">
+        <button data-size="50" class="seg-btn active">50 题</button>
+        <button data-size="100" class="seg-btn">100 题</button>
+        <button data-size="300" class="seg-btn">300 题</button>
+      </div>
+      <div class="setup-note">题目从全部 3,525 道中随机抽取、不重复，按章节题量比例自然分布。合格线按 60% 折算。多选题计分规则：必须全部选对、且不多选，才算答对。</div>
+      <button class="btn primary block" id="btn-start-exam">开始模拟考</button>
+    </div>
+    <div id="exam-area" hidden>
+      <div class="exam-topbar">
+        <span id="exam-timer">00:00</span>
+        <span id="exam-pos"></span>
+        <button class="btn small" id="btn-exam-sheet">答题卡</button>
+        <button class="btn small danger" id="btn-exam-submit">交卷</button>
+      </div>
+      <div id="exam-sheet" class="exam-sheet" hidden></div>
+      <div id="exam-card"></div>
+      <div class="card-actions">
+        <button class="btn" id="btn-exam-prev">上一题</button>
+        <button class="btn primary" id="btn-exam-next">下一题</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 模拟考结果 -->
+  <section id="view-exam-result" class="view" hidden>
+    <div class="card result-card">
+      <div class="result-score"><span id="result-score">0</span><span class="result-total" id="result-total">/ 0</span></div>
+      <div class="result-verdict" id="result-verdict"></div>
+      <div class="result-time" id="result-time"></div>
+    </div>
+    <div class="section-title">分章节正确率</div>
+    <div id="result-chapters" class="result-subjects"></div>
+    <div class="section-title">逐题解析</div>
+    <div class="seg" id="review-filter">
+      <button data-filter="all" class="seg-btn active">全部</button>
+      <button data-filter="wrong" class="seg-btn">只看错题</button>
+    </div>
+    <div id="review-list"></div>
+    <button class="btn block" id="btn-review-more" hidden>显示更多</button>
+    <div class="card-actions">
+      <button class="btn primary block" id="btn-back-exam">再考一次</button>
+    </div>
+  </section>
+
+  <!-- 错题本 -->
+  <section id="view-wrong" class="view" hidden>
+    <div class="card">
+      <div class="wrong-head"><span id="wrong-count">错题 0 道</span>
+      <button class="btn primary" id="btn-practice-wrong">开始练错题</button></div>
+      <div class="setup-note">练错题时答对一次即移出本本。错题按最近做错在前排序。</div>
+    </div>
+    <div id="wrong-list"></div>
+  </section>
+
+  <!-- 知识库 -->
+  <section id="view-kb" class="view" hidden>
+    <div class="card">
+      <div class="setup-note" style="margin-top:0">知识库就是本章框架本身：30 章 + 未分类，每章的题量、来源构成、单选/多选题量、有解析题量均直接由题库统计得出，不含另编的教学文字、指南、剂量或解析。想系统学习请以教材为准。</div>
+    </div>
+    <div id="kb-list"></div>
+  </section>
+
+  <!-- 我的 -->
+  <section id="view-mine" class="view" hidden>
+    <div class="section-title">收藏（<span id="fav-count">0</span>）</div>
+    <div id="fav-list"></div>
+    <div class="section-title">模拟考记录</div>
+    <div id="exam-history"></div>
+    <div class="section-title">报错记录（<span id="report-count">0</span>）</div>
+    <div id="report-list"></div>
+    <div class="card">
+      <button class="btn block" id="btn-export-reports">导出报错记录（JSON）</button>
+      <button class="btn block danger-outline" id="btn-clear-data">清除全部答题记录</button>
+    </div>
+    <div class="section-title">关于</div>
+    <div class="card about">
+      <p>妇产科主治题库 v1.0 · 妇产科主治医师（中级职称）考试备考</p>
+      <p>题库：3,525 道。CMB 2,544 道（中级职称真题·妇产科主治医师）；CMExam 259 道（执业医师级，非职称真题）；medical-quiz 722 道（本科水平练习题，非职称真题）。单选题 3,267 道，多选题 258 道；6 选项题 49 道；仅 245 道带解析（全部来自 CMExam）。</p>
+      <p>质量：160 道分层抽样筛查——CMB 错误率 6.7%（4/60），CMExam 答案错误率 0%，medical-quiz 0%（0/60）；CMB 残留存疑题外推约 170 道。答案与解析均未改写，无解析的题明确标注。</p>
+      <p>注意：本题库不是真实考试，不隶属于任何考试机构；内容为回忆版真题与开源练习题，仅限个人学习使用。数据全部存在本机浏览器（localStorage，键名前缀 obgyn-），清除浏览器数据或卸载会丢失。</p>
+    </div>
+  </section>
+</main>
+
+<nav class="tabbar">
+  <button class="tab active" data-view="home">首页</button>
+  <button class="tab" data-view="practice">刷题</button>
+  <button class="tab" data-view="exam">模拟考</button>
+  <button class="tab" data-view="wrong">错题本</button>
+  <button class="tab" data-view="kb">知识库</button>
+  <button class="tab" data-view="mine">我的</button>
+</nav>
+
+<div id="report-modal" class="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-title">举报错题</div>
+    <div class="modal-sub" id="report-modal-q"></div>
+    <div class="report-reasons" id="report-reasons">
+      <button data-reason="答案错误">答案错误</button>
+      <button data-reason="解析错误">解析错误</button>
+      <button data-reason="题干不清">题干不清</button>
+      <button data-reason="选项有问题">选项有问题</button>
+      <button data-reason="其他">其他</button>
+    </div>
+    <input id="report-note" type="text" placeholder="补充说明（可选）" maxlength="120">
+    <div class="modal-actions">
+      <button class="btn" id="btn-report-cancel">取消</button>
+      <button class="btn primary" id="btn-report-submit">提交</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="data/questions-0.js"></script>
+<script src="data/questions-1.js"></script>
+<script src="data/questions-2.js"></script>
+<script src="data/questions-3.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
