@@ -13,7 +13,7 @@
 <body>
 <header class="app-header">
   <div class="app-title">妇产科主治题库</div>
-  <div class="app-subtitle">妇产科主治医师（中级职称）· 刷题与知识库</div>
+  <div class="app-subtitle">妇产科主治医师（中级职称）· 刷题与知识库 · v2.0</div>
 </header>
 
 <main id="main">
@@ -21,7 +21,7 @@
   <section id="view-home" class="view">
     <div class="card stats-card">
       <div class="stats-row">
-        <div class="stat"><div class="stat-num" id="stat-total">0</div><div class="stat-label">题库总量</div></div>
+        <div class="stat"><div class="stat-num" id="stat-total">0</div><div class="stat-label">本区题量</div></div>
         <div class="stat"><div class="stat-num" id="stat-answered">0</div><div class="stat-label">已做题数</div></div>
         <div class="stat"><div class="stat-num" id="stat-rate">—</div><div class="stat-label">正确率</div></div>
         <div class="stat"><div class="stat-num" id="stat-wrong">0</div><div class="stat-label">错题</div></div>
@@ -29,21 +29,32 @@
       <div class="progress-bar"><div id="progress-fill" class="progress-fill" style="width:0%"></div></div>
       <div class="progress-note" id="progress-note"></div>
       <div class="source-mix" id="source-mix"></div>
+      <div class="source-mix" id="global-mix"></div>
     </div>
 
-    <div class="section-title">按章节刷题（30 章 + 未分类）</div>
+    <div class="section-title">选择分区（默认：妇产科中文）</div>
+    <div id="section-list" class="chip-list"></div>
+    <div class="setup-note" id="section-note"></div>
+
+    <div class="section-title">级别筛选</div>
+    <div id="filter-list" class="chip-list"></div>
+
+    <div class="section-title" id="chapter-title">按章节刷题</div>
     <div id="chapter-list" class="subject-list"></div>
 
     <div class="section-title">模拟考</div>
     <div class="card exam-entry">
-      <div class="exam-entry-text">全真模拟：50 / 100 / 300 题，计时交卷，交卷后看分章节正确率与逐题解析。多选题按全部选对计分。</div>
+      <div class="exam-entry-text" id="exam-entry-text">全真模拟：50 / 100 / 300 题，计时交卷，交卷后看分章节正确率与逐题解析。多选题按全部选对计分。只抽当前分区、当前级别筛选范围内的题。</div>
       <button class="btn primary" id="btn-go-exam">去模拟考</button>
     </div>
 
     <div class="footnote">
-      题库来源（Apache-2.0 开源，回忆版真题，仅限个人学习使用）：CMB 2,544 道（中级职称真题·妇产科主治医师）、CMExam 259 道（执业医师级）、sagirimo/medical-quiz 722 道（本科水平练习题）。每道题都标明来源，CMExam 与 medical-quiz 的题不是职称真题。
-      抽样筛查错误率（160 道分层抽样）：CMB 6.7%（4/60），CMExam 答案错误率 0%（抽样跑题率 7.5%，已全库排查剔除 9 道），medical-quiz 0%（0/60，但该来源 README 自认有错题，残留错误无法排除）。按 CMB 抽样率外推，其保留的 2,544 道中仍可能有约 170 道答案存疑。遇到想不通的题先怀疑答案，可用“报错”标记。
-      仅 245 道题带解析（全部来自 CMExam，占全库 7.0%），其余 3,280 道暂无解析，本应用不编造解析。
+      全库共 73,804 道（中文 62,979 道 · 英文 10,825 道，未翻译）。妇产科中文 10,759 道：中级职称真题 2,544 道、副主任·主任医师 3,003 道、执业医师级 2,594 道、本科水平练习题 1,460 道、级别未标注（来源只写“妇产科”）442 道、妇产科护理学 394 道、主管护师 322 道。其他 42 个专科中文 52,220 道（内科 5,474、外科 4,943、儿科 3,641、全科 3,370 等，详见各分区）。英文区 10,825 道：MedMCQA 9,278（印度 NEET PG / AIIMS）、USMLE 908、AfriMed 639。
+      各分区、模拟考、错题本互不混题：妇产科练习与模拟考只抽妇产科中文题，其他专科与英文区各自独立。
+      来源与许可：CMB、CMExam、MedMCQA 为 Apache-2.0；MLEC-QA、MedQA-USMLE 为 MIT；AfriMed-QA 为 CC BY-NC-SA 4.0；fuchan-quiz 题库与 16 讲讲义为佛脚题库导出、版权灰色。全部内容为回忆版真题与开源练习题，仅限个人学习使用，不对外分发。
+      抽样筛查错误率：CMB 扩量全库 5.7%（7/123）、CMB 旧库妇产科主治 6.7%（4/60）、CMExam + MLEC-QA 1.4%（1/70）、fuchan-quiz 5.3%、英文 8.1%（MedMCQA 6.7%、USMLE 5.0%、AfriMed 16.7%，n=12 小样本）、medical-quiz 0%（0/60，但该来源 README 自认有错题，残留错误无法排除）。按 CMB 抽样率外推，CMB 保留题中仍可能有数百道答案存疑。遇到想不通的题先怀疑答案，可用“报错”标记。
+      全库 11,194 道题带解析（占 15.2%）：CMExam 1,460 道、fuchan-quiz 738 道、MedMCQA 8,996 道；其余 62,610 道暂无解析，本应用不编造解析。
+      知识库 16 讲约 6.1 万字，源自 llf48/fuchan-quiz 的考试精讲（以人卫《妇产科学》第 9 版为底本的 AI 生成讲义）：两处实错与两处轻微问题已修正，旧版标准处加了编者注；8 个章节暂无已核实的讲义内容，页内如实注明。指南目录（fuchankedaquan，只有标题、无正文）暂未收录，记为待收集。
       本应用不是真实考试，不隶属于任何考试机构。
     </div>
   </section>
@@ -51,6 +62,7 @@
   <!-- 刷题 -->
   <section id="view-practice" class="view" hidden>
     <div id="practice-setup" class="card">
+      <div class="setup-note" id="practice-section-note" style="margin-top:0"></div>
       <div class="setup-row">
         <label for="practice-chapter">章节</label>
         <select id="practice-chapter"></select>
@@ -80,13 +92,14 @@
   <!-- 模拟考 -->
   <section id="view-exam" class="view" hidden>
     <div id="exam-setup" class="card">
+      <div class="setup-note" id="exam-section-note" style="margin-top:0"></div>
       <div class="section-title">选择题量</div>
       <div class="seg big" id="exam-size">
         <button data-size="50" class="seg-btn active">50 题</button>
         <button data-size="100" class="seg-btn">100 题</button>
         <button data-size="300" class="seg-btn">300 题</button>
       </div>
-      <div class="setup-note">题目从全部 3,525 道中随机抽取、不重复，按章节题量比例自然分布。合格线按 60% 折算。多选题计分规则：必须全部选对、且不多选，才算答对。</div>
+      <div class="setup-note">题目只从当前分区、当前级别筛选范围内随机抽取、不重复。合格线按 60% 折算。多选题计分规则：必须全部选对、且不多选，才算答对。</div>
       <button class="btn primary block" id="btn-start-exam">开始模拟考</button>
     </div>
     <div id="exam-area" hidden>
@@ -131,17 +144,25 @@
     <div class="card">
       <div class="wrong-head"><span id="wrong-count">错题 0 道</span>
       <button class="btn primary" id="btn-practice-wrong">开始练错题</button></div>
-      <div class="setup-note">练错题时答对一次即移出本本。错题按最近做错在前排序。</div>
+      <div class="setup-note">练错题时答对一次即移出本本。错题按最近做错在前排序。错题本跨分区汇总，练错题时按错题本身出题。</div>
     </div>
     <div id="wrong-list"></div>
   </section>
 
   <!-- 知识库 -->
   <section id="view-kb" class="view" hidden>
-    <div class="card">
-      <div class="setup-note" style="margin-top:0">知识库就是本章框架本身：30 章 + 未分类，每章的题量、来源构成、单选/多选题量、有解析题量均直接由题库统计得出，不含另编的教学文字、指南、剂量或解析。想系统学习请以教材为准。</div>
+    <div id="kb-list-wrap">
+      <div class="card">
+        <div class="setup-note" style="margin-top:0">知识库：16 讲妇产科考试精讲（约 6.1 万字），源自 llf48/fuchan-quiz 的 guide.html，以人卫《妇产科学》第 9 版为底本的 AI 生成讲义。两处实错与两处轻微问题已修正（见各讲末尾“本讲义的修正与加注”），旧版标准处加了编者注。讲义只覆盖 16 个专题对应的章节；下面列出的 8 个章节暂无已核实的讲义内容。指南目录（fuchankedaquan，只有标题、无正文）暂未收录，记为待收集。想系统学习请以教材为准。</div>
+      </div>
+      <div id="kb-list"></div>
+      <div class="section-title">暂无已核实讲义的章节</div>
+      <div id="kb-missing"></div>
     </div>
-    <div id="kb-list"></div>
+    <div id="kb-detail" hidden>
+      <button class="btn" id="btn-kb-back">← 返回知识库列表</button>
+      <div id="kb-detail-body" class="kb-detail"></div>
+    </div>
   </section>
 
   <!-- 我的 -->
@@ -158,10 +179,11 @@
     </div>
     <div class="section-title">关于</div>
     <div class="card about">
-      <p>妇产科主治题库 v1.0 · 妇产科主治医师（中级职称）考试备考</p>
-      <p>题库：3,525 道。CMB 2,544 道（中级职称真题·妇产科主治医师）；CMExam 259 道（执业医师级，非职称真题）；medical-quiz 722 道（本科水平练习题，非职称真题）。单选题 3,267 道，多选题 258 道；6 选项题 49 道；仅 245 道带解析（全部来自 CMExam）。</p>
-      <p>质量：160 道分层抽样筛查——CMB 错误率 6.7%（4/60），CMExam 答案错误率 0%，medical-quiz 0%（0/60）；CMB 残留存疑题外推约 170 道。答案与解析均未改写，无解析的题明确标注。</p>
-      <p>注意：本题库不是真实考试，不隶属于任何考试机构；内容为回忆版真题与开源练习题，仅限个人学习使用。数据全部存在本机浏览器（localStorage，键名前缀 obgyn-），清除浏览器数据或卸载会丢失。</p>
+      <p>妇产科主治题库 v2.0 · 妇产科主治医师（中级职称）考试备考</p>
+      <p>题库：73,804 道。妇产科中文 10,759 道（中级职称真题 2,544；副主任·主任 3,003；执业医师级 2,594；本科水平练习题 1,460；级别未标注 442；护理学 394；主管护师 322）；其他 42 个专科中文 52,220 道；英文区 10,825 道（MedMCQA 9,278、USMLE 908、AfriMed 639，未翻译）。单选题 69,954 道，多选题 3,850 道；2 选项判断题 62 道；最多 9 选项。</p>
+      <p>解析：11,194 道带解析（占 15.2%），其余 62,610 道暂无解析，不编造。质量：抽样错误率见首页脚注；CMB 残留存疑题外推有数百道。答案与解析均未改写，无解析的题明确标注。</p>
+      <p>知识库：16 讲约 6.1 万字，两处实错（原发性闭经定义颠倒、胎头仰伸顺序笔误）与两处轻微问题已修正，旧版标准加了编者注；8 个章节暂无已核实讲义。</p>
+      <p>注意：本题库不是真实考试，不隶属于任何考试机构；内容为回忆版真题与开源练习题，仅限个人学习使用。数据全部存在本机浏览器（localStorage，键名前缀 obgyn-），清除浏览器数据或卸载会丢失。旧版用户的答题记录按题号保留（obgyn-0001～obgyn-3525 未变）。</p>
     </div>
   </section>
 </main>
@@ -196,10 +218,34 @@
 
 <div id="toast" class="toast" hidden></div>
 
+<!-- SHARDS-START -->
 <script src="data/questions-0.js"></script>
 <script src="data/questions-1.js"></script>
 <script src="data/questions-2.js"></script>
 <script src="data/questions-3.js"></script>
+<script src="data/questions-4.js"></script>
+<script src="data/questions-5.js"></script>
+<script src="data/questions-6.js"></script>
+<script src="data/questions-7.js"></script>
+<script src="data/questions-8.js"></script>
+<script src="data/questions-9.js"></script>
+<script src="data/questions-10.js"></script>
+<script src="data/questions-11.js"></script>
+<script src="data/questions-12.js"></script>
+<script src="data/questions-13.js"></script>
+<script src="data/questions-14.js"></script>
+<script src="data/questions-15.js"></script>
+<script src="data/questions-16.js"></script>
+<script src="data/questions-17.js"></script>
+<script src="data/questions-18.js"></script>
+<script src="data/questions-19.js"></script>
+<script src="data/questions-20.js"></script>
+<script src="data/questions-21.js"></script>
+<script src="data/questions-22.js"></script>
+<script src="data/questions-23.js"></script>
+<script src="data/questions-24.js"></script>
+<!-- SHARDS-END -->
+<script src="data/knowledge.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,35 +1,335 @@
 {
-  "total": 3525,
+  "total": 73804,
+  "generated_from": "obgyn-merged-v2.json",
   "shards": [
     {
       "file": "questions-0.js",
-      "count": 882,
+      "count": 3000,
       "first_id": "obgyn-0001",
-      "last_id": "obgyn-0882"
+      "last_id": "obgyn-3000",
+      "bytes": 1443295
     },
     {
       "file": "questions-1.js",
-      "count": 882,
-      "first_id": "obgyn-0883",
-      "last_id": "obgyn-1764"
+      "count": 3000,
+      "first_id": "obgyn-3001",
+      "last_id": "obgyn-6000",
+      "bytes": 1233270
     },
     {
       "file": "questions-2.js",
-      "count": 882,
-      "first_id": "obgyn-1765",
-      "last_id": "obgyn-2646"
+      "count": 3000,
+      "first_id": "obgyn-6001",
+      "last_id": "obgyn-9000",
+      "bytes": 1175511
     },
     {
       "file": "questions-3.js",
-      "count": 879,
-      "first_id": "obgyn-2647",
-      "last_id": "obgyn-3525"
+      "count": 3000,
+      "first_id": "obgyn-9001",
+      "last_id": "obgyn-12000",
+      "bytes": 1178352
+    },
+    {
+      "file": "questions-4.js",
+      "count": 3000,
+      "first_id": "obgyn-12001",
+      "last_id": "obgyn-15000",
+      "bytes": 1176969
+    },
+    {
+      "file": "questions-5.js",
+      "count": 3000,
+      "first_id": "obgyn-15001",
+      "last_id": "obgyn-18000",
+      "bytes": 1180908
+    },
+    {
+      "file": "questions-6.js",
+      "count": 3000,
+      "first_id": "obgyn-18001",
+      "last_id": "obgyn-21000",
+      "bytes": 1191247
+    },
+    {
+      "file": "questions-7.js",
+      "count": 3000,
+      "first_id": "obgyn-21001",
+      "last_id": "obgyn-24000",
+      "bytes": 1181734
+    },
+    {
+      "file": "questions-8.js",
+      "count": 3000,
+      "first_id": "obgyn-24001",
+      "last_id": "obgyn-27000",
+      "bytes": 1185852
+    },
+    {
+      "file": "questions-9.js",
+      "count": 3000,
+      "first_id": "obgyn-27001",
+      "last_id": "obgyn-30000",
+      "bytes": 1181435
+    },
+    {
+      "file": "questions-10.js",
+      "count": 3000,
+      "first_id": "obgyn-30001",
+      "last_id": "obgyn-33000",
+      "bytes": 1181630
+    },
+    {
+      "file": "questions-11.js",
+      "count": 3000,
+      "first_id": "obgyn-33001",
+      "last_id": "obgyn-36000",
+      "bytes": 1175934
+    },
+    {
+      "file": "questions-12.js",
+      "count": 3000,
+      "first_id": "obgyn-36001",
+      "last_id": "obgyn-39000",
+      "bytes": 1183045
+    },
+    {
+      "file": "questions-13.js",
+      "count": 3000,
+      "first_id": "obgyn-39001",
+      "last_id": "obgyn-42000",
+      "bytes": 1183492
+    },
+    {
+      "file": "questions-14.js",
+      "count": 3000,
+      "first_id": "obgyn-42001",
+      "last_id": "obgyn-45000",
+      "bytes": 1177725
+    },
+    {
+      "file": "questions-15.js",
+      "count": 3000,
+      "first_id": "obgyn-45001",
+      "last_id": "obgyn-48000",
+      "bytes": 1181510
+    },
+    {
+      "file": "questions-16.js",
+      "count": 3000,
+      "first_id": "obgyn-48001",
+      "last_id": "obgyn-51000",
+      "bytes": 1186489
+    },
+    {
+      "file": "questions-17.js",
+      "count": 3000,
+      "first_id": "obgyn-51001",
+      "last_id": "obgyn-54000",
+      "bytes": 1177740
+    },
+    {
+      "file": "questions-18.js",
+      "count": 3000,
+      "first_id": "obgyn-54001",
+      "last_id": "obgyn-57000",
+      "bytes": 1214049
+    },
+    {
+      "file": "questions-19.js",
+      "count": 3000,
+      "first_id": "obgyn-57001",
+      "last_id": "obgyn-60000",
+      "bytes": 1330490
+    },
+    {
+      "file": "questions-20.js",
+      "count": 3000,
+      "first_id": "obgyn-60001",
+      "last_id": "obgyn-63000",
+      "bytes": 2395935
+    },
+    {
+      "file": "questions-21.js",
+      "count": 3000,
+      "first_id": "obgyn-63001",
+      "last_id": "obgyn-66000",
+      "bytes": 2999114
+    },
+    {
+      "file": "questions-22.js",
+      "count": 3000,
+      "first_id": "obgyn-66001",
+      "last_id": "obgyn-69000",
+      "bytes": 2894171
+    },
+    {
+      "file": "questions-23.js",
+      "count": 3000,
+      "first_id": "obgyn-69001",
+      "last_id": "obgyn-72000",
+      "bytes": 2933638
+    },
+    {
+      "file": "questions-24.js",
+      "count": 1804,
+      "first_id": "obgyn-72001",
+      "last_id": "obgyn-73804",
+      "bytes": 1670643
     }
   ],
-  "generated_from": "obgyn-clean.json",
   "sources": {
-    "cmb": 2544,
-    "cmexam": 259,
-    "medical-quiz": 722
+    "cmb": 58925,
+    "cmexam": 1572,
+    "medical-quiz": 722,
+    "mlec-qa": 1022,
+    "fuchan-quiz": 738,
+    "medmcqa": 9278,
+    "medqa-usmle": 908,
+    "afrimedqa": 639
+  },
+  "by_lang": {
+    "zh": 62979,
+    "en": 10825
+  },
+  "by_specialty": {
+    "妇产科": 21584,
+    "内科": 5474,
+    "全科": 3370,
+    "心血管内科与呼吸内科": 540,
+    "中西医结合内科": 1056,
+    "疼痛科": 870,
+    "中医内科": 2798,
+    "外科": 4943,
+    "口腔修复科": 1161,
+    "预防医学": 2789,
+    "放射科": 2359,
+    "儿科": 3641,
+    "口腔科": 859,
+    "核医学": 1234,
+    "麻醉科": 915,
+    "病理科": 1621,
+    "医院感染": 812,
+    "康复医学": 624,
+    "肿瘤学": 935,
+    "超声波医学": 2202,
+    "心理治疗学": 1386,
+    "重症医学": 574,
+    "骨科": 817,
+    "营养学": 1003,
+    "皮肤与性病学": 1134,
+    "皮肤科": 889,
+    "口腔正畸学": 561,
+    "口腔内科": 826,
+    "整形外科": 187,
+    "传染病": 854,
+    "中医针灸": 1156,
+    "传染病学": 595,
+    "心理咨询师": 487,
+    "眼科": 978,
+    "肾内科": 81,
+    "口腔颌面外科": 348,
+    "结核病": 56,
+    "耳鼻咽喉科": 973,
+    "精神病学": 746,
+    "神经内科": 125,
+    "风湿与临床免疫": 37,
+    "职业病": 52,
+    "消化内科": 152
+  },
+  "by_level": {
+    "妇产科主治医师": 2544,
+    "执业医师级": 2594,
+    "本科水平练习题": 1460,
+    "妇产科": 442,
+    "内科主治医师": 5474,
+    "全科主治医师": 3370,
+    "心血管内科与呼吸内科主治医师": 540,
+    "中西医结合内科主治医师": 1056,
+    "疼痛科主治医师": 870,
+    "中医内科主治医师": 2798,
+    "外科主治医师": 4943,
+    "口腔修复科主治医师": 1161,
+    "预防医学主治医师": 2789,
+    "放射科主治医师": 2359,
+    "儿科主治医师": 3641,
+    "口腔科主治医师": 859,
+    "核医学主治医师": 1234,
+    "麻醉科主治医师": 915,
+    "病理科主治医师": 1621,
+    "医院感染": 812,
+    "康复医学主治医师": 624,
+    "肿瘤学主治医师": 935,
+    "超声波医学主治医师": 2202,
+    "心理治疗学主治医师": 1386,
+    "重症医学主治医师": 574,
+    "骨科": 817,
+    "营养学主治医师": 1003,
+    "皮肤与性病学主治医师": 1134,
+    "皮肤科": 889,
+    "口腔正畸学主治医师": 561,
+    "口腔内科主治医师": 826,
+    "整形外科主治医师": 187,
+    "传染病主治医师": 854,
+    "中医针灸主治医师": 1156,
+    "传染病学": 595,
+    "心理咨询师": 487,
+    "眼科主治医师": 978,
+    "肾内科主治医师": 81,
+    "口腔颌面外科主治医师": 348,
+    "结核病主治医师": 56,
+    "耳鼻咽喉科主治医师": 973,
+    "精神病学主治医师": 746,
+    "神经内科主治医师": 125,
+    "风湿与临床免疫主治医师": 37,
+    "职业病主治医师": 52,
+    "消化内科主治医师": 152,
+    "妇产科学副主任、主任医师职称考试": 3003,
+    "妇产科护理学": 394,
+    "妇产科主管护师": 322,
+    "Indian NEET PG / AIIMS entrance exam": 9278,
+    "USMLE Step 2": 574,
+    "USMLE Step 1": 334,
+    "African medical licensing exam": 639
+  },
+  "obgyn_chinese": 10759,
+  "english_by_exam": {
+    "MedMCQA (Indian NEET PG / AIIMS)": 9278,
+    "MedQA-USMLE": 908,
+    "AfriMed-QA (African medical licensing)": 639
+  },
+  "explained_by_source": {
+    "cmb": {
+      "total": 58925,
+      "explained": 0
+    },
+    "cmexam": {
+      "total": 1572,
+      "explained": 1460
+    },
+    "medical-quiz": {
+      "total": 722,
+      "explained": 0
+    },
+    "mlec-qa": {
+      "total": 1022,
+      "explained": 0
+    },
+    "fuchan-quiz": {
+      "total": 738,
+      "explained": 738
+    },
+    "medmcqa": {
+      "total": 9278,
+      "explained": 8996
+    },
+    "medqa-usmle": {
+      "total": 908,
+      "explained": 0
+    },
+    "afrimedqa": {
+      "total": 639,
+      "explained": 0
+    }
   }
 }

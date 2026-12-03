@@ -1,8 +1,10 @@
-/* 妇产科主治题库 v1.0 — 离线单页应用
- * 题库：window.OBGYN_QUESTIONS（data/questions-0..3.js，3,525 道）
+/* 妇产科主治题库 v2.0 — 离线单页应用
+ * 题库：window.OBGYN_QUESTIONS（data/questions-*.js，73,804 道）
+ * 知识库：window.OBGYN_KNOWLEDGE（data/knowledge.js，16 讲）
  * 记录全部存在 localStorage（键名前缀 obgyn-），卸载/清浏览器数据会丢失。
- * 来源标注：cmb = 中级职称真题（妇产科主治医师）；cmexam = 执业医师级（非职称真题）；
- * medical-quiz = 本科水平练习题（非职称真题）。
+ * 分区：妇产科中文（默认）/ 妇产科英文 / 其他 42 个专科，各区题目互不混。
+ * 级别标注：cmb 旧库 = 中级职称真题；cmexam/mlec-qa = 执业医师级；
+ * medical-quiz/fuchan-quiz = 本科水平练习题；cmb-extra 各专科按来源 level 原样标注。
  * 多选题计分：全部选对且不多选才算答对（exact-match，无部分分）。 */
 (function () {
   'use strict';
@@ -18,23 +20,107 @@
     '24.不孕症', '25.计划生育', '26.妇女保健', '27.妇产科常用特殊检查',
     '28.盆底', '29.妊娠抗磷脂综合征', '30.其他', '未分类'
   ];
+  var EN_CHAPTERS = [
+    'English · Obstetrics & Gynecology', 'English · Obstetrics',
+    'English · Gynecology', 'English · Reproductive Health'
+  ];
   var SOURCE_LABEL = {
     cmb: '中级职称真题',
     cmexam: '执业医师级',
-    'medical-quiz': '本科水平练习题'
+    'mlec-qa': '执业医师级',
+    'medical-quiz': '本科水平练习题',
+    'fuchan-quiz': '本科水平练习题',
+    medmcqa: 'MedMCQA',
+    'medqa-usmle': 'USMLE',
+    afrimedqa: 'AfriMed-QA'
   };
   var SOURCE_FULL = {
     cmb: '中级职称真题（妇产科主治医师）',
     cmexam: '执业医师级（非职称真题）',
-    'medical-quiz': '本科水平练习题（非职称真题）'
+    'mlec-qa': '执业医师级（非职称真题）',
+    'medical-quiz': '本科水平练习题（非职称真题）',
+    'fuchan-quiz': '本科水平练习题（非职称真题）',
+    medmcqa: 'MedMCQA（印度 NEET PG / AIIMS）',
+    'medqa-usmle': 'MedQA-USMLE',
+    afrimedqa: 'AfriMed-QA（非洲医师执照考试）'
   };
-  var LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+  /* cmb-extra 各专科的 level 按来源原样显示；只有妇产科中文区的几个级别需要一句说明 */
+  var LEVEL_NOTE = {
+    '妇产科主治医师': '中级职称真题',
+    '妇产科学副主任、主任医师职称考试': '高级职称（副主任·主任）',
+    '执业医师级': '执业医师级（非职称真题）',
+    '本科水平练习题': '本科水平练习题（非职称真题）',
+    '妇产科': '级别未标注（来源只写“妇产科”，不标为职称真题）',
+    '妇产科护理学': '护理学（非医师职称题）',
+    '妇产科主管护师': '护理职称（非医师职称题）'
+  };
+  var LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
   var QUESTIONS = window.OBGYN_QUESTIONS || [];
+  var KNOWLEDGE = window.OBGYN_KNOWLEDGE || [];
   var BY_ID = {};
   QUESTIONS.forEach(function (q) { BY_ID[q.id] = q; });
   function isMulti(q) { return q.answer && q.answer.length > 1; }
   function normAns(s) { return String(s || '').split('').sort().join(''); }
   function isCorrect(q, selected) { return normAns(selected) === normAns(q.answer); }
+  function sourceTag(q) {
+    var s = SOURCE_FULL[q.source] || q.source;
+    if (q.level) s += ' · ' + q.level;
+    return s;
+  }
+
+  /* ---------- 分区 ---------- */
+  function buildSections() {
+    var secs = [
+      { key: 'obgyn-zh', label: '妇产科（中文）', specialty: '妇产科', lang: 'zh', filterKind: 'level' },
+      { key: 'en', label: '妇产科 · English', specialty: '妇产科', lang: 'en', filterKind: 'exam' }
+    ];
+    var bySpec = {};
+    QUESTIONS.forEach(function (q) {
+      if (q.lang !== 'zh' || q.specialty === '妇产科') return;
+      bySpec[q.specialty] = (bySpec[q.specialty] || 0) + 1;
+    });
+    Object.keys(bySpec).sort(function (a, b) { return bySpec[b] - bySpec[a]; })
+      .forEach(function (sp) {
+        secs.push({ key: 'sp:' + sp, label: sp, specialty: sp, lang: 'zh', filterKind: 'level' });
+      });
+    return secs;
+  }
+  var SECTIONS = buildSections();
+  var state = { section: 'obgyn-zh', filter: '全部' };
+  function currentSection() {
+    for (var i = 0; i < SECTIONS.length; i++) {
+      if (SECTIONS[i].key === state.section) return SECTIONS[i];
+    }
+    return SECTIONS[0];
+  }
+  function sectionBasePool(sec) {
+    return QUESTIONS.filter(function (q) { return q.specialty === sec.specialty && q.lang === sec.lang; });
+  }
+  function sectionPool(sec) {
+    sec = sec || currentSection();
+    var pool = sectionBasePool(sec);
+    if (state.filter !== '全部') {
+      var kind = sec.filterKind;
+      pool = pool.filter(function (q) { return q[kind] === state.filter; });
+    }
+    return pool;
+  }
+  function filterValues(sec) {
+    var kind = sec.filterKind;
+    var seen = {}, vals = [];
+    sectionBasePool(sec).forEach(function (q) {
+      var v = q[kind];
+      if (v && !seen[v]) { seen[v] = true; vals.push(v); }
+    });
+    return vals;
+  }
+  function sectionChapters(sec) {
+    var pool = sectionPool(sec);
+    var present = {};
+    pool.forEach(function (q) { present[q.chapter] = true; });
+    var all = sec.lang === 'en' ? EN_CHAPTERS : (sec.specialty === '妇产科' ? CHAPTERS : [sec.specialty]);
+    return all.filter(function (c) { return present[c]; });
+  }
 
   /* ---------- 本地存储（obgyn-*，不与 TCM 应用冲突） ---------- */
   function lsGet(key, fallback) {
@@ -47,11 +133,11 @@
     try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
   }
   var store = {
-    answers: lsGet('obgyn_answers', {}),   // id -> {c:0|1, t:ts}
-    wrong: lsGet('obgyn_wrong', []),       // [id...] 最近做错在前
-    fav: lsGet('obgyn_fav', []),           // [id...]
-    reports: lsGet('obgyn_reports', []),   // [{id, reason, note, time}]
-    exams: lsGet('obgyn_exams', [])        // [{date, total, score, seconds, per:{}}]
+    answers: lsGet('obgyn_answers', {}),
+    wrong: lsGet('obgyn_wrong', []),
+    fav: lsGet('obgyn_fav', []),
+    reports: lsGet('obgyn_reports', []),
+    exams: lsGet('obgyn_exams', [])
   };
   function saveStore() {
     lsSet('obgyn_answers', store.answers);
@@ -115,6 +201,8 @@
     });
     window.scrollTo(0, 0);
     if (name === 'home') renderHome();
+    if (name === 'practice') { fillChapterSelect(); updatePracticeSetupNote(); }
+    if (name === 'exam') updateExamNote();
     if (name === 'wrong') renderWrong();
     if (name === 'kb') renderKB();
     if (name === 'mine') renderMine();
@@ -123,14 +211,14 @@
     tab.addEventListener('click', function () { showView(tab.getAttribute('data-view')); });
   });
 
-  /* ---------- 章节统计（由题库实时算出） ---------- */
-  function chapterStats(chapter) {
+  /* ---------- 章节统计（在当前池内实时算出） ---------- */
+  function chapterStats(chapter, pool) {
     var total = 0, done = 0, correct = 0, multi = 0, explained = 0;
-    var src = { cmb: 0, cmexam: 0, 'medical-quiz': 0 };
-    QUESTIONS.forEach(function (q) {
+    var src = {};
+    pool.forEach(function (q) {
       if (q.chapter !== chapter) return;
       total++;
-      if (src[q.source] != null) src[q.source]++;
+      src[q.source] = (src[q.source] || 0) + 1;
       if (isMulti(q)) multi++;
       if (q.explanation) explained++;
       var a = store.answers[q.id];
@@ -139,45 +227,112 @@
     return { total: total, done: done, correct: correct, multi: multi,
       single: total - multi, explained: explained, src: src };
   }
+  function poolSourceLine(pool) {
+    var src = {};
+    pool.forEach(function (q) { src[q.source] = (src[q.source] || 0) + 1; });
+    return Object.keys(src).sort(function (a, b) { return src[b] - src[a]; })
+      .map(function (s) { return (SOURCE_LABEL[s] || s) + ' ' + src[s] + ' 道'; }).join(' · ');
+  }
 
   /* ---------- 首页 ---------- */
+  function renderSections() {
+    var html = '';
+    SECTIONS.forEach(function (sec) {
+      var n = sectionBasePool(sec).length;
+      html += '<button class="chip' + (sec.key === state.section ? ' active' : '') +
+        '" data-section="' + esc(sec.key) + '">' + esc(sec.label) + '（' + n + '）</button>';
+    });
+    $('section-list').innerHTML = html;
+    document.querySelectorAll('#section-list .chip').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.section = btn.getAttribute('data-section');
+        state.filter = '全部';
+        renderHome();
+      });
+    });
+    var sec = currentSection();
+    $('section-note').textContent = sec.key === 'obgyn-zh'
+      ? '默认分区：妇产科中文题。模拟考与刷题只抽本区题目，不混入其他专科或英文题。'
+      : sec.key === 'en'
+      ? '英文区：题目未翻译，按来源考试区分（MedMCQA / USMLE / AfriMed），与中文区完全分开。'
+      : '专科分区：' + sec.label + '题目，与妇产科分开练习、单独模拟考。';
+  }
+  function renderFilters() {
+    var sec = currentSection();
+    var vals = filterValues(sec);
+    var counts = {};
+    sectionBasePool(sec).forEach(function (q) {
+      var v = q[sec.filterKind];
+      if (v) counts[v] = (counts[v] || 0) + 1;
+    });
+    var html = '<button class="chip' + (state.filter === '全部' ? ' active' : '') +
+      '" data-filter="全部">全部（' + sectionBasePool(sec).length + '）</button>';
+    vals.forEach(function (v) {
+      html += '<button class="chip' + (state.filter === v ? ' active' : '') +
+        '" data-filter="' + esc(v) + '">' + esc(v) + '（' + (counts[v] || 0) + '）</button>';
+    });
+    $('filter-list').innerHTML = html;
+    document.querySelectorAll('#filter-list .chip').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.filter = btn.getAttribute('data-filter');
+        renderHome();
+      });
+    });
+  }
   function renderHome() {
-    var answered = Object.keys(store.answers).length;
-    var correct = 0;
-    Object.keys(store.answers).forEach(function (k) { if (store.answers[k].c) correct++; });
-    $('stat-total').textContent = QUESTIONS.length;
+    renderSections();
+    renderFilters();
+    var sec = currentSection();
+    var pool = sectionPool(sec);
+    var poolIds = {};
+    pool.forEach(function (q) { poolIds[q.id] = true; });
+    var answered = 0, correct = 0;
+    Object.keys(store.answers).forEach(function (k) {
+      if (!poolIds[k]) return;
+      answered++;
+      if (store.answers[k].c) correct++;
+    });
+    var wrongInPool = store.wrong.filter(function (id) { return poolIds[id]; }).length;
+    $('stat-total').textContent = pool.length;
     $('stat-answered').textContent = answered;
     $('stat-rate').textContent = answered ? Math.round(correct / answered * 100) + '%' : '—';
-    $('stat-wrong').textContent = store.wrong.length;
-    $('progress-fill').style.width = QUESTIONS.length ?
-      Math.round(answered / QUESTIONS.length * 100) + '%' : '0%';
+    $('stat-wrong').textContent = wrongInPool;
+    $('progress-fill').style.width = pool.length ?
+      Math.round(answered / pool.length * 100) + '%' : '0%';
     $('progress-note').textContent = answered ?
-      ('已做 ' + answered + ' / ' + QUESTIONS.length + ' 题，答对 ' + correct + ' 题') :
+      ('本区已做 ' + answered + ' / ' + pool.length + ' 题，答对 ' + correct + ' 题') :
       '还没开始刷题，从下面选一个章节开始吧';
-    var sc = { cmb: 0, cmexam: 0, 'medical-quiz': 0 };
-    QUESTIONS.forEach(function (q) { if (sc[q.source] != null) sc[q.source]++; });
-    $('source-mix').textContent = '来源构成：中级职称真题 ' + sc.cmb + ' 道 · 执业医师级 ' +
-      sc.cmexam + ' 道 · 本科水平练习题 ' + sc['medical-quiz'] + ' 道';
+    $('source-mix').textContent = '本区来源构成：' + (poolSourceLine(pool) || '无');
+    $('global-mix').textContent = '全库共 ' + QUESTIONS.length + ' 道（中文 ' +
+      QUESTIONS.filter(function (q) { return q.lang === 'zh'; }).length + ' · 英文 ' +
+      QUESTIONS.filter(function (q) { return q.lang === 'en'; }).length + '）· 当前分区：' +
+      sec.label + (state.filter !== '全部' ? ' · 筛选：' + state.filter : '');
+    $('exam-entry-text').textContent = '全真模拟：50 / 100 / 300 题，计时交卷，交卷后看分章节正确率与逐题解析。'
+      + '只抽「' + sec.label + (state.filter !== '全部' ? ' · ' + state.filter : '') + '」范围内的题。'
+      + '多选题按全部选对计分。';
 
+    var chapters = sectionChapters(sec);
+    $('chapter-title').textContent = sec.lang === 'en' ? '按类别刷题（英文）'
+      : sec.specialty === '妇产科' ? '按章节刷题（30 章 + 未分类）' : '按本科刷题';
     var html = '';
-    CHAPTERS.forEach(function (c) {
-      var st = chapterStats(c);
+    chapters.forEach(function (c) {
+      var st = chapterStats(c, pool);
       var pct = st.total ? Math.round(st.done / st.total * 100) : 0;
       var rate = st.done ? Math.round(st.correct / st.done * 100) + '% 正确率' : '未开始';
       html += '<button class="subject-item" data-chapter="' + esc(c) + '">' +
         '<div class="subject-name">' + esc(c) + '</div>' +
-        '<div class="subject-meta">' + st.total + ' 道 · 职称真题 ' + st.src.cmb +
-        ' · 执业 ' + st.src.cmexam + ' · 本科 ' + st.src['medical-quiz'] + '</div>' +
+        '<div class="subject-meta">' + st.total + ' 道 · 单选 ' + st.single + ' · 多选 ' + st.multi +
+        ' · 有解析 ' + st.explained + '</div>' +
         '<div class="subject-meta">已做 ' + st.done + ' 道 · ' + rate + '</div>' +
         '<div class="subject-bar"><div style="width:' + pct + '%"></div></div>' +
         '</button>';
     });
+    if (!chapters.length) html = '<div class="empty-note">当前筛选下没有题目，换个级别试试</div>';
     $('chapter-list').innerHTML = html;
     document.querySelectorAll('.subject-item').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var c = btn.getAttribute('data-chapter');
-        $('practice-chapter').value = c;
-        updatePracticeSetupNote();
+        practice.chapter = c;
         showView('practice');
       });
     });
@@ -190,15 +345,22 @@
     setCorrect: 0, setDone: 0
   };
   function fillChapterSelect() {
+    var sec = currentSection();
+    var chapters = sectionChapters(sec);
     var sel = $('practice-chapter');
-    sel.innerHTML = CHAPTERS.map(function (c) {
+    sel.innerHTML = chapters.map(function (c) {
       return '<option value="' + esc(c) + '">' + esc(c) + '</option>';
     }).join('');
+    if (chapters.indexOf(practice.chapter) === -1) practice.chapter = chapters[0];
     sel.value = practice.chapter;
+    var sec2 = currentSection();
+    $('practice-section-note').textContent = '当前分区：' + sec2.label +
+      (state.filter !== '全部' ? ' · 筛选：' + state.filter : '') + '。换分区请回首页。';
   }
   function updatePracticeSetupNote() {
     var c = $('practice-chapter').value;
-    var st = chapterStats(c);
+    if (!c) { $('practice-setup-note').textContent = ''; return; }
+    var st = chapterStats(c, sectionPool());
     $('practice-setup-note').textContent =
       c + ' 共 ' + st.total + ' 道（单选 ' + st.single + ' · 多选 ' + st.multi +
       ' · 有解析 ' + st.explained + '），已做 ' + st.done + ' 道' +
@@ -214,7 +376,7 @@
   });
   $('btn-start-practice').addEventListener('click', function () {
     var chapter = $('practice-chapter').value;
-    var pool = QUESTIONS.filter(function (q) { return q.chapter === chapter; });
+    var pool = sectionPool().filter(function (q) { return q.chapter === chapter; });
     if (!pool.length) { toast('这个章节暂无题目'); return; }
     practice.chapter = chapter;
     practice.label = chapter;
@@ -243,8 +405,8 @@
     if (typeof selected === 'string') selected = selected.split('').filter(Boolean);
     var html = '<div class="card">' +
       '<div class="q-subject-tag">' + esc(q.chapter) + '</div>' +
-      '<span class="q-source-tag">来源：' + esc(SOURCE_FULL[q.source] || q.source) + '</span>' +
-      '<span class="q-type-tag">' + (multi ? '多选题（全对才得分）' : '单选题') + '</span>' +
+      '<span class="q-source-tag">来源：' + esc(sourceTag(q)) + '</span>' +
+      '<span class="q-type-tag">' + (multi ? '多选题（全对才得分）' : (q.options.length === 2 ? '判断题' : '单选题')) + '</span>' +
       '<div class="q-stem">' + esc(q.question) + '</div>' +
       '<div class="options">';
     q.options.forEach(function (text, i) {
@@ -314,7 +476,7 @@
       '</div><button class="btn primary block" id="btn-again-set">再来一组（随机 10 题）</button>';
     el.hidden = false;
     $('btn-again-set').addEventListener('click', function () {
-      var pool = QUESTIONS.filter(function (q) { return q.chapter === practice.chapter; });
+      var pool = sectionPool().filter(function (q) { return q.chapter === practice.chapter; });
       practice.order = shuffle(pool).slice(0, 10);
       practice.idx = 0;
       practice.setCorrect = 0;
@@ -399,8 +561,15 @@
   /* ---------- 模拟考 ---------- */
   var exam = {
     size: 50, questions: [], idx: 0,
-    answers: {}, startTs: 0, timer: null, elapsed: 0
+    answers: {}, startTs: 0, timer: null, elapsed: 0, sectionLabel: ''
   };
+  function updateExamNote() {
+    var sec = currentSection();
+    var pool = sectionPool(sec);
+    $('exam-section-note').textContent = '当前分区：' + sec.label +
+      (state.filter !== '全部' ? ' · 筛选：' + state.filter : '') +
+      '，共 ' + pool.length + ' 道题。换分区或级别请回首页。';
+  }
   document.querySelectorAll('#exam-size .seg-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
       document.querySelectorAll('#exam-size .seg-btn').forEach(function (b) { b.classList.remove('active'); });
@@ -409,8 +578,10 @@
     });
   });
   $('btn-start-exam').addEventListener('click', function () {
-    if (QUESTIONS.length < exam.size) { toast('题库数量不足'); return; }
-    exam.questions = shuffle(QUESTIONS).slice(0, exam.size);
+    var pool = sectionPool();
+    if (pool.length < exam.size) { toast('本区题量不足（' + pool.length + ' 道），请换分区或级别'); return; }
+    exam.questions = shuffle(pool).slice(0, exam.size);
+    exam.sectionLabel = currentSection().label + (state.filter !== '全部' ? ' · ' + state.filter : '');
     exam.answers = {};
     exam.idx = 0;
     exam.startTs = Date.now();
@@ -504,7 +675,7 @@
     var seconds = Math.floor((Date.now() - exam.startTs) / 1000);
     store.exams.unshift({
       date: Date.now(), total: total, score: score,
-      seconds: seconds, per: per
+      seconds: seconds, per: per, section: exam.sectionLabel
     });
     if (store.exams.length > 20) store.exams.length = 20;
     saveStore();
@@ -520,7 +691,8 @@
       verdict.textContent = '未达到合格线（≥' + passLine + ' 分），重点看下面的错题';
       verdict.className = 'result-verdict fail';
     }
-    $('result-time').textContent = '用时 ' + fmtTime(seconds) + ' · ' + fmtDate(Date.now());
+    $('result-time').textContent = '用时 ' + fmtTime(seconds) + ' · ' + fmtDate(Date.now()) +
+      (exam.sectionLabel ? ' · ' + exam.sectionLabel : '');
     var rows = '';
     Object.keys(per).sort(function (a, b) { return per[b].total - per[a].total; })
       .forEach(function (s) {
@@ -566,7 +738,7 @@
         (ok ? '答对了' : '答错了，你选了 ' + (ua || '未作答') + '，正确答案是 ' + normAns(q.answer)) +
         '</div>' +
         '<div class="q-subject-tag">' + esc(q.chapter) + '</div>' +
-        '<span class="q-source-tag">来源：' + esc(SOURCE_FULL[q.source] || q.source) + '</span>' +
+        '<span class="q-source-tag">来源：' + esc(sourceTag(q)) + '</span>' +
         '<span class="q-type-tag">' + (isMulti(q) ? '多选题' : '单选题') + '</span>' +
         '<div class="q-stem">' + esc(q.question) + '</div>' +
         '<div class="options">';
@@ -659,22 +831,70 @@
     renderPracticeCard();
   });
 
-  /* ---------- 知识库（章节框架 + 题库统计，不编教学文字） ---------- */
+  /* ---------- 知识库：16 讲讲义 + 章节题库统计 ---------- */
+  function kbCoveredChapters() {
+    var covered = {};
+    KNOWLEDGE.forEach(function (lec) {
+      lec.chapters.forEach(function (c) { covered[c] = true; });
+    });
+    return covered;
+  }
   function renderKB() {
+    $('kb-list-wrap').hidden = false;
+    $('kb-detail').hidden = true;
+    var obPool = QUESTIONS.filter(function (q) { return q.specialty === '妇产科' && q.lang === 'zh'; });
     var html = '';
-    CHAPTERS.forEach(function (c) {
-      var st = chapterStats(c);
-      html += '<div class="list-item"><div class="subject-name">' + esc(c) + '</div>' +
-        '<div class="kb-meta">题量 <b>' + st.total + '</b> 道 · 单选 ' + st.single +
-        ' 道 · 多选 ' + st.multi + ' 道 · 有解析 ' + st.explained + ' 道<br>' +
-        '来源：中级职称真题 ' + st.src.cmb + ' 道 · 执业医师级 ' + st.src.cmexam +
-        ' 道 · 本科水平练习题 ' + st.src['medical-quiz'] + ' 道<br>' +
-        (st.total <= 7 ? '本章题源本身很少（见质量报告），覆盖有限。' :
-          st.total < 30 ? '本章题量较少，覆盖有限。' : '本章题量充足。') +
-        '</div></div>';
+    KNOWLEDGE.forEach(function (lec) {
+      var stats = lec.chapters.map(function (c) {
+        var st = chapterStats(c, obPool);
+        return c + ' ' + st.total + ' 道';
+      }).join(' · ');
+      html += '<div class="list-item"><div class="subject-name">第 ' + esc(lec.num) + ' 讲 · ' +
+        esc(lec.title) + '</div>' +
+        '<div class="kb-meta">对应章节：' + esc(lec.chapters.join('、')) + '<br>' +
+        '讲义约 ' + lec.words + ' 字 · 对应章节题量：' + esc(stats) + '<br>' +
+        (lec.notes.length ? '本讲有修正/加注 ' + lec.notes.length + ' 处（见讲义末尾）。' : '本讲无修正。') +
+        '</div><div class="list-actions"><button class="btn small" data-lec="' +
+        esc(lec.num) + '">阅读本讲</button></div></div>';
     });
     $('kb-list').innerHTML = html;
+    $('kb-list').querySelectorAll('[data-lec]').forEach(function (btn) {
+      btn.addEventListener('click', function () { showLecture(btn.getAttribute('data-lec')); });
+    });
+    var covered = kbCoveredChapters();
+    var missing = CHAPTERS.filter(function (c) { return !covered[c]; });
+    var mhtml = '';
+    missing.forEach(function (c) {
+      var st = chapterStats(c, obPool);
+      mhtml += '<div class="list-item"><div class="subject-name">' + esc(c) + '</div>' +
+        '<div class="kb-meta">暂无已核实的讲义内容（16 讲未覆盖本章）。本章题量 ' + st.total +
+        ' 道，有解析 ' + st.explained + ' 道，可先刷题。</div></div>';
+    });
+    mhtml += '<div class="list-item"><div class="subject-name">指南目录（待收集）</div>' +
+      '<div class="kb-meta">fuchankedaquan 指南目录只有标题、无正文，暂未收录。本页不编造指南内容。</div></div>';
+    $('kb-missing').innerHTML = mhtml;
   }
+  function showLecture(num) {
+    var lec = null;
+    KNOWLEDGE.forEach(function (l) { if (l.num === num) lec = l; });
+    if (!lec) return;
+    var obPool = QUESTIONS.filter(function (q) { return q.specialty === '妇产科' && q.lang === 'zh'; });
+    var stats = lec.chapters.map(function (c) {
+      var st = chapterStats(c, obPool);
+      return c + '：' + st.total + ' 道题，其中有解析 ' + st.explained + ' 道';
+    }).join('；');
+    $('kb-detail-body').innerHTML =
+      '<div class="kb-lecture-head"><div class="subject-name">第 ' + esc(lec.num) + ' 讲 · ' +
+      esc(lec.title) + '</div>' +
+      '<div class="kb-meta">对应章节：' + esc(lec.chapters.join('、')) + ' · 讲义约 ' + lec.words +
+      ' 字<br>对应章节题量：' + esc(stats) + '<br>' +
+      '来源：llf48/fuchan-quiz guide.html（佛脚题库导出，仅限个人学习）；以人卫《妇产科学》第 9 版为底本的 AI 生成讲义。</div></div>' +
+      '<div class="kb-body">' + lec.html + '</div>';
+    $('kb-list-wrap').hidden = true;
+    $('kb-detail').hidden = false;
+    window.scrollTo(0, 0);
+  }
+  $('btn-kb-back').addEventListener('click', renderKB);
 
   /* ---------- 收藏 ---------- */
   function renderFavList() {
@@ -720,7 +940,7 @@
       hist.innerHTML = store.exams.map(function (e) {
         var pass = e.score >= Math.ceil(e.total * 0.6);
         return '<div class="list-item"><div class="list-meta">' + fmtDate(e.date) +
-          ' · 用时 ' + fmtTime(e.seconds) + '</div>' +
+          ' · 用时 ' + fmtTime(e.seconds) + (e.section ? ' · ' + esc(e.section) : '') + '</div>' +
           '<div class="list-answer">' + e.total + ' 题，得分 <b>' + e.score + '</b>（' +
           Math.round(e.score / e.total * 100) + '%）' + (pass ? ' · 合格' : ' · 未合格') + '</div></div>';
       }).join('');
@@ -804,8 +1024,6 @@
 
   /* ---------- 启动 ---------- */
   $('btn-go-exam').addEventListener('click', function () { showView('exam'); });
-  fillChapterSelect();
-  updatePracticeSetupNote();
   if (!QUESTIONS.length) {
     $('chapter-list').innerHTML = '<div class="empty-note">题库加载失败：data/questions-*.js 未找到或为空</div>';
   }
