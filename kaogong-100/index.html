@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#ffffff" />
@@ -739,6 +739,28 @@
       .rep-list summary{ cursor:pointer; font-size:13.5px; color:var(--muted); }
       .rep-list ul{ margin:8px 0 2px; padding-left:18px; }
       .rep-list li{ margin:4px 0; font-size:13.5px; line-height:1.5; }
+
+      /* ---------- §21 流畅度（2026-12-05）：按钮贴底 + 模考页按钮拉伸修复 ---------- */
+      #view-player .qcard .quiz-foot{
+        position:sticky; bottom:calc(10px + env(safe-area-inset-bottom, 0px)); z-index:5;
+        background:var(--surface); border-top:1px solid var(--line);
+        margin:20px -16px 0; padding:12px 16px;
+        box-shadow:0 -4px 14px rgba(16,24,40,.07);
+      }
+      #view-shizheng .qcard .quiz-foot{
+        position:sticky; bottom:calc(80px + env(safe-area-inset-bottom, 0px)); z-index:5;
+        background:var(--surface); border-top:1px solid var(--line);
+        margin:20px -16px 0; padding:12px 16px;
+        box-shadow:0 -4px 14px rgba(16,24,40,.07);
+      }
+      #view-player .teach .stepper{
+        position:sticky; bottom:calc(10px + env(safe-area-inset-bottom, 0px)); z-index:5;
+        background:var(--surface); border-top:1px solid var(--line);
+        margin:18px -16px 0; padding:12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+        box-shadow:0 -4px 14px rgba(16,24,40,.07);
+      }
+      .exam-btns{ align-items:flex-start; }
+      #mockList{ flex:1 1 100%; }
     </style>
   </head>
   <body>
@@ -1274,7 +1296,9 @@ function lessonStepShow(i) {
     else if (i === resIdx - 1 && !ILQ.done) { next.disabled = true; next.textContent = "做完随堂测出结果"; }
     else { next.disabled = false; next.textContent = "下一步"; }
   }
-  window.scrollTo(0, 0);
+  // §21：换步后平滑滚动回顶部（不用瞬间跳顶；减弱动效时用瞬间滚动）
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) { window.scrollTo(0, 0); }
+  else { window.scrollTo({ top: 0, behavior: "smooth" }); }
 }
 function renderLessonView(l, idx) {
   var introHtml = "";
@@ -2259,7 +2283,7 @@ function szQuizRedo() {
     szRenderQuiz();
   });
 }
-function szRenderQuiz() {
+function szRenderQuiz(keepScroll) {
   var box = $("shizhengBody");
   if (!box || !SZQ) return;
   if (SZQ.idx >= SZQ.round.length) { szRenderResult(); return; }
@@ -2286,7 +2310,8 @@ function szRenderQuiz() {
   }
   h += "</div>";
   box.innerHTML = h;
-  window.scrollTo(0, 0);
+  // §21：答完保持在原位看解析，不跳回顶部；换题/开题时才回顶部
+  if (!keepScroll) window.scrollTo(0, 0);
 }
 function szAnswer(choice) {
   if (!SZQ || SZQ.answered) return;
@@ -2295,7 +2320,7 @@ function szAnswer(choice) {
   var item = SZQ.round[SZQ.idx];
   if (choice === item.a) { SZQ.score++; }
   else { SZQ.wrongs.push({ bid: item.bid, q: item.q, right: item.opts[item.a], e: item.e }); }
-  szRenderQuiz();
+  szRenderQuiz(true); // §21：答完保持在原位看解析
 }
 function szRenderResult() {
   var box = $("shizhengBody");
@@ -2415,6 +2440,57 @@ function updateCheckinSummary() {
 /* ---- §19：renderToday 包一层，打卡折叠只包一次、状态每次刷新 ---- */
 var _renderToday0 = renderToday;
 renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSummary(); };
+
+/* ---- §21 折叠展开/收起过渡（2026-12-05）：details 高度动画，约 180ms ---- */
+/* 覆盖：全部课程/更多/资料库分组/我的卡片（.more-stages）、时政月（.sz-month）、
+   计划日（.plan-day）、已上报列表（.rep-list）。减弱动效时走原生瞬间切换。
+   动画中忽略重复点击；动画结束清掉内联样式，之后内容重渲染不会被定高裁掉。 */
+(function () {
+  var reduceMotion = false;
+  try { reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) {}
+  function foldAnim(d, sum) {
+    if (reduceMotion) return false;
+    if (d.dataset.animating === "1") return true;
+    d.dataset.animating = "1";
+    if (d.open) {
+      var startH = d.offsetHeight, sumH = sum.offsetHeight;
+      d.style.height = startH + "px";
+      d.style.overflow = "hidden";
+      requestAnimationFrame(function () {
+        d.style.transition = "height .18s ease";
+        d.style.height = sumH + "px";
+      });
+      setTimeout(function () {
+        d.open = false;
+        d.style.height = ""; d.style.overflow = ""; d.style.transition = "";
+        delete d.dataset.animating;
+      }, 190);
+    } else {
+      d.open = true;
+      var endH = d.offsetHeight, sumH2 = sum.offsetHeight;
+      d.style.height = sumH2 + "px";
+      d.style.overflow = "hidden";
+      requestAnimationFrame(function () {
+        d.style.transition = "height .18s ease";
+        d.style.height = endH + "px";
+      });
+      setTimeout(function () {
+        d.style.height = ""; d.style.overflow = ""; d.style.transition = "";
+        delete d.dataset.animating;
+      }, 190);
+    }
+    return true;
+  }
+  document.addEventListener("click", function (e) {
+    var sum = e.target && e.target.closest ? e.target.closest("summary") : null;
+    if (!sum) return;
+    var d = sum.parentElement;
+    if (!d || d.tagName !== "DETAILS") return;
+    var c = d.classList;
+    if (!(c.contains("more-stages") || c.contains("sz-month") || c.contains("plan-day") || c.contains("rep-list"))) return;
+    if (foldAnim(d, sum)) e.preventDefault();
+  });
+})();
 
       "use strict";
       var LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
@@ -5636,8 +5712,12 @@ renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSum
 
       /* ================= 视图切换 ================= */
       var currentTab = "learn";
+      var viewScrollPos = {}; // §21：各页滚动位置，返回/切页签时恢复
+      var __shownView = "learn"; // §21：当前显示的视图
       function showView(name) {
         if (Q && Q.timerId) { clearInterval(Q.timerId); Q.timerId = null; }
+        // §21：离开当前页前记住滚动位置
+        viewScrollPos[__shownView] = window.scrollY || window.pageYOffset || 0;
         var views = ["learn", "plan", "practice", "guide", "resources", "weak", "eval", "exam", "shizheng", "essay", "wrong", "settings", "player"];
         for (var i = 0; i < views.length; i++) {
           $("view-" + views[i]).classList.toggle("on", views[i] === name);
@@ -5663,7 +5743,10 @@ renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSum
         if (name === "wrong") { renderWrong(); if (S.log.length) { S.flags.reviewed = true; saveState(); } }
         var appNav = document.querySelector(".tabs.appnav");
         if (appNav) appNav.style.display = (name === "player") ? "none" : "";
-        window.scrollTo(0, 0);
+        // §21：答题页一律回顶部；其他页恢复离开时的滚动位置，没有记录就回顶部
+        if (name === "player") { window.scrollTo(0, 0); }
+        else { window.scrollTo(0, viewScrollPos[name] || 0); }
+        __shownView = name;
       }
 
       /* ================= 顶部状态 ================= */
@@ -5882,7 +5965,7 @@ renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSum
         var m = Math.floor(s / 60), ss = s % 60;
         return (m < 10 ? "0" : "") + m + ":" + (ss < 10 ? "0" : "") + ss;
       }
-      function renderQuestion() {
+      function renderQuestion(keepScroll) {
         var q = Q.items[Q.idx];
         var total = Q.items.length;
         var head =
@@ -5920,7 +6003,8 @@ renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSum
         }
         foot += "</div>";
         $("playerBody").innerHTML = head + '<div class="qcard"><div class="qstem">' + q.s + "</div>" + dataHtml + figsHtml(q) + '<div class="opts">' + opts + "</div>" + why + foot + '<div class="q-report"><button class="btn ghost sm" data-act="report-q" data-kind="main">题目有误</button></div></div>';
-        window.scrollTo(0, 0);
+        // §21：答完保持在原位看解析，不跳回顶部；换题/开题时才回顶部
+        if (!keepScroll) window.scrollTo(0, 0);
       }
       function chooseOption(i) {
         if (!Q) return;
@@ -5931,7 +6015,7 @@ renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSum
         } else {
           Q.picked[Q.idx] = i;
         }
-        renderQuestion();
+        renderQuestion(true); // §21：答完保持在原位，不跳回顶部
       }
       /* ---------- 全卷解析（每题：题干 / 选项对错 / 你的答案 / 解析） ---------- */
       function reviewItemHtml(q, idx, my, sharedData) {

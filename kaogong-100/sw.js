@@ -1,5 +1,5 @@
 /* 考公上岸 · 100天冲刺 — offline cache */
-var CACHE = 'kaogong100-v8';   /* v8: 2026-12-04 题目有误上报入口（本机 localStorage，不联网） — old v7 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
+var CACHE = 'kaogong100-v9';   /* v9: 2026-12-05 流畅度修复（滚动位置恢复、答题后不跳顶、答题按钮贴底、折叠过渡、模考页按钮拉伸修复、viewport 锁定） — old v8 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
 var PRECACHE = ['index.html', 'data/manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); }).catch(function () {}));
