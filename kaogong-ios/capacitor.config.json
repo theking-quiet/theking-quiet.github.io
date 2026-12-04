@@ -1,0 +1,9 @@
+{
+  "appId": "com.kaogong.app.ai",
+  "appName": "考公100天冲刺",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": []
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "kaogong-100-ios",
+  "version": "1.0.0",
+  "description": "考公上岸·100天冲刺 iOS 版（Capacitor 壳 + 100 天冲刺空间静态站）",
+  "license": "MIT",
+  "type": "commonjs",
+  "scripts": {
+    "sync": "npx cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.2.1",
+    "@capacitor/ios": "^6.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.1"
+  }
+}
