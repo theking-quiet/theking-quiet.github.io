@@ -468,6 +468,14 @@
       .hub-item span{ font-size:13px; color:var(--muted); }
       .hub-item .wb-badge{ color:#fff; }
       @media (prefers-reduced-motion: reduce){ .lesson-row:active{ transform:none; } }
+      /* ---------- 今日任务卡 + 内嵌随堂测（2026-12-04） ---------- */
+      .today-tasks{ display:flex; flex-direction:column; gap:10px; margin-top:10px; }
+      .task-card{ border:1px solid var(--line); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:4px; align-items:flex-start; }
+      .task-card.locked{ opacity:.6; }
+      .task-card .btn{ margin-top:6px; }
+      .inline-q{ border:1px solid var(--line); border-radius:12px; padding:12px; margin:12px 0; }
+      .iq-lab{ font-size:12.5px; color:var(--muted); margin-bottom:4px; }
+      .inline-result{ border:1px solid var(--brand); border-radius:12px; padding:14px; margin-top:14px; background:var(--ok-soft); }
     </style>
   </head>
   <body>
@@ -509,30 +517,7 @@
         </div>
         <div class="plan-grid">
           <div>
-            <div class="card">
-              <h3>今天的安排</h3>
-              <div class="block" id="blk-learn">
-                <div class="time">50 分钟</div>
-                <div class="what"><b>学新课</b><span>打开当前课程，从「从零讲起」学概念，再看方法步骤和两道例题精讲。</span></div>
-                <div class="done-mark">✓ 已完成</div>
-              </div>
-              <div class="block" id="blk-quiz">
-                <div class="time">30 分钟</div>
-                <div class="what"><b>随堂测 + 讲评</b><span>做完 5 道题逐题看解析，4 分以上才算过关。</span></div>
-                <div class="done-mark">✓ 已完成</div>
-              </div>
-              <div class="block" id="blk-review">
-                <div class="time">20 分钟</div>
-                <div class="what"><b>复盘错题</b><span>去「错题本」重做今天答错的题，看完解析再做，做对了就会移出错题本。</span></div>
-                <div class="done-mark">✓ 已完成</div>
-              </div>
-              <div class="block" id="blk-accum">
-                <div class="time">20 分钟</div>
-                <div class="what"><b>积累时段</b><span>常识或申论课程任选一节推进，细水长流。</span></div>
-                <div class="done-mark">✓ 已完成</div>
-              </div>
-            </div>
-            <div class="next-lesson" id="nextLessonBox"></div>
+            <div id="todayTaskCards"></div>
           </div>
           <div>
             <div class="card checkin" id="checkinCard">
@@ -552,7 +537,7 @@
       <section class="view" id="view-course">
         <div class="sec-head">
           <h2>课程地图</h2>
-          <span class="sub">按顺序学：上一课随堂测 ≥ 4 分过关，才解锁下一课</span>
+          <span class="sub">每天学什么看「今日」，这里是全部课程地图</span>
         </div>
         <div id="courseMap"></div>
       </section>
@@ -584,11 +569,20 @@
         <div id="practiceBody"></div>
       </section>
 
+      <!-- ============ GUIDE ============ -->
+      <section class="view" id="view-guide">
+        <div class="sec-head">
+          <h2>使用说明</h2>
+          <span class="sub">计划 · 课程 · 随堂测 · 练习 · 模考 · 错题本 · 打卡 · 离线 · 数据来源</span>
+        </div>
+        <div id="guideBody"></div>
+      </section>
+
       <!-- ============ EXAM ============ -->
       <section class="view" id="view-exam">
         <div class="sec-head">
           <h2>模拟考试</h2>
-          <span class="sub">快速模拟 10 题 · 完整模拟考：行测 120 题 120 分钟 + 申论写作 · 交卷后全卷逐题解析、可回看</span>
+          <span class="sub">快速模拟 10 题 · 完整模拟考 120 题 120 分钟</span>
         </div>
         <div id="examBody"></div>
       </section>
@@ -597,7 +591,7 @@
       <section class="view" id="view-essay">
         <div class="sec-head">
           <h2>申论写作</h2>
-          <span class="sub">动笔写 → 对照参考要点与范文思路 → 按打分表自评</span>
+          <span class="sub">4 道分题型写作题</span>
         </div>
         <div id="essayBody"></div>
       </section>
@@ -606,7 +600,7 @@
       <section class="view" id="view-settings">
         <div class="sec-head">
           <h2>我的</h2>
-          <span class="sub">学习评价 · 错题本 · 本地进度 · 数据备份</span>
+          <span class="sub">学习评价 · 错题本 · 使用说明 · 数据备份</span>
         </div>
         <div id="settingsBody"></div>
       </section>
@@ -615,7 +609,7 @@
       <section class="view" id="view-wrong">
         <div class="sec-head">
           <h2>错题本</h2>
-          <span class="sub">随堂测、强化训练、练习池、模拟考里答错的题都在这里 · 重做答对就移出</span>
+          <span class="sub">重做答对就移出</span>
         </div>
         <div id="wrongBody"></div>
       </section>
@@ -626,9 +620,8 @@
       </section>
 
               <p class="foot-note">
-         100 天冲刺版：100 天计划表（2026-12-04 → 2027-03-13，考试日为预估，以官方公告为准）＋ 22 节基础课＋ 7 组强化训练＋ 6 套完整模拟考（行测 120 题 120 分钟）＋申论写作。刷题库 36,194 道：言语/判断/数量/常识来自「没钱考什么公」（ERRRC/kaogong-shuati），已筛掉无答案、坏选项与重复题；资料分析 3,672 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版），仅限个人学习。其中 36,194 道带官方解析，其余 0 道无解析，页面内如实标注、不编造解析。数量关系 2,199 道中 1,144 道的题干或解析已用公式图补回，其余仍为空缺状态。资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。模考的言语/判断/数量/常识从题库抽样，判断 30 道中图形推理 10 道带图，资料 20 道从资料分析银行题抽样。<br />
-         完整模拟考按河南省考真实模块题量组卷：常识 20、言语 35、数量 15、判断 30（其中图形推理 10）、资料 20；申论部分为写作题，写完对照参考要点和范文思路自评打分。申论写作页另有 4 道分题型写作练习。<br />
-         学习进度、成绩、错题记录与打卡记录保存在这台设备的浏览器里，关掉页面再打开不会丢；在 Safari 里把本页添加到主屏幕，之后从桌面图标打开即可。不绑账号；清除浏览器数据或更换设备后记录无法恢复，想跨设备保存可在「设置」里导出进度 JSON 备份，再在新设备上导入恢复。课程、错题与进度内置在页面里；刷题分片与模考卷首次打开需联网加载，之后由浏览器缓存，Service Worker 会在后台缓存已打开过的分片。图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。
+         100 天冲刺版：22 节基础课＋ 7 组强化训练＋ 6 套完整模拟考＋申论写作。题库 36,194 道：言语/判断/数量/常识来自「没钱考什么公」（ERRRC/kaogong-shuati），资料分析 3,672 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版），仅限个人学习。数量关系 2,199 道中 1,144 道的题干或解析已用公式图补回，其余仍为空缺状态。资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。<br />
+         进度、成绩、错题与打卡只保存在这台设备的浏览器里；图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。使用说明见「我的」。
        </p>
     </div>
 
@@ -687,16 +680,48 @@ function openDrill(id) {
   startQuiz({ kind: "drill", id: dr.id, title: dr.title, mod: dr.mod, items: dr.quiz, data: dr.data || null, mode: "instant" });
 }
 
+/* ---- 计划任务跳转（今日任务卡与计划表共用一套映射） ---- */
+/* 每种任务类型对应一个真实入口；没有对应入口的任务（复盘类纯文字任务、机动日）
+   返回空字符串，调用方只展示文字、不造假按钮。 */
+function taskLocked(t) {
+  if (t.type !== "lesson") return false;
+  var li = lessonIndex(t.ref);
+  return li >= 0 && !isUnlocked(li);
+}
+function taskAction(t) {
+  if (taskLocked(t)) return "";
+  if (t.type === "lesson") return "openLesson('" + t.ref + "')";
+  if (t.type === "drill") return "openDrill('" + t.ref + "')";
+  if (t.type === "practice") {
+    if (t.ref === "申论") return "showView('essay')"; // 申论刷题就是去申论页写作
+    return "startPractice(practiceModId('" + t.ref + "'), " + (t.count || 20) + ")";
+  }
+  if (t.type === "essay") return "openEssay(essayIdFor('" + t.ref + "'))";
+  if (t.type === "mock") {
+    var n = String(t.ref).replace("mock-", "");
+    var mid = "mock-" + ("0" + n).slice(-2);
+    var mk = null;
+    for (var i = 0; i < MOCKS.length; i++) if (MOCKS[i].id === mid) mk = MOCKS[i];
+    return "startBankMock('" + mid + "', '" + (mk ? mk.label : "模考 " + n) + "')";
+  }
+  if (t.type === "review" && /错题/.test(t.ref)) return "showView('wrong')"; // 复盘错题 → 错题本
+  return ""; // 其余复盘（成语、公式、时政等）与机动日：纯文字任务，无入口
+}
+function taskBtnText(t) {
+  var m = { lesson: "去上课", practice: "去刷题", drill: "去强化", essay: "去写作", mock: "去模考", review: "去错题本" };
+  return m[t.type] || "去看看";
+}
+
 /* ---- 计划表视图 ---- */
 function renderPlan() {
   var box = $("planBody");
   if (!box) return;
   var today = planDayIndex();
   var html = '<div class="card"><h3>100 天 · ' + PLAN.meta.start + ' → ' + PLAN.meta.end +
-    '</h3><p class="muted">每天 2 小时。' + PLAN.meta.examNote + ' 今天是第 ' + today + ' 天。</p><div class="plan-phases">';
+    '</h3><p class="muted">今天是第 ' + today + ' 天。</p><div class="plan-phases">';
   for (var p = 0; p < PLAN.phases.length; p++) {
     var ph = PLAN.phases[p];
-    html += '<div class="phase-chip"><b>' + ph.id + ' · ' + ph.name + '</b><span>第 ' + ph.startDay + '–' + ph.endDay + ' 天 · ' + ph.startDate + ' 至 ' + ph.endDate + '</span><span class="muted">' + ph.goal + '</span></div>';
+    html += '<div class="phase-chip"><b>' + ph.id + ' · ' + ph.name + '</b><span>第 ' + ph.startDay + '–' + ph.endDay + ' 天 · ' + ph.startDate + ' 至 ' + ph.endDate + '</span></div>';
   }
   html += '</div></div>';
   html += '<div class="card"><h3>逐日安排</h3><div class="plan-days">';
@@ -707,12 +732,8 @@ function renderPlan() {
       ' · ' + d.title + (d.day === today ? ' <span class="tag-today">今天</span>' : '') + '</summary><ul>';
     for (var j = 0; j < d.tasks.length; j++) {
       var t = d.tasks[j];
-      var act = "";
-      if (t.type === "lesson") act = ' <button type="button" class="btn sm" onclick="openLesson(\'' + t.ref + '\')">去上课</button>';
-      else if (t.type === "practice" && t.ref !== "申论") act = ' <button type="button" class="btn sm" onclick="startPractice(practiceModId(\'' + t.ref + '\'), ' + (t.count || 20) + ')">去刷题</button>';
-      else if (t.type === "drill") act = ' <button type="button" class="btn sm" onclick="openDrill(\'' + t.ref + '\')">去强化</button>';
-      else if (t.type === "essay") act = ' <button type="button" class="btn sm" onclick="openEssay(essayIdFor(\'' + t.ref + '\'))">去写作</button>';
-      else if (t.type === "mock") act = ' <button type="button" class="btn sm" onclick="showView(\'exam\')">去模考</button>';
+      var actJs = taskAction(t);
+      var act = actJs ? ' <button type="button" class="btn sm" onclick="' + actJs + '">' + taskBtnText(t) + '</button>' : '';
       html += '<li><span class="task-tag">' + taskLabel(t) + '</span> ' + esc(taskRefText(t)) +
         (t.count ? ' · ' + t.count + ' 道' : '') + ' · ' + t.minutes + ' 分钟' + act +
         (t.note ? '<br><span class="muted">' + esc(t.note) + '</span>' : '') + '</li>';
@@ -723,20 +744,41 @@ function renderPlan() {
   box.innerHTML = html;
 }
 
-/* ---- 今日计划横条（注入今日视图顶部） ---- */
+/* ---- 今日任务卡（今日页唯一“今天干什么”） ---- */
+/* 每条计划任务一张卡：类型、任务名、题数/分钟，点了直接跳到对应的课 / 强化 / 练习 / 模考 / 申论。
+   没有入口的任务（复盘类纯文字、机动日）只展示文字，不造假按钮；未解锁的课显示未解锁。 */
 function renderPlanToday() {
   var d = planDay(planDayIndex());
   var el = $("planTodayBar");
-  if (!el || !d) return;
+  var cards = $("todayTaskCards");
+  if (!d) { if (el) el.innerHTML = ""; if (cards) cards.innerHTML = ""; return; }
   var ph = phaseOf(d.phase);
-  var items = [];
+  if (el) {
+    el.innerHTML = '<div class="plan-today"><b>第 ' + d.day + ' 天 · ' + (ph ? ph.name : "") + ' · ' + esc(d.title) + '</b>' +
+      '<button type="button" class="btn" onclick="showView(\'plan\')">看完整 100 天计划表</button></div>';
+  }
+  if (!cards) return;
+  var h = '<div class="card"><h3>今天干什么</h3><div class="today-tasks">';
   for (var i = 0; i < d.tasks.length; i++) {
     var t = d.tasks[i];
-    items.push(taskLabel(t) + "：" + taskRefText(t) + (t.count ? " " + t.count + " 道" : "") + "（" + t.minutes + " 分钟）");
+    var actJs = taskAction(t);
+    var locked = taskLocked(t);
+    h += '<div class="task-card' + (locked ? ' locked' : '') + '">' +
+      '<span class="task-tag">' + taskLabel(t) + '</span> ' +
+      '<b>' + esc(taskRefText(t)) + '</b>' +
+      '<span class="muted">' + (t.count ? t.count + ' 道 · ' : '') + t.minutes + ' 分钟</span>' +
+      ((t.type === "practice" || t.type === "review" || t.type === "rest") && t.note ? '<span class="muted">' + esc(t.note) + '</span>' : '') +
+      (actJs ? '<button type="button" class="btn sm" onclick="' + actJs + '">' + taskBtnText(t) + '</button>' : '') +
+      (locked ? '<span class="muted">未解锁 · 先过上一课</span>' : '') +
+      '</div>';
   }
-  el.innerHTML = '<div class="plan-today"><b>第 ' + d.day + ' 天 · ' + (ph ? ph.name : "") + ' · ' + esc(d.title) + '</b>' +
-    '<div class="muted">' + items.map(esc).join('<br>') + '</div>' +
-    '<button type="button" class="btn" onclick="showView(\'plan\')">看完整 100 天计划表</button></div>';
+  h += '</div></div>';
+  if (passedCount() >= LESSONS.length) {
+    h += '<div class="card"><h3>基础课程已全部过关</h3><div style="display:flex;gap:10px;flex-wrap:wrap;">' +
+      '<button type="button" class="btn" onclick="showView(\'course\')">去强化训练</button>' +
+      '<button type="button" class="btn accent" onclick="showView(\'exam\')">去模拟考试</button></div></div>';
+  }
+  cards.innerHTML = h;
 }
 
 /* ---- 小工具：旧文件没有 esc / modName，这里补上 ---- */
@@ -807,7 +849,7 @@ var PRACTICE_MODS = [
 function renderPractice() {
   var box = $("practiceBody");
   if (!box) return;
-  var html = '<div class="card"><h3>按模块刷题</h3><p class="muted">言语/判断/数量/常识题库来自「没钱考什么公」（ERRRC/kaogong-shuati），已筛掉无答案、坏选项与重复题；资料分析与图形推理题库来自 GongkaoNaoku（仅限个人学习）。每次随机抽题，答完看解析；答错自动进错题本。分片按需加载，首次打开某模块需联网。</p>';
+  var html = '<div class="card"><h3>按模块刷题</h3><p class="muted">每次随机抽题，答错自动进错题本；首次打开某模块需联网加载。</p>';
   box.innerHTML = html + '<p class="muted">正在加载题库清单……</p></div>';
   bankManifest(function (m) {
     var counts = m ? m.modules : {};
@@ -821,7 +863,7 @@ function renderPractice() {
         '<button type="button" class="btn" onclick="startPractice(\'' + md.id + '\',20)">练 20 道</button>' +
         '<button type="button" class="btn" onclick="startPractice(\'' + md.id + '\',50)">练 50 道</button></div></div>';
     }
-    h += '</div><p class="muted">资料分析：银行题材料与图表齐全（另含 38 道按真题题型编写的手写练习题）；图形推理为带图实战题，题干图同时含题干图形与四个选项图，点选项字母作答。资料分析与图形推理题库来自 GongkaoNaoku（仅限个人学习）。</p></div>';
+    h += '</div></div>';
     box.innerHTML = h;
   });
 }
@@ -847,7 +889,7 @@ function renderMockList() {
   var box = $("mockList");
   if (!box) return;
   var html = '<div class="card"><h3>完整模拟考 · 行测 120 题 120 分钟</h3>' +
-    '<p class="muted">按河南省考真实模块题量组卷：常识 20、言语 35、数量 15、判断 30（其中图形推理 10 道，带图）、资料 20。言语/判断/数量/常识从题库抽样；资料 20 道从资料分析题库抽样；图形推理 10 道从图形推理题库抽样。每套卷题目不重复，交卷后看分模块成绩与逐题解析。模考文件按需加载，首次打开需联网。</p><div class="mock-grid">';
+    '<p class="muted">常识 20 / 言语 35 / 数量 15 / 判断 30（图形推理 10）/ 资料 20。</p><div class="mock-grid">';
   for (var i = 0; i < MOCKS.length; i++) {
     var mk = MOCKS[i];
     var done = S.results[mk.id.toUpperCase()];
@@ -869,34 +911,170 @@ function startBankMock(id, label) {
   });
 }
 
-/* ---- 随堂测：从模块完整题库随机抽 5 道（2026-12-04 改） ---- */
-/* 旧的 lessonQuizItems 只从“本课 + 同模块已学过的课”的内置小题库里抽，
-   第一课永远是同一 5 道题（只换顺序）。现在改成从该模块的题库分片随机抽，
-   每次都不一样；选项顺序不打乱（错题本指纹按题干 + 选项 + 答案算）。 */
+/* ---- 随堂测并入课内：学完一块练 1–2 题（2026-12-04 改） ---- */
+/* 不再“先学完再做题”：每课 5 道题拆进教学流程——从零讲起后 2 道、方法步骤后 2 道、
+   例题精讲（一）后 1 道，当场作答、当场给反馈和解析；5 道做完按总分算过关（≥4 分）。
+   抽题仍从模块完整题库随机抽；申论课无题库分片，用本课内置题。
+   成绩/过关/错题本/打卡门禁与原来 finishQuiz 的 lesson 分支完全一致，只是没有独立的随堂测页。 */
 var BANK_KEY = { "言语理解": "verbal", "判断推理": "logic", "数量关系": "math", "资料分析": "data", "常识判断": "common" };
 var LESSON_BANK_MOD = { "L4": "graphic" }; // L4 是图形推理课，从图形推理题库抽
 function lessonBankMod(lesson) {
   if (LESSON_BANK_MOD[lesson.id]) return LESSON_BANK_MOD[lesson.id];
   return BANK_KEY[lesson.mod] || null; // 申论等无题库分片的课返回 null，走内置题
 }
-function startLessonQuiz(lesson) {
-  var modKey = lessonBankMod(lesson);
-  if (!modKey) { // 无题库分片（申论课）：用本课内置题
-    startQuiz({ kind: "lesson", id: lesson.id, title: lesson.title + " · 随堂测", mod: lesson.mod, items: lessonQuizItems(lesson), data: lesson.data || null, mode: "instant" });
-    return;
-  }
-  $("playerBody").innerHTML = '<div class="card"><p>正在从' + lesson.mod + '题库随机抽 5 道题……</p></div>';
+var ILQ = null; // 内嵌随堂测状态 {lessonId, items, picked[], revealed[], done}
+function openLessonInline(id) {
+  var l = lessonById(id); if (!l) return;
+  var idx = lessonIndex(id);
+  if (!isUnlocked(idx)) return;
+  S.flags.learned = true;
+  if (l.mod === "常识判断" || l.mod === "申论") S.flags.accum = true;
+  saveState();
+  currentTab = "course";
+  renderLessonView(l, idx);
   showView("player");
-  bankSample(modKey, 5, function (items, err) {
-    if (err || !items || !items.length) {
-      alert((err || "抽题失败") + "；已改用本课内置题。");
-      startQuiz({ kind: "lesson", id: lesson.id, title: lesson.title + " · 随堂测", mod: lesson.mod, items: lessonQuizItems(lesson), data: lesson.data || null, mode: "instant" });
-      return;
-    }
-    // 题库里的题自带材料（d），不沿用本课内置题的共享材料
-    startQuiz({ kind: "lesson", id: lesson.id, title: lesson.title + " · 随堂测", mod: lesson.mod, items: items, data: null, mode: "instant" });
+  drawLessonQuiz(l, function (items) {
+    if (!ILQ || ILQ.lessonId !== l.id) return; // 用户已离开本课，丢弃这次抽题
+    ILQ.items = items;
+    renderInlineSlots();
   });
 }
+function drawLessonQuiz(l, cb) {
+  var modKey = lessonBankMod(l);
+  if (!modKey) { cb(lessonQuizItems(l)); return; } // 无题库分片（申论课）：用本课内置题
+  bankSample(modKey, 5, function (items, err) {
+    if (err || !items || !items.length) cb(lessonQuizItems(l)); // 抽题失败：改用本课内置题
+    else cb(items);
+  });
+}
+function inlineDist(n) {
+  if (n >= 3) return [2, 2, 1];
+  if (n === 2) return [3, 2];
+  return [5];
+}
+function renderLessonView(l, idx) {
+  var introHtml = "";
+  if (l.intro) for (var ii = 0; ii < l.intro.length; ii++) introHtml += "<p>" + l.intro[ii] + "</p>";
+  var mHtml = "";
+  for (var i = 0; i < l.method.length; i++) mHtml += "<li>" + l.method[i] + "</li>";
+  var tHtml = "";
+  for (var j = 0; j < l.traps.length; j++) tHtml += "<li>" + l.traps[j] + "</li>";
+  var exOpts = "";
+  for (var k = 0; k < l.ex.o.length; k++) exOpts += "<li><b>" + LETTERS[k] + ".</b> " + l.ex.o[k] + "</li>";
+  var ex2Html = "";
+  if (l.ex2) {
+    var ex2Opts = "";
+    for (var k2 = 0; k2 < l.ex2.o.length; k2++) ex2Opts += "<li><b>" + LETTERS[k2] + ".</b> " + l.ex2.o[k2] + "</li>";
+    ex2Html = teachBlockHtml("例题精讲（二）",
+      '<p class="ex-q">' + l.ex2.s + '</p><ul style="list-style:none;padding-left:2px;">' + ex2Opts + "</ul>" +
+      '<p style="margin-top:12px;"><button class="btn ghost sm" data-act="ex-toggle" data-arg="exAnswer2">看答案与解析</button></p>' +
+      '<div class="ex-a" id="exAnswer2"><b>答案：' + LETTERS[l.ex2.a] + "。</b>" + l.ex2.w + "</div>");
+  }
+  ILQ = { lessonId: l.id, items: null, picked: [-1, -1, -1, -1, -1], revealed: [false, false, false, false, false], done: false };
+  $("playerBody").innerHTML =
+    '<div class="crumb"><button class="back" data-act="tab" data-arg="course">← 课程地图</button>' +
+    '<span class="where">第 ' + (idx + 1) + " 课 / 共 " + LESSONS.length + " 课 · " + l.mod + "</span></div>" +
+    '<div class="teach"><h2>' + l.title + '</h2><div class="t-meta">建议学习 ' + l.mins + " 分钟 · 学完一块练 1–2 题，共 5 题 · " + PASS_LINE + " 分过关</div>" +
+    (introHtml ? teachBlockHtml("从零讲起", introHtml) + '<div class="inline-quiz-slot" data-slot="0"><p class="muted">正在抽题……</p></div>' : "") +
+    teachBlockHtml("方法步骤", "<ol>" + mHtml + "</ol>") + '<div class="inline-quiz-slot" data-slot="1"><p class="muted">正在抽题……</p></div>' +
+    teachBlockHtml("例题精讲（一）",
+      '<p class="ex-q">' + l.ex.s + '</p><ul style="list-style:none;padding-left:2px;">' + exOpts + "</ul>" +
+      '<p style="margin-top:12px;"><button class="btn ghost sm" data-act="ex-toggle">看答案与解析</button></p>' +
+      '<div class="ex-a" id="exAnswer"><b>答案：' + LETTERS[l.ex.a] + "。</b>" + l.ex.w + "</div>") +
+    '<div class="inline-quiz-slot" data-slot="2"><p class="muted">正在抽题……</p></div>' +
+    ex2Html +
+    teachBlockHtml("易错点", "<ul>" + tHtml + "</ul>") +
+    (l.sum ? teachBlockHtml("本课小结", "<p>" + l.sum + "</p>") : "") +
+    '<div id="inlineResult"></div>' +
+    (S.passed[l.id] ? '<div style="margin-top:10px;"><span class="chip ok">✓ 本课已过关，重测可刷新成绩</span></div>' : "") +
+    "</div>";
+}
+function inlineQHtml(q, qi) {
+  var picked = ILQ.picked[qi], rev = ILQ.revealed[qi];
+  var dataHtml = q.d ? '<div class="qdata">' + q.d + "</div>" : "";
+  var opts = "";
+  for (var i = 0; i < q.o.length; i++) {
+    var cls = "opt";
+    if (rev) {
+      if (i === q.a) cls += " correct";
+      else if (picked === i) cls += " wrong";
+    }
+    opts += '<button class="' + cls + '" data-act="inline-opt" data-qn="' + qi + '" data-opt="' + i + '"' + (rev ? " disabled" : "") + '><span class="ol">' + LETTERS[i] + '</span><span>' + q.o[i] + "</span></button>";
+  }
+  var why = "";
+  if (rev) {
+    var right = picked === q.a;
+    why = '<div class="why show"><div class="verdict ' + (right ? "good" : "no") + '">' + (right ? "✓ 答对了" : "✗ 答错了 · 正确答案 " + LETTERS[q.a]) + '</div>' + q.w + "</div>";
+  }
+  return '<div class="inline-q"><div class="iq-lab">随堂练 ' + (qi + 1) + ' / 5</div><div class="qstem">' + q.s + "</div>" + dataHtml + figsHtml(q) + '<div class="opts">' + opts + "</div>" + why + "</div>";
+}
+function renderInlineSlots() {
+  if (!ILQ || !ILQ.items) return;
+  var boxes = [];
+  for (var s = 0; s < 3; s++) { var b = document.querySelector('.inline-quiz-slot[data-slot="' + s + '"]'); if (b) boxes.push(b); }
+  var dist = inlineDist(boxes.length);
+  var qi = 0;
+  for (var bi = 0; bi < boxes.length; bi++) {
+    var h = "";
+    for (var j = 0; j < dist[bi] && qi < ILQ.items.length; j++, qi++) h += inlineQHtml(ILQ.items[qi], qi);
+    boxes[bi].innerHTML = h;
+  }
+}
+function inlineAnswer(qi, oi) {
+  if (!ILQ || !ILQ.items || ILQ.done) return;
+  if (ILQ.revealed[qi]) return;
+  ILQ.picked[qi] = oi;
+  ILQ.revealed[qi] = true;
+  renderInlineSlots();
+  var done = true;
+  for (var i = 0; i < ILQ.items.length; i++) if (!ILQ.revealed[i]) { done = false; break; }
+  if (done) inlineFinish();
+}
+function inlineFinish() {
+  if (!ILQ || ILQ.done) return;
+  ILQ.done = true;
+  var l = lessonById(ILQ.lessonId); if (!l) return;
+  var score = 0;
+  for (var i = 0; i < ILQ.items.length; i++) if (ILQ.picked[i] === ILQ.items[i].a) score++;
+  var total = ILQ.items.length;
+  var passed = score >= PASS_LINE;
+  // 与 finishQuiz 的 lesson 分支一致：答对移出错题本，答错收进来；记成绩、过关、日志、打卡门禁用
+  var sharedData = (ILQ.items[0] && ILQ.items[0].bank) ? null : (l.data || null); // 题库题自带材料，不沿用本课共享材料
+  for (var ci = 0; ci < ILQ.items.length; ci++) {
+    var cq = ILQ.items[ci];
+    if (ILQ.picked[ci] === cq.a) removeWrong(qKey(cq));
+    else recordWrong(cq, ILQ.picked[ci], l.title + " · 随堂测", l.mod, sharedData);
+  }
+  S.results[l.id] = { score: score, total: total, mod: l.mod, name: l.title + " · 随堂测" };
+  if (passed) S.passed[l.id] = true;
+  S.log.unshift({ name: l.title + " · 随堂测", score: score, total: total, day: todayKey() });
+  S.flags.quizzed = true;
+  saveState();
+  renderStatus();
+  renderToday();
+  renderCourse();
+  var idx = lessonIndex(l.id);
+  var verdict = passed ? "过关！这一课掌握了" : "还差一点，未过关";
+  var advice = passed ? "正确率达到过关线，下一课已经解锁。错的那几道看一眼解析，明天学新课前再回想一遍。" : "先别急着重测：回到本课教学，把错题对应的知识点再看一遍，想通了再测。连错两次的题，就是你的薄弱点，记下来。";
+  var acts = "";
+  if (passed && idx >= 0 && idx < LESSONS.length - 1) acts += '<button class="btn accent" data-act="open-lesson" data-arg="' + LESSONS[idx + 1].id + '">进入下一课</button>';
+  if (!passed) acts += '<button class="btn accent" data-act="open-lesson" data-arg="' + l.id + '">回本课再学一遍</button>';
+  acts += '<button class="btn" data-act="inline-retake" data-arg="' + l.id + '">再测一次</button>';
+  acts += '<button class="btn ghost" data-act="tab" data-arg="course">课程地图</button>';
+  var box = $("inlineResult");
+  if (box) {
+    box.innerHTML = '<div class="inline-result"><div class="score">' + score + "<small> / " + total + '</small></div>' +
+      '<div class="verdict-t ' + (passed ? "pass" : "fail") + '">' + verdict + "</div><p>" + advice + '</p><div class="acts">' + acts + "</div></div>";
+    if (box.scrollIntoView) box.scrollIntoView();
+  }
+}
+document.addEventListener("click", function (e) {
+  var t = e.target.closest("[data-act]");
+  if (!t) return;
+  var act = t.getAttribute("data-act");
+  if (act === "inline-opt") inlineAnswer(parseInt(t.getAttribute("data-qn"), 10), parseInt(t.getAttribute("data-opt"), 10));
+  else if (act === "inline-retake") { var lid = t.getAttribute("data-arg"); if (lid) openLessonInline(lid); }
+});
 
 /* ---- 练习池：从模块完整题库随机抽 10 道（2026-12-04 改） ---- */
 function startPoolBank(mod) {
@@ -936,6 +1114,23 @@ function updateAppBar() {
   var el = $("appBarSub");
   if (!el) return;
   el.textContent = "第 " + planDayIndex() + " 天 · 已过关 " + passedCount() + " / " + LESSONS.length + " 课" + (S.checkedIn ? " · 今日已打卡" : "");
+}
+
+/* ---- 使用说明（集中在「我的」里一次讲清，2026-12-04 新增） ---- */
+function renderGuide() {
+  var box = $("guideBody");
+  if (!box) return;
+  box.innerHTML =
+    '<div class="card"><h3>100 天计划</h3><p class="set-note">Day 1（2026-12-04）→ Day 100（2027-03-13），考试日为预估，以官方公告为准；每天 2 小时。四个阶段：P1 基础（第 1–28 天，22 课按顺序学完）、P2 强化（第 29–59 天，每天资料分析打底，每周一个专项，周日复盘错题，申论每周 1 篇）、P3 模考冲刺（第 60–87 天，每周六 1 套行测模考、周日复盘）、P4 考前（第 88–100 天，只做错题与高频冲刺，2 套模考收尾）。每天干什么看「今日」，任务卡点了直接去做；完整安排见「我的」→「100 天计划表」。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>课程与解锁</h3><p class="set-note">22 节基础课按顺序学；上一课随堂测 ≥4 分过关才解锁下一课。「课程」页是全部课程地图；7 组强化训练按模块集中练。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>随堂测</h3><p class="set-note">在课里做：学完一个板块（从零讲起 / 方法步骤 / 例题精讲）就地练 1–2 题，共 5 题；每题当场判分给解析；5 题做完按总分算，≥4 分过关；每次重测都从该模块题库重新随机抽 5 道；答错自动进错题本。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>练习池</h3><p class="set-note">按模块从完整题库随机抽 10 道；答错进错题本。图形推理题干图含四个选项图，点选项字母作答。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>模考</h3><p class="set-note">快速模拟 10 题（混合六个模块，限时 15 分钟，6 分过关）。完整模拟考：行测 120 题 120 分钟，60 分过关（常识 20 / 言语 35 / 数量 15 / 判断 30，其中图形推理 10 / 资料 20），6 套卷（2 月 6 日、13 日、20 日、27 日、3 月 6 日、10 日），交卷后看分模块成绩与全卷逐题解析；行测之后接着做申论部分（归纳概括 20 分＋大作文 45 分）。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>错题本</h3><p class="set-note">随堂测、强化、练习、模考里答错的题自动收进来；重做答对就移出；在原课程里重测答对，同样会移出。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>打卡</h3><p class="set-note">完成一次随堂测、强化训练或模拟考试后可以打卡；今日页显示连续打卡天数与近 7 天打卡。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>离线与图片</h3><p class="set-note">课程、错题与进度已内置在页面里；刷题分片与模考卷首次打开需联网加载，之后由浏览器缓存；图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>数据来源</h3><p class="set-note">题库 36,194 道：言语 / 判断 / 数量 / 常识来自「没钱考什么公」（ERRRC/kaogong-shuati），已筛掉无答案、坏选项与重复题；资料分析 3,672 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版）；仅限个人学习。全部带官方解析；其中 1,013 道资料分析题与 135 道图形推理题带原库“疑点待复核”标注，原样保留。数量关系 2,199 道中 1,144 道的题干或解析带公式图，其余公式仍为空缺，未编造；资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>进度与备份</h3><p class="set-note">进度、成绩、错题本、打卡、申论草稿只存在这台设备的浏览器里；清浏览器数据或换设备会丢。在「我的」→「数据备份」导出 JSON，换设备后导入恢复。</p></div>';
 }
 
       "use strict";
@@ -4112,7 +4307,7 @@ function updateAppBar() {
         var body = $("wrongBody");
         if (!S.wrong.length) {
           if (wrongFilter !== "全部") wrongFilter = "全部";
-          body.innerHTML = '<div class="card"><div class="empty">错题本是空的。<br />随堂测、强化训练、练习池、模拟考里答错的题会自动收进来；在这里重做答对，就会移出去。</div></div>' +
+          body.innerHTML = '<div class="card"><div class="empty">错题本是空的。</div></div>' +
             '<div style="margin-top:14px;"><button class="btn" data-act="tab" data-arg="course">去课程地图学习</button></div>';
           return;
         }
@@ -4130,7 +4325,6 @@ function updateAppBar() {
         }
         var list = wrongFilteredList();
         var html = '<div class="card"><h3>共 ' + S.wrong.length + ' 道错题待重做</h3>' +
-          "<p style='color:var(--muted);font-size:14.5px;margin:0 0 12px;'>先自己重做，再对解析：重做时答对了，这道题就自动移出错题本；在原课程里重测答对，同样会移出。</p>" +
           '<div class="wb-tools">' + tools + "</div>" +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">' +
           '<button class="btn accent" data-act="wrong-redo">重做' + (wrongFilter === "全部" ? "全部错题" : "「" + wrongFilter + "」错题") + "（" + list.length + ' 道）</button>' +
@@ -4159,12 +4353,12 @@ function updateAppBar() {
       var currentTab = "today";
       function showView(name) {
         if (Q && Q.timerId) { clearInterval(Q.timerId); Q.timerId = null; }
-        var views = ["today", "plan", "course", "practice", "eval", "exam", "essay", "wrong", "settings", "player"];
+        var views = ["today", "plan", "course", "practice", "guide", "eval", "exam", "essay", "wrong", "settings", "player"];
         for (var i = 0; i < views.length; i++) {
           $("view-" + views[i]).classList.toggle("on", views[i] === name);
         }
         var tabFor = name === "player" ? currentTab : name;
-        var tabs = ["today", "plan", "course", "practice", "eval", "exam", "essay", "wrong", "settings"];
+        var tabs = ["today", "plan", "course", "practice", "guide", "eval", "exam", "essay", "wrong", "settings"];
         for (var j = 0; j < tabs.length; j++) {
           var tbEl = $("tabBtn-" + tabs[j]);
           if (tbEl) tbEl.setAttribute("aria-selected", tabs[j] === tabFor ? "true" : "false");
@@ -4173,6 +4367,7 @@ function updateAppBar() {
         if (name === "today") renderToday();
         if (name === "plan") renderPlan();
         if (name === "practice") renderPractice();
+        if (name === "guide") renderGuide();
         if (name === "course") renderCourse();
         if (name === "eval") { renderEval(); if (S.log.length) { S.flags.reviewed = true; saveState(); renderToday(); } }
         if (name === "exam") renderExamIntro();
@@ -4209,24 +4404,6 @@ function updateAppBar() {
         $("todayDate").textContent = (d.getMonth() + 1) + "月" + d.getDate() + "日 · 星期" + wk + " · 目标用时 2 小时";
         renderPlanToday();
         updateAppBar();
-        $("blk-learn").classList.toggle("fin", S.flags.learned);
-        $("blk-quiz").classList.toggle("fin", S.flags.quizzed);
-        $("blk-review").classList.toggle("fin", S.flags.reviewed);
-        $("blk-accum").classList.toggle("fin", S.flags.accum);
-        var box = $("nextLessonBox");
-        var next = null;
-        for (var i = 0; i < LESSONS.length; i++) { if (!S.passed[LESSONS[i].id]) { next = LESSONS[i]; break; } }
-        if (next) {
-          var started = !!S.results[next.id];
-          box.innerHTML =
-            '<div class="nl-t"><div class="k">' + (started ? "继续这一课" : "下一课") + " · 第 " + (lessonIndex(next.id) + 1) + " 课</div><b>" +
-            next.mod + " · " + next.title + '</b></div>' +
-            '<button class="btn accent" data-act="open-lesson" data-arg="' + next.id + '">' + (started ? "继续学习" : "开始学习") + "</button>";
-        } else {
-          box.innerHTML =
-            '<div class="nl-t"><div class="k">基础课程已全部过关</div><b>接下来做强化训练和模拟考试</b></div>' +
-            '<button class="btn accent" data-act="tab" data-arg="exam">去模拟考试</button>';
-        }
         var wbox = $("wrongEntryBox");
         if (wbox) {
           if (S.wrong.length) {
@@ -4244,7 +4421,7 @@ function updateAppBar() {
         $("checkinCard").classList.toggle("done", S.checkedIn);
         if (S.checkedIn) {
           btn.disabled = true; btn.textContent = "今日已打卡";
-          $("checkinHint").textContent = "打卡完成，已连续打卡 " + streakDays() + " 天。明天继续，把 2 小时拆给下一课。";
+          $("checkinHint").textContent = "打卡完成，已连续打卡 " + streakDays() + " 天。";
         } else if (studiedToday()) {
           btn.disabled = false; btn.textContent = "完成今日打卡";
           $("checkinHint").textContent = "今天已经有学习记录了，可以打卡。";
@@ -4289,7 +4466,7 @@ function updateAppBar() {
         var un = isUnlocked(i);
         return '<button class="lesson-row ' + (S.passed[l.id] ? "passed" : un ? "current" : "locked") + '" data-act="open-lesson" data-arg="' + l.id + '"' + (un ? "" : " disabled") + ">" +
           '<span class="no">' + (S.passed[l.id] ? "✓" : (i + 1)) + "</span>" +
-          '<span class="lr-main"><b>' + l.title + '</b><span class="lr-meta">' + l.mod + " · 约 " + l.mins + " 分钟 · 随堂测 5 题" + (l.real ? " · 真题" : " · 练习题") + "</span></span>" +
+          '<span class="lr-main"><b>' + l.title + '</b><span class="lr-meta">' + l.mod + " · 约 " + l.mins + " 分钟 · 随堂测 5 题" + "</span></span>" +
           chipForLesson(l, i) + "</button>";
       }
       function renderCourse() {
@@ -4310,7 +4487,7 @@ function updateAppBar() {
           fHtml += '<button class="wb-fbtn' + (courseFilter === mods[f] ? " on" : "") + '" data-act="course-filter" data-arg="' + mods[f] + '">' + mods[f] + "</button>";
         }
         html += '<div class="course-filter">' + fHtml + "</div>";
-        html += '<div class="stage"><h3>第一阶段 · 基础</h3><span class="stage-sub">' + LESSONS.length + ' 节课按模块分组：点模块名展开 / 收起，先学方法，再随堂测，≥4 分过关解锁下一课</span></div>';
+        html += '<div class="stage"><h3>第一阶段 · 基础</h3><span class="stage-sub">' + LESSONS.length + ' 节课 · 随堂测 ≥4 分过关解锁下一课</span></div>';
         for (var g = 0; g < mods.length; g++) {
           var gm = mods[g];
           if (filtering && gm !== courseFilter) continue;
@@ -4327,18 +4504,18 @@ function updateAppBar() {
         var drillShown = false;
         for (var j = 0; j < DRILLS.length; j++) { if (!filtering || DRILLS[j].mod === courseFilter) { drillShown = true; break; } }
         if (drillShown) {
-          html += '<div class="stage"><h3>第二阶段 · 强化</h3><span class="stage-sub">按模块集中练，哪里弱练哪里（建议学完对应模块的基础课再练）</span></div>';
+          html += '<div class="stage"><h3>第二阶段 · 强化</h3><span class="stage-sub">按模块集中练，哪里弱练哪里</span></div>';
           for (var j2 = 0; j2 < DRILLS.length; j2++) {
             var dr = DRILLS[j2];
             if (filtering && dr.mod !== courseFilter) continue;
             var rr = S.results[dr.id];
             html += '<button class="lesson-row" data-act="open-drill" data-arg="' + dr.id + '">' +
               '<span class="no">练</span>' +
-              '<span class="lr-main"><b>' + dr.title + '</b><span class="lr-meta">' + dr.mod + " · 5 题 · 即时讲评" + (dr.real ? " · 真题" : " · 练习题") + "</span></span>" +
+              '<span class="lr-main"><b>' + dr.title + '</b><span class="lr-meta">' + dr.mod + " · 5 题 · 即时讲评" + "</span></span>" +
               (rr ? '<span class="chip ' + (rr.score >= PASS_LINE ? "ok" : "gold") + '">上次 ' + rr.score + "/" + rr.total + "</span>" : '<span class="chip now">去训练</span>') + "</button>";
           }
         }
-        html += '<div class="stage"><h3>练习池 · 随机抽题</h3><span class="stage-sub">从该模块完整题库随机抽 10 题，每组都不一样，练多少遍都不怕背答案</span></div>';
+        html += '<div class="stage"><h3>练习池 · 随机抽题</h3><span class="stage-sub">从模块题库随机抽 10 题</span></div>';
         for (var p = 0; p < MODS.length; p++) {
           var pm = MODS[p];
           if (filtering && pm !== courseFilter) continue;
@@ -4365,7 +4542,7 @@ function updateAppBar() {
             '<span class="no">写</span>' +
             '<span class="lr-main"><b>申论写作练习</b><span class="lr-meta">4 道分题型写作题 · 带参考要点、范文思路和自评打分表 · 草稿自动保存</span></span>' +
             '<span class="chip now">去写作</span></button>';
-          html += '<div class="stage"><h3>错题本</h3><span class="stage-sub">随堂测、强化训练、练习池、模拟考里答错的题自动汇总，重做答对就移出</span></div>';
+          html += '<div class="stage"><h3>错题本</h3><span class="stage-sub">答错自动汇总，重做答对移出</span></div>';
           html += '<button class="lesson-row" data-act="tab" data-arg="wrong">' +
             '<span class="no">错</span>' +
             '<span class="lr-main"><b>我的错题本</b><span class="lr-meta">' + (S.wrong.length ? "点开看原题和解析，或直接重做；答对了就移出错题本" : "暂时没有错题，答错的题会自动收进来") + '</span></span>' +
@@ -4389,50 +4566,7 @@ function updateAppBar() {
         }
         return h + "</div>";
       }
-      function openLesson(id) {
-        var l = lessonById(id); if (!l) return;
-        var idx = lessonIndex(id);
-        if (!isUnlocked(idx)) return;
-        S.flags.learned = true;
-        if (l.mod === "常识判断" || l.mod === "申论") S.flags.accum = true;
-        saveState();
-        currentTab = "course";
-        var introHtml = "";
-        if (l.intro) for (var ii = 0; ii < l.intro.length; ii++) introHtml += "<p>" + l.intro[ii] + "</p>";
-        var mHtml = "";
-        for (var i = 0; i < l.method.length; i++) mHtml += "<li>" + l.method[i] + "</li>";
-        var tHtml = "";
-        for (var j = 0; j < l.traps.length; j++) tHtml += "<li>" + l.traps[j] + "</li>";
-        var exOpts = "";
-        for (var k = 0; k < l.ex.o.length; k++) exOpts += "<li><b>" + LETTERS[k] + ".</b> " + l.ex.o[k] + "</li>";
-        var ex2Html = "";
-        if (l.ex2) {
-          var ex2Opts = "";
-          for (var k2 = 0; k2 < l.ex2.o.length; k2++) ex2Opts += "<li><b>" + LETTERS[k2] + ".</b> " + l.ex2.o[k2] + "</li>";
-          ex2Html = teachBlockHtml("例题精讲（二）",
-            '<p class="ex-q">' + l.ex2.s + '</p><ul style="list-style:none;padding-left:2px;">' + ex2Opts + "</ul>" +
-            '<p style="margin-top:12px;"><button class="btn ghost sm" data-act="ex-toggle" data-arg="exAnswer2">看答案与解析</button></p>' +
-            '<div class="ex-a" id="exAnswer2"><b>答案：' + LETTERS[l.ex2.a] + "。</b>" + l.ex2.w + "</div>");
-        }
-        $("playerBody").innerHTML =
-          '<div class="crumb"><button class="back" data-act="tab" data-arg="course">← 课程地图</button>' +
-          '<span class="where">第 ' + (idx + 1) + " 课 / 共 " + LESSONS.length + " 课 · " + l.mod + "</span></div>" +
-          '<div class="teach"><h2>' + l.title + '</h2><div class="t-meta">建议学习 ' + l.mins + " 分钟 · 教学分板块折叠放着，点板块标题展开，按「从零讲起 → 方法步骤 → 例题精讲」的顺序学，再做随堂测 · " + PASS_LINE + " 分过关" + (l.real ? " · 随堂测为真题（选自「没钱考什么公」题库）" : " · 随堂测为练习题") + "</div>" +
-          (introHtml ? teachBlockHtml("从零讲起", introHtml) : "") +
-          teachBlockHtml("方法步骤", "<ol>" + mHtml + "</ol>") +
-          teachBlockHtml("例题精讲（一）",
-            '<p class="ex-q">' + l.ex.s + '</p><ul style="list-style:none;padding-left:2px;">' + exOpts + "</ul>" +
-            '<p style="margin-top:12px;"><button class="btn ghost sm" data-act="ex-toggle">看答案与解析</button></p>' +
-            '<div class="ex-a" id="exAnswer"><b>答案：' + LETTERS[l.ex.a] + "。</b>" + l.ex.w + "</div>") +
-          ex2Html +
-          teachBlockHtml("易错点", "<ul>" + tHtml + "</ul>") +
-          (l.sum ? teachBlockHtml("本课小结", "<p>" + l.sum + "</p>") : "") +
-          '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;">' +
-          '<button class="btn accent" data-act="start-lesson-quiz" data-arg="' + l.id + '">开始随堂测（5 题 · 每次随机抽）</button>' +
-          (S.passed[l.id] ? '<span class="chip ok" style="align-self:center;">✓ 本课已过关，重测可刷新成绩</span>' : "") +
-          "</div></div>";
-        showView("player");
-      }
+      function openLesson(id) { openLessonInline(id); }
 
       /* ================= 答题引擎 ================= */
       var Q = null;
@@ -4673,7 +4807,7 @@ function updateAppBar() {
         var body = $("evalBody");
         var keys = Object.keys(S.results);
         if (!keys.length) {
-          body.innerHTML = '<div class="card"><div class="empty">还没有答题记录。<br />先去完成一节课的随堂测，这里就会生成你的掌握情况、薄弱模块和下一步建议。</div></div>';
+          body.innerHTML = '<div class="card"><div class="empty">还没有答题记录。</div></div>';
           return;
         }
         var pc = passedCount();
@@ -4720,16 +4854,16 @@ function updateAppBar() {
         var lastHtml = "";
         if (rev) {
           lastHtml = '<p>上次成绩：<b>' + rev.score + " / " + rev.total + " 分</b>" + (rev.score >= EXAM.passLine ? "（已过关）" : "（未过关）") + " · " + rev.day + " 交卷</p>" +
-            '<p>上次的全卷解析已保存，点下面按钮直接回看每道题的答案和解析，不用重新做一遍。</p>';
+            '<p>上次的全卷解析已保存，可直接回看。</p>';
         } else if (r) {
           lastHtml = '<p>上次成绩：<b>' + r.score + " / " + r.total + " 分</b>" + (r.score >= EXAM.passLine ? "（已过关）" : "（未过关）") + '</p>' +
-            "<p>那次考试只保存了分数，没有逐题记录，所以暂时回看不了；重新考一次交卷后，全卷解析就会存下来，之后随时能回看。</p>";
+            "<p>那次只保存了分数，没有逐题记录。</p>";
         } else {
-          lastHtml = "<p>还没有考过。建议学完基础课再来，第一次考主要是摸底。</p>";
+          lastHtml = "<p>还没有考过。</p>";
         }
         var quickHtml =
           '<div class="card"><h3>' + EXAM.title + '（快速版）</h3>' +
-          "<p>共 " + EXAM.quiz.length + " 道题，混合言语、判断、数量、资料、常识、申论六个模块，限时 " + EXAM.minutes + " 分钟。" + EXAM.passLine + " 分及以上算过关。其中 7 道为历年真题（来源见解析末尾），资料分析 2 道、申论 1 道为练习题。考试期间不显示对错，交卷后展示全部 " + EXAM.quiz.length + " 道题的解析（答对的也有），并保存下来供随时回看。</p>" +
+          "<p>共 " + EXAM.quiz.length + " 道题，限时 " + EXAM.minutes + " 分钟，" + EXAM.passLine + " 分过关。</p>" +
           lastHtml +
           '<div class="exam-btns">' +
           (rev ? '<button class="btn accent" data-act="view-exam-review">回看上次全卷解析</button>' : "") +
@@ -4742,12 +4876,12 @@ function updateAppBar() {
         } else if (fr) {
           fLast = '<p>上次行测成绩：<b>' + fr.score + " / " + fr.total + " 分</b>。</p>";
         } else {
-          fLast = "<p>还没有考过完整版。整套做下来约 4 个半小时（行测 120 分钟＋申论 150 分钟），建议留一个完整的半天，学完基础课后每周考一次。</p>";
+          fLast = "<p>还没有考过完整版。</p>";
         }
         var esSt = S.essays["EXAMESSAY"];
         var fullHtml =
           '<div class="card" style="margin-top:16px;"><h3>完整模拟考（行测 120 题 ＋ 申论）</h3>' +
-          "<p>按河南省考真实考试的题型、题量和时间组卷：行测 120 题、限时 120 分钟——常识判断 20 题、言语理解 35 题、数量关系 15 题、判断推理 30 题（其中图形推理 10 道，带图）、资料分析 20 题（与近年河南省考行测的模块题量一致）。言语/判断/数量/常识从题库按模块抽样（每套卷题目不重复），判断 30 道中图形推理 10 道带图，资料 20 道从资料分析银行题抽样，" + FULL_PASS + " 分及以上算过关；交卷后先看分模块成绩，再逐题看全卷解析，并保存下来供随时回看。行测之后接着做申论部分：一道归纳概括（20 分）＋一篇大作文（45 分），建议用时 150 分钟，写完对照参考要点和范文思路自评打分。</p>" +
+          "<p>按河南省考真实考试的题型、题量和时间组卷：行测 120 题、限时 120 分钟——常识判断 20 题、言语理解 35 题、数量关系 15 题、判断推理 30 题（其中图形推理 10 道，带图）、资料分析 20 题（与近年河南省考行测的模块题量一致）。言语/判断/数量/常识从题库按模块抽样（每套卷题目不重复），判断 30 道中图形推理 10 道带图，资料 20 道从资料分析银行题抽样，" + FULL_PASS + " 分过关；行测之后接着做申论部分（归纳概括 20 分＋大作文 45 分）。</p>" +
           fLast +
           (esSt && esSt.scores ? '<p>申论部分上次自评：<b>' + esSt.total + " / " + esSt.max + " 分</b>（" + esSt.day + "）。</p>" : "") +
           '<div class="exam-btns">' +
@@ -4862,7 +4996,7 @@ function rubricTotal(es) { var t = 0; for (var i = 0; i < es.rubric.length; i++)
 function renderEssayList() {
 var body = $("essayBody");
 if (!body) return;
-var html = '<div class="card"><h3>练法说明</h3><p style="margin:0;font-size:14.5px;line-height:1.8;color:var(--muted);">申论的功夫一半在动笔。每道题按真题的作答流程来：先读材料、限时写，再展开下面的参考要点和范文思路对照，最后按自评打分表逐项给自己打分。草稿会自动保存在这台设备上，写一半关掉页面也不会丢。完整模拟考里的申论卷（概括＋大作文）也在这个题库里，从「模拟考试」页进入。</p></div>';
+var html = '';
 for (var i = 0; i < ESSAYS.length; i++) {
 var es = ESSAYS[i];
 if (es.id === "EXAMESSAY") continue;
@@ -4892,7 +5026,7 @@ var pts = "";
 for (var j = 0; j < es.points.length; j++) pts += "<li>" + es.points[j] + "</li>";
 $("playerBody").innerHTML =
 '<div class="crumb"><button class="back" data-act="tab" data-arg="' + (id === "EXAMESSAY"? "exam": "essay") + '">← ' + (id === "EXAMESSAY"? "模拟考试": "申论写作") + '</button><span class="where">' + es.type + " · 建议用时 " + es.mins + " 分钟 · 满分 " + rubricTotal(es) + " 分</span></div>" +
-'<div class="teach"><h2>' + es.title + '</h2><div class="t-meta">先自己限时写完，再看参考要点和范文思路，最后逐项自评。草稿自动保存在本机。</div>' +
+'<div class="teach"><h2>' + es.title + '</h2><div class="t-meta">写完对照参考要点自评 · 草稿自动保存</div>' +
 '<div class="t-block"><h3><span class="dot"></span>给定材料</h3><div class="essay-mat">' + es.materials + "</div>" +
 '<h3 style="margin-top:16px;"><span class="dot"></span>作答要求</h3><div class="essay-prompt">' + es.prompt + "</div></div>" +
 '<div class="t-block"><h3><span class="dot"></span>我的作答</h3>' +
@@ -5020,15 +5154,16 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<button class="hub-item" data-act="tab" data-arg="wrong"><b>错题本' + (S.wrong.length ? ' <span class="wb-badge" id="wrongTabBadge">' + S.wrong.length + '</span>' : '<span class="wb-badge" id="wrongTabBadge" style="display:none;"></span>') + '</b><span>答错的题都在这里，重做答对就移出</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="essay"><b>申论写作</b><span>4 道分题型写作题，带参考要点与自评打分表</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="plan"><b>100 天计划表</b><span>逐日安排与阶段目标</span></button>' +
+          '<button class="hub-item" data-act="tab" data-arg="guide"><b>使用说明</b><span>计划、课程、随堂测、练习、模考、错题本、打卡、离线与数据来源</span></button>' +
           '</div></div>' +
           '<div class="card" style="margin-top:16px;"><h3>本地进度</h3>' +
-          '<p class="set-note">进度、成绩、错题本、打卡和申论草稿都保存在这台设备的浏览器里，关掉页面再打开不会丢。不绑账号；清除浏览器数据或更换设备后记录无法恢复，想跨设备保存请用下面的进度备份导出 / 导入。</p></div>' +
+          '<p class="set-note">只存在这台设备的浏览器里；清浏览器数据或换设备会丢。</p></div>' +
           '<div class="card" style="margin-top:16px;"><h3>离线使用</h3>' +
-          '<p class="set-note">本页的全部课程、题目和解析都内置在这一个文件里，不从网上加载内容：断网时只要页面还开着，就能照常刷题、看教学、看错题，进度照常保存在本机。想在没网时也能重新打开本页，点下面按钮把离线文件存到手机的「文件」里，之后没网时打开这个文件即可（离线文件里的进度单独保存在文件打开的环境中，与在线版不互通）。</p>' +
+          '<p class="set-note">课程、错题与进度已内置；刷题分片与模考卷首次打开需联网，之后由缓存提供。点下面按钮可把离线文件存到手机里，没网时打开它也能学（进度与在线版不互通）。</p>' +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;"><button class="btn" data-act="offline-download">下载离线文件</button></div>' +
           '<p class="set-note" id="netState" style="margin-top:10px;">当前网络状态：' + (navigator.onLine ? "在线" : "离线") + "</p></div>" +
           '<div class="card" style="margin-top:16px;"><h3>数据备份</h3>' +
-          '<p class="set-note">把全部进度（过关、成绩、错题本、打卡、申论草稿与自评）导出成一个 JSON 文件保存；换设备或清了浏览器数据后，可以在这里导入恢复。</p>' +
+          '<p class="set-note">导出 JSON 备份；换设备或清了浏览器数据后，在这里导入恢复。</p>' +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">' +
           '<button class="btn" data-act="export-json">导出进度（JSON）</button>' +
           '<label class="btn ghost" style="display:inline-flex;align-items:center;cursor:pointer;">导入进度<input type="file" id="importFile" accept="application/json,.json" style="display:none;" /></label>' +
@@ -5115,7 +5250,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         }
         else if (act === "start-lesson-quiz") {
           var l = lessonById(arg);
-          if (l) startLessonQuiz(l); // 题库随机抽题见 addon.js（2026-12-04 改）
+          if (l) openLessonInline(l.id); // 随堂测已并入课内（2026-12-04 改）
         }
         else if (act === "ex-toggle") { var ex = $(arg || "exAnswer"); if (ex) ex.classList.add("show"); t.style.display = "none"; }
         else if (act === "opt") chooseOption(parseInt(arg, 10));
@@ -5130,7 +5265,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
             var found = null, i;
             for (i = 0; i < LESSONS.length; i++) if ((LESSONS[i].title + " · 随堂测") === last.name) found = { kind: "lesson", lesson: LESSONS[i] };
             if (!found) for (i = 0; i < DRILLS.length; i++) if (DRILLS[i].title === last.name) found = { kind: "drill", drill: DRILLS[i] };
-            if (found && found.lesson) startLessonQuiz(found.lesson);
+            if (found && found.lesson) openLessonInline(found.lesson.id); // 随堂测已并入课内
             else if (found && found.drill) startQuiz({ kind: "drill", id: found.drill.id, title: found.drill.title, mod: found.drill.mod, items: found.drill.quiz, data: found.drill.data || null, mode: "instant" });
           }
         }
