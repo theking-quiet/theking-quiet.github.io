@@ -7,3 +7,10 @@ ios/App/build/
 DerivedData/
 *.ipa
 .DS_Store
+
+# Android platform (added for the Android APK build)
+android/app/build/
+android/build/
+android/.gradle/
+android/app/src/main/assets/public/
+android/local.properties

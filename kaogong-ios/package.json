@@ -8,6 +8,7 @@
     "sync": "npx cap sync ios"
   },
   "dependencies": {
+    "@capacitor/android": "^6.2.4",
     "@capacitor/core": "^6.2.1",
     "@capacitor/ios": "^6.0.0"
   },
