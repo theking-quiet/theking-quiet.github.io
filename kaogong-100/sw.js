@@ -1,5 +1,5 @@
 /* 考公上岸 · 100天冲刺 — offline cache */
-var CACHE = 'kaogong100-v2';   /* v2: 2026-12-04 GongkaoNaoku merge (data + graphic banks, math formula fix) — old v1 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
+var CACHE = 'kaogong100-v3';   /* v3: 2026-12-04 坏题补全（3,038 道恢复）+ 资料库 + 粉笔式呈现 — old v2 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
 var PRECACHE = ['index.html', 'data/manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); }).catch(function () {}));

@@ -483,6 +483,35 @@
       .inline-q{ border:1px solid var(--line); border-radius:12px; padding:12px; margin:12px 0; }
       .iq-lab{ font-size:12.5px; color:var(--muted); margin-bottom:4px; }
       .inline-result{ border:1px solid var(--brand); border-radius:12px; padding:14px; margin-top:14px; background:var(--ok-soft); }
+
+      /* ---------- 资料库 + 粉笔式呈现（2026-12-04）：材料在上、画线与填空一眼看清 ---------- */
+      /* 材料（文章/资料）先于题干：粉笔把材料放前面，先读材料再看题 */
+      .qcard,.inline-q,.wb-item,.rev-item{ display:flex; flex-direction:column; }
+      .qcard .qdata{ order:0; margin-top:0; } .qcard .qstem{ order:1; } .qcard .figs{ order:2; }
+      .qcard .opts{ order:3; } .qcard .why{ order:4; } .qcard .quiz-foot{ order:5; }
+      .inline-q .iq-lab{ order:0; } .inline-q .qdata{ order:1; margin-top:0; } .inline-q .qstem{ order:2; }
+      .inline-q .figs{ order:3; } .inline-q .opts{ order:4; } .inline-q .why{ order:5; }
+      .wb-item .wb-meta{ order:0; } .wb-item .qdata{ order:1; margin-top:0; } .wb-item .qstem{ order:2; }
+      .wb-item .figs{ order:3; } .wb-item .quiz-foot{ order:4; } .wb-item .wb-detail{ order:5; }
+      .rev-item .rev-head{ order:0; } .rev-item .qdata{ order:1; margin-top:0; } .rev-item .rev-q{ order:2; }
+      .rev-item .figs{ order:3; } .rev-item .rev-opts{ order:4; } .rev-item .rev-ans{ order:5; }
+      .rev-item .rev-why{ order:6; }
+      /* 材料卡片：标出“给定材料”，段落分明，行距放宽 */
+      .qdata{ line-height:1.9; }
+      .qdata::before{ content:"给定材料"; display:block; font-size:12px; font-weight:700; color:var(--muted); letter-spacing:2px; margin-bottom:8px; }
+      .qdata p{ margin:0 0 12px; }
+      .qdata p:last-child{ margin-bottom:0; }
+      /* 画线与填空：下划线加粗、空位保底宽度，一眼看清 */
+      .qstem u,.qdata u,.opts u,.why u,.rev-why u,.rev-q u,.rev-opts u{ text-decoration:underline; text-decoration-thickness:2px; text-underline-offset:3px; }
+      .qstem u,.qdata u,.rev-q u{ display:inline-block; min-width:2em; text-align:center; }
+      /* ---------- 资料库 ---------- */
+      .res-mod{ margin-top:16px; }
+      .res-mod h3{ font-size:16px; font-weight:700; margin-bottom:8px; }
+      .res-item{ background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:10px; }
+      .res-item .res-up{ font-size:13px; color:var(--muted); }
+      .res-item .res-title{ font-size:15.5px; font-weight:700; margin:2px 0 6px; line-height:1.5; }
+      .res-item .res-sum{ font-size:14.5px; line-height:1.7; }
+      .res-item .res-link{ display:inline-block; margin-top:8px; font-size:14px; color:var(--brand); word-break:break-all; }
       /* ---------- 学习页两段分隔（2026-12-04 合并今日+课程） ---------- */
       .learn-div{ margin-top:26px; padding-top:18px; border-top:1px solid var(--line); }
     </style>
@@ -581,6 +610,15 @@
           <span class="sub">计划 · 课程 · 随堂测 · 练习 · 模考 · 错题本 · 打卡 · 离线 · 数据来源</span>
         </div>
         <div id="guideBody"></div>
+      </section>
+
+      <!-- ============ RESOURCES ============ -->
+      <section class="view" id="view-resources">
+        <div class="sec-head">
+          <h2>资料库</h2>
+          <span class="sub">B 站考公好课：方法、公式与要点，按模块整理</span>
+        </div>
+        <div id="resourcesBody"></div>
       </section>
 
       <!-- ============ EXAM ============ -->
@@ -1136,6 +1174,45 @@ function renderGuide() {
     '<div class="card" style="margin-top:16px;"><h3>离线与图片</h3><p class="set-note">课程、错题与进度已内置在页面里；刷题分片与模考卷首次打开需联网加载，之后由浏览器缓存；图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>数据来源</h3><p class="set-note">题库 36,194 道：言语 / 判断 / 数量 / 常识来自「没钱考什么公」（ERRRC/kaogong-shuati），已筛掉无答案、坏选项与重复题；资料分析 3,672 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版）；仅限个人学习。全部带官方解析；其中 1,013 道资料分析题与 135 道图形推理题带原库“疑点待复核”标注，原样保留。数量关系 2,199 道中 1,144 道的题干或解析带公式图，其余公式仍为空缺，未编造；资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>进度与备份</h3><p class="set-note">进度、成绩、错题本、打卡、申论草稿只存在这台设备的浏览器里；清浏览器数据或换设备会丢。在「我的」→「数据备份」导出 JSON，换设备后导入恢复。</p></div>';
+}
+
+/* ---- 资料库：B 站考公好课（2026-12-04 新增） ---- */
+/* 内容在 data/resources.json（只做总结与要点提炼，不抄大段原文、不下载视频） */
+var RES_CACHE = null;
+var RES_MODS = [["verbal", "言语理解"], ["logic", "判断推理"], ["math", "数量关系"], ["data", "资料分析"], ["common", "常识判断"], ["essay", "申论"]];
+function renderResources() {
+  var box = $("resourcesBody");
+  if (!box) return;
+  if (RES_CACHE) { renderResourcesHtml(box, RES_CACHE); return; }
+  box.innerHTML = '<div class="card"><p class="set-note">正在加载资料库…</p></div>';
+  fetch("data/resources.json").then(function (r) {
+    if (!r.ok) throw new Error("http " + r.status);
+    return r.json();
+  }).then(function (d) {
+    RES_CACHE = d;
+    renderResourcesHtml(box, d);
+  }).catch(function () {
+    box.innerHTML = '<div class="card"><h3>资料库</h3><p class="set-note">这次没加载到（可能离线）。资料库是 B 站考公好课的要点提炼，联网后打开「我的」→「资料库」就能看。</p></div>';
+  });
+}
+function renderResourcesHtml(box, d) {
+  var mods = (d && d.modules) || {};
+  var h = '<div class="card"><h3>资料库</h3><p class="set-note">B 站上讲考公的好课，按模块整理。每条只做内容总结与要点提炼（方法、公式、易错点），不抄大段原文、不下载视频；点标题去 B 站看原视频。只看公开内容。</p></div>';
+  for (var i = 0; i < RES_MODS.length; i++) {
+    var key = RES_MODS[i][0], name = RES_MODS[i][1];
+    var items = mods[key] || [];
+    if (!items.length) continue;
+    h += '<div class="res-mod"><h3>' + name + ' · ' + items.length + ' 条</h3>';
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j];
+      h += '<div class="res-item"><div class="res-up">UP主：' + esc(it.up || "") + '</div>' +
+        '<div class="res-title">' + esc(it.title || "") + '</div>' +
+        '<div class="res-sum">' + esc(it.summary || "") + '</div>' +
+        '<a class="res-link" href="' + esc(it.url || "") + '" target="_blank" rel="noopener">去 B 站看原视频 ↗</a></div>';
+    }
+    h += '</div>';
+  }
+  box.innerHTML = h;
 }
 
       "use strict";
@@ -4358,12 +4435,12 @@ function renderGuide() {
       var currentTab = "learn";
       function showView(name) {
         if (Q && Q.timerId) { clearInterval(Q.timerId); Q.timerId = null; }
-        var views = ["learn", "plan", "practice", "guide", "eval", "exam", "essay", "wrong", "settings", "player"];
+        var views = ["learn", "plan", "practice", "guide", "resources", "eval", "exam", "essay", "wrong", "settings", "player"];
         for (var i = 0; i < views.length; i++) {
           $("view-" + views[i]).classList.toggle("on", views[i] === name);
         }
         var tabFor = name === "player" ? currentTab : name;
-        var tabs = ["learn", "plan", "practice", "guide", "eval", "exam", "essay", "wrong", "settings"];
+        var tabs = ["learn", "plan", "practice", "guide", "resources", "eval", "exam", "essay", "wrong", "settings"];
         for (var j = 0; j < tabs.length; j++) {
           var tbEl = $("tabBtn-" + tabs[j]);
           if (tbEl) tbEl.setAttribute("aria-selected", tabs[j] === tabFor ? "true" : "false");
@@ -4373,6 +4450,7 @@ function renderGuide() {
         if (name === "plan") renderPlan();
         if (name === "practice") renderPractice();
         if (name === "guide") renderGuide();
+        if (name === "resources") renderResources();
         if (name === "eval") { renderEval(); if (S.log.length) { S.flags.reviewed = true; saveState(); renderToday(); } }
         if (name === "exam") renderExamIntro();
         if (name === "essay") renderEssayList();
@@ -5159,6 +5237,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<button class="hub-item" data-act="tab" data-arg="essay"><b>申论写作</b><span>4 道分题型写作题，带参考要点与自评打分表</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="plan"><b>100 天计划表</b><span>逐日安排与阶段目标</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="guide"><b>使用说明</b><span>计划、课程、随堂测、练习、模考、错题本、打卡、离线与数据来源</span></button>' +
+          '<button class="hub-item" data-act="tab" data-arg="resources"><b>资料库</b><span>B 站考公好课：方法、公式与要点，按模块整理</span></button>' +
           '</div></div>' +
           '<div class="card" style="margin-top:16px;"><h3>本地进度</h3>' +
           '<p class="set-note">只存在这台设备的浏览器里；清浏览器数据或换设备会丢。</p></div>' +
