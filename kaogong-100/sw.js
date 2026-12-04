@@ -1,5 +1,5 @@
 /* 考公上岸 · 100天冲刺 — offline cache */
-var CACHE = 'kaogong100-v7';   /* v7: 2026-12-04 粉笔整体重设计 + 安卓适配（小米 14）：底栏纯文字 5 页签、申论独立页签、默认折叠、顶部收紧 — old v6 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
+var CACHE = 'kaogong100-v8';   /* v8: 2026-12-04 题目有误上报入口（本机 localStorage，不联网） — old v7 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
 var PRECACHE = ['index.html', 'data/manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); }).catch(function () {}));

@@ -726,6 +726,19 @@
       .hub-more > summary .ms-title{ font-size:15.5px; }
       .hub-more .hub-item{ margin-top:10px; }
       .res-mod > summary .ms-title{ font-size:15.5px; }
+
+      /* ---------- §20 题目有误上报：小 ghost 按钮 + 底部轻提示 ---------- */
+      .q-report{ display:flex; justify-content:flex-end; margin-top:10px; }
+      /* 题卡是 flex column 且各块有 order：上报行必须排在按钮区/解析之后（qcard 里 quiz-foot 是 5，inline-q 里 why 是 5） */
+      .qcard .q-report{ order:6; }
+      .inline-q .q-report{ order:6; }
+      .q-report .btn{ min-height:36px; font-size:13px; color:var(--muted); }
+      #qToast{ position:fixed; left:50%; bottom:calc(96px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%) translateY(8px); background:rgba(20,28,26,.92); color:#fff; padding:10px 18px; border-radius:999px; font-size:14px; line-height:1.4; opacity:0; pointer-events:none; transition:opacity .2s ease, transform .2s ease; z-index:99; max-width:86vw; text-align:center; }
+      #qToast.on{ opacity:1; transform:translateX(-50%) translateY(0); }
+      .rep-list{ margin-top:6px; }
+      .rep-list summary{ cursor:pointer; font-size:13.5px; color:var(--muted); }
+      .rep-list ul{ margin:8px 0 2px; padding-left:18px; }
+      .rep-list li{ margin:4px 0; font-size:13.5px; line-height:1.5; }
     </style>
   </head>
   <body>
@@ -1325,7 +1338,7 @@ function inlineQHtml(q, qi) {
     var right = picked === q.a;
     why = '<div class="why show"><div class="verdict ' + (right ? "good" : "no") + '">' + (right ? "✓ 答对了" : "✗ 答错了 · 正确答案 " + LETTERS[q.a]) + '</div>' + q.w + "</div>";
   }
-  return '<div class="inline-q"><div class="iq-lab">随堂练 ' + (qi + 1) + ' / 5</div><div class="qstem">' + q.s + "</div>" + dataHtml + figsHtml(q) + '<div class="opts">' + opts + "</div>" + why + "</div>";
+  return '<div class="inline-q"><div class="iq-lab">随堂练 ' + (qi + 1) + ' / 5</div><div class="qstem">' + q.s + "</div>" + dataHtml + figsHtml(q) + '<div class="opts">' + opts + "</div>" + why + '<div class="q-report"><button class="btn ghost sm" data-act="report-q" data-kind="inline" data-qn="' + qi + '">题目有误</button></div></div>';
 }
 function renderInlineSlots() {
   if (!ILQ || !ILQ.items) return;
@@ -1388,11 +1401,59 @@ function inlineFinish() {
     if (box.scrollIntoView) box.scrollIntoView();
   }
 }
+/* ---- 题目有误上报（2026-12-04 v8）：点一下记本机，不联网、不填表 ---- */
+var REPORT_LS = "kaogong100-reported";
+function getReported() {
+  try { var v = JSON.parse(localStorage.getItem(REPORT_LS) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+function escRep(s) {
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function reportQuestion(q) {
+  if (!q) return;
+  var list = getReported(), key = qKey(q), found = false;
+  for (var i = 0; i < list.length; i++) if (list[i].k === key) { found = true; break; }
+  if (!found) {
+    var stem = (q.s || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
+    list.push({ k: key, s: stem.length > 24 ? stem.slice(0, 24) + "…" : stem });
+    try { localStorage.setItem(REPORT_LS, JSON.stringify(list)); } catch (e) {}
+    showQToast("已记录，之后会处理");
+  } else {
+    showQToast("这道题已经记过了");
+  }
+  refreshReportedBox();
+}
+var _qToastTimer = null;
+function showQToast(msg) {
+  var t = document.getElementById("qToast");
+  if (!t) { t = document.createElement("div"); t.id = "qToast"; document.body.appendChild(t); }
+  t.textContent = msg;
+  t.classList.add("on");
+  if (_qToastTimer) clearTimeout(_qToastTimer);
+  _qToastTimer = setTimeout(function () { t.classList.remove("on"); }, 1800);
+}
+function refreshReportedBox() {
+  var box = document.getElementById("reportedBox");
+  if (!box) return;
+  var list = getReported();
+  var h = '<span class="muted">已上报题目：' + list.length + ' 道</span>';
+  if (list.length) {
+    h += '<details class="rep-list"><summary>查看已上报的题目</summary><ul>';
+    for (var i = 0; i < list.length; i++) h += "<li>" + escRep(list[i].s || list[i].k) + "</li>";
+    h += "</ul></details>";
+  }
+  box.innerHTML = h;
+}
 document.addEventListener("click", function (e) {
   var t = e.target.closest("[data-act]");
   if (!t) return;
   var act = t.getAttribute("data-act");
-  if (act === "inline-opt") inlineAnswer(parseInt(t.getAttribute("data-qn"), 10), parseInt(t.getAttribute("data-opt"), 10));
+  if (act === "report-q") {
+    var rkind = t.getAttribute("data-kind");
+    if (rkind === "inline") { var rqi = parseInt(t.getAttribute("data-qn"), 10); if (ILQ && ILQ.items && ILQ.items[rqi]) reportQuestion(ILQ.items[rqi]); }
+    else if (Q && Q.items && Q.items[Q.idx]) reportQuestion(Q.items[Q.idx]);
+  }
+  else if (act === "inline-opt") inlineAnswer(parseInt(t.getAttribute("data-qn"), 10), parseInt(t.getAttribute("data-opt"), 10));
   else if (act === "inline-retake") { var lid = t.getAttribute("data-arg"); if (lid) openLessonInline(lid); }
   else if (act === "lesson-step-prev") lessonStepShow((ILQ ? ILQ.step : 0) - 1);
   else if (act === "lesson-step-next") lessonStepShow((ILQ ? ILQ.step : 0) + 1);
@@ -1908,6 +1969,7 @@ function refreshAiProviderButtons() {
 }
 function refreshSettingsExtras() {
   foldSettingsCards();
+  refreshReportedBox();
   refreshThemeButtons();
   refreshAiProviderButtons();
   var inp = $("dsKeyInput");
@@ -5857,7 +5919,7 @@ renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSum
           else foot += '<button class="btn accent" data-act="q-submit">查看结果</button>';
         }
         foot += "</div>";
-        $("playerBody").innerHTML = head + '<div class="qcard"><div class="qstem">' + q.s + "</div>" + dataHtml + figsHtml(q) + '<div class="opts">' + opts + "</div>" + why + foot + "</div>";
+        $("playerBody").innerHTML = head + '<div class="qcard"><div class="qstem">' + q.s + "</div>" + dataHtml + figsHtml(q) + '<div class="opts">' + opts + "</div>" + why + foot + '<div class="q-report"><button class="btn ghost sm" data-act="report-q" data-kind="main">题目有误</button></div></div>';
         window.scrollTo(0, 0);
       }
       function chooseOption(i) {
@@ -6391,6 +6453,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<button class="hub-item" data-act="tab" data-arg="resources"><b>资料库</b><span>B 站考公好课：方法、公式与要点，按模块整理</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="weak"><b>薄弱点</b><span>各模块正确率、最弱 3 个模块与针对性强化</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="shizheng"><b>每月时政</b><span>2026 年时政条目 · 按月分组 · 刷题巩固</span></button>' +
+          '<div class="set-note" id="reportedBox" style="margin-top:10px;"></div>' +
           '</details>' +
           '</div></div>' +
           '<div class="card" style="margin-top:16px;"><h3>本地进度</h3>' +
