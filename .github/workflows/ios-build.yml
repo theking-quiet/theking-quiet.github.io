@@ -63,7 +63,7 @@ jobs:
         # No shared .xcscheme in the Capacitor template, so build by target.
         working-directory: kaogong-ios
         run: |
-          xcodebuild -workspace ios/App/App.xcworkspace -target App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$PWD/build/Release-iphoneos"
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$PWD/build/Release-iphoneos"
 
       - name: Package IPA
         working-directory: kaogong-ios
