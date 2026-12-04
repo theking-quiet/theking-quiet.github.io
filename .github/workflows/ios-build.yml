@@ -63,13 +63,13 @@ jobs:
         # No shared .xcscheme in the Capacitor template, so build by target.
         working-directory: kaogong-ios
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -target App -configuration Release -sdk iphoneos -derivedDataPath build/derived CODE_SIGNING_ALLOWED=NO
+          xcodebuild -project ios/App/App.xcodeproj -target App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$PWD/build/Release-iphoneos"
 
       - name: Package IPA
         working-directory: kaogong-ios
         run: |
           mkdir -p Payload
-          cp -r build/derived/Build/Products/Release-iphoneos/App.app Payload/
+          cp -r build/Release-iphoneos/App.app Payload/
           ditto -c -k --sequesterRsrc --keepParent Payload Kaogong100-unsigned.ipa
           ls -lh Kaogong100-unsigned.ipa
           shasum -a 256 Kaogong100-unsigned.ipa
