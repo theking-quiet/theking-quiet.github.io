@@ -3,9 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#274b63" />
     <meta name="color-scheme" content="light dark" />
-    <link rel="icon" type="image/png" href="../icon-192.png" />
-    <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="https://gnvvqutyssoornkscpiu.supabase.co/storage/v1/object/public/kaogong-img/kaogong100-icon-192.png" />
+    <link rel="apple-touch-icon" href="https://gnvvqutyssoornkscpiu.supabase.co/storage/v1/object/public/kaogong-img/kaogong100-icon-180.png" />
     <title>考公上岸 · 100天冲刺</title>
     <style>
       :root{
@@ -424,8 +427,12 @@
       .mock-card{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px}
 
       /* ---------- App 化（2026-12-04）：底部导航 + 顶部应用栏 + 触控目标 ---------- */
-      body{ -webkit-tap-highlight-color:transparent; }
-      .wrap{ padding-bottom:118px; }
+      /* iOS: no tap highlight / no double-tap zoom; full-height with dvh fallback */
+      body{ -webkit-tap-highlight-color:transparent; touch-action:manipulation; min-height:100vh; min-height:100dvh; }
+      button,a,[role="button"]{ touch-action:manipulation; }
+      /* no horizontal overflow on iOS; clip (not hidden) so the sticky appbar keeps working */
+      html{ overflow-x:clip; }
+      .wrap{ padding-bottom:calc(118px + env(safe-area-inset-bottom, 0px)); }
       .appbar{
         position:sticky; top:0; z-index:50; margin:0 -16px;
         padding:calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
@@ -476,6 +483,8 @@
       .inline-q{ border:1px solid var(--line); border-radius:12px; padding:12px; margin:12px 0; }
       .iq-lab{ font-size:12.5px; color:var(--muted); margin-bottom:4px; }
       .inline-result{ border:1px solid var(--brand); border-radius:12px; padding:14px; margin-top:14px; background:var(--ok-soft); }
+      /* ---------- 学习页两段分隔（2026-12-04 合并今日+课程） ---------- */
+      .learn-div{ margin-top:26px; padding-top:18px; border-top:1px solid var(--line); }
     </style>
   </head>
   <body>
@@ -501,17 +510,16 @@
 
       <!-- tabs -->
       <nav class="tabs appnav" role="tablist" aria-label="学习系统导航">
-        <button role="tab" id="tabBtn-today" aria-selected="true" data-view="today"><span class="tab-ic">今</span><span class="tab-lb">今日</span></button>
-        <button role="tab" id="tabBtn-course" aria-selected="false" data-view="course"><span class="tab-ic">课</span><span class="tab-lb">课程</span></button>
+        <button role="tab" id="tabBtn-learn" aria-selected="true" data-view="learn"><span class="tab-ic">学</span><span class="tab-lb">学习</span></button>
         <button role="tab" id="tabBtn-practice" aria-selected="false" data-view="practice"><span class="tab-ic">练</span><span class="tab-lb">练习</span></button>
         <button role="tab" id="tabBtn-exam" aria-selected="false" data-view="exam"><span class="tab-ic">考</span><span class="tab-lb">模考</span></button>
         <button role="tab" id="tabBtn-settings" aria-selected="false" data-view="settings"><span class="tab-ic">我</span><span class="tab-lb">我的</span></button>
       </nav>
 
       <!-- ============ TODAY ============ -->
-      <section class="view on" id="view-today">
+      <section class="view on" id="view-learn">
         <div class="sec-head">
-          <h2>今日学习 · 2 小时</h2>
+          <h2>今天干什么</h2>
           <span class="sub" id="todayDate"></span>
         <div id="planTodayBar"></div>
         </div>
@@ -531,16 +539,13 @@
           </div>
         </div>
         <div class="next-lesson" id="wrongEntryBox" style="border-left-color:var(--gold);"></div>
-      </section>
-
-      <!-- ============ COURSE ============ -->
-      <section class="view" id="view-course">
-        <div class="sec-head">
-          <h2>课程地图</h2>
-          <span class="sub">每天学什么看「今日」，这里是全部课程地图</span>
+        <div class="sec-head learn-div">
+          <h2>全部课程</h2>
+          <span class="sub">按顺序学：上一课随堂测 ≥ 4 分过关，才解锁下一课</span>
         </div>
         <div id="courseMap"></div>
       </section>
+
 
       <!-- ============ EVAL ============ -->
       <section class="view" id="view-eval">
@@ -676,7 +681,7 @@ function practiceModId(name) {
 function openDrill(id) {
   var dr = drillById(id);
   if (!dr) return;
-  currentTab = "course";
+  currentTab = "learn";
   startQuiz({ kind: "drill", id: dr.id, title: dr.title, mod: dr.mod, items: dr.quiz, data: dr.data || null, mode: "instant" });
 }
 
@@ -758,7 +763,7 @@ function renderPlanToday() {
       '<button type="button" class="btn" onclick="showView(\'plan\')">看完整 100 天计划表</button></div>';
   }
   if (!cards) return;
-  var h = '<div class="card"><h3>今天干什么</h3><div class="today-tasks">';
+  var h = '<div class="card"><h3>今日任务</h3><div class="today-tasks">';
   for (var i = 0; i < d.tasks.length; i++) {
     var t = d.tasks[i];
     var actJs = taskAction(t);
@@ -775,7 +780,7 @@ function renderPlanToday() {
   h += '</div></div>';
   if (passedCount() >= LESSONS.length) {
     h += '<div class="card"><h3>基础课程已全部过关</h3><div style="display:flex;gap:10px;flex-wrap:wrap;">' +
-      '<button type="button" class="btn" onclick="showView(\'course\')">去强化训练</button>' +
+      '<button type="button" class="btn" onclick="showView(\'learn\');setTimeout(function(){var d=document.querySelector(\'.learn-div\');if(d&&d.scrollIntoView)d.scrollIntoView();},50)">去强化训练</button>' +
       '<button type="button" class="btn accent" onclick="showView(\'exam\')">去模拟考试</button></div></div>';
   }
   cards.innerHTML = h;
@@ -930,7 +935,7 @@ function openLessonInline(id) {
   S.flags.learned = true;
   if (l.mod === "常识判断" || l.mod === "申论") S.flags.accum = true;
   saveState();
-  currentTab = "course";
+  currentTab = "learn";
   renderLessonView(l, idx);
   showView("player");
   drawLessonQuiz(l, function (items) {
@@ -972,7 +977,7 @@ function renderLessonView(l, idx) {
   }
   ILQ = { lessonId: l.id, items: null, picked: [-1, -1, -1, -1, -1], revealed: [false, false, false, false, false], done: false };
   $("playerBody").innerHTML =
-    '<div class="crumb"><button class="back" data-act="tab" data-arg="course">← 课程地图</button>' +
+    '<div class="crumb"><button class="back" data-act="tab" data-arg="learn">← 学习</button>' +
     '<span class="where">第 ' + (idx + 1) + " 课 / 共 " + LESSONS.length + " 课 · " + l.mod + "</span></div>" +
     '<div class="teach"><h2>' + l.title + '</h2><div class="t-meta">建议学习 ' + l.mins + " 分钟 · 学完一块练 1–2 题，共 5 题 · " + PASS_LINE + " 分过关</div>" +
     (introHtml ? teachBlockHtml("从零讲起", introHtml) + '<div class="inline-quiz-slot" data-slot="0"><p class="muted">正在抽题……</p></div>' : "") +
@@ -1060,7 +1065,7 @@ function inlineFinish() {
   if (passed && idx >= 0 && idx < LESSONS.length - 1) acts += '<button class="btn accent" data-act="open-lesson" data-arg="' + LESSONS[idx + 1].id + '">进入下一课</button>';
   if (!passed) acts += '<button class="btn accent" data-act="open-lesson" data-arg="' + l.id + '">回本课再学一遍</button>';
   acts += '<button class="btn" data-act="inline-retake" data-arg="' + l.id + '">再测一次</button>';
-  acts += '<button class="btn ghost" data-act="tab" data-arg="course">课程地图</button>';
+  acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
   var box = $("inlineResult");
   if (box) {
     box.innerHTML = '<div class="inline-result"><div class="score">' + score + "<small> / " + total + '</small></div>' +
@@ -1082,18 +1087,18 @@ function startPoolBank(mod) {
   if (!bankKey) { // 申论：没有题库分片，用内置题池
     var items0 = poolItems(mod, false);
     if (!items0.length) return;
-    currentTab = "course";
+    currentTab = "learn";
     startQuiz({ kind: "pool", id: "POOL-" + mod, title: mod + " · 随机练习", mod: mod, items: items0, mode: "instant" });
     return;
   }
-  currentTab = "course";
+  currentTab = "learn";
   $("playerBody").innerHTML = '<div class="card"><p>正在从' + mod + '题库随机抽 10 道题……</p></div>';
   showView("player");
   bankSample(bankKey, 10, function (items, err) {
     if (err || !items || !items.length) {
       alert((err || "抽题失败") + "；已改用内置题池。");
       var fb = poolItems(mod, false);
-      if (!fb.length) { showView("course"); return; }
+      if (!fb.length) { showView("learn"); return; }
       startQuiz({ kind: "pool", id: "POOL-" + mod, title: mod + " · 随机练习", mod: mod, items: fb, mode: "instant" });
       return;
     }
@@ -1107,7 +1112,7 @@ function poolCount(mod) {
   return poolItems(mod, true);
 }
 /* 启动时预加载题库清单，加载完若正停在课程页就刷新一次题量显示 */
-bankManifest(function () { if (typeof currentTab !== "undefined" && currentTab === "course") renderCourse(); });
+bankManifest(function () { if (typeof currentTab !== "undefined" && currentTab === "learn") renderCourse(); });
 
 /* ---- 顶部应用栏：当天进度（2026-12-04 新增） ---- */
 function updateAppBar() {
@@ -1121,20 +1126,20 @@ function renderGuide() {
   var box = $("guideBody");
   if (!box) return;
   box.innerHTML =
-    '<div class="card"><h3>100 天计划</h3><p class="set-note">Day 1（2026-12-04）→ Day 100（2027-03-13），考试日为预估，以官方公告为准；每天 2 小时。四个阶段：P1 基础（第 1–28 天，22 课按顺序学完）、P2 强化（第 29–59 天，每天资料分析打底，每周一个专项，周日复盘错题，申论每周 1 篇）、P3 模考冲刺（第 60–87 天，每周六 1 套行测模考、周日复盘）、P4 考前（第 88–100 天，只做错题与高频冲刺，2 套模考收尾）。每天干什么看「今日」，任务卡点了直接去做；完整安排见「我的」→「100 天计划表」。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>课程与解锁</h3><p class="set-note">22 节基础课按顺序学；上一课随堂测 ≥4 分过关才解锁下一课。「课程」页是全部课程地图；7 组强化训练按模块集中练。</p></div>' +
+    '<div class="card"><h3>100 天计划</h3><p class="set-note">Day 1（2026-12-04）→ Day 100（2027-03-13），考试日为预估，以官方公告为准；每天 2 小时。四个阶段：P1 基础（第 1–28 天，22 课按顺序学完）、P2 强化（第 29–59 天，每天资料分析打底，每周一个专项，周日复盘错题，申论每周 1 篇）、P3 模考冲刺（第 60–87 天，每周六 1 套行测模考、周日复盘）、P4 考前（第 88–100 天，只做错题与高频冲刺，2 套模考收尾）。每天干什么看「学习」页上方，任务卡点了直接去做；完整安排见「我的」→「100 天计划表」。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>课程与解锁</h3><p class="set-note">22 节基础课按顺序学；上一课随堂测 ≥4 分过关才解锁下一课。「学习」页下方是全部课程地图；7 组强化训练按模块集中练。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>随堂测</h3><p class="set-note">在课里做：学完一个板块（从零讲起 / 方法步骤 / 例题精讲）就地练 1–2 题，共 5 题；每题当场判分给解析；5 题做完按总分算，≥4 分过关；每次重测都从该模块题库重新随机抽 5 道；答错自动进错题本。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>练习池</h3><p class="set-note">按模块从完整题库随机抽 10 道；答错进错题本。图形推理题干图含四个选项图，点选项字母作答。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>模考</h3><p class="set-note">快速模拟 10 题（混合六个模块，限时 15 分钟，6 分过关）。完整模拟考：行测 120 题 120 分钟，60 分过关（常识 20 / 言语 35 / 数量 15 / 判断 30，其中图形推理 10 / 资料 20），6 套卷（2 月 6 日、13 日、20 日、27 日、3 月 6 日、10 日），交卷后看分模块成绩与全卷逐题解析；行测之后接着做申论部分（归纳概括 20 分＋大作文 45 分）。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>错题本</h3><p class="set-note">随堂测、强化、练习、模考里答错的题自动收进来；重做答对就移出；在原课程里重测答对，同样会移出。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>打卡</h3><p class="set-note">完成一次随堂测、强化训练或模拟考试后可以打卡；今日页显示连续打卡天数与近 7 天打卡。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>打卡</h3><p class="set-note">完成一次随堂测、强化训练或模拟考试后可以打卡；「学习」页显示连续打卡天数与近 7 天打卡。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>离线与图片</h3><p class="set-note">课程、错题与进度已内置在页面里；刷题分片与模考卷首次打开需联网加载，之后由浏览器缓存；图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>数据来源</h3><p class="set-note">题库 36,194 道：言语 / 判断 / 数量 / 常识来自「没钱考什么公」（ERRRC/kaogong-shuati），已筛掉无答案、坏选项与重复题；资料分析 3,672 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版）；仅限个人学习。全部带官方解析；其中 1,013 道资料分析题与 135 道图形推理题带原库“疑点待复核”标注，原样保留。数量关系 2,199 道中 1,144 道的题干或解析带公式图，其余公式仍为空缺，未编造；资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>进度与备份</h3><p class="set-note">进度、成绩、错题本、打卡、申论草稿只存在这台设备的浏览器里；清浏览器数据或换设备会丢。在「我的」→「数据备份」导出 JSON，换设备后导入恢复。</p></div>';
 }
 
       "use strict";
-      var LETTERS = ["A", "B", "C", "D"];
+      var LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
       /* ================= 课程数据 ================= */
       var LESSONS = [
@@ -4308,7 +4313,7 @@ function renderGuide() {
         if (!S.wrong.length) {
           if (wrongFilter !== "全部") wrongFilter = "全部";
           body.innerHTML = '<div class="card"><div class="empty">错题本是空的。</div></div>' +
-            '<div style="margin-top:14px;"><button class="btn" data-act="tab" data-arg="course">去课程地图学习</button></div>';
+            '<div style="margin-top:14px;"><button class="btn" data-act="tab" data-arg="learn">去学习</button></div>';
           return;
         }
         // 模块筛选（只列有错题的模块）
@@ -4350,25 +4355,24 @@ function renderGuide() {
       function passedCount() { var n = 0; for (var k in S.passed) if (S.passed[k]) n++; return n; }
 
       /* ================= 视图切换 ================= */
-      var currentTab = "today";
+      var currentTab = "learn";
       function showView(name) {
         if (Q && Q.timerId) { clearInterval(Q.timerId); Q.timerId = null; }
-        var views = ["today", "plan", "course", "practice", "guide", "eval", "exam", "essay", "wrong", "settings", "player"];
+        var views = ["learn", "plan", "practice", "guide", "eval", "exam", "essay", "wrong", "settings", "player"];
         for (var i = 0; i < views.length; i++) {
           $("view-" + views[i]).classList.toggle("on", views[i] === name);
         }
         var tabFor = name === "player" ? currentTab : name;
-        var tabs = ["today", "plan", "course", "practice", "guide", "eval", "exam", "essay", "wrong", "settings"];
+        var tabs = ["learn", "plan", "practice", "guide", "eval", "exam", "essay", "wrong", "settings"];
         for (var j = 0; j < tabs.length; j++) {
           var tbEl = $("tabBtn-" + tabs[j]);
           if (tbEl) tbEl.setAttribute("aria-selected", tabs[j] === tabFor ? "true" : "false");
         }
         if (name !== "player") currentTab = name;
-        if (name === "today") renderToday();
+        if (name === "learn") { renderToday(); renderCourse(); }
         if (name === "plan") renderPlan();
         if (name === "practice") renderPractice();
         if (name === "guide") renderGuide();
-        if (name === "course") renderCourse();
         if (name === "eval") { renderEval(); if (S.log.length) { S.flags.reviewed = true; saveState(); renderToday(); } }
         if (name === "exam") renderExamIntro();
         if (name === "essay") renderEssayList();
@@ -4738,7 +4742,7 @@ function renderGuide() {
           else { verdict = "还需巩固"; advice = "正确率 " + pct + "%，别灰心，第一次整套模拟主要是摸底和练节奏。看分模块成绩定位薄弱模块，回基础课重学后再考；这次的全卷解析已保存，随时能回看。"; }
         } else if (Q.kind === "exam") {
           if (score >= 8) { verdict = "状态很好"; advice = "这个分数说明基础已经成型，接下来保持手感，重点练速度和错题复盘。"; }
-          else if (passed) { verdict = "达到过关线"; advice = "往下是全卷逐题解析，先盯错题集中在哪个模块，回课程地图把那个模块的强化训练再刷一遍。之后随时能从「模拟考试」页回看这次解析，不用重考。"; }
+          else if (passed) { verdict = "达到过关线"; advice = "往下是全卷逐题解析，先盯错题集中在哪个模块，回「学习」页把那个模块的强化训练再刷一遍。之后随时能从「模拟考试」页回看这次解析，不用重考。"; }
           else { verdict = "还需巩固"; advice = "别灰心：往下看全卷逐题解析，按错题找到薄弱模块，回基础课把对应课程重学一遍再来考。这次解析已保存，之后随时能回看。"; }
         } else if (Q.kind === "wrongbook") {
           if (!S.wrong.length) { verdict = "错题全部消灭！"; advice = "这一轮重做全对，错题本已经清空了。过几天再在原课程里重测一遍，能稳住才算真掌握。"; }
@@ -4771,11 +4775,11 @@ function renderGuide() {
           if (passed && idx >= 0 && idx < LESSONS.length - 1) acts += '<button class="btn accent" data-act="open-lesson" data-arg="' + LESSONS[idx + 1].id + '">进入下一课</button>';
           if (!passed) acts += '<button class="btn accent" data-act="open-lesson" data-arg="' + Q.id + '">回本课再学一遍</button>';
           acts += '<button class="btn" data-act="requiz">再测一次</button>';
-          acts += '<button class="btn ghost" data-act="tab" data-arg="course">课程地图</button>';
+          acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
         } else if (Q.kind === "exam") {
           acts += '<button class="btn accent" data-act="start-exam">再考一次</button>';
           acts += '<button class="btn" data-act="tab" data-arg="eval">看学习评价</button>';
-          acts += '<button class="btn ghost" data-act="tab" data-arg="course">课程地图</button>';
+          acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
         } else if (Q.kind === "fullexam") {
           acts += '<button class="btn accent" data-act="open-essay" data-arg="EXAMESSAY">接着做申论部分</button>';
           acts += '<button class="btn" data-act="start-bank-mock" data-arg="' + Q.id + '">再考一次</button>';
@@ -4783,17 +4787,17 @@ function renderGuide() {
         } else if (Q.kind === "wrongbook") {
           if (S.wrong.length) acts += '<button class="btn accent" data-act="wrong-redo-all">再重做剩下的（' + S.wrong.length + ' 道）</button>';
           acts += '<button class="btn" data-act="tab" data-arg="wrong">回错题本</button>';
-          acts += '<button class="btn ghost" data-act="tab" data-arg="course">课程地图</button>';
+          acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
         } else if (Q.kind === "pool") {
           acts += '<button class="btn accent" data-act="pool-again" data-arg="' + Q.mod + '">再抽一组（10 题）</button>';
           acts += '<button class="btn" data-act="tab" data-arg="eval">看学习评价</button>';
-          acts += '<button class="btn ghost" data-act="tab" data-arg="course">课程地图</button>';
+          acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
         } else {
           acts += '<button class="btn accent" data-act="requiz">再练一次</button>';
-          acts += '<button class="btn ghost" data-act="tab" data-arg="course">课程地图</button>';
+          acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
         }
         $("playerBody").innerHTML =
-          '<div class="crumb"><button class="back" data-act="tab" data-arg="course">← 课程地图</button><span class="where">' + Q.title + " · 结果</span></div>" +
+          '<div class="crumb"><button class="back" data-act="tab" data-arg="learn">← 学习</button><span class="where">' + Q.title + " · 结果</span></div>" +
           '<div class="qcard result"><div class="score">' + score + "<small> / " + total + '</small></div>' +
           '<div class="verdict-t ' + (passed ? "pass" : "fail") + '">' + verdict + "</div><p>" + advice + '</p>' +
           '<div class="acts">' + acts + "</div>" + wrongHtml + "</div>";
@@ -4908,7 +4912,7 @@ function renderGuide() {
           "<p>" + rev.day + " 交卷 · 下面是那次考试的全部题目、你的作答和逐题解析，只是回看，不用重新作答。</p>" +
           '<div class="acts"><button class="btn accent" data-act="start-exam">重新考试</button>' +
           '<button class="btn" data-act="tab" data-arg="eval">看学习评价</button>' +
-          '<button class="btn ghost" data-act="tab" data-arg="course">课程地图</button></div>' +
+          '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button></div>' +
           buildReviewHtml(items, picked, null) + "</div>";
         showView("player");
       }
@@ -5139,7 +5143,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           modSummaryHtml(rev.items, rev.picked) +
           '<div class="acts"><button class="btn accent" data-act="start-bank-mock" data-arg="' + rev.id + '">重新考试</button>' +
           '<button class="btn" data-act="open-essay" data-arg="EXAMESSAY">做申论部分</button>' +
-          '<button class="btn ghost" data-act="tab" data-arg="course">课程地图</button></div>' +
+          '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button></div>' +
           buildReviewHtml(rev.items, rev.picked, null) + "</div>";
         showView("player");
       }
@@ -5246,7 +5250,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "open-lesson") openLesson(arg);
         else if (act === "open-drill") {
           var dr = drillById(arg);
-          if (dr) { currentTab = "course"; startQuiz({ kind: "drill", id: dr.id, title: dr.title, mod: dr.mod, items: dr.quiz, data: dr.data || null, mode: "instant" }); }
+          if (dr) { currentTab = "learn"; startQuiz({ kind: "drill", id: dr.id, title: dr.title, mod: dr.mod, items: dr.quiz, data: dr.data || null, mode: "instant" }); }
         }
         else if (act === "start-lesson-quiz") {
           var l = lessonById(arg);

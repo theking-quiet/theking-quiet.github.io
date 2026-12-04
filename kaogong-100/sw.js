@@ -12,6 +12,7 @@ self.addEventListener('activate', function (e) {
   self.clients.claim();
 });
 self.addEventListener('fetch', function (e) {
+  if (e.request.method !== 'GET') return;  /* let POST etc. pass through; caches.match would reject */
   var url = e.request.url;
   var isData = url.indexOf('/data/') !== -1;
   var isImg = url.indexOf('supabase.co/storage/v1/object/public/kaogong-img/') !== -1;
@@ -19,11 +20,15 @@ self.addEventListener('fetch', function (e) {
     e.respondWith(caches.match(e.request).then(function (hit) {
       if (hit) return hit;
       return fetch(e.request).then(function (res) {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
+        if (res && res.ok) {
+          var copy = res.clone();
+          caches.open(CACHE).then(function (c) { c.put(e.request, copy); }).catch(function () {});
+        }
         return res;
-      });
+      }).catch(function () { return caches.match(e.request); });
     }));
+  } else if (e.request.mode === 'navigate') {
+    e.respondWith(fetch(e.request).catch(function () { return caches.match('index.html'); }));
   } else {
     e.respondWith(fetch(e.request).catch(function () { return caches.match(e.request); }));
   }
