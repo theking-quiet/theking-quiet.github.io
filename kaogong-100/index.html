@@ -6,6 +6,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f0d" />
     <script data-theme-init>try{var __t=localStorage.getItem("kaogong100-theme")||"auto";var __d=document.documentElement;if(__t==="dark"){__d.setAttribute("data-theme","dark")}else if(__t==="light"){__d.setAttribute("data-theme","light")}else{__d.removeAttribute("data-theme")}}catch(__e){}try{var __f=localStorage.getItem("kaogong100-font-size")||"md";if(__f==="lg"||__f==="xl"){document.documentElement.setAttribute("data-fs",__f)}}catch(__e){}
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", function () {
@@ -683,6 +684,48 @@
       html[data-fs="xl"] .res-sum, html[data-fs="xl"] .sz-sum, html[data-fs="xl"] .sz-wrong .wq{ font-size:18.5px; }
       html[data-fs="xl"] .sz-point, html[data-fs="xl"] .sz-wrong .wa, html[data-fs="xl"] .sz-wrong p, html[data-fs="xl"] .wrong-item{ font-size:18px; }
       html[data-fs="xl"] .essay-area, html[data-fs="xl"] .essay-prompt{ font-size:19.5px; }
+
+      /* ---------- §19 粉笔整体重设计：白底卡片 + 细边框 + 无衬线粗黑标题 ---------- */
+      :root{ --radius:14px; }
+      @media (prefers-color-scheme: dark){ :root{ --radius:14px; } }
+      html[data-theme="dark"]{ --radius:14px; }
+      html[data-theme="light"]{ --radius:14px; }
+      h1,h2,h3,.appbar-title,.more-stages .ms-title,.sz-date .d,.sz-score-big,.stat-mini .num,.block .time{ font-family:inherit; }
+      .wrap{ padding:10px 16px 64px; }
+      .wrap{ padding-bottom:calc(124px + env(safe-area-inset-bottom, 0px)); }
+      .appbar{ padding:calc(6px + env(safe-area-inset-top, 0px)) 16px 8px; }
+      .appbar-title{ font-size:16px; font-weight:800; }
+      .sec-head{ margin:2px 0 12px; }
+      .sec-head h2{ font-size:20px; font-weight:800; }
+      /* 状态条：一行目标 + 紧凑进度/数据（原来 239px，现约 110px） */
+      .statusbar{ padding:10px 14px; gap:4px 10px; }
+      .statusbar .goal{ font-size:13px; }
+      .statusbar .prog{ flex:1 1 140px; min-width:120px; }
+      .statusbar .prog .lab{ margin-bottom:4px; font-size:12px; }
+      .statusbar .track{ height:6px; }
+      .statusbar .stat-mini{ min-width:48px; }
+      .statusbar .stat-mini .num{ font-size:16px; font-weight:800; }
+      .statusbar .stat-mini .cap{ font-size:11px; }
+      /* 底栏：纯文字 + 小圆点当前态 + 手势条留白（env 取不到时也有 10px 底垫） */
+      .tabs.appnav{ padding:8px 4px calc(10px + env(safe-area-inset-bottom, 0px)); box-shadow:0 -1px 0 var(--line), 0 -8px 24px -18px rgba(16,24,40,.25); }
+      .tabs.appnav button{ flex:1 1 0; min-height:52px; padding:8px 2px 4px; font-size:14px; font-weight:600; flex-direction:column; gap:3px; }
+      .tabs.appnav button::after{ content:""; width:4px; height:4px; border-radius:50%; background:transparent; }
+      .tabs.appnav button[aria-selected="true"]{ color:var(--brand); }
+      .tabs.appnav button[aria-selected="true"]::after{ background:var(--brand); }
+      /* 卡片与行：统一圆角；入口白底细边框（原来灰底） */
+      .lesson-row,.mod-card,.mock-card,.task-card,.inline-q,.res-item,.sz-wrong,.group-head{ border-radius:14px; }
+      .hub-item{ background:var(--surface); border-radius:14px; }
+      .btn{ border-radius:10px; }
+      .chip{ border-radius:8px; }
+      .learn-div{ margin-top:20px; padding-top:16px; }
+      /* 折叠：我的卡片 / 更多入口 / 资料库分组 */
+      .set-fold{ margin-top:12px; }
+      .set-fold > summary .ms-title{ font-size:15.5px; }
+      .set-fold > .card{ margin-top:8px !important; }
+      .hub-more{ grid-column:1 / -1; }
+      .hub-more > summary .ms-title{ font-size:15.5px; }
+      .hub-more .hub-item{ margin-top:10px; }
+      .res-mod > summary .ms-title{ font-size:15.5px; }
     </style>
   </head>
   <body>
@@ -694,8 +737,7 @@
       <!-- status strip -->
       <div class="statusbar">
         <div class="goal">
-          <b>目标：2027 年河南省考 · 100 天冲刺</b><br />
-          12/4 – 3/13 · 每天 2 小时 · 考试日为预估，以官方公告为准
+          <b>目标：2027 年河南省考 · 100 天冲刺</b> · 12/4 – 3/13 · 每天 2 小时
         </div>
         <div class="prog">
           <div class="lab"><span>课程总进度</span><b id="progText">0 / 22 课</b></div>
@@ -703,16 +745,16 @@
         </div>
         <div class="stat-mini"><div class="num" id="statAcc">—</div><div class="cap">累计正确率</div></div>
         <div class="stat-mini"><div class="num" id="statDone">0</div><div class="cap">已过关课程</div></div>
-        <div class="stat-mini"><div class="num" id="statStreak">0</div><div class="cap">连续打卡（天）</div></div>
+        <div class="stat-mini"><div class="num" id="statStreak">0</div><div class="cap">连续打卡</div></div>
       </div>
 
       <!-- tabs -->
       <nav class="tabs appnav" role="tablist" aria-label="学习系统导航">
-        <button role="tab" id="tabBtn-learn" aria-selected="true" data-view="learn"><span class="tab-ic">学</span><span class="tab-lb">学习</span></button>
-        <button role="tab" id="tabBtn-practice" aria-selected="false" data-view="practice"><span class="tab-ic">练</span><span class="tab-lb">练习</span></button>
-        <button role="tab" id="tabBtn-exam" aria-selected="false" data-view="exam"><span class="tab-ic">考</span><span class="tab-lb">模考</span></button>
-        <button role="tab" id="tabBtn-shizheng" aria-selected="false" data-view="shizheng"><span class="tab-ic">政</span><span class="tab-lb">时政</span></button>
-        <button role="tab" id="tabBtn-settings" aria-selected="false" data-view="settings"><span class="tab-ic">我</span><span class="tab-lb">我的</span></button>
+        <button role="tab" id="tabBtn-learn" aria-selected="true" data-view="learn">学习</button>
+        <button role="tab" id="tabBtn-practice" aria-selected="false" data-view="practice">练习</button>
+        <button role="tab" id="tabBtn-exam" aria-selected="false" data-view="exam">模考</button>
+        <button role="tab" id="tabBtn-essay" aria-selected="false" data-view="essay">申论</button>
+        <button role="tab" id="tabBtn-settings" aria-selected="false" data-view="settings">我的</button>
       </nav>
 
       <!-- ============ TODAY ============ -->
@@ -828,6 +870,7 @@
 
       <!-- ============ SETTINGS ============ -->
       <section class="view" id="view-settings">
+        <div class="crumb"><button class="back" data-act="tab" data-arg="learn">← 学习</button><span class="where">我的</span></div>
         <div class="sec-head">
           <h2>我的</h2>
           <span class="sub">学习评价 · 错题本 · 使用说明 · 数据备份</span>
@@ -1502,7 +1545,7 @@ function renderResourcesHtml(box, d) {
     var key = RES_MODS[i][0], name = RES_MODS[i][1];
     var items = mods[key] || [];
     if (!items.length) continue;
-    h += '<div class="res-mod"><h3>' + name + ' · ' + items.length + ' 条</h3>';
+    h += '<details class="more-stages res-mod"><summary><span class="ms-title">' + name + ' · ' + items.length + ' 条</span><span class="ms-chev">▸</span></summary>';
     for (var j = 0; j < items.length; j++) {
       var it = items[j];
       h += '<div class="res-item"><div class="res-up">UP主：' + esc(it.up || "") + '</div>' +
@@ -1510,7 +1553,7 @@ function renderResourcesHtml(box, d) {
         '<div class="res-sum">' + esc(it.summary || "") + '</div>' +
         '<a class="res-link" href="' + esc(it.url || "") + '" target="_blank" rel="noopener">去 B 站看原视频 ↗</a></div>';
     }
-    h += '</div>';
+    h += '</details>';
   }
   box.innerHTML = h;
 }
@@ -1864,6 +1907,7 @@ function refreshAiProviderButtons() {
   }
 }
 function refreshSettingsExtras() {
+  foldSettingsCards();
   refreshThemeButtons();
   refreshAiProviderButtons();
   var inp = $("dsKeyInput");
@@ -2243,6 +2287,72 @@ syncMetaLoad();
 applyTheme();
 applyFontSize();
 setTimeout(function () { cloudPull(); }, 1000);
+
+/* ---- §19 折叠：我的页各卡片默认收起（本地进度/离线/备份/AI/云同步/外观/字体） ---- */
+/* renderSettings 每次重建 innerHTML 后由 refreshSettingsExtras 调这里；节点是移动不是复制，输入框监听不受影响。 */
+function foldSettingsCards() {
+  var body = $("settingsBody");
+  if (!body) return;
+  var kids = body.children, i, card;
+  for (i = 1; i < kids.length; i++) {
+    card = kids[i];
+    if (!card || card.tagName !== "DIV" || card.className.indexOf("card") < 0) continue;
+    if (card.parentNode && card.parentNode.tagName === "DETAILS") continue;
+    var h = card.querySelector("h3");
+    var det = document.createElement("details");
+    det.className = "more-stages set-fold";
+    /* 同步刚失败时把云同步卡打开，让用户直接看到结果（其他情况默认收起） */
+    if (card.querySelector("#syncState") && typeof SYNC !== "undefined" && (SYNC.status === "err" || SYNC.status === "notable")) det.open = true;
+    var sum = document.createElement("summary");
+    var st = document.createElement("span");
+    st.className = "ms-title";
+    st.textContent = h ? h.textContent : "设置";
+    var ch = document.createElement("span");
+    ch.className = "ms-chev";
+    ch.textContent = "▸";
+    sum.appendChild(st);
+    sum.appendChild(ch);
+    card.parentNode.insertBefore(det, card);
+    det.appendChild(sum);
+    det.appendChild(card);
+  }
+}
+
+/* ---- §19 折叠：学习页打卡卡片默认收起，摘要显示打卡状态 ---- */
+function foldCheckinCard() {
+  var card = $("checkinCard");
+  if (!card || !card.parentNode || card.parentNode.tagName === "DETAILS") return;
+  var det = document.createElement("details");
+  det.className = "more-stages set-fold";
+  det.id = "checkinFold";
+  var sum = document.createElement("summary");
+  var st = document.createElement("span");
+  st.className = "ms-title";
+  st.textContent = "今日打卡";
+  var stt = document.createElement("span");
+  stt.className = "ms-sub";
+  stt.id = "checkinSummaryState";
+  var ch = document.createElement("span");
+  ch.className = "ms-chev";
+  ch.textContent = "▸";
+  sum.appendChild(st);
+  sum.appendChild(stt);
+  sum.appendChild(ch);
+  card.parentNode.insertBefore(det, card);
+  det.appendChild(sum);
+  det.appendChild(card);
+}
+function updateCheckinSummary() {
+  var el = $("checkinSummaryState");
+  if (!el) return;
+  try {
+    el.textContent = S.checkedIn ? "已打卡 · 连续 " + streakDays() + " 天" : (studiedToday() ? "今天可打卡" : "学习后可打卡");
+  } catch (e) {}
+}
+
+/* ---- §19：renderToday 包一层，打卡折叠只包一次、状态每次刷新 ---- */
+var _renderToday0 = renderToday;
+renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSummary(); };
 
       "use strict";
       var LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
@@ -5471,7 +5581,7 @@ setTimeout(function () { cloudPull(); }, 1000);
           $("view-" + views[i]).classList.toggle("on", views[i] === name);
         }
         var tabFor = name === "player" ? currentTab : name;
-        var tabs = ["learn", "plan", "practice", "guide", "resources", "weak", "eval", "exam", "shizheng", "essay", "wrong", "settings"];
+        var tabs = ["learn", "plan", "practice", "guide", "resources", "weak", "eval", "exam", "essay", "wrong", "settings"];
         for (var j = 0; j < tabs.length; j++) {
           var tbEl = $("tabBtn-" + tabs[j]);
           if (tbEl) tbEl.setAttribute("aria-selected", tabs[j] === tabFor ? "true" : "false");
@@ -6272,15 +6382,16 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (!body) return;
         body.innerHTML =
           '<div class="card"><h3>我的</h3><div class="hub-grid">' +
-          '<div class="hub-sec">学习</div>' +
           '<button class="hub-item" data-act="tab" data-arg="eval"><b>学习评价</b><span>掌握情况、薄弱模块与下一步建议</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="wrong"><b>错题本' + (S.wrong.length ? ' <span class="wb-badge" id="wrongTabBadge">' + S.wrong.length + '</span>' : '<span class="wb-badge" id="wrongTabBadge" style="display:none;"></span>') + '</b><span>答错的题都在这里，重做答对就移出</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="essay"><b>申论写作</b><span>4 道分题型写作题，带参考要点与自评打分表</span></button>' +
-          '<div class="hub-sec">计划与资料</div>' +
           '<button class="hub-item" data-act="tab" data-arg="plan"><b>100 天计划表</b><span>逐日安排与阶段目标</span></button>' +
+          '<details class="more-stages hub-more"><summary><span class="ms-title">更多</span><span class="ms-chev">▸</span></summary>' +
           '<button class="hub-item" data-act="tab" data-arg="guide"><b>使用说明</b><span>计划、课程、随堂测、练习、模考、错题本、打卡、离线与数据来源</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="resources"><b>资料库</b><span>B 站考公好课：方法、公式与要点，按模块整理</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="weak"><b>薄弱点</b><span>各模块正确率、最弱 3 个模块与针对性强化</span></button>' +
+          '<button class="hub-item" data-act="tab" data-arg="shizheng"><b>每月时政</b><span>2026 年时政条目 · 按月分组 · 刷题巩固</span></button>' +
+          '</details>' +
           '</div></div>' +
           '<div class="card" style="margin-top:16px;"><h3>本地进度</h3>' +
           '<p class="set-note">只存在这台设备的浏览器里；清浏览器数据或换设备会丢。</p></div>' +
