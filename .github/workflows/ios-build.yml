@@ -41,7 +41,17 @@ jobs:
           cp kaogong-100/data/*.json kaogong-ios/www/data/
           echo "web assets:"; du -sh kaogong-ios/www; ls kaogong-ios/www/data | wc -l
 
-      - name: Install dependencies
+            - name: Inject Supabase anon key into web app
+                    working-directory: kaogong-ios
+                            run: |
+                                      if [ -n "${{ secrets.SUPABASE_ANON_KEY }}" ]; then
+                                                  sed -i "s|__SUPABASE_ANON_KEY__|${{ secrets.SUPABASE_ANON_KEY }}|g" www/index.html
+                                                              echo "anon key injected"
+                                                                        else
+                                                                                    echo "SUPABASE_ANON_KEY secret is empty; sync will stay unconfigured"
+                                                                                              fi
+                                                                                              
+                                                                                              - name: Install dependencies
         working-directory: kaogong-ios
         run: npm ci
 
