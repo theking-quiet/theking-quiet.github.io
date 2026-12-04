@@ -1,0 +1,75 @@
+{
+ "modules": {
+  "verbal": {
+   "count": 11248,
+   "chunks": [
+    {
+     "file": "verbal-01.json",
+     "count": 2812
+    },
+    {
+     "file": "verbal-02.json",
+     "count": 2812
+    },
+    {
+     "file": "verbal-03.json",
+     "count": 2812
+    },
+    {
+     "file": "verbal-04.json",
+     "count": 2812
+    }
+   ]
+  },
+  "logic": {
+   "count": 15032,
+   "chunks": [
+    {
+     "file": "logic-01.json",
+     "count": 3007
+    },
+    {
+     "file": "logic-02.json",
+     "count": 3007
+    },
+    {
+     "file": "logic-03.json",
+     "count": 3007
+    },
+    {
+     "file": "logic-04.json",
+     "count": 3007
+    },
+    {
+     "file": "logic-05.json",
+     "count": 3004
+    }
+   ]
+  },
+  "math": {
+   "count": 2224,
+   "chunks": [
+    {
+     "file": "math-01.json",
+     "count": 2224
+    }
+   ]
+  },
+  "common": {
+   "count": 2428,
+   "chunks": [
+    {
+     "file": "common-01.json",
+     "count": 2428
+    }
+   ]
+  }
+ },
+ "total": 30932,
+ "source": "ERRRC/kaogong-shuati（“没钱考什么公”），95,627 道 / 2,455 套",
+ "cleaning": "源自 ~/workspace/github-pages-site/tiku/ 的已清洗分片（30,932 道）：仅保留 answer 非空且 answerIndex>=0 的题，剔除垃圾题干、坏选项与重复题；本题库重切时题目字段 {id,s,o,a,w} 原样保留，未改写题干、选项、答案、解析。",
+ "excluded": {
+  "data_analysis": "资料分析未收录：题库 material 字段全部损坏为 '[object Object]'，材料文本无法通过任何 join 找回，整段排除。",
+  "graphic_reasoning": "图形推理未收录：题库中无可用图片题。"
+ }
+}
