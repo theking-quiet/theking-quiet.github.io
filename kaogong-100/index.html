@@ -6,7 +6,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#ffffff" />
-    <script data-theme-init>try{var __t=localStorage.getItem("kaogong100-theme")||"auto";var __d=document.documentElement;if(__t==="dark"){__d.setAttribute("data-theme","dark")}else if(__t==="light"){__d.setAttribute("data-theme","light")}else{__d.removeAttribute("data-theme")}}catch(__e){}
+    <script data-theme-init>try{var __t=localStorage.getItem("kaogong100-theme")||"auto";var __d=document.documentElement;if(__t==="dark"){__d.setAttribute("data-theme","dark")}else if(__t==="light"){__d.setAttribute("data-theme","light")}else{__d.removeAttribute("data-theme")}}catch(__e){}try{var __f=localStorage.getItem("kaogong100-font-size")||"md";if(__f==="lg"||__f==="xl"){document.documentElement.setAttribute("data-fs",__f)}}catch(__e){}
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", function () {
           navigator.serviceWorker.register("sw.js").catch(function () {});
@@ -664,6 +664,25 @@
       .sz-wrong p{ font-size:14px; line-height:1.7; margin:0 0 6px; }
       .sz-wrong .wb-meta{ margin-bottom:0; }
       .sz-wrong .rm{ border:0; background:transparent; color:var(--muted); font-size:13px; text-decoration:underline; padding:0; min-height:0; }
+
+      /* ---------- §18 字体大小：标准 / 大 / 特大 ---------- */
+      body{ font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",Roboto,sans-serif; }
+      html[data-fs="lg"] .qstem, html[data-fs="lg"] .rev-q{ font-size:18.5px; }
+      html[data-fs="lg"] .opt, html[data-fs="lg"] .rev-opt{ font-size:17.5px; }
+      html[data-fs="lg"] .why, html[data-fs="lg"] .rev-why, html[data-fs="lg"] .qdata, html[data-fs="lg"] .ex-a, html[data-fs="lg"] .ai-sec, html[data-fs="lg"] .ai-row{ font-size:16.5px; }
+      html[data-fs="lg"] .ex-q, html[data-fs="lg"] .t-step p, html[data-fs="lg"] .t-step li{ font-size:18px; }
+      html[data-fs="lg"] .res-title, html[data-fs="lg"] .sz-item h3{ font-size:17.5px; }
+      html[data-fs="lg"] .res-sum, html[data-fs="lg"] .sz-sum, html[data-fs="lg"] .sz-wrong .wq{ font-size:16.5px; }
+      html[data-fs="lg"] .sz-point, html[data-fs="lg"] .sz-wrong .wa, html[data-fs="lg"] .sz-wrong p, html[data-fs="lg"] .wrong-item{ font-size:16px; }
+      html[data-fs="lg"] .essay-area, html[data-fs="lg"] .essay-prompt{ font-size:17.5px; }
+      html[data-fs="xl"] .qstem, html[data-fs="xl"] .rev-q{ font-size:20.5px; }
+      html[data-fs="xl"] .opt, html[data-fs="xl"] .rev-opt{ font-size:19.5px; }
+      html[data-fs="xl"] .why, html[data-fs="xl"] .rev-why, html[data-fs="xl"] .qdata, html[data-fs="xl"] .ex-a, html[data-fs="xl"] .ai-sec, html[data-fs="xl"] .ai-row{ font-size:18.5px; }
+      html[data-fs="xl"] .ex-q, html[data-fs="xl"] .t-step p, html[data-fs="xl"] .t-step li{ font-size:20px; }
+      html[data-fs="xl"] .res-title, html[data-fs="xl"] .sz-item h3{ font-size:19.5px; }
+      html[data-fs="xl"] .res-sum, html[data-fs="xl"] .sz-sum, html[data-fs="xl"] .sz-wrong .wq{ font-size:18.5px; }
+      html[data-fs="xl"] .sz-point, html[data-fs="xl"] .sz-wrong .wa, html[data-fs="xl"] .sz-wrong p, html[data-fs="xl"] .wrong-item{ font-size:18px; }
+      html[data-fs="xl"] .essay-area, html[data-fs="xl"] .essay-prompt{ font-size:19.5px; }
     </style>
   </head>
   <body>
@@ -1341,11 +1360,34 @@ document.addEventListener("click", function (e) {
     var dst = $("dsKeyState");
     if (!dv) { if (dst) dst.textContent = "Key 是空的，没保存。"; }
     else if (dv.indexOf("sk-") !== 0) { if (dst) dst.textContent = "这个 Key 看起来不对：DeepSeek Key 以 sk- 开头，请检查后重新粘贴。"; }
-    else { try { localStorage.setItem(DS_KEY_LS, dv); } catch (e) {} refreshSettingsExtras(); }
+    else { try { localStorage.setItem(AI_PROVIDERS.deepseek.keyLS, dv); } catch (e) {} refreshSettingsExtras(); }
   }
   else if (act === "ds-key-clear") {
-    try { localStorage.removeItem(DS_KEY_LS); } catch (e) {}
+    try { localStorage.removeItem(AI_PROVIDERS.deepseek.keyLS); } catch (e) {}
     refreshSettingsExtras();
+  }
+  else if (act === "zp-key-save") {
+    var zin = $("zpKeyInput"), zv = zin ? zin.value.trim() : "";
+    var zst = $("zpKeyState");
+    if (!zv) { if (zst) zst.textContent = "Key 是空的，没保存。"; }
+    else if (zv.length < 10) { if (zst) zst.textContent = "这个 Key 看起来太短了：智谱 Key 一般是一长串字符加一个点，请检查后重新粘贴。"; }
+    else { try { localStorage.setItem(AI_PROVIDERS.zhipu.keyLS, zv); } catch (e) {} refreshSettingsExtras(); }
+  }
+  else if (act === "zp-key-clear") {
+    try { localStorage.removeItem(AI_PROVIDERS.zhipu.keyLS); } catch (e) {}
+    refreshSettingsExtras();
+  }
+  else if (act === "ai-provider-set") {
+    var pv = t.getAttribute("data-arg") || "deepseek";
+    if (pv !== "deepseek" && pv !== "zhipu") pv = "deepseek";
+    try { localStorage.setItem(AI_PROVIDER_LS, pv); } catch (e) {}
+    refreshSettingsExtras();
+  }
+  else if (act === "font-set") {
+    var fv = t.getAttribute("data-arg") || "md";
+    if (FONT_SIZES.indexOf(fv) < 0) fv = "md";
+    try { localStorage.setItem(FONT_LS, fv); } catch (e) {}
+    applyFontSize();
   }
   else if (act === "theme-set") {
     var tm = t.getAttribute("data-arg") || "auto";
@@ -1427,7 +1469,8 @@ function renderGuide() {
     '<div class="card" style="margin-top:16px;"><h3>打卡</h3><p class="set-note">完成一次随堂测、强化训练或模拟考试后可以打卡；「学习」页显示连续打卡天数与近 7 天打卡。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>离线与图片</h3><p class="set-note">课程、错题与进度已内置在页面里；刷题分片与模考卷首次打开需联网加载，之后由浏览器缓存；图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>数据来源</h3><p class="set-note">题库 36,194 道：言语 / 判断 / 数量 / 常识来自「没钱考什么公」（ERRRC/kaogong-shuati），已筛掉无答案、坏选项与重复题；资料分析 3,672 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版）；仅限个人学习。全部带官方解析；其中 1,013 道资料分析题与 135 道图形推理题带原库“疑点待复核”标注，原样保留。数量关系 2,199 道中 1,144 道的题干或解析带公式图，其余公式仍为空缺，未编造；资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>申论 AI 批改</h3><p class="set-note">写完申论点「AI 批改」，DeepSeek 会按评分标准逐项打分、指出丢分原因并给改写建议。先在「我的」→「AI 批改」里粘贴你的 DeepSeek Key（只存在这台设备上，不进进度备份）；离线时批改不可用。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>申论 AI 批改</h3><p class="set-note">写完申论点「AI 批改」，AI 会按评分标准逐项打分、指出丢分原因并给改写建议。两个通道都能用：默认 DeepSeek V4（约 1 分钱一篇），不想花钱切到智谱 GLM-4-Flash（免费）。先在「我的」→「AI 批改」里选通道、粘贴对应的 Key（只存在这台设备上，不进进度备份）；离线时批改不可用。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>字体大小</h3><p class="set-note">「我的」→「字体大小」三档可调：标准 / 大 / 特大，点一下即时生效，题目、选项、解析、教学、资料库、时政、申论写作的字都会跟着变大；选择只存在这台设备上。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>薄弱点与强化</h3><p class="set-note">「我的」→「薄弱点」按模块算正确率，列出最弱的 3 个模块；点「开始薄弱强化」抽 10 道题（最弱模块 6 道、其他模块随机 4 道），练对了，这个模块的正确率上去、权重就下来。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>每月时政</h3><p class="set-note">「时政」页签里是 2026 年每月时政条目（按月分组，带考点提示与来源）和 48 道刷题；每月初更新后随构建进包。刷题成绩与错题本存在这台设备上，和独立时政页共用同一份记录。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>进度与备份</h3><p class="set-note">进度、成绩、错题本、打卡、申论草稿默认只存在这台设备的浏览器里；清浏览器数据或换设备会丢。在「我的」→「进度云同步」填好 anon key 后，进度会自动同步到你自己的 Supabase，换设备打开 App 会自动拉取；也可以在「我的」→「数据备份」导出 JSON，换设备后导入恢复。</p></div>';
@@ -1567,18 +1610,38 @@ function startWeakPractice() {
   });
 }
 
-/* ---- 申论 AI 批改（DeepSeek，按需调用；Key 只存本机，不进进度备份） ---- */
-var DS_KEY_LS = "kaogong100-deepseek-key";
-function dsKey() {
-  try { return (localStorage.getItem(DS_KEY_LS) || "").trim(); } catch (e) { return ""; }
+/* ---- 申论 AI 批改（双通道：DeepSeek V4 默认 / 智谱 GLM-4-Flash 免费备用；Key 只存本机，不进进度备份） ---- */
+/* 两个通道都是 OpenAI 兼容接口（POST /chat/completions），同一套请求体，只换端点、模型与 Key。
+   智谱 GLM-4-Flash 永久免费（open.bigmodel.cn，新用户送 2000 万 Token），当 DeepSeek 余额不足时的备用。 */
+var AI_PROVIDERS = {
+  deepseek: { id: "deepseek", name: "DeepSeek V4", model: "deepseek-v4-flash",
+    endpoint: "https://api.deepseek.com/v1/chat/completions",
+    keyLS: "kaogong100-deepseek-key", keyPrefix: "sk-",
+    keyLabel: "DeepSeek API Key" },
+  zhipu: { id: "zhipu", name: "智谱 GLM-4-Flash", model: "glm-4-flash",
+    endpoint: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    keyLS: "kaogong100-zhipu-key", keyPrefix: "",
+    keyLabel: "智谱 API Key" }
+};
+var AI_PROVIDER_LS = "kaogong100-ai-provider";
+function aiProvider() {
+  try { var p = localStorage.getItem(AI_PROVIDER_LS); if (p === "zhipu" || p === "deepseek") return p; } catch (e) {}
+  return "deepseek";
 }
-function aiGradeErrorText(err) {
+function aiProviderCfg(pid) { return AI_PROVIDERS[pid] || AI_PROVIDERS.deepseek; }
+function aiKey(pid) {
+  var cfg = aiProviderCfg(pid);
+  try { return (localStorage.getItem(cfg.keyLS) || "").trim(); } catch (e) { return ""; }
+}
+function dsKey() { return aiKey("deepseek"); } // 兼容旧调用
+function aiGradeErrorText(err, pid) {
+  var cfg = aiProviderCfg(pid), nm = cfg.name;
   if (err && err.name === "AbortError") return "批改超时（60 秒），请重试。";
-  if (err && err.status === 401) return "Key 无效或已过期：去「我的」→「AI 批改」重新粘贴 Key。";
-  if (err && err.status === 402) return "DeepSeek 余额不足：去 DeepSeek 开放平台充值后再试（新账号余额可能为 0）。";
+  if (err && err.status === 401) return "Key 无效或已过期：去「我的」→「AI 批改」重新粘贴" + nm + "的 Key。";
+  if (err && err.status === 402) return nm + "余额不足：去" + nm + "开放平台充值后再试。";
   if (err && err.status === 429) return "请求太频繁，稍等一分钟再试。";
-  if (err && err.status) return "DeepSeek 返回错误（" + err.status + "），请稍后重试。";
-  if (err && err.name === "TypeError") return "请求发不出去：请检查网络；如果网络正常，可能是 DeepSeek 接口不允许从 App 内直接调用（跨域限制），告诉我，我换种方式接。";
+  if (err && err.status) return nm + "返回错误（" + err.status + "），请稍后重试。";
+  if (err && err.name === "TypeError") return "请求发不出去：请检查网络；如果网络正常，可能是" + nm + "接口不允许从 App 内直接调用（跨域限制），告诉我，我换种方式接。";
   return "网络不通或请求失败：请检查网络后重试。";
 }
 function parseAiGrade(content, es) {
@@ -1603,7 +1666,8 @@ function parseAiGrade(content, es) {
 }
 function aiGradeHtml(g) {
   if (!g) return "";
-  var h = '<div class="ai-box"><h4>AI 批改 · ' + g.day + '</h4>';
+  var who = g.providerName ? "AI 批改 · " + g.providerName + " · " + g.day : "AI 批改 · " + g.day;
+  var h = '<div class="ai-box"><h4>' + who + '</h4>';
   if (g.scores) {
     h += '<div style="font-size:17px;font-weight:700;margin-bottom:6px;">总分 ' + g.total + ' / ' + g.max + ' 分</div>';
     for (var i = 0; i < g.scores.length; i++) {
@@ -1642,8 +1706,14 @@ function aiGradeEssay() {
   }
   if (!answer || answer.trim().length < 10) { if (hint) hint.textContent = "先写一点答案再批改（至少 10 个字）。"; return; }
   if (!navigator.onLine) { if (hint) hint.textContent = "现在离线，AI 批改需要联网。"; return; }
-  var key = dsKey();
-  if (!key) { if (hint) hint.textContent = "还没填 DeepSeek Key：去「我的」→「AI 批改」里粘贴你的 Key。"; return; }
+  var pid = aiProvider(), cfg = aiProviderCfg(pid);
+  var key = aiKey(pid);
+  if (!key) {
+    if (hint) hint.textContent = pid === "zhipu"
+      ? "还没填智谱 Key：去「我的」→「AI 批改」里粘贴你的智谱 Key（免费，去 open.bigmodel.cn 领）。"
+      : "还没填 DeepSeek Key：去「我的」→「AI 批改」里粘贴你的 Key。";
+    return;
+  }
   var st = essayState(currentEssay);
   st.text = answer;
   saveState();
@@ -1656,13 +1726,13 @@ function aiGradeEssay() {
   for (var i = 0; i < es.rubric.length; i++) rubricText += es.rubric[i].name + "（" + es.rubric[i].max + " 分）：" + es.rubric[i].desc + "\n";
   for (var j = 0; j < es.points.length; j++) pointsText += (j + 1) + ". " + es.points[j] + "\n";
   var body = {
-    model: "deepseek-v4-flash", temperature: 0.3, max_tokens: 1600,
+    model: cfg.model, temperature: 0.3, max_tokens: 1600,
     messages: [
       { role: "system", content: "你是一位公务员考试申论阅卷老师。按给定的参考要点和评分标准批改考生作答。只输出 JSON，不要任何解释，不要 markdown 代码块。JSON 结构：{\"scores\":[{\"name\":\"评分项名称\",\"score\":数字,\"max\":数字,\"comment\":\"一句话点评\"}],\"total\":数字,\"feedback\":\"总体点评：主要丢分原因\",\"rewrite\":\"改写建议：给一段可直接用的改进表述或开头\"}。scores 里的 name 必须和评分标准里的名称一字不差，score 不超过 max。" },
       { role: "user", content: "【题目】" + es.title + "（" + es.type + "）\n【给定材料】\n" + es.materials + "\n【作答要求】\n" + es.prompt + "\n【参考要点】\n" + pointsText + "\n【评分标准】\n" + rubricText + "\n【考生作答】\n" + answer }
     ]
   };
-  fetch("https://api.deepseek.com/v1/chat/completions", {
+  fetch(cfg.endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
     body: JSON.stringify(body),
@@ -1675,15 +1745,17 @@ function aiGradeEssay() {
     var content = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || "";
     var g = parseAiGrade(content, es);
     g.day = todayKey();
+    g.provider = pid;
+    g.providerName = cfg.name + " · " + cfg.model;
     if (!S.aiGrades) S.aiGrades = {};
     S.aiGrades[currentEssay] = g;
     saveState();
     renderAiGradeBox(currentEssay);
-    if (hint) hint.textContent = g.scores ? "批改完成，结果已保存。" : "批改完成，但 AI 返回格式不标准，已显示原文。";
+    if (hint) hint.textContent = g.scores ? "批改完成（" + cfg.name + "），结果已保存。" : "批改完成，但 AI 返回格式不标准，已显示原文。";
     done();
   }).catch(function (err) {
     clearTimeout(timer);
-    if (hint) hint.textContent = aiGradeErrorText(err);
+    if (hint) hint.textContent = aiGradeErrorText(err, pid);
     if (box) box.innerHTML = "";
     done();
   });
@@ -1773,15 +1845,35 @@ function rerenderAll() {
 }
 function refreshSettingsSafe() {
   var a = document.activeElement;
-  if (a && (a.id === "dsKeyInput" || a.id === "sbKeyInput")) return;
+  if (a && (a.id === "dsKeyInput" || a.id === "zpKeyInput" || a.id === "sbKeyInput")) return;
   try { renderSettings(); } catch (e) {}
+}
+function refreshAiProviderButtons() {
+  var seg = document.getElementById("aiProviderSeg");
+  if (seg) {
+    var p = aiProvider();
+    var btns = seg.querySelectorAll("[data-act='ai-provider-set']");
+    for (var i = 0; i < btns.length; i++) btns[i].classList.toggle("on", btns[i].getAttribute("data-arg") === p);
+  }
+  var note = $("aiProviderNote");
+  if (note) {
+    var p2 = aiProvider(), c2 = aiProviderCfg(p2);
+    var filled = aiKey(p2) ? "已填 Key，可以直接批改。" : "还没填 Key，填好下面对应的 Key 才能批改。";
+    note.textContent = "当前用" + c2.name + "（" + c2.model + "）批改。" + filled +
+      (p2 === "deepseek" ? "不想花钱时切到智谱 GLM-4-Flash（免费）。" : "想批得更准时切回 DeepSeek V4（约 1 分钱一篇）。");
+  }
 }
 function refreshSettingsExtras() {
   refreshThemeButtons();
+  refreshAiProviderButtons();
   var inp = $("dsKeyInput");
-  if (inp) inp.value = dsKey();
+  if (inp) inp.value = aiKey("deepseek");
   var kst = $("dsKeyState");
-  if (kst) kst.textContent = dsKey() ? "已保存 Key（只存在这台设备上，不进进度备份）。" : "未填写。没有 Key 时申论「AI 批改」不可用。";
+  if (kst) kst.textContent = aiKey("deepseek") ? "已保存 Key（DeepSeek，只存在这台设备上，不进进度备份）。" : "未填写。没有 Key 时 DeepSeek 通道不可用。";
+  var zin = $("zpKeyInput");
+  if (zin) zin.value = aiKey("zhipu");
+  var zst = $("zpKeyState");
+  if (zst) zst.textContent = aiKey("zhipu") ? "已保存 Key（智谱，只存在这台设备上，不进进度备份）。" : "未填写。没有 Key 时智谱通道不可用。去 open.bigmodel.cn 注册领 Key，免费。";
   var sb = $("sbKeyInput");
   if (sb) { try { sb.value = localStorage.getItem(SB_KEY_LS) || ""; } catch (e) {} }
   updateSyncUI();
@@ -1899,6 +1991,31 @@ if (window.matchMedia) {
   try {
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { if (themeMode() === "auto") applyTheme(); });
   } catch (e) {}
+}
+
+/* ---- 字体大小：标准 / 大 / 特大（2026-12-04；跟粉笔一样三档点选） ---- */
+/* 选择存 kaogong100-font-size（标准=md，默认）；head 里的内联脚本在首屏绘制前已按
+   同一规则设好 data-fs，这里只负责切换后更新 + 按钮态。
+   字号用 html[data-fs] 覆盖正文（题目/选项/解析/教学/资料库/时政/申论写作），见 build_app.py §18；
+   字体默认系统字体栈（iOS -apple-system/苹方，安卓 Roboto/Noto），不引外部字体。 */
+var FONT_LS = "kaogong100-font-size";
+var FONT_SIZES = ["md", "lg", "xl"];
+function fontSize() {
+  try { var f = localStorage.getItem(FONT_LS); if (FONT_SIZES.indexOf(f) >= 0) return f; } catch (e) {}
+  return "md";
+}
+function applyFontSize() {
+  var f = fontSize(), d = document.documentElement;
+  if (f === "md") d.removeAttribute("data-fs");
+  else d.setAttribute("data-fs", f);
+  refreshFontButtons();
+}
+function refreshFontButtons() {
+  var seg = document.getElementById("fontSeg");
+  if (!seg) return;
+  var f = fontSize();
+  var btns = seg.querySelectorAll("[data-act='font-set']");
+  for (var i = 0; i < btns.length; i++) btns[i].classList.toggle("on", btns[i].getAttribute("data-arg") === f);
 }
 
 /* ================= 2026-12-04 新增：每月时政（独立时政页并进 App） ================= */
@@ -2124,6 +2241,7 @@ window.addEventListener("online", function () { if (syncKey()) cloudPull(); else
 window.addEventListener("offline", function () { syncSetStatus("off"); });
 syncMetaLoad();
 applyTheme();
+applyFontSize();
 setTimeout(function () { cloudPull(); }, 1000);
 
       "use strict";
@@ -6177,10 +6295,17 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<label class="btn ghost" style="display:inline-flex;align-items:center;cursor:pointer;">导入进度<input type="file" id="importFile" accept="application/json,.json" style="display:none;" /></label>' +
           "</div>" +
           '<p class="set-note" id="backupNote" style="margin-top:10px;"></p></div>' +
-          '<div class="card" style="margin-top:16px;"><h3>AI 批改 · DeepSeek</h3>' +
-          '<p class="set-note">申论写作里点「AI 批改」，由 DeepSeek 按评分标准打分、指出丢分点并给改写建议。Key 只存在这台设备上，不会上传到任何地方，也不进进度备份。没有 Key 时批改不可用。去 DeepSeek 开放平台（platform.deepseek.com → API keys）创建 Key；新账号余额可能为 0，余额不足时会提示充值。</p>' +
+          '<div class="card" style="margin-top:16px;"><h3>AI 批改</h3>' +
+          '<p class="set-note">申论写作里点「AI 批改」，由 AI 按评分标准打分、指出丢分点并给改写建议。两个通道都能用，默认 DeepSeek V4（批得最准，按量约 1 分钱一篇）；智谱 GLM-4-Flash 免费，不想花钱用它。Key 各填各的，只存在这台设备上，不会上传到任何地方，也不进进度备份。没有 Key 时对应通道不可用。</p>' +
+          '<div class="theme-seg" id="aiProviderSeg">' +
+          '<button class="wb-fbtn" data-act="ai-provider-set" data-arg="deepseek">DeepSeek V4（默认）</button>' +
+          '<button class="wb-fbtn" data-act="ai-provider-set" data-arg="zhipu">智谱 GLM-4-Flash（免费）</button>' +
+          '</div>' +
+          '<p class="set-note" id="aiProviderNote" style="margin-top:10px;"></p>' +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="dsKeyInput" placeholder="粘贴 sk- 开头的 DeepSeek API Key" style="flex:1;min-width:200px;" autocomplete="off" /><button class="btn" data-act="ds-key-save">保存 Key</button><button class="btn ghost" data-act="ds-key-clear">清除</button></div>' +
-          '<p class="set-note" id="dsKeyState" style="margin-top:10px;"></p></div>' +
+          '<p class="set-note" id="dsKeyState" style="margin-top:10px;"></p>' +
+          '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="zpKeyInput" placeholder="粘贴智谱 API Key（open.bigmodel.cn 领，免费）" style="flex:1;min-width:200px;" autocomplete="off" /><button class="btn" data-act="zp-key-save">保存 Key</button><button class="btn ghost" data-act="zp-key-clear">清除</button></div>' +
+          '<p class="set-note" id="zpKeyState" style="margin-top:10px;"></p></div>' +
           '<div class="card" style="margin-top:16px;"><h3>进度云同步 · Supabase</h3>' +
           '<p class="set-note">把本机进度同步到你自己的 Supabase（表 kaogong_progress）。打开 App 时若在线，会自动拉取云端较新的进度；进度变化后几秒内自动上传；离线时只用本机进度，不影响刷题。</p>' +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="sbKeyInput" placeholder="粘贴 Supabase anon public key（eyJ 开头）" style="flex:1;min-width:200px;" autocomplete="off" /><button class="btn" data-act="sb-key-save">保存并同步</button></div>' +
@@ -6192,6 +6317,13 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<button class="wb-fbtn" data-act="theme-set" data-arg="auto">跟随系统</button>' +
           '<button class="wb-fbtn" data-act="theme-set" data-arg="light">浅色</button>' +
           '<button class="wb-fbtn" data-act="theme-set" data-arg="dark">深色</button>' +
+          '</div></div>' +
+          '<div class="card" style="margin-top:16px;"><h3>字体大小</h3>' +
+          '<p class="set-note">三档可调，点一下即时生效；题目、选项、解析、教学、资料库、时政、申论写作的字都会跟着变大。默认用系统字体（iOS 苹方、安卓 Roboto），不从网上加载字体。选择只存在这台设备上。</p>' +
+          '<div class="theme-seg" id="fontSeg">' +
+          '<button class="wb-fbtn" data-act="font-set" data-arg="md">A · 标准</button>' +
+          '<button class="wb-fbtn" data-act="font-set" data-arg="lg">A+ · 大</button>' +
+          '<button class="wb-fbtn" data-act="font-set" data-arg="xl">A++ · 特大</button>' +
           '</div></div>';
         var imp = $("importFile");
         if (imp) imp.addEventListener("change", function () {

@@ -1,5 +1,5 @@
 /* 考公上岸 · 100天冲刺 — offline cache */
-var CACHE = 'kaogong100-v5';   /* v5: 2026-12-04 粉笔风 UI 重构 + 跟随系统深色 + 时政页签（data/shizheng.json）— old v4 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
+var CACHE = 'kaogong100-v6';   /* v6: 2026-12-04 申论 AI 批改双通道（DeepSeek V4 + 智谱 GLM-4-Flash）+ 字体大小三档 — old v5 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
 var PRECACHE = ['index.html', 'data/manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); }).catch(function () {}));
