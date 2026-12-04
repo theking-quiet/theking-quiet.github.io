@@ -514,6 +514,15 @@
       .res-item .res-link{ display:inline-block; margin-top:8px; font-size:14px; color:var(--brand); word-break:break-all; }
       /* ---------- 学习页两段分隔（2026-12-04 合并今日+课程） ---------- */
       .learn-div{ margin-top:26px; padding-top:18px; border-top:1px solid var(--line); }
+      /* ---------- 薄弱点 + AI 批改 + 云同步（2026-12-04） ---------- */
+      .ai-box{ border:1px solid var(--brand); border-radius:12px; padding:12px; margin-top:12px; background:var(--ok-soft); }
+      .ai-box h4{ margin:0 0 8px; font-size:15.5px; }
+      .ai-row{ display:flex; justify-content:space-between; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); font-size:14.5px; }
+      .ai-row:last-child{ border-bottom:0; }
+      .ai-cmt{ color:var(--muted); font-size:13.5px; }
+      .ai-sec{ margin-top:10px; font-size:14.5px; line-height:1.7; white-space:pre-wrap; }
+      .ai-sec b{ display:block; margin-bottom:2px; }
+      input[type="password"]{ font-size:15px; }
     </style>
   </head>
   <body>
@@ -621,6 +630,15 @@
         <div id="resourcesBody"></div>
       </section>
 
+      <!-- ============ WEAK ============ -->
+      <section class="view" id="view-weak">
+        <div class="sec-head">
+          <h2>薄弱点</h2>
+          <span class="sub">按模块正确率定位弱项 · 针对性强化</span>
+        </div>
+        <div id="weakBody"></div>
+      </section>
+
       <!-- ============ EXAM ============ -->
       <section class="view" id="view-exam">
         <div class="sec-head">
@@ -664,7 +682,7 @@
 
               <p class="foot-note">
          100 天冲刺版：22 节基础课＋ 7 组强化训练＋ 6 套完整模拟考＋申论写作。题库 36,194 道：言语/判断/数量/常识来自「没钱考什么公」（ERRRC/kaogong-shuati），资料分析 3,672 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版），仅限个人学习。数量关系 2,199 道中 1,144 道的题干或解析已用公式图补回，其余仍为空缺状态。资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。<br />
-         进度、成绩、错题与打卡只保存在这台设备的浏览器里；图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。使用说明见「我的」。
+         进度、成绩、错题与打卡默认只保存在这台设备的浏览器里；在「我的」里打开云同步后，也会同步到你自己的 Supabase。图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。使用说明见「我的」。
        </p>
     </div>
 
@@ -915,7 +933,7 @@ function startPractice(mod, n) {
   if (box) box.innerHTML = '<div class="card"><p>正在加载' + modName(mod) + '题库分片……</p></div>';
   bankSample(mod, n, function (items, err) {
     if (err) { alert(err); renderPractice(); return; }
-    startQuiz({ kind: "practice", id: "PRAC-" + mod.toUpperCase(), title: modName(mod) + " · 随机 " + items.length + " 道", items: items, mode: "instant" });
+    startQuiz({ kind: "practice", id: "PRAC-" + mod.toUpperCase(), title: modName(mod) + " · 随机 " + items.length + " 道", mod: modName(mod), items: items, mode: "instant" });
   });
 }
 
@@ -1117,6 +1135,31 @@ document.addEventListener("click", function (e) {
   var act = t.getAttribute("data-act");
   if (act === "inline-opt") inlineAnswer(parseInt(t.getAttribute("data-qn"), 10), parseInt(t.getAttribute("data-opt"), 10));
   else if (act === "inline-retake") { var lid = t.getAttribute("data-arg"); if (lid) openLessonInline(lid); }
+  else if (act === "weak-practice") startWeakPractice();
+  else if (act === "ai-grade") aiGradeEssay();
+  else if (act === "ds-key-save") {
+    var din = $("dsKeyInput"), dv = din ? din.value.trim() : "";
+    var dst = $("dsKeyState");
+    if (!dv) { if (dst) dst.textContent = "Key 是空的，没保存。"; }
+    else if (dv.indexOf("sk-") !== 0) { if (dst) dst.textContent = "这个 Key 看起来不对：DeepSeek Key 以 sk- 开头，请检查后重新粘贴。"; }
+    else { try { localStorage.setItem(DS_KEY_LS, dv); } catch (e) {} refreshSettingsExtras(); }
+  }
+  else if (act === "ds-key-clear") {
+    try { localStorage.removeItem(DS_KEY_LS); } catch (e) {}
+    refreshSettingsExtras();
+  }
+  else if (act === "sb-key-save") {
+    var sbin = $("sbKeyInput"), sv = sbin ? sbin.value.trim() : "";
+    if (!sv) { updateSyncUI("anon key 是空的，没保存。"); }
+    else if (sv.indexOf("eyJ") !== 0) { updateSyncUI("这个 key 看起来不对：Supabase anon key 以 eyJ 开头，请检查后重新粘贴。"); }
+    else {
+      try { localStorage.setItem(SB_KEY_LS, sv); } catch (e) {}
+      SYNC.tableMissing = false;
+      updateSyncUI("已保存，正在同步…");
+      cloudPull(function () { refreshSettingsSafe(); });
+    }
+  }
+  else if (act === "sync-now") syncNow();
 });
 
 /* ---- 练习池：从模块完整题库随机抽 10 道（2026-12-04 改） ---- */
@@ -1173,7 +1216,9 @@ function renderGuide() {
     '<div class="card" style="margin-top:16px;"><h3>打卡</h3><p class="set-note">完成一次随堂测、强化训练或模拟考试后可以打卡；「学习」页显示连续打卡天数与近 7 天打卡。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>离线与图片</h3><p class="set-note">课程、错题与进度已内置在页面里；刷题分片与模考卷首次打开需联网加载，之后由浏览器缓存；图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>数据来源</h3><p class="set-note">题库 36,194 道：言语 / 判断 / 数量 / 常识来自「没钱考什么公」（ERRRC/kaogong-shuati），已筛掉无答案、坏选项与重复题；资料分析 3,672 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版）；仅限个人学习。全部带官方解析；其中 1,013 道资料分析题与 135 道图形推理题带原库“疑点待复核”标注，原样保留。数量关系 2,199 道中 1,144 道的题干或解析带公式图，其余公式仍为空缺，未编造；资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>进度与备份</h3><p class="set-note">进度、成绩、错题本、打卡、申论草稿只存在这台设备的浏览器里；清浏览器数据或换设备会丢。在「我的」→「数据备份」导出 JSON，换设备后导入恢复。</p></div>';
+    '<div class="card" style="margin-top:16px;"><h3>申论 AI 批改</h3><p class="set-note">写完申论点「AI 批改」，DeepSeek 会按评分标准逐项打分、指出丢分原因并给改写建议。先在「我的」→「AI 批改」里粘贴你的 DeepSeek Key（只存在这台设备上，不进进度备份）；离线时批改不可用。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>薄弱点与强化</h3><p class="set-note">「我的」→「薄弱点」按模块算正确率，列出最弱的 3 个模块；点「开始薄弱强化」抽 10 道题（最弱模块 6 道、其他模块随机 4 道），练对了，这个模块的正确率上去、权重就下来。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>进度与备份</h3><p class="set-note">进度、成绩、错题本、打卡、申论草稿默认只存在这台设备的浏览器里；清浏览器数据或换设备会丢。在「我的」→「进度云同步」填好 anon key 后，进度会自动同步到你自己的 Supabase，换设备打开 App 会自动拉取；也可以在「我的」→「数据备份」导出 JSON，换设备后导入恢复。</p></div>';
 }
 
 /* ---- 资料库：B 站考公好课（2026-12-04 新增） ---- */
@@ -1214,6 +1259,409 @@ function renderResourcesHtml(box, d) {
   }
   box.innerHTML = h;
 }
+
+/* ================= 2026-12-04 新增：薄弱点统计 + 申论 AI 批改 + 进度云同步 ================= */
+
+/* ---- 薄弱点统计（只用本机已有答题记录：S.results 最新成绩 + 完整模考逐题 + 错题本计数） ---- */
+var WEAK_MODS = [
+  { id: "verbal", name: "言语理解" },
+  { id: "logic", name: "判断推理" },
+  { id: "math", name: "数量关系" },
+  { id: "common", name: "常识判断" },
+  { id: "data", name: "资料分析" },
+  { id: "graphic", name: "图形推理" }
+];
+var WEAK_NAME_TO_ID = { "言语理解": "verbal", "判断推理": "logic", "数量关系": "math", "常识判断": "common", "资料分析": "data", "图形推理": "graphic" };
+function weakStats() {
+  var agg = {}, wc = {}, i, k;
+  for (i = 0; i < WEAK_MODS.length; i++) agg[WEAK_MODS[i].id] = { s: 0, t: 0 };
+  for (k in S.results) {
+    var r = S.results[k];
+    if (!r || !r.mod || !WEAK_NAME_TO_ID[r.mod]) continue;
+    var a = agg[WEAK_NAME_TO_ID[r.mod]];
+    a.s += (typeof r.score === "number" ? r.score : 0);
+    a.t += (typeof r.total === "number" ? r.total : 0);
+  }
+  if (S.fullExamReview && S.fullExamReview.items) {
+    var it = S.fullExamReview.items, pk = S.fullExamReview.picked || [];
+    for (i = 0; i < it.length; i++) {
+      var mid = WEAK_NAME_TO_ID[it[i].mod];
+      if (!mid) continue;
+      agg[mid].t++;
+      if (pk[i] === it[i].a) agg[mid].s++;
+    }
+  }
+  for (i = 0; i < S.wrong.length; i++) {
+    var wm = WEAK_NAME_TO_ID[S.wrong[i].mod];
+    if (wm) wc[wm] = (wc[wm] || 0) + 1;
+  }
+  var rows = [];
+  for (i = 0; i < WEAK_MODS.length; i++) {
+    var m = WEAK_MODS[i], ag = agg[m.id];
+    rows.push({ id: m.id, name: m.name, s: ag.s, t: ag.t, pct: ag.t ? Math.round(ag.s / ag.t * 100) : null, wrong: wc[m.id] || 0 });
+  }
+  rows.sort(function (x, y) { var px = x.pct === null ? 101 : x.pct, py = y.pct === null ? 101 : y.pct; return px - py; });
+  return rows;
+}
+function weakestMods() {
+  var rows = weakStats(), out = [];
+  for (var i = 0; i < rows.length; i++) if (rows[i].t > 0) out.push(rows[i]);
+  return out;
+}
+function renderWeak() {
+  var box = $("weakBody");
+  if (!box) return;
+  var rows = weakStats(), withData = [];
+  for (var i = 0; i < rows.length; i++) if (rows[i].t > 0) withData.push(rows[i]);
+  if (!withData.length) {
+    box.innerHTML = '<div class="card"><div class="empty">还没有答题记录。<br />先去完成一节课的随堂测，或在「练习」里刷 10 道题，这里就会按模块算出正确率、列出最弱的 3 个模块。</div></div>';
+    return;
+  }
+  var html = '<div class="card"><h3>各模块正确率</h3>';
+  for (var j = 0; j < rows.length; j++) {
+    var r = rows[j];
+    html += '<div class="mrow"><span class="mn">' + r.name + '</span><span class="track"><i style="width:' + (r.pct === null ? 0 : r.pct) + '%"></i></span><span class="mv">' + (r.pct === null ? "未开始" : r.pct + "% · " + r.s + "/" + r.t + (r.wrong ? " · 错题 " + r.wrong : "")) + "</span></div>";
+  }
+  var top3 = withData.slice(0, 3), names = [];
+  for (var k = 0; k < top3.length; k++) names.push("「" + top3[k].name + "」" + top3[k].pct + "%");
+  html += '<div class="advice"><b>最弱的 ' + top3.length + ' 个模块：</b>' + names.join("、") + "。点下面开始针对性强化：最弱模块出 6 道、其他模块随机出 4 道；练对了，这个模块的正确率上去，权重就下来。</div>";
+  html += '<div class="acts" style="margin-top:12px;"><button class="btn accent" data-act="weak-practice">开始薄弱强化（10 道）</button><button class="btn" data-act="tab" data-arg="practice">去按模块练习</button></div></div>';
+  box.innerHTML = html;
+}
+function startWeakPractice() {
+  var ws = weakestMods();
+  if (!ws.length) { alert("还没有答题记录：先去完成一节课的随堂测，或在「练习」里刷 10 道题，再来看薄弱点。"); return; }
+  var weak = ws[0];
+  var others = [];
+  for (var i = 0; i < WEAK_MODS.length; i++) if (WEAK_MODS[i].id !== weak.id) others.push(WEAK_MODS[i]);
+  var other = others[Math.floor(Math.random() * others.length)];
+  var box = $("weakBody");
+  if (box) box.innerHTML = '<div class="card"><p>正在抽题：' + weak.name + ' 6 道 + ' + other.name + ' 4 道……</p></div>';
+  bankSample(weak.id, 6, function (items1) {
+    bankSample(other.id, 4, function (items2) {
+      var items = [];
+      if (items1) items = items.concat(items1);
+      if (items2) items = items.concat(items2);
+      if (!items.length) {
+        var fb1 = poolItems(weak.name, false).slice(0, 6);
+        var fb2 = poolItems(other.name, false).slice(0, 4);
+        items = fb1.concat(fb2);
+      }
+      if (!items.length) { alert("抽题失败，请联网后重试。"); renderWeak(); return; }
+      items = shuffleArr(items);
+      currentTab = "weak";
+      startQuiz({ kind: "weak", id: "WEAK-" + weak.id.toUpperCase(), title: "薄弱强化 · " + weak.name + " 6 道 + " + other.name + " 4 道", mod: weak.name, items: items, mode: "instant" });
+    });
+  });
+}
+
+/* ---- 申论 AI 批改（DeepSeek，按需调用；Key 只存本机，不进进度备份） ---- */
+var DS_KEY_LS = "kaogong100-deepseek-key";
+function dsKey() {
+  try { return (localStorage.getItem(DS_KEY_LS) || "").trim(); } catch (e) { return ""; }
+}
+function aiGradeErrorText(err) {
+  if (err && err.name === "AbortError") return "批改超时（60 秒），请重试。";
+  if (err && err.status === 401) return "Key 无效或已过期：去「我的」→「AI 批改」重新粘贴 Key。";
+  if (err && err.status === 402) return "DeepSeek 余额不足：去 DeepSeek 开放平台充值后再试（新账号余额可能为 0）。";
+  if (err && err.status === 429) return "请求太频繁，稍等一分钟再试。";
+  if (err && err.status) return "DeepSeek 返回错误（" + err.status + "），请稍后重试。";
+  if (err && err.name === "TypeError") return "请求发不出去：请检查网络；如果网络正常，可能是 DeepSeek 接口不允许从 App 内直接调用（跨域限制），告诉我，我换种方式接。";
+  return "网络不通或请求失败：请检查网络后重试。";
+}
+function parseAiGrade(content, es) {
+  var txt = String(content || "").replace(/```json|```/g, "").trim();
+  try {
+    var d = JSON.parse(txt);
+    if (d && Object.prototype.toString.call(d.scores) === "[object Array]") {
+      var scores = [], total = 0;
+      for (var i = 0; i < es.rubric.length; i++) {
+        var r = es.rubric[i], found = null;
+        for (var j = 0; j < d.scores.length; j++) if (d.scores[j] && d.scores[j].name === r.name) { found = d.scores[j]; break; }
+        var sc = found ? Number(found.score) || 0 : 0;
+        if (sc < 0) sc = 0;
+        if (sc > r.max) sc = r.max;
+        scores.push({ name: r.name, score: sc, max: r.max, comment: found && found.comment ? String(found.comment) : "" });
+        total += sc;
+      }
+      return { scores: scores, total: total, max: rubricTotal(es), feedback: d.feedback ? String(d.feedback) : "", rewrite: d.rewrite ? String(d.rewrite) : "", raw: null };
+    }
+  } catch (e) {}
+  return { scores: null, total: 0, max: rubricTotal(es), feedback: "", rewrite: "", raw: content };
+}
+function aiGradeHtml(g) {
+  if (!g) return "";
+  var h = '<div class="ai-box"><h4>AI 批改 · ' + g.day + '</h4>';
+  if (g.scores) {
+    h += '<div style="font-size:17px;font-weight:700;margin-bottom:6px;">总分 ' + g.total + ' / ' + g.max + ' 分</div>';
+    for (var i = 0; i < g.scores.length; i++) {
+      var s = g.scores[i];
+      h += '<div class="ai-row"><span>' + esc(s.name) + '</span><b>' + s.score + ' / ' + s.max + ' 分</b></div>';
+      if (s.comment) h += '<div class="ai-cmt">' + esc(s.comment) + '</div>';
+    }
+    if (g.feedback) h += '<div class="ai-sec"><b>丢分原因</b>' + esc(g.feedback) + '</div>';
+    if (g.rewrite) h += '<div class="ai-sec"><b>改写建议</b>' + esc(g.rewrite) + '</div>';
+  } else {
+    h += '<div class="ai-sec">AI 没按标准格式返回，以下是原文（分数请自己对照打分表）：\n' + esc(g.raw || "") + '</div>';
+  }
+  h += '</div>';
+  return h;
+}
+function renderAiGradeBox(id) {
+  var box = $("aiGradeBox"), hint = $("aiGradeHint"), btn = $("aiGradeBtn");
+  var es = essayById(id);
+  if (!es) return;
+  if (btn) {
+    btn.disabled = !navigator.onLine;
+    if (!navigator.onLine && hint) hint.textContent = "现在离线，AI 批改需要联网。";
+  }
+  if (!box) return;
+  var g = S.aiGrades && S.aiGrades[id];
+  box.innerHTML = g ? aiGradeHtml(g) : "";
+}
+function aiGradeEssay() {
+  var es = essayById(currentEssay);
+  if (!es) return;
+  var ta = $("essayText");
+  var answer = ta ? ta.value : "";
+  var hint = $("aiGradeHint"), box = $("aiGradeBox"), btn = $("aiGradeBtn");
+  function done() {
+    if (btn) { btn.disabled = !navigator.onLine; btn.textContent = "AI 批改"; }
+  }
+  if (!answer || answer.trim().length < 10) { if (hint) hint.textContent = "先写一点答案再批改（至少 10 个字）。"; return; }
+  if (!navigator.onLine) { if (hint) hint.textContent = "现在离线，AI 批改需要联网。"; return; }
+  var key = dsKey();
+  if (!key) { if (hint) hint.textContent = "还没填 DeepSeek Key：去「我的」→「AI 批改」里粘贴你的 Key。"; return; }
+  var st = essayState(currentEssay);
+  st.text = answer;
+  saveState();
+  if (btn) { btn.disabled = true; btn.textContent = "批改中…"; }
+  if (hint) hint.textContent = "";
+  if (box) box.innerHTML = '<p class="muted">正在批改，请稍等（约 10–30 秒）…</p>';
+  var ctrl = new AbortController();
+  var timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 60000);
+  var rubricText = "", pointsText = "";
+  for (var i = 0; i < es.rubric.length; i++) rubricText += es.rubric[i].name + "（" + es.rubric[i].max + " 分）：" + es.rubric[i].desc + "\n";
+  for (var j = 0; j < es.points.length; j++) pointsText += (j + 1) + ". " + es.points[j] + "\n";
+  var body = {
+    model: "deepseek-chat", temperature: 0.3, max_tokens: 1600,
+    messages: [
+      { role: "system", content: "你是一位公务员考试申论阅卷老师。按给定的参考要点和评分标准批改考生作答。只输出 JSON，不要任何解释，不要 markdown 代码块。JSON 结构：{\"scores\":[{\"name\":\"评分项名称\",\"score\":数字,\"max\":数字,\"comment\":\"一句话点评\"}],\"total\":数字,\"feedback\":\"总体点评：主要丢分原因\",\"rewrite\":\"改写建议：给一段可直接用的改进表述或开头\"}。scores 里的 name 必须和评分标准里的名称一字不差，score 不超过 max。" },
+      { role: "user", content: "【题目】" + es.title + "（" + es.type + "）\n【给定材料】\n" + es.materials + "\n【作答要求】\n" + es.prompt + "\n【参考要点】\n" + pointsText + "\n【评分标准】\n" + rubricText + "\n【考生作答】\n" + answer }
+    ]
+  };
+  fetch("https://api.deepseek.com/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+    body: JSON.stringify(body),
+    signal: ctrl.signal
+  }).then(function (r) {
+    if (!r.ok) throw { status: r.status };
+    return r.json();
+  }).then(function (j) {
+    clearTimeout(timer);
+    var content = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || "";
+    var g = parseAiGrade(content, es);
+    g.day = todayKey();
+    if (!S.aiGrades) S.aiGrades = {};
+    S.aiGrades[currentEssay] = g;
+    saveState();
+    renderAiGradeBox(currentEssay);
+    if (hint) hint.textContent = g.scores ? "批改完成，结果已保存。" : "批改完成，但 AI 返回格式不标准，已显示原文。";
+    done();
+  }).catch(function (err) {
+    clearTimeout(timer);
+    if (hint) hint.textContent = aiGradeErrorText(err);
+    if (box) box.innerHTML = "";
+    done();
+  });
+}
+
+/* ---- 进度云同步（Supabase，内置最小客户端，不依赖 CDN） ---- */
+/* 离线启动时 CDN 抓不到，所以不用 Supabase JS SDK，只用 fetch 直调 PostgREST；
+   任何一步失败都静默降级为仅本机进度，App 照常使用。 */
+var SYNC_CFG = {
+  url: "https://gnvvqutyssoornkscpiu.supabase.co",
+  /* __SUPABASE_ANON_KEY__：Supabase 控制台 → Settings → API → anon public key。
+     留空时云同步不可用（状态显示“未配置”）。也可以在「我的」→「进度云同步」里粘贴，
+     那样 Key 只存在这台设备上，不进代码、不进仓库；设置里填了的优先于这里。 */
+  key: ""
+};
+var SB_KEY_LS = "kaogong100-supabase-anon-key";
+var SYNC_META_LS = "kaogong100-sync-v1";
+var SYNC = { status: "unknown", lastSyncAt: null, lastHash: "", tableMissing: false, busy: false, timer: null };
+function syncKey() {
+  try { var k = localStorage.getItem(SB_KEY_LS); if (k && k.trim()) return k.trim(); } catch (e) {}
+  return (SYNC_CFG.key || "").trim();
+}
+function syncMetaLoad() {
+  try {
+    var m = JSON.parse(localStorage.getItem(SYNC_META_LS) || "null");
+    if (m) { SYNC.lastSyncAt = m.lastSyncAt || null; SYNC.lastHash = m.lastHash || ""; }
+  } catch (e) {}
+}
+function syncMetaSave() {
+  try { localStorage.setItem(SYNC_META_LS, JSON.stringify({ lastSyncAt: SYNC.lastSyncAt, lastHash: SYNC.lastHash })); } catch (e) {}
+}
+function syncStateHash() {
+  var s = snapshotState();
+  var core = { passed: s.passed, results: s.results, log: s.log, examReview: s.examReview, fullExamReview: s.fullExamReview, wrong: s.wrong, essays: s.essays, aiGrades: s.aiGrades, flags: s.flags, checkedIn: s.checkedIn, checkins: s.checkins };
+  var str = JSON.stringify(core), h = 5381;
+  for (var i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return "h" + (h >>> 0).toString(36) + ":" + str.length;
+}
+function localProgressEmpty() {
+  var s = snapshotState();
+  return !Object.keys(s.passed || {}).length && !Object.keys(s.results || {}).length &&
+    !(s.log || []).length && !(s.wrong || []).length && !Object.keys(s.essays || {}).length &&
+    !Object.keys(s.aiGrades || {}).length;
+}
+function syncNoteFor(st) {
+  if (st === "noconfig") return "还没填 anon key：去 Supabase 控制台 → Settings → API，复制 anon public key 粘贴到下面输入框；也可以填进代码里的 __SUPABASE_ANON_KEY__ 占位后重新打包。";
+  if (st === "notable") return "云端表 kaogong_progress 还没建：在 Supabase 控制台 SQL 编辑器里运行一次建表 SQL，再点「立即同步」。";
+  if (st === "off") return "现在离线，只用本机进度；联网后会自动同步。";
+  if (st === "err") return "这次同步失败，本机进度不受影响，联网后点「立即同步」重试。";
+  if (st === "ok") return "云端与本机一致。换设备后打开 App，会自动拉取较新的云端进度。";
+  return "";
+}
+function updateSyncUI(note) {
+  var el = $("syncState");
+  if (el) {
+    var txt = "未同步";
+    if (SYNC.status === "off") txt = "离线 · 仅本机进度";
+    else if (SYNC.status === "noconfig") txt = "未配置";
+    else if (SYNC.status === "notable") txt = "云端表未建";
+    else if (SYNC.status === "syncing") txt = "同步中…";
+    else if (SYNC.status === "err") txt = "同步失败";
+    else if (SYNC.status === "ok") {
+      txt = "已同步";
+      if (SYNC.lastSyncAt) { var d = new Date(SYNC.lastSyncAt); txt += " · " + (d.getMonth() + 1) + "月" + d.getDate() + "日 " + ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
+    }
+    el.textContent = txt;
+  }
+  var n = $("syncNote");
+  if (n) n.textContent = (typeof note === "string" ? note : syncNoteFor(SYNC.status));
+}
+function syncSetStatus(st, note) { SYNC.status = st; updateSyncUI(note); }
+function rerenderAll() {
+  var fns = ["renderStatus", "renderToday", "renderCourse", "renderExamIntro", "renderEssayList", "renderEval", "renderWeak"];
+  for (var i = 0; i < fns.length; i++) {
+    try {
+      var fn = window[fns[i]];
+      if (typeof fn !== "function") continue;
+      if (fns[i] === "renderEval" || fns[i] === "renderWeak") {
+        var vid = fns[i] === "renderEval" ? "view-eval" : "view-weak";
+        var v = document.getElementById(vid);
+        if (!v || !v.classList.contains("on")) continue;
+      }
+      fn();
+    } catch (e) {}
+  }
+  updateSyncUI();
+}
+function refreshSettingsSafe() {
+  var a = document.activeElement;
+  if (a && (a.id === "dsKeyInput" || a.id === "sbKeyInput")) return;
+  try { renderSettings(); } catch (e) {}
+}
+function refreshSettingsExtras() {
+  var inp = $("dsKeyInput");
+  if (inp) inp.value = dsKey();
+  var kst = $("dsKeyState");
+  if (kst) kst.textContent = dsKey() ? "已保存 Key（只存在这台设备上，不进进度备份）。" : "未填写。没有 Key 时申论「AI 批改」不可用。";
+  var sb = $("sbKeyInput");
+  if (sb) { try { sb.value = localStorage.getItem(SB_KEY_LS) || ""; } catch (e) {} }
+  updateSyncUI();
+}
+function cloudPull(cb) {
+  var key = syncKey();
+  if (!key) { syncSetStatus("noconfig"); if (cb) cb(false); return; }
+  if (!navigator.onLine) { syncSetStatus("off"); if (cb) cb(false); return; }
+  if (SYNC.busy) { if (cb) cb(false); return; }
+  SYNC.busy = true;
+  syncSetStatus("syncing");
+  fetch(SYNC_CFG.url + "/rest/v1/kaogong_progress?id=eq.main&select=state,updated_at", {
+    headers: { "apikey": key, "Authorization": "Bearer " + key, "Accept": "application/json" }
+  }).then(function (r) {
+    if (!r.ok) throw { status: r.status };
+    return r.json();
+  }).then(function (rows) {
+    SYNC.busy = false;
+    if (!rows || !rows.length) { cloudPush(cb); return; }
+    var row = rows[0], cloudAt = row.updated_at || "";
+    if (cloudAt && SYNC.lastSyncAt && cloudAt <= SYNC.lastSyncAt) { syncSetStatus("ok"); if (cb) cb(true); return; }
+    /* 本机干净（和上次同步时一致，或从未同步且本机没进度）才采用云端；
+       本机有未同步的新进度时，优先把本机推上去，不静默丢进度。 */
+    var localClean = (SYNC.lastHash !== "" && syncStateHash() === SYNC.lastHash) || (SYNC.lastSyncAt === null && localProgressEmpty());
+    if (!localClean) { cloudPush(cb); return; }
+    try { applyState(row.state); } catch (e) {}
+    SYNC.lastSyncAt = cloudAt;
+    SYNC.lastHash = syncStateHash();
+    syncMetaSave();
+    saveState();
+    rerenderAll();
+    syncSetStatus("ok", "已拉取云端进度。");
+    if (cb) cb(true);
+  }).catch(function (err) {
+    SYNC.busy = false;
+    if (err && err.status === 404) { SYNC.tableMissing = true; syncSetStatus("notable"); }
+    else syncSetStatus("err");
+    if (cb) cb(false);
+  });
+}
+function cloudPush(cb) {
+  var key = syncKey();
+  if (!key) { syncSetStatus("noconfig"); if (cb) cb(false); return; }
+  if (!navigator.onLine) { syncSetStatus("off"); if (cb) cb(false); return; }
+  if (SYNC.tableMissing) { syncSetStatus("notable"); if (cb) cb(false); return; }
+  if (SYNC.busy) { if (cb) cb(false); return; }
+  var h = syncStateHash();
+  if (h === SYNC.lastHash && SYNC.lastSyncAt) { syncSetStatus("ok"); if (cb) cb(true); return; }
+  SYNC.busy = true;
+  syncSetStatus("syncing");
+  var now = new Date().toISOString();
+  fetch(SYNC_CFG.url + "/rest/v1/kaogong_progress?on_conflict=id", {
+    method: "POST",
+    headers: { "apikey": key, "Authorization": "Bearer " + key, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({ id: "main", state: snapshotState(), updated_at: now })
+  }).then(function (r) {
+    if (!r.ok) throw { status: r.status };
+    return r.text();
+  }).then(function () {
+    SYNC.busy = false;
+    SYNC.lastSyncAt = now;
+    SYNC.lastHash = syncStateHash();
+    syncMetaSave();
+    syncSetStatus("ok");
+    if (cb) cb(true);
+  }).catch(function (err) {
+    SYNC.busy = false;
+    if (err && err.status === 404) { SYNC.tableMissing = true; syncSetStatus("notable"); }
+    else syncSetStatus("err");
+    if (cb) cb(false);
+  });
+}
+function onLocalSave() {
+  if (!syncKey() || !navigator.onLine) return;
+  if (SYNC.timer) clearTimeout(SYNC.timer);
+  SYNC.timer = setTimeout(function () { cloudPush(); }, 3000);
+}
+function syncNow() {
+  if (!syncKey()) { updateSyncUI("还没有填 anon key：去 Supabase 控制台 → Settings → API，复制 anon public key 粘贴到下面输入框。"); return; }
+  if (!navigator.onLine) { syncSetStatus("off", "现在离线，联网后再同步。"); return; }
+  SYNC.tableMissing = false;
+  cloudPull(function () { refreshSettingsSafe(); });
+}
+
+/* ---- 把新功能挂到旧函数上（函数声明会提升，addon 执行时旧函数已可用） ---- */
+var _renderSettings0 = renderSettings;
+renderSettings = function () { _renderSettings0(); refreshSettingsExtras(); };
+var _openEssay0 = openEssay;
+openEssay = function (id) { _openEssay0(id); renderAiGradeBox(id); };
+window.addEventListener("online", function () { if (syncKey()) cloudPull(); else updateSyncUI(); });
+window.addEventListener("offline", function () { syncSetStatus("off"); });
+syncMetaLoad();
+setTimeout(function () { cloudPull(); }, 1000);
 
       "use strict";
       var LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
@@ -4244,6 +4692,7 @@ function renderResourcesHtml(box, d) {
         examReview: null, // 最近一次模拟考试的逐题记录 {picked:[],score,total,day}，供随时回看全卷解析
         fullExamReview: null, // 最近一次完整模拟考（行测）的逐题记录 {picked:[],items:[],score,total,day}
         essays: {},      // 申论写作 {essayId: {text, scores, total, max, day}}
+        aiGrades: {},    // 申论 AI 批改 {essayId: {scores, total, max, feedback, rewrite, day}}
         wrong: [],       // 错题本 [{key,s,o,a,w,f,d,mod,src,wrongCount,lastPicked,lastDay}]，跨课程汇总，重做答对后移出
         log: [],         // 每次完成的测验记录 {name,score,total,day}
         flags: { learned: false, quizzed: false, reviewed: false, accum: false },
@@ -4253,6 +4702,7 @@ function renderResourcesHtml(box, d) {
       function saveState() {
         try {
           localStorage.setItem(LS_KEY, JSON.stringify(snapshotState()));
+          if (typeof onLocalSave === "function") { try { onLocalSave(); } catch (e) {} }
         } catch (e) { /* 浏览器禁用本地存储时退回本次打开内有效 */ }
       }
       (function loadState() {
@@ -4435,12 +4885,12 @@ function renderResourcesHtml(box, d) {
       var currentTab = "learn";
       function showView(name) {
         if (Q && Q.timerId) { clearInterval(Q.timerId); Q.timerId = null; }
-        var views = ["learn", "plan", "practice", "guide", "resources", "eval", "exam", "essay", "wrong", "settings", "player"];
+        var views = ["learn", "plan", "practice", "guide", "resources", "weak", "eval", "exam", "essay", "wrong", "settings", "player"];
         for (var i = 0; i < views.length; i++) {
           $("view-" + views[i]).classList.toggle("on", views[i] === name);
         }
         var tabFor = name === "player" ? currentTab : name;
-        var tabs = ["learn", "plan", "practice", "guide", "resources", "eval", "exam", "essay", "wrong", "settings"];
+        var tabs = ["learn", "plan", "practice", "guide", "resources", "weak", "eval", "exam", "essay", "wrong", "settings"];
         for (var j = 0; j < tabs.length; j++) {
           var tbEl = $("tabBtn-" + tabs[j]);
           if (tbEl) tbEl.setAttribute("aria-selected", tabs[j] === tabFor ? "true" : "false");
@@ -4451,6 +4901,7 @@ function renderResourcesHtml(box, d) {
         if (name === "practice") renderPractice();
         if (name === "guide") renderGuide();
         if (name === "resources") renderResources();
+        if (name === "weak") renderWeak();
         if (name === "eval") { renderEval(); if (S.log.length) { S.flags.reviewed = true; saveState(); renderToday(); } }
         if (name === "exam") renderExamIntro();
         if (name === "essay") renderEssayList();
@@ -4870,6 +5321,10 @@ function renderResourcesHtml(box, d) {
           acts += '<button class="btn accent" data-act="pool-again" data-arg="' + Q.mod + '">再抽一组（10 题）</button>';
           acts += '<button class="btn" data-act="tab" data-arg="eval">看学习评价</button>';
           acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
+        } else if (Q.kind === "weak") {
+          acts += '<button class="btn accent" data-act="weak-practice">再练一组薄弱题</button>';
+          acts += '<button class="btn" data-act="tab" data-arg="weak">看薄弱点报告</button>';
+          acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
         } else {
           acts += '<button class="btn accent" data-act="requiz">再练一次</button>';
           acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
@@ -5116,7 +5571,10 @@ $("playerBody").innerHTML =
 '<div class="essay-count"><span id="essayCount">' + (st.text? st.text.length: 0) + "</span> 字 · 草稿已自动保存</div>" +
 '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">' +
 '<button class="btn ghost" data-act="essay-toggle-ref">看参考要点与范文思路</button>' +
-'<button class="btn accent" data-act="essay-save-score">保存自评成绩</button></div>' +
+'<button class="btn accent" data-act="essay-save-score">保存自评成绩</button>' +
+          '<button class="btn" data-act="ai-grade" id="aiGradeBtn">AI 批改</button></div>' +
+          '<p class="note-line" id="aiGradeHint"></p>' +
+          '<div id="aiGradeBox"></div>' +
 '<div class="ref-box" id="essayRef"><h4>参考要点（对照查漏）</h4><ul>' + pts + "</ul><h4>范文思路</h4><p>" + es.model + "</p></div>" +
 '<h3 style="margin-top:18px;"><span class="dot"></span>自评打分表</h3>' + rub +
 '<div class="rub-total">自评总分：<span id="rubTotal">' + (st.scores? st.total: 0) + "</span> / " + rubricTotal(es) + " 分" + (st.scores? ' <span style="font-size:13px;color:var(--muted);font-family:inherit;">（上次保存于 ' + st.day + "）</span>": "") + "</div>" +
@@ -5238,6 +5696,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<button class="hub-item" data-act="tab" data-arg="plan"><b>100 天计划表</b><span>逐日安排与阶段目标</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="guide"><b>使用说明</b><span>计划、课程、随堂测、练习、模考、错题本、打卡、离线与数据来源</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="resources"><b>资料库</b><span>B 站考公好课：方法、公式与要点，按模块整理</span></button>' +
+          '<button class="hub-item" data-act="tab" data-arg="weak"><b>薄弱点</b><span>各模块正确率、最弱 3 个模块与针对性强化</span></button>' +
           '</div></div>' +
           '<div class="card" style="margin-top:16px;"><h3>本地进度</h3>' +
           '<p class="set-note">只存在这台设备的浏览器里；清浏览器数据或换设备会丢。</p></div>' +
@@ -5251,7 +5710,16 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<button class="btn" data-act="export-json">导出进度（JSON）</button>' +
           '<label class="btn ghost" style="display:inline-flex;align-items:center;cursor:pointer;">导入进度<input type="file" id="importFile" accept="application/json,.json" style="display:none;" /></label>' +
           "</div>" +
-          '<p class="set-note" id="backupNote" style="margin-top:10px;"></p></div>';
+          '<p class="set-note" id="backupNote" style="margin-top:10px;"></p></div>' +
+          '<div class="card" style="margin-top:16px;"><h3>AI 批改 · DeepSeek</h3>' +
+          '<p class="set-note">申论写作里点「AI 批改」，由 DeepSeek 按评分标准打分、指出丢分点并给改写建议。Key 只存在这台设备上，不会上传到任何地方，也不进进度备份。没有 Key 时批改不可用。去 DeepSeek 开放平台（platform.deepseek.com → API keys）创建 Key；新账号余额可能为 0，余额不足时会提示充值。</p>' +
+          '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="dsKeyInput" placeholder="粘贴 sk- 开头的 DeepSeek API Key" style="flex:1;min-width:200px;" autocomplete="off" /><button class="btn" data-act="ds-key-save">保存 Key</button><button class="btn ghost" data-act="ds-key-clear">清除</button></div>' +
+          '<p class="set-note" id="dsKeyState" style="margin-top:10px;"></p></div>' +
+          '<div class="card" style="margin-top:16px;"><h3>进度云同步 · Supabase</h3>' +
+          '<p class="set-note">把本机进度同步到你自己的 Supabase（表 kaogong_progress）。打开 App 时若在线，会自动拉取云端较新的进度；进度变化后几秒内自动上传；离线时只用本机进度，不影响刷题。</p>' +
+          '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="sbKeyInput" placeholder="粘贴 Supabase anon public key（eyJ 开头）" style="flex:1;min-width:200px;" autocomplete="off" /><button class="btn" data-act="sb-key-save">保存并同步</button></div>' +
+          '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;"><button class="btn" data-act="sync-now">立即同步</button><span class="set-note" id="syncState">未同步</span></div>' +
+          '<p class="set-note" id="syncNote" style="margin-top:10px;"></p></div>';
         var imp = $("importFile");
         if (imp) imp.addEventListener("change", function () {
           var f = imp.files && imp.files[0];
@@ -5299,7 +5767,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
       function snapshotState() {
         return {
           passed: S.passed, results: S.results, log: S.log, examReview: S.examReview,
-          fullExamReview: S.fullExamReview, wrong: S.wrong, essays: S.essays,
+          fullExamReview: S.fullExamReview, wrong: S.wrong, essays: S.essays, aiGrades: S.aiGrades,
           flags: S.flags, checkedIn: S.checkedIn,
           day: todayKey(), checkins: checkinDates
         };
@@ -5313,6 +5781,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (d.fullExamReview && d.fullExamReview.picked) S.fullExamReview = d.fullExamReview;
         if (d.wrong && d.wrong.length) S.wrong = d.wrong;
         if (d.essays) S.essays = d.essays;
+        if (d.aiGrades) S.aiGrades = d.aiGrades;
         if (d.checkins) checkinDates = d.checkins;
         if (d.day === todayKey()) {
           if (d.flags) S.flags = d.flags;
