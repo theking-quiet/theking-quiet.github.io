@@ -1,0 +1,11 @@
+{
+  "status": "success",
+  "run_id": "47461219822",
+  "run_number": 1,
+  "sha": "decde233d74be513aea7689817a51fca5b6ddd0d",
+  "ipa": "Reader-unsigned.ipa",
+  "size_bytes": 900714,
+  "sha256": "8166900435aee014f0629515f8d83e993e99fc4a28210f32c7d9e09c54510756",
+  "built_at": "2026-12-05T01:27:13Z",
+  "artifact_url": "https://github.com/theking-quiet/theking-quiet.github.io/actions/runs/47461219822"
+}
