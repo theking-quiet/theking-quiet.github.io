@@ -1,0 +1,9 @@
+{
+  "appId": "com.tamei.reader",
+  "appName": "阅读",
+  "server": {
+    "allowNavigation": [],
+    "androidScheme": "https"
+  },
+  "webDir": "www"
+}
