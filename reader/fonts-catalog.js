@@ -1,18 +1,19 @@
 /* 阅读 · 字体目录（由 fonts-catalog.json 生成，2026-12-05 核实）
- * 17 个 SIL OFL 1.1 开源字体，按需下载、按字重单个下。
+ * 19 个 SIL OFL 1.1 开源字体，按需下载、按字重单个下。
  * 下载地址核实：fonts.gstatic.com 与 raw.githubusercontent.com 返回 ACAO:*，
  * WKWebView 内 fetch 可用；GitHub Releases 直链落到 release-assets.
  * githubusercontent.com，不带 ACAO 头，网页 fetch 会被跨域拦——
  * jsDelivr gh 镜像已核实对 Releases 资产返回 404（它只镜像 git 文件，
- * 不镜像 Releases 附件），故霞鹜文楷（完整版/Lite）两个条目标注
- * webDownloadable:false，界面会如实提示，下载失败不闪退。
+ * 不镜像 Releases 附件），故霞鹜文楷（完整版/Lite）与朱雀仿宋三个条目标注
+ * webDownloadable:false，界面会如实提示，下载失败不闪退。朱雀仿宋官方只提供
+ * zip 包，App 内暂不支持解压下载。芫荽走 raw 直链，可直接下载。
  * CJK 字体只提供 Regular（400）下载；西文可变字体 woff2 单文件覆盖 400-700。
  */
 'use strict';
 window.FONTS_CATALOG = 
 {
- "version": 1,
- "licenseNote": "全部 17 个字体均为 SIL OFL 1.1，可免费嵌入 App、随软件分发、按需下载到用户本机；分发时须随附 OFL 许可文本，不得单独售卖字体文件，不得改名后以原名再发行。",
+ "version": 2,
+ "licenseNote": "全部 19 个字体均为 SIL OFL 1.1，可免费嵌入 App、随软件分发、按需下载到用户本机；分发时须随附 OFL 许可文本，不得单独售卖字体文件，不得改名后以原名再发行。",
  "fonts": [
   {
    "id": "noto-serif-sc",
@@ -228,6 +229,45 @@ window.FONTS_CATALOG =
      "format": "ttf",
      "bytes": 13801408,
      "url": "https://github.com/lxgw/LxgwWenKai-Lite/releases/download/v1.530/LXGWWenKaiLite-Medium.ttf"
+    }
+   ]
+  },
+  {
+   "id": "zhuque-fangsong",
+   "name": "Zhuque Fangsong",
+   "nameZh": "朱雀仿宋",
+   "lang": "zh",
+   "style": "serif",
+   "license": "OFL-1.1",
+   "licenseUrl": "https://raw.githubusercontent.com/TrionesType/zhuque/main/LICENSE.txt",
+   "note": "简体仿宋 · 轻盈书卷气，字体预览版（v0.212，TrionesType）。官方只提供 zip 包（内含 ZhuqueFangsong-Regular.ttf，8,824,084 字节）；GitHub Releases 直链无跨域头，WKWebView 里打不开，先用其他字体。",
+   "webDownloadable": false,
+   "files": [
+    {
+     "weight": 400,
+     "format": "zip",
+     "bytes": 5743932,
+     "url": "https://github.com/TrionesType/zhuque/releases/download/v0.212/ZhuqueFangsong-v0.212.zip",
+     "archiveEntry": "ZhuqueFangsong-Regular.ttf"
+    }
+   ]
+  },
+  {
+   "id": "iansui",
+   "name": "Iansui",
+   "nameZh": "芫荽",
+   "lang": "zh",
+   "style": "kai",
+   "license": "OFL-1.1",
+   "licenseUrl": "https://raw.githubusercontent.com/ButTaiwan/iansui/main/OFL.txt",
+   "note": "繁体楷书 · 台湾字形与温润笔意（v1.020，ButTaiwan）。常用繁体字齐全；简体小说正文慎用（缺简体字形会回退系统字体）。单文件约 9.4MB。raw.githubusercontent.com 带 ACAO，App 内可直接下载。",
+   "webDownloadable": true,
+   "files": [
+    {
+     "weight": 400,
+     "format": "ttf",
+     "bytes": 9447424,
+     "url": "https://raw.githubusercontent.com/ButTaiwan/iansui/v1.020/fonts/ttf/Iansui-Regular.ttf"
     }
    ]
   },

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <!-- 锁死缩放：用户在考公 App 上抱怨过一不小心界面就放大，此处禁止缩放 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#F7F7F5">
+<meta name="theme-color" content="#F4F3EF">
 <title>阅读</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -18,10 +18,11 @@
     padding-right: env(safe-area-inset-right);
     overflow: hidden;
   }
-  html[data-theme="light"] { --bg:#F7F7F5; --card:#FFFFFF; --text:#1A1A1A; --sub:#8A8A8E; --line:#E5E5EA; --accent:#1DB954; --sheet:#FFFFFF; --input:#EFEFF0; --shadow:0 2px 8px rgba(0,0,0,.12); }
-  html[data-theme="dark"] { --bg:#000000; --card:#1C1C1E; --text:#E5E5E5; --sub:#98989D; --line:#38383A; --accent:#1DB954; --sheet:#1C1C1E; --input:#2C2C2E; --shadow:0 2px 8px rgba(0,0,0,.5); }
-  html[data-theme="eye"] { --bg:#E8F0E4; --card:#F2F7EF; --text:#2A332A; --sub:#6B7A6B; --line:#CBD8CB; --accent:#1DB954; --sheet:#F2F7EF; --input:#DCE8DA; --shadow:0 2px 8px rgba(0,0,0,.10); }
-  html[data-theme="paper"] { --bg:#F5EFE0; --card:#FBF7EA; --text:#3A3226; --sub:#8A7D63; --line:#E2D9BE; --accent:#1DB954; --sheet:#FBF7EA; --input:#EDE5CB; --shadow:0 2px 8px rgba(0,0,0,.10); }
+  html[data-theme="light"] { --bg:#F4F3EF; --card:#FDFCFA; --text:#1A1A1A; --sub:#8A8A8E; --line:#E3E1DC; --accent:#607D71; --sheet:#FDFCFA; --input:#EDECE8; --shadow:0 2px 8px rgba(0,0,0,.10); }
+  html[data-theme="dark"] { --bg:#191919; --card:#242424; --text:#F2F2F2; --sub:#B7B7B7; --line:#3C3C3C; --accent:#607D71; --sheet:#242424; --input:#2D2D2D; --shadow:0 2px 8px rgba(0,0,0,.5); }
+  html[data-theme="milk"] { --bg:#F6F5EF; --card:#FEFDF8; --text:#30352F; --sub:#6E6E68; --line:#E5E2D8; --accent:#607D71; --sheet:#FEFDF8; --input:#EDEADF; --shadow:0 2px 8px rgba(0,0,0,.10); }
+  html[data-theme="parchment"] { --bg:#EDE2CA; --card:#F2EAD6; --text:#30352F; --sub:#6E6250; --line:#D8CDB2; --accent:#607D71; --sheet:#F2EAD6; --input:#E0D5B8; --shadow:0 2px 8px rgba(0,0,0,.10); }
+  html[data-theme="sage"] { --bg:#E4EBDD; --card:#EDF2E8; --text:#30352F; --sub:#5F6F5B; --line:#C9D4C2; --accent:#607D71; --sheet:#EDF2E8; --input:#D5DFCE; --shadow:0 2px 8px rgba(0,0,0,.10); }
   button { font-family: inherit; border: none; background: none; color: var(--text); cursor: pointer; }
   input[type="text"], input[type="search"] { font-family: inherit; }
   .hidden { display: none !important; }
@@ -34,16 +35,19 @@
   .icon-btn:active { background: var(--input); }
   .icon-btn .glyph { font-size: 22px; line-height: 1; }
   .icon-btn.text { width: auto; padding: 0 10px; font-size: 17px; color: var(--accent); }
-  /* ---------- 书架列表 ---------- */
-  #search-wrap { flex: none; padding: 4px 16px 8px; }
+  /* ---------- 书架列表（文库8 NovelRow：标题 15pt、行 padding 13、左右边距 24） ---------- */
+  #shelf-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  #view-shelf.combo #shelf-body { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  #search-wrap { flex: none; padding: 4px 24px 8px; }
   #search-input { width: 100%; height: 36px; border: none; border-radius: 10px; background: var(--input); color: var(--text); padding: 0 12px; font-size: 15px; outline: none; }
-  #shelf-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px 16px 24px; }
-  .book-row { display: flex; gap: 12px; background: var(--card); border-radius: 14px; padding: 12px; margin-bottom: 8px; min-height: 96px; box-shadow: var(--shadow); position: relative; }
-  .book-row .cover { width: 52px; height: 72px; flex: none; border-radius: 6px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.12); background: #E8DCC8; display: flex; align-items: center; justify-content: center; text-align: center; }
+  #shelf-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px 24px 24px; }
+  #view-shelf.combo #shelf-list { flex: none; overflow: visible; padding-bottom: 8px; }
+  .book-row { display: flex; gap: 15px; background: var(--card); border-radius: 14px; padding: 13px; margin-bottom: 8px; min-height: 96px; box-shadow: var(--shadow); position: relative; }
+  .book-row .cover { width: 56px; height: 76px; flex: none; border-radius: 3px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.12); background: #E8DCC8; display: flex; align-items: center; justify-content: center; text-align: center; }
   .book-row .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .book-row .cover .ct { font-size: 12px; font-weight: 700; color: #333; padding: 4px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .book-row .info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
-  .book-row .title { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .book-row .title { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .book-row .author { font-size: 13px; color: var(--sub); }
   .book-row .prog { display: flex; align-items: center; gap: 8px; }
   .book-row .bar { flex: 1; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
@@ -56,53 +60,95 @@
   .swipe-actions .rename { background: #8A8A8E; border-radius: 0; }
   .swipe-actions .del { background: #FF3B30; border-radius: 0 14px 14px 0; }
   .empty { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--sub); font-size: 15px; line-height: 1.8; padding: 24px; }
-  /* ---------- 立体书架 ---------- */
-  #shelf-flow { flex: 1; position: relative; overflow: hidden; background: linear-gradient(180deg, #FBF9F4, #F1EDE4); }
-  html[data-theme="dark"] #shelf-flow { background: linear-gradient(180deg, #1C1C1E, #101010); }
-  html[data-theme="eye"] #shelf-flow { background: linear-gradient(180deg, #EDF3E9, #DDE8D8); }
-  html[data-theme="paper"] #shelf-flow { background: linear-gradient(180deg, #FAF4E3, #EFE6CC); }
-  #flow-title { position: absolute; top: 24px; left: 0; right: 0; text-align: center; padding: 0 24px; }
-  #flow-title .t { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #flow-title .a { font-size: 13px; color: var(--sub); margin-top: 4px; }
-  #flow-title .p { width: 120px; height: 3px; border-radius: 2px; background: var(--line); margin: 10px auto 0; overflow: hidden; }
-  #flow-title .p i { display: block; height: 100%; background: var(--accent); }
-  #flow-track { position: absolute; left: 0; right: 0; top: 50%; height: 320px; margin-top: -170px; }
-  #flow-shelf { position: absolute; left: 0; right: 0; top: 50%; height: 10px; margin-top: 100px; background: #D8C3A5; border-top: 2px solid rgba(255,255,255,.6); }
-  html[data-theme="dark"] #flow-shelf { background: #3A2E22; border-top-color: rgba(255,255,255,.15); }
-  .flow-cover { position: absolute; top: 50%; left: 50%; width: 180px; height: 260px; margin: -130px 0 0 -90px; border-radius: 6px; overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.28); background: #E8DCC8; will-change: transform, opacity; }
-  .flow-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .flow-cover .ct { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 17px; font-weight: 700; color: #333; padding: 16px; line-height: 1.4; }
-  #flow-hint { position: absolute; bottom: 28px; left: 0; right: 0; text-align: center; font-size: 12px; color: var(--sub); }
+  /* ---------- 大标题（文库8 ArchiveMasthead：23pt/800 + 档案编号行） ---------- */
+  #masthead { flex: none; padding: 8px 24px 4px; }
+  #masthead .mh-title { font-size: 23px; font-weight: 800; line-height: 1.18; letter-spacing: -0.7px; }
+  #masthead .mh-code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 9px; letter-spacing: 1.05px; color: var(--sub); margin-top: 3px; }
+  /* ---------- 立体书架（文库8 波形书架：书脊 + 封面 + 顶面 + 地板，无木板） ---------- */
+  #shelf-flow { flex: none; position: relative; overflow: hidden; touch-action: pan-y; }
+  #flow-nodes { position: absolute; inset: 0; overflow: hidden; }
+  .wb { position: absolute; left: 0; top: 0; will-change: transform; }
+  .wb svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  .wb-spine, .wb-cover { position: absolute; left: 0; top: 0; transform-origin: 0 0; border-radius: 3px; overflow: hidden; pointer-events: none; }
+  .wb-spine { background: #F2F0E9; }
+  html[data-theme="dark"] .wb-spine { background: #2D2D2D; }
+  .wb-spine-in { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; padding: 9px 1px; }
+  .wb-spine .num { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 8px; letter-spacing: 1px; color: var(--sub); flex: none; }
+  .wb-spine .vt { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; writing-mode: vertical-rl; font-size: 9px; font-weight: 600; line-height: 1.08; overflow: hidden; }
+  .wb-spine .dot { width: 6px; height: 6px; border-radius: 3px; border: 1px solid var(--sub); flex: none; }
+  .wb-cover { background: #FEFDF8; }
+  html[data-theme="dark"] .wb-cover { background: #242424; }
+  .wb-cover-in { width: 100%; height: 100%; display: flex; flex-direction: column; padding: 9px 10px 8px; }
+  .wb-cover .code-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; flex: none; }
+  .wb-cover .code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 9px; letter-spacing: 1.05px; color: var(--sub); white-space: nowrap; }
+  .wb-cover .fmt { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 8px; letter-spacing: 1px; color: var(--accent); border: 1px solid var(--accent); border-radius: 3px; padding: 1px 3px; flex: none; }
+  .wb-cover .pic { flex: 1; min-height: 0; margin-top: 7px; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 3px; background: #E8DCC8; }
+  .wb-cover .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .wb-cover .pic .ct { font-size: 13px; font-weight: 700; color: #333; padding: 8px; line-height: 1.4; text-align: center; }
+  .wb-cover .filecode { flex: none; margin-top: 4px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 9px; letter-spacing: 1.05px; color: var(--sub); white-space: nowrap; overflow: hidden; }
+  .wb-top { position: absolute; left: 0; top: 0; width: 2px; height: 2px; background: #E8E4D8; pointer-events: none; }
+  html[data-theme="dark"] .wb-top { background: #2E2E2E; }
+  .wb-floor { position: absolute; overflow: visible; pointer-events: none; }
+  .wb.flow-in { animation: flowIn .52s both; }
+  #flow-hint { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center; font-size: 12px; color: var(--sub); pointer-events: none; }
+  @keyframes flowIn { from { opacity: 0; } to { opacity: 1; } }
+  /* ---------- 书架信息区（流下方：标题 + 作者·进度 + 计数） ---------- */
+  #flow-info { flex: none; padding: 10px 24px 12px; text-align: center; }
+  #flow-info .t { font-size: 17px; font-weight: 700; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #flow-info .a { font-size: 12px; color: var(--sub); margin-top: 4px; }
+  #flow-info .cnt { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 8px; }
+  #flow-info .cnt .code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 9px; letter-spacing: 1.05px; color: var(--sub); }
+  #flow-info .cnt button { font-size: 13px; color: var(--sub); padding: 6px 10px; }
+  /* ---------- 宫格（文库8 grid：30/41、间距 16、密度三档；PureLibro：封面 fit 不裁切） ---------- */
+  #shelf-grid { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px 24px 24px; display: grid; gap: 16px; align-content: start; }
+  #shelf-grid.d-s { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+  #shelf-grid.d-m { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  #shelf-grid.d-l { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); }
+  #view-shelf.combo #shelf-grid { flex: none; overflow: visible; padding-bottom: 8px; }
+  .grid-cell { min-width: 0; }
+  .grid-cell .gcover { aspect-ratio: 30 / 41; border-radius: 3px; overflow: hidden; background: #E8DCC8; display: flex; align-items: center; justify-content: center; text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  .grid-cell .gcover img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .grid-cell .gcover .ct { font-size: 13px; font-weight: 700; color: #333; padding: 8px; line-height: 1.4; }
+  .grid-cell .gt { font-size: 14px; font-weight: 600; line-height: 1.4; margin-top: 10px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .grid-cell .ga { font-size: 12px; color: var(--sub); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .grid-cell .gp { font-size: 12px; color: var(--accent); margin-top: 2px; }
   /* ---------- 阅读页 ---------- */
   #view-reader { background: var(--bg); }
-  #reader-top, #reader-bottom { position: absolute; left: 0; right: 0; z-index: 30; transition: transform .2s ease, opacity .2s ease; background: rgba(247,247,245,.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
-  html[data-theme="dark"] #reader-top, html[data-theme="dark"] #reader-bottom { background: rgba(0,0,0,.85); }
-  html[data-theme="eye"] #reader-top, html[data-theme="eye"] #reader-bottom { background: rgba(232,240,228,.92); }
-  html[data-theme="paper"] #reader-top, html[data-theme="paper"] #reader-bottom { background: rgba(245,239,224,.92); }
+  #reader-top, #reader-bottom { position: absolute; left: 0; right: 0; z-index: 30; transition: transform .32s cubic-bezier(.215,.61,.355,1), opacity .32s ease; background: rgba(244,243,239,.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  html[data-theme="dark"] #reader-top, html[data-theme="dark"] #reader-bottom { background: rgba(25,25,25,.88); }
+  html[data-theme="milk"] #reader-top, html[data-theme="milk"] #reader-bottom { background: rgba(246,245,239,.92); }
+  html[data-theme="parchment"] #reader-top, html[data-theme="parchment"] #reader-bottom { background: rgba(237,226,202,.92); }
+  html[data-theme="sage"] #reader-top, html[data-theme="sage"] #reader-bottom { background: rgba(228,235,221,.92); }
   #reader-top { top: 0; padding-top: env(safe-area-inset-top); height: calc(56px + env(safe-area-inset-top)); display: flex; align-items: center; padding-left: 4px; padding-right: 4px; }
   #reader-top .mid { flex: 1; min-width: 0; text-align: center; }
   #reader-top .bt { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #reader-top .ch { font-size: 12px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #reader-bottom { bottom: 0; padding-bottom: env(safe-area-inset-bottom); height: calc(64px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; padding-left: 12px; padding-right: 12px; }
+  /* 底栏改悬浮胶囊（文库8 dock：左右 16、底 12+安全区、高 56、圆角 28、毛玻璃+阴影） */
+  #reader-bottom { left: 16px; right: 16px; bottom: calc(12px + env(safe-area-inset-bottom)); height: 56px; border-radius: 28px; box-shadow: 0 8px 24px rgba(0,0,0,.18); display: flex; align-items: center; gap: 8px; padding-left: 12px; padding-right: 12px; }
   #reader-bottom .rb { font-size: 15px; padding: 10px 8px; flex: none; }
   #reader-bottom .prog-wrap { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
   #reader-bottom .prog-wrap .pct { font-size: 12px; color: var(--sub); flex: none; width: 34px; text-align: center; }
   #reader-progress { flex: 1; -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px; background: var(--line); outline: none; }
   #reader-progress::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 10px; background: var(--accent); }
   #reader-top.menus-hidden { transform: translateY(-110%); opacity: 0; pointer-events: none; }
-  #reader-bottom.menus-hidden { transform: translateY(110%); opacity: 0; pointer-events: none; }
+  #reader-bottom.menus-hidden { transform: translateY(160%); opacity: 0; pointer-events: none; }
+  #prog-tip { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 31; background: rgba(0,0,0,.85); color: #fff; font-size: 13px; padding: 8px 14px; border-radius: 16px; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
   #reader-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
   #epub-view { position: absolute; inset: 0; }
   #txt-view { position: absolute; inset: 0; overflow: hidden; }
   #txt-pages { position: absolute; left: 0; right: 0; top: 0; will-change: transform; }
   #txt-scroll { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-  .txt-page { padding: 24px 24px; }
-  .txt-page h2 { font-size: 20px; font-weight: 700; margin: 24px 0; }
+  .txt-page { padding: 8px 26px; }
+  .txt-page h2 { font-size: 1.15em; font-weight: 700; line-height: 1.6; margin: 1.5em 0 2em; }
+  .txt-page h2::before { content: "— ✦ —"; display: block; text-align: center; font-size: 12px; font-weight: 400; color: var(--sub); letter-spacing: 4px; margin-bottom: 12px; }
   .txt-page p { margin: 0 0 12px; text-indent: 2em; }
   .txt-page p.no-indent { text-indent: 0; }
+  .txt-sep { text-align: center; color: var(--sub); font-size: 13px; letter-spacing: 6px; padding: 1.2em 0; text-indent: 0; }
+  .txt-card { margin: 0.5em 10%; padding: 0.7em 0.8em; border-radius: 3px; background: color-mix(in srgb, var(--text) 8%, var(--bg)); page-break-inside: avoid; }
+  .txt-card p { margin: 0.5em 0; font-size: 0.9em; line-height: 1.2; text-indent: 0; }
   #tap-zones { position: absolute; inset: 0; z-index: 20; display: flex; }
   #tap-zones div { height: 100%; }
-  #tap-left { width: 30%; } #tap-center { width: 40%; } #tap-right { width: 30%; }
+  #tap-left { width: 28%; } #tap-center { width: 44%; } #tap-right { width: 28%; }
   #reader-loading { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; color: var(--sub); font-size: 15px; background: var(--bg); }
   #resume-tip { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 50; background: rgba(0,0,0,.8); color: #fff; font-size: 13px; padding: 8px 14px; border-radius: 16px; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; }
   /* ---------- 目录抽屉 / 浮层 ---------- */
@@ -142,7 +188,12 @@
   .swatches { display: flex; gap: 12px; align-items: center; }
   .swatch { width: 40px; height: 40px; border-radius: 10px; border: 2px solid transparent; }
   .swatch.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
-  .sw-light { background: #F7F7F5; border-color: #ddd; } .sw-dark { background: #000; } .sw-eye { background: #E8F0E4; } .sw-paper { background: #F5EFE0; }
+  .sw-light { background: #F7F7F2; border-color: #ddd; } .sw-milk { background: #F6F5EF; border-color: #ddd; } .sw-parchment { background: #EDE2CA; } .sw-sage { background: #E4EBDD; } .sw-dark { background: #191919; }
+  .set-group > button.ghead .sum { font-size: 13px; color: var(--sub); font-weight: 400; margin-left: 8px; }
+  .slider-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+  .slider-row input[type="range"] { flex: 1; -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px; background: var(--line); outline: none; }
+  .slider-row input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; border-radius: 12px; background: var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+  .slider-row .sval { font-size: 14px; font-weight: 700; min-width: 52px; text-align: right; flex: none; }
   .rowline { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; font-size: 15px; }
   .rowline .hint { font-size: 12px; color: var(--sub); margin-top: 2px; }
   .toggle { width: 52px; height: 32px; border-radius: 16px; background: var(--line); position: relative; flex: none; transition: background .2s; }
@@ -219,14 +270,21 @@
     </div>
     <div id="import-bar" class="hidden"><div id="import-text">正在导入…</div><div class="bar"><i id="import-fill" style="width:0%"></i></div></div>
     <div id="search-wrap" class="hidden"><input type="search" id="search-input" placeholder="搜索书名或作者" autocomplete="off"></div>
-    <div id="shelf-list"></div>
-    <div id="shelf-flow" class="hidden">
-      <div id="flow-title"><div class="t" id="flow-book-title"></div><div class="a" id="flow-book-sub"></div><div class="p"><i id="flow-book-bar" style="width:0%"></i></div></div>
-      <div id="flow-track"></div>
-      <div id="flow-shelf"></div>
-      <div id="flow-hint">左右滑动换书 · 点中间的书继续读</div>
+    <div id="shelf-body">
+      <div id="masthead" class="hidden"><div class="mh-title">书架</div><div class="mh-code" id="masthead-code"></div></div>
+      <div id="shelf-flow" class="hidden">
+        <div id="flow-nodes"></div>
+        <div id="flow-hint">左右滑动换书 · 点中间的书继续读</div>
+      </div>
+      <div id="flow-info" class="hidden">
+        <div class="t" id="flow-book-title"></div>
+        <div class="a" id="flow-book-sub"></div>
+        <div class="cnt"><button id="flow-prev" title="上一本">‹</button><span class="code" id="flow-count"></span><button id="flow-next" title="下一本">›</button></div>
+      </div>
+      <div id="shelf-list"></div>
+      <div id="shelf-grid" class="hidden"></div>
+      <div id="shelf-empty" class="empty hidden">书架还是空的，点右上角 ＋ 导入第一本书吧</div>
     </div>
-    <div id="shelf-empty" class="empty hidden">书架还是空的，点右上角 ＋ 导入第一本书吧</div>
   </div>
 
   <!-- ============ 阅读 ============ -->
@@ -250,6 +308,7 @@
       <div class="prog-wrap"><span class="pct" id="prog-chapter">0%</span><input type="range" id="reader-progress" min="0" max="1000" value="0"><span class="pct" id="prog-book">0%</span></div>
       <button class="rb" id="btn-read-settings">⚙ 设置</button>
     </div>
+    <div id="prog-tip" class="hidden"></div>
   </div>
 
   <!-- ============ 设置 ============ -->
