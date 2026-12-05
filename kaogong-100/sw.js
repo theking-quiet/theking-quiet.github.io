@@ -1,5 +1,5 @@
 /* 考公上岸 · 100天冲刺 — offline cache */
-var CACHE = 'kaogong100-v20';   /* v19: 2026-12-05 顶部满屏（appbar 底色改 --bg、.wrap 上边距清零、theme-color 跟页面底色）+ 粉笔蓝（实测粉笔图取色 #1e75ff，降亮度到 #0e6bff，白字 4.60:1；次级 tint 同步换色） — old v19 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
+var CACHE = 'kaogong100-v21';   /* v21: 2026-12-05 背诵手册顶栏安卓状态栏兜底（ciyu.html 顶栏加 html.android 规则，见该文件 v20.1 注释；index.html 顶栏 v18 已有同款兜底） — old v20 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
 var PRECACHE = ['index.html', 'data/manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); }).catch(function () {}));
