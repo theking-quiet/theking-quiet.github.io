@@ -255,7 +255,7 @@
         flex:0 0 28px; width:28px; height:28px; border-radius:50%; border:1.5px solid var(--line);
         display:flex; align-items:center; justify-content:center; font-weight:700; font-size:14px; margin-top:1px;
       }
-      .opt:hover{ border-color:var(--brand); }
+      @media (hover:hover) and (pointer:fine){ .opt:hover{ border-color:var(--brand); } }
       .opt.picked{ border-color:var(--brand); background:var(--surface2); }
       .opt.picked .ol{ background:var(--brand); color:var(--brand-ink); border-color:var(--brand); }
       .opt.correct{ border-color:var(--ok); background:var(--ok-soft); }
@@ -851,6 +851,25 @@
         box-shadow:0 -4px 14px rgba(16,24,40,.07);
       }
       #view-player .qcard .quiz-foot:empty{ display:none; }
+
+      /* ---------- §29 v14（2026-12-05）：时政刷题页底栏改 fixed 钉在底栏上方 ---------- */
+      /* 用户反馈（11:35）：时政刷题页和答题页一样，滚动中底栏盖住解析/错题。
+         实测（e2e-v14/sz-foot-repro.py，三档字号 × 浅深色）：刷题页滚动中底栏盖解析
+         72px、结果页盖错题 37–72px；滑到底时末行刚好露出（间隙仅 20px）。
+         和 §28 答题页的区别：时政页底栏导航没有隐藏（只在 player 页隐藏），
+         所以底栏不能钉到屏幕底部（会被 z-index:60 的底栏盖住、「下一题」点不到），
+         而是钉在底栏上方 80px 处（底栏高约 72px + 10px 间隙，和 §21 静止位置一致），
+         下面不再露字、不再悬空。覆盖 §21 的 sticky 规则。
+         底栏变 fixed 后脱离文档流，qcard 底部加 80px 边距补够空隙（wrap 的 84px 不够），
+         使滑到底时解析末行 / 最后一条错题完整露出。 */
+      #view-shizheng .qcard .quiz-foot{
+        position:fixed; left:0; right:0; bottom:calc(80px + env(safe-area-inset-bottom, 0px)); z-index:5;
+        background:var(--surface); border-top:1px solid var(--line);
+        margin:0; padding:12px 16px;
+        box-shadow:0 -4px 14px rgba(16,24,40,.07);
+      }
+      #view-shizheng .qcard .quiz-foot:empty{ display:none; }
+      #view-shizheng .qcard{ margin-bottom:80px; }
     </style>
   </head>
   <body>
@@ -1650,23 +1669,6 @@ document.addEventListener("click", function (e) {
     try { localStorage.removeItem(AI_PROVIDERS.deepseek.keyLS); } catch (e) {}
     refreshSettingsExtras();
   }
-  else if (act === "zp-key-save") {
-    var zin = $("zpKeyInput"), zv = zin ? zin.value.trim() : "";
-    var zst = $("zpKeyState");
-    if (!zv) { if (zst) zst.textContent = "Key 是空的，没保存。"; }
-    else if (zv.length < 10) { if (zst) zst.textContent = "这个 Key 看起来太短了：智谱 Key 一般是一长串字符加一个点，请检查后重新粘贴。"; }
-    else { try { localStorage.setItem(AI_PROVIDERS.zhipu.keyLS, zv); } catch (e) {} refreshSettingsExtras(); }
-  }
-  else if (act === "zp-key-clear") {
-    try { localStorage.removeItem(AI_PROVIDERS.zhipu.keyLS); } catch (e) {}
-    refreshSettingsExtras();
-  }
-  else if (act === "ai-provider-set") {
-    var pv = t.getAttribute("data-arg") || "deepseek";
-    if (pv !== "deepseek" && pv !== "zhipu") pv = "deepseek";
-    try { localStorage.setItem(AI_PROVIDER_LS, pv); } catch (e) {}
-    refreshSettingsExtras();
-  }
   else if (act === "font-set") {
     var fv = t.getAttribute("data-arg") || "md";
     if (FONT_SIZES.indexOf(fv) < 0) fv = "md";
@@ -1754,7 +1756,7 @@ function renderGuide() {
     '<div class="card" style="margin-top:16px;"><h3>打卡</h3><p class="set-note">完成一次随堂测、强化训练或模拟考试后可以打卡；「学习」页显示连续打卡天数与近 7 天打卡。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>离线与图片</h3><p class="set-note">课程、错题与进度已内置在页面里；刷题分片与模考卷首次打开需联网加载，之后由浏览器缓存；图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>数据来源</h3><p class="set-note">题库 36,194 道：言语 / 判断 / 数量 / 常识来自「没钱考什么公」（ERRRC/kaogong-shuati），已筛掉无答案、坏选项与重复题；资料分析 3,672 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版）；仅限个人学习。全部带官方解析；其中 1,013 道资料分析题与 135 道图形推理题带原库“疑点待复核”标注，原样保留。数量关系 2,199 道中 1,144 道的题干或解析带公式图，其余公式仍为空缺，未编造；资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>申论 AI 批改</h3><p class="set-note">写完申论点「AI 批改」，AI 会按评分标准逐项打分、指出丢分原因并给改写建议。两个通道都能用：默认 DeepSeek V4（约 1 分钱一篇），不想花钱切到智谱 GLM-4-Flash（免费）。先在「我的」→「AI 批改」里选通道、粘贴对应的 Key（只存在这台设备上，不进进度备份）；离线时批改不可用。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>申论 AI 批改</h3><p class="set-note">写完申论点「AI 批改」，AI 会按评分标准逐项打分、指出丢分原因并给改写建议。只用 DeepSeek V4（约 1 分钱一篇）。先在「我的」→「AI 批改」里粘贴你的 Key（只存在这台设备上，不进进度备份）；离线时批改不可用。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>字体大小</h3><p class="set-note">「我的」→「字体大小」三档可调：标准 / 大 / 特大，点一下即时生效，题目、选项、解析、教学、资料库、时政、申论写作的字都会跟着变大；选择只存在这台设备上。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>薄弱点与强化</h3><p class="set-note">「我的」→「薄弱点」按模块算正确率，列出最弱的 3 个模块；点「开始薄弱强化」抽 10 道题（最弱模块 6 道、其他模块随机 4 道），练对了，这个模块的正确率上去、权重就下来。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>每月时政</h3><p class="set-note">「时政」页签里是 2026 年每月时政条目（按月分组，带考点提示与来源）和刷题；云端实时更新，打开就拉最新，不用等重装，离线时显示上次的缓存或内置快照。刷题成绩与错题本存在这台设备上，和独立时政页共用同一份记录。</p></div>' +
@@ -1895,24 +1897,18 @@ function startWeakPractice() {
   });
 }
 
-/* ---- 申论 AI 批改（双通道：DeepSeek V4 默认 / 智谱 GLM-4-Flash 免费备用；Key 只存本机，不进进度备份） ---- */
-/* 两个通道都是 OpenAI 兼容接口（POST /chat/completions），同一套请求体，只换端点、模型与 Key。
-   智谱 GLM-4-Flash 永久免费（open.bigmodel.cn，新用户送 2000 万 Token），当 DeepSeek 余额不足时的备用。 */
+/* ---- 申论 AI 批改（单通道：DeepSeek V4；Key 只存本机，不进进度备份） ---- */
+/* v14：智谱通道已删（接口不返回跨域头，App 内直调被拦；且用户定下只留 DeepSeek）。
+   本机存的旧智谱 Key 与旧通道偏好在加载时清掉。 */
 var AI_PROVIDERS = {
   deepseek: { id: "deepseek", name: "DeepSeek V4", model: "deepseek-v4-flash",
     endpoint: "https://api.deepseek.com/v1/chat/completions",
     keyLS: "kaogong100-deepseek-key", keyPrefix: "sk-",
-    keyLabel: "DeepSeek API Key" },
-  zhipu: { id: "zhipu", name: "智谱 GLM-4-Flash", model: "glm-4-flash",
-    endpoint: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
-    keyLS: "kaogong100-zhipu-key", keyPrefix: "",
-    keyLabel: "智谱 API Key" }
+    keyLabel: "DeepSeek API Key" }
 };
-var AI_PROVIDER_LS = "kaogong100-ai-provider";
-function aiProvider() {
-  try { var p = localStorage.getItem(AI_PROVIDER_LS); if (p === "zhipu" || p === "deepseek") return p; } catch (e) {}
-  return "deepseek";
-}
+var AI_PROVIDER_LS = "kaogong100-ai-provider"; // v14 已无通道切换，仅供清理旧值
+try { localStorage.removeItem("kaogong100-zhipu-key"); localStorage.removeItem(AI_PROVIDER_LS); } catch (e) {}
+function aiProvider() { return "deepseek"; }
 function aiProviderCfg(pid) { return AI_PROVIDERS[pid] || AI_PROVIDERS.deepseek; }
 function aiKey(pid) {
   var cfg = aiProviderCfg(pid);
@@ -1994,9 +1990,7 @@ function aiGradeEssay() {
   var pid = aiProvider(), cfg = aiProviderCfg(pid);
   var key = aiKey(pid);
   if (!key) {
-    if (hint) hint.textContent = pid === "zhipu"
-      ? "还没填智谱 Key：去「我的」→「AI 批改」里粘贴你的智谱 Key（免费，去 open.bigmodel.cn 领）。"
-      : "还没填 DeepSeek Key：去「我的」→「AI 批改」里粘贴你的 Key。";
+    if (hint) hint.textContent = "还没填 DeepSeek Key：去「我的」→「AI 批改」里粘贴你的 Key。";
     return;
   }
   var st = essayState(currentEssay);
@@ -2134,37 +2128,17 @@ function rerenderAll() {
 }
 function refreshSettingsSafe() {
   var a = document.activeElement;
-  if (a && (a.id === "dsKeyInput" || a.id === "zpKeyInput" || a.id === "sbKeyInput")) return;
+  if (a && (a.id === "dsKeyInput" || a.id === "sbKeyInput")) return;
   try { renderSettings(); } catch (e) {}
-}
-function refreshAiProviderButtons() {
-  var seg = document.getElementById("aiProviderSeg");
-  if (seg) {
-    var p = aiProvider();
-    var btns = seg.querySelectorAll("[data-act='ai-provider-set']");
-    for (var i = 0; i < btns.length; i++) btns[i].classList.toggle("on", btns[i].getAttribute("data-arg") === p);
-  }
-  var note = $("aiProviderNote");
-  if (note) {
-    var p2 = aiProvider(), c2 = aiProviderCfg(p2);
-    var filled = aiKey(p2) ? "已填 Key，可以直接批改。" : "还没填 Key，填好下面对应的 Key 才能批改。";
-    note.textContent = "当前用" + c2.name + "（" + c2.model + "）批改。" + filled +
-      (p2 === "deepseek" ? "不想花钱时切到智谱 GLM-4-Flash（免费）。" : "想批得更准时切回 DeepSeek V4（约 1 分钱一篇）。");
-  }
 }
 function refreshSettingsExtras() {
   foldSettingsCards();
   refreshReportedBox();
   refreshThemeButtons();
-  refreshAiProviderButtons();
   var inp = $("dsKeyInput");
   if (inp) inp.value = aiKey("deepseek");
   var kst = $("dsKeyState");
   if (kst) kst.textContent = aiKey("deepseek") ? "已保存 Key（DeepSeek，只存在这台设备上，不进进度备份）。" : "未填写。没有 Key 时 DeepSeek 通道不可用。";
-  var zin = $("zpKeyInput");
-  if (zin) zin.value = aiKey("zhipu");
-  var zst = $("zpKeyState");
-  if (zst) zst.textContent = aiKey("zhipu") ? "已保存 Key（智谱，只存在这台设备上，不进进度备份）。" : "未填写。没有 Key 时智谱通道不可用。去 open.bigmodel.cn 注册领 Key，免费。";
   var sb = $("sbKeyInput");
   if (sb) { try { sb.value = localStorage.getItem(SB_KEY_LS) || ""; } catch (e) {} }
   updateSyncUI();
@@ -6904,16 +6878,9 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           "</div>" +
           '<p class="set-note" id="backupNote" style="margin-top:10px;"></p></div>' +
           '<div class="card" style="margin-top:16px;"><h3>AI 批改</h3>' +
-          '<p class="set-note">申论写作里点「AI 批改」，由 AI 按评分标准打分、指出丢分点并给改写建议。两个通道都能用，默认 DeepSeek V4（批得最准，按量约 1 分钱一篇）；智谱 GLM-4-Flash 免费，不想花钱用它。Key 各填各的，只存在这台设备上，不会上传到任何地方，也不进进度备份。没有 Key 时对应通道不可用。</p>' +
-          '<div class="theme-seg" id="aiProviderSeg">' +
-          '<button class="wb-fbtn" data-act="ai-provider-set" data-arg="deepseek">DeepSeek V4（默认）</button>' +
-          '<button class="wb-fbtn" data-act="ai-provider-set" data-arg="zhipu">智谱 GLM-4-Flash（免费）</button>' +
-          '</div>' +
-          '<p class="set-note" id="aiProviderNote" style="margin-top:10px;"></p>' +
+          '<p class="set-note">申论写作里点「AI 批改」，由 AI 按评分标准打分、指出丢分点并给改写建议。只用 DeepSeek V4（批得最准，按量约 1 分钱一篇）。Key 只存在这台设备上，不会上传到任何地方，也不进进度备份。没有 Key 时批改不可用。</p>' +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="dsKeyInput" placeholder="粘贴 sk- 开头的 DeepSeek API Key" style="flex:1;min-width:200px;" autocomplete="off" /><button class="btn" data-act="ds-key-save">保存 Key</button><button class="btn ghost" data-act="ds-key-clear">清除</button></div>' +
-          '<p class="set-note" id="dsKeyState" style="margin-top:10px;"></p>' +
-          '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="zpKeyInput" placeholder="粘贴智谱 API Key（open.bigmodel.cn 领，免费）" style="flex:1;min-width:200px;" autocomplete="off" /><button class="btn" data-act="zp-key-save">保存 Key</button><button class="btn ghost" data-act="zp-key-clear">清除</button></div>' +
-          '<p class="set-note" id="zpKeyState" style="margin-top:10px;"></p></div>' +
+          '<p class="set-note" id="dsKeyState" style="margin-top:10px;"></p></div>' +
           '<div class="card" style="margin-top:16px;"><h3>进度云同步 · Supabase</h3>' +
           '<p class="set-note">把本机进度同步到你自己的 Supabase（表 kaogong_progress）。打开 App 时若在线，会自动拉取云端较新的进度；进度变化后几秒内自动上传；离线时只用本机进度，不影响刷题。</p>' +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="sbKeyInput" placeholder="粘贴 Supabase anon public key（eyJ 开头）" style="flex:1;min-width:200px;" autocomplete="off" /><button class="btn" data-act="sb-key-save">保存并同步</button></div>' +

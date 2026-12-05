@@ -1,5 +1,5 @@
 /* 考公上岸 · 100天冲刺 — offline cache */
-var CACHE = 'kaogong100-v13';   /* v13: 2026-12-05 答题页「下一题」底栏改 fixed 钉底（§28）— old v12 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
+var CACHE = 'kaogong100-v14';   /* v14: 2026-12-05 时政刷题底栏改 fixed 钉在底栏上方（§29）+ 智谱通道删除只留 DeepSeek + 安卓状态栏透明融合 + 选项 :hover 只在真鼠标设备上生效（§30）— old v13 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
 var PRECACHE = ['index.html', 'data/manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); }).catch(function () {}));
