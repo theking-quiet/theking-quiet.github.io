@@ -367,6 +367,13 @@
         }
       }
     }
+    // 目录退化回落：NCX/nav 只有 ≤1 章时（如古登堡西遊記 NCX 只有版权页）
+    // 视为无有效目录，按 spine 文件顺序切章（ui-spec §3.2）
+    if (chapters.length <= 1 && spine.length > 1) {
+      chapters = spine.map(function (href, idx) {
+        return { title: '第 ' + (idx + 1) + ' 节', href: href, depth: 0 };
+      });
+    }
     if (!chapters.length) {
       chapters = spine.map(function (href, idx) {
         return { title: '第 ' + (idx + 1) + ' 节', href: href, depth: 0 };
@@ -477,10 +484,13 @@
     if (dup) { toast('《' + dup.title + '》已在书架中'); return 'dup'; }
     var buf = await f.arrayBuffer();
     var parsed;
+    // 解析超时按文件大小缩放：30 秒起，每 MB 加 1 秒，上限 120 秒
+    // （15 秒固定超时对 24.9MB 插图版 EPUB 在慢设备上偏紧）
+    var parseMs = Math.min(120000, 30000 + Math.ceil(f.size / (1024 * 1024)) * 1000);
     try {
       parsed = await withTimeout(
         ext === 'epub' ? parseEpub(buf, name) : Promise.resolve(parseTxt(buf, name)),
-        15000, 'parse');
+        parseMs, 'parse');
     } catch (e) {
       if (e && String(e.message).indexOf('timeout:') === 0) throw new Error('timeout');
       throw new Error('bad');
@@ -575,10 +585,20 @@
       inputEl.focus();
       inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
       inputEl.addEventListener('input', function () {
-        var errEl = $('modal-err'); if (errEl) errEl.textContent = '';
+        var errEl = $('modal-err');
+        var msg = (onInput && onInput.validateLive) ? onInput.validateLive(inputEl.value) : '';
+        if (errEl) errEl.textContent = msg || '';
         var saveBtn = btnRow.querySelector('.primary');
-        if (saveBtn && onInput && onInput.validateLive) saveBtn.disabled = !!onInput.validateLive(inputEl.value);
+        if (saveBtn && onInput && onInput.validateLive) saveBtn.disabled = !!msg;
       });
+      // 打开时也跑一次校验：初始值若不合法，红字与置灰立即一致
+      if (onInput && onInput.validateLive) {
+        var initMsg = onInput.validateLive(inputEl.value);
+        var initErr = $('modal-err');
+        if (initErr) initErr.textContent = initMsg || '';
+        var initSave = btnRow.querySelector('.primary');
+        if (initSave) initSave.disabled = !!initMsg;
+      }
     }
     wrap.onclick = function (e) { if (e.target === wrap) close(null); };
   }
@@ -820,14 +840,14 @@
       d = wrapped;
     }
     if (dur === 0) { flow.pos = target; flow.index = ((Math.round(target) % n) + n) % n; layoutFlow(false); if (done) done(); return; }
-    (function step(t) {
+    function step(t) {
       var p = clamp((t - t0) / dur, 0, 1);
       var e = 1 - Math.pow(1 - p, 3);
       flow.pos = start + d * e;
       layoutFlow(false);
       if (p < 1) flow.raf = requestAnimationFrame(step);
       else { flow.pos = target; flow.index = ((Math.round(target) % n) + n) % n; layoutFlow(false); if (done) done(); }
-    });
+    }
     flow.raf = requestAnimationFrame(step);
   }
   function initFlowGestures() {
@@ -850,7 +870,7 @@
       if (!flow.dragging) return;
       flow.dragging = false;
       var moved = Math.abs(e.clientX - flow.startX);
-      if (moved < 10 && Date.now() - flow.lastT < 500) {
+      if (moved < 10 && performance.now() - flow.lastT < 500) {
         // 点按：点居中封面进书，点非居中先居中
         var rect = el.getBoundingClientRect();
         var relX = (e.clientX - rect.left) / rect.width;
@@ -872,23 +892,27 @@
   async function flowPerfCheck() {
     if (settings.flowCheckDone) return true;
     settings.flowCheckDone = true;
+    // 先持久化：即使采样中途抛错，重进后也不再重复自检
+    try { await saveSettings(); } catch (e) { /* 持久化失败不阻塞自检 */ }
     var samples = [];
     var start = performance.now(), last = start;
-    await new Promise(function (resolve) {
-      (function tick(t) {
-        samples.push(t - last); last = t;
-        // 模拟滑动：来回移动 pos，触发 transform 更新
-        flow.pos = flow.index + Math.sin((t - start) / 300) * 2;
-        layoutFlow(false);
-        if (t - start < 3000) requestAnimationFrame(tick);
-        else resolve();
+    try {
+      await new Promise(function (resolve) {
+        function tick(t) {
+          samples.push(t - last); last = t;
+          // 模拟滑动：来回移动 pos，触发 transform 更新
+          flow.pos = flow.index + Math.sin((t - start) / 300) * 2;
+          layoutFlow(false);
+          if (t - start < 3000) requestAnimationFrame(tick);
+          else resolve();
+        }
+        requestAnimationFrame(tick);
       });
-      requestAnimationFrame(tick);
-    });
+    } catch (e) { console.warn('[阅读] 流畅度自检采样失败：', e); }
     flow.pos = flow.index; layoutFlow(false);
     var drops = samples.filter(function (d) { return d > 33; }).length;
-    var avgFps = 1000 / (samples.reduce(function (a, b) { return a + b; }, 0) / Math.max(1, samples.length));
-    var pass = avgFps >= 55 && drops <= 3;
+    var avgFps = samples.length ? 1000 / (samples.reduce(function (a, b) { return a + b; }, 0) / samples.length) : 0;
+    var pass = samples.length > 10 && avgFps >= 55 && drops <= 3;
     if (!pass) {
       settings.flowCheckFailed = true;
       settings.flowEnabled = false;
@@ -1067,7 +1091,16 @@
         'padding-right': cfg.margin + 'px !important',
         'text-align': cfg.align === 'justify' ? 'justify' : 'left'
       },
-      'p': { 'text-indent': '2em', 'margin': '0 0 12px 0' },
+      'p': {
+        'text-indent': '2em', 'margin': '0 0 12px 0',
+        // 书内 CSS（如古登堡 pgepub.css）会给 p 单独设行高，body 继承被覆盖；
+        // 段落必须自己带 !important 行高/字号，行距切换才生效
+        'line-height': cfg.lineHeight + ' !important',
+        'font-size': cfg.fontSize + 'pt !important',
+        'font-family': ff + ' !important',
+        'color': theme.fg + ' !important'
+      },
+      'li, blockquote, dd, dt': { 'line-height': cfg.lineHeight + ' !important' },
       'h1,h2,h3': { 'color': theme.fg + ' !important' },
       'a': { 'color': '#1DB954 !important' }
     });
@@ -1147,7 +1180,10 @@
       var h = document.createElement('h2');
       h.textContent = ch.title;
       sec.appendChild(h);
-      body.split('\n').forEach(function (line) {
+      // 章名行只保留一次：切片本身就以章名行开头（h2 已显示），正文里跳过该行
+      var lines = body.split('\n');
+      if (lines.length && lines[0].trim() === ch.title) lines.shift();
+      lines.forEach(function (line) {
         if (!line.trim()) return;
         var p = document.createElement('p');
         p.textContent = line.trim();
@@ -1335,6 +1371,9 @@
         }
       }
     }
+    // 跳章后顶栏立即显示目标章：txtGoPage 会按页顶所在章重算
+    // chapterIndex（目标章标题可能在页中部），跳章意图优先于页顶推断
+    reader.chapterIndex = i;
     updateReaderChrome();
     scheduleSave();
   }
