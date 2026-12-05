@@ -2,8 +2,20 @@ name: Build Android APK (debug)
 
 # Builds a debug APK of the 100-day sprint space (kaogong-100) wrapped
 # in a Capacitor shell, on a GitHub-hosted Ubuntu runner. No Android
-# Studio and no signing key needed: a debug APK installs directly
-# by sideloading (allow "Install unknown apps" once).
+# Studio needed: a debug APK installs directly by sideloading
+# (allow "Install unknown apps" once).
+#
+# Signing: the APK is signed with a FIXED release keystore (PKCS12,
+# alias kaogong) restored from the ANDROID_KEYSTORE_BASE64 secret,
+# so a new version installs OVER the old one without uninstalling
+# (app data — DeepSeek key, progress, settings — is preserved).
+# Secrets needed: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+# ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. If the keystore secret is
+# missing the build falls back to the auto-generated debug signature
+# (and a new version then needs an uninstall again).
+# NOTE: the first APK built with the fixed keystore still needs one
+# uninstall of the old auto-signed version (different signature);
+# after that, updates install in place.
 #
 # Layout: this repo is the GitHub Pages site. The Capacitor project lives
 # in kaogong-ios/ and the web assets in kaogong-100/ (same repo).
@@ -86,9 +98,41 @@ jobs:
         with:
           gradle-version: 8.2.1
 
+      - name: Restore release keystore
+        working-directory: kaogong-ios/android
+        run: |
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > kaogong-release.p12
+            echo "keystore restored (PKCS12, alias kaogong)"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is empty; APK will fall back to the auto-generated debug signature and will need a reinstall to update"
+          fi
+
       - name: Build debug APK
         working-directory: kaogong-ios/android
-        run: gradle assembleDebug --console=plain
+        run: |
+          if [ -f kaogong-release.p12 ]; then
+            echo "signing with fixed release keystore"
+            gradle assembleDebug --console=plain \
+              -Pandroid.injected.signing.store.file="$PWD/kaogong-release.p12" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+          else
+            gradle assembleDebug --console=plain
+          fi
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Verify APK signature
+        working-directory: kaogong-ios/android
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(find "$SDK_DIR/build-tools" -maxdepth 2 -name apksigner -type f 2>/dev/null | sort | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then echo "apksigner not found"; exit 1; fi
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -96,6 +140,11 @@ jobs:
           name: Kaogong100-debug
           path: kaogong-ios/android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Remove keystore from runner
+        if: always()
+        working-directory: kaogong-ios/android
+        run: rm -f kaogong-release.p12
 
       - name: Write build status
         if: always()
