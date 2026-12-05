@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#ffffff" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f0d" />
-    <script data-theme-init>try{var __t=localStorage.getItem("kaogong100-theme")||"auto";var __d=document.documentElement;if(__t==="dark"){__d.setAttribute("data-theme","dark")}else if(__t==="light"){__d.setAttribute("data-theme","light")}else{__d.removeAttribute("data-theme")}}catch(__e){}try{var __f=localStorage.getItem("kaogong100-font-size")||"md";if(__f==="lg"||__f==="xl"){document.documentElement.setAttribute("data-fs",__f)}}catch(__e){}
+    <script data-theme-init>try{var __t=localStorage.getItem("kaogong100-theme")||"auto";var __d=document.documentElement;if(__t==="dark"){__d.setAttribute("data-theme","dark")}else if(__t==="light"){__d.setAttribute("data-theme","light")}else{__d.removeAttribute("data-theme")}}catch(__e){}try{var __f=localStorage.getItem("kaogong100-font-size")||"md";if(__f==="lg"||__f==="xl"){document.documentElement.setAttribute("data-fs",__f)}}catch(__e){}try{if(/Android/.test(navigator.userAgent)&&location.hostname==="localhost")document.documentElement.classList.add("android")}catch(__e){}
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", function () {
           navigator.serviceWorker.register("sw.js").catch(function () {});
@@ -277,6 +277,17 @@
       .why .verdict{ font-weight:900; margin-bottom:4px; }
       .why .verdict.good{ color:var(--ok); }
       .why .verdict.no{ color:var(--bad); }
+      /* v17（P-7）：思路拆解（关键信息→方法→易错点），只在 200 道高频错题下显示 */
+      .siyilu{ margin-top:12px; border-radius:10px; padding:13px 15px; font-size:14.5px; line-height:1.7; background:var(--accent-soft); border:1px solid var(--line); }
+      .siyilu h4{ margin:0 0 8px; font-size:15px; color:var(--accent); }
+      .siyilu p{ margin:6px 0; }
+      .siyilu p b{ color:var(--ink); }
+      /* v17（E-1/E-2）：申论素材库条目与范文全文 */
+      .mat-item{ border-top:1px solid var(--line); padding:10px 0; }
+      .mat-item:first-of-type{ border-top:none; }
+      .mat-item p{ margin:6px 0; font-size:14.5px; line-height:1.7; }
+      .mat-item .set-note{ margin:2px 0 0; }
+      .essay-full p{ margin:8px 0; font-size:14.5px; line-height:1.8; text-indent:2em; }
       .quiz-foot{ display:flex; gap:10px; margin-top:18px; flex-wrap:wrap; }
       .quiz-foot .sp{ flex:1; }
 
@@ -746,6 +757,7 @@
       .q-report .btn{ min-height:36px; font-size:13px; color:var(--muted); }
       #qToast{ position:fixed; left:50%; bottom:calc(96px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%) translateY(8px); background:rgba(20,28,26,.92); color:#fff; padding:10px 18px; border-radius:999px; font-size:14px; line-height:1.4; opacity:0; pointer-events:none; transition:opacity .2s ease, transform .2s ease; z-index:99; max-width:86vw; text-align:center; }
       #qToast.on{ opacity:1; transform:translateX(-50%) translateY(0); }
+      /* ---------- v17：真题导入——真题优先抽、真题角标、真题卷、错题本/薄弱点按真题分开统计 ---------- */
       /* ---------- v16：收藏/笔记/背题/答题卡/用时报告/错题分类 ---------- */
       .sheet-wrap{ position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:120; display:none; align-items:flex-end; justify-content:center; }
       .sheet-wrap.on{ display:flex; }
@@ -855,6 +867,48 @@
       .prac-head{ display:flex; flex-direction:column; gap:6px; }
       .prac-head .prac-overall{ font-size:13.5px; color:var(--muted); }
       .custom-row{ display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+      /* ---------- §30 v17（2026-12-05）：练习页两级（大类→小类），教学优先 ----------
+         用户纠正：他不要单纯刷题的 App（那样就去粉笔了），要能教学的。教学是主角，
+         刷题只是检验学会了没有。所以小类行不是单纯的刷题入口：点开先看「学什么」
+         （对应课的一句话要点）+ 去上课，练 10 道只是学完后的检验。
+         小类题池优先从对应课的对口题池出（drawSubcatQuiz 先取课内题再补小类其余题）。 */
+      .subcat-list{ padding:2px 0 8px 14px; border-left:2px solid var(--line); margin:0 0 4px 8px; }
+      .subcat-row{ display:flex; align-items:center; gap:10px; width:100%; text-align:left; background:transparent; border:0; padding:12px 0; border-top:1px solid var(--line); }
+      .subcat-row:first-child{ border-top:0; }
+      .subcat-row .pr-main b{ font-size:15.5px; }
+      .subcat-row .pr-lesson{ font-size:12.5px; color:var(--muted); }
+      .subcat-learn{ background:var(--surface2); border-radius:12px; padding:12px 14px; margin:2px 0 10px; }
+      .subcat-learn .sl-what{ font-size:14px; line-height:1.6; margin-bottom:10px; }
+      .subcat-learn .sl-what b{ color:var(--ink); }
+      .subcat-learn .sl-btns{ display:flex; gap:8px; flex-wrap:wrap; }
+      .subcat-learn .sl-lock{ font-size:13px; color:var(--muted); }
+      .subcat-all{ color:var(--accent); font-weight:700; }
+      /* ---------- §31 v17（2026-12-05）：解析页「相关讲解」——题库 <-> B 站 UP 主 ----------
+         根据这道题的小类/课，链资料库里讲这个知识点的视频；解析本身不动，只加链接。
+         文字精炼版来了之后接在同一位置（.related 里再加一行）。 */
+      .related{ margin:12px 0 4px; padding:12px 14px; background:var(--surface2); border-radius:12px; }
+      .related .rel-title{ font-size:14px; font-weight:700; margin-bottom:8px; }
+      .related .rel-link{ display:block; font-size:14px; line-height:1.6; color:var(--accent); text-decoration:none; padding:3px 0; }
+      .related .rel-link .rel-up{ color:var(--muted); font-size:13px; }
+      .related .rel-note{ font-size:12.5px; color:var(--muted); margin-top:6px; }
+      .related .rel-sub{ font-size:13px; font-weight:700; color:var(--muted); margin:8px 0 2px; }
+      .related .rel-link.rel-text{ display:block; width:100%; text-align:left; background:none; border:none; padding:3px 0; cursor:pointer; font-size:14px; line-height:1.6; color:var(--accent); }
+      /* ---------- §33 v17（2026-12-05）：文字精炼版阅读器 ---------- */
+      .zil-title{ font-size:19px; line-height:1.4; margin:8px 0 6px; }
+      .zil-meta{ font-size:13px; color:var(--muted); margin-bottom:6px; }
+      .zil-verified{ font-size:13px; color:var(--muted); background:var(--surface2); border-radius:8px; padding:8px 10px; margin:8px 0; line-height:1.6; }
+      .zil-src{ font-size:13px; margin:6px 0 12px; }
+      .zil-body{ font-size:15.5px; line-height:1.85; }
+      .zil-body h4{ font-size:16px; margin:18px 0 6px; }
+      .zil-body p{ margin:0 0 10px; }
+      .zil-body ul, .zil-body ol{ margin:0 0 10px; padding-left:22px; }
+      .zil-body li{ margin-bottom:6px; }
+      /* ---------- §32 v17（2026-12-05）：安卓状态栏兜底 ----------
+         v14 把状态栏改透明（windowTranslucentStatus）后内容延伸到状态栏下，但 WebView 里
+         env(safe-area-inset-top) 是 0，顶栏只有 6px 上边距，标题被状态栏盖住一半（小米 14 实测）。
+         只在安卓 Capacitor App 里（.android，由 <head> 的 theme-init 按 UA + localhost 判定）
+         给顶栏至少留出 24px（标准状态栏高），env() 有值时取更大的那个；iOS 与安卓浏览器不动。 */
+      html.android .appbar{ padding-top:calc(10px + max(env(safe-area-inset-top, 0px), 24px)); }
       /* 随堂测启动卡 */
       .quiz-start h3{ font-size:17px; margin-bottom:8px; }
       .quiz-start .btn{ margin-top:12px; }
@@ -896,7 +950,12 @@
          而是钉在底栏上方 80px 处（底栏高约 72px + 10px 间隙，和 §21 静止位置一致），
          下面不再露字、不再悬空。覆盖 §21 的 sticky 规则。
          底栏变 fixed 后脱离文档流，qcard 底部加 80px 边距补够空隙（wrap 的 84px 不够），
-         使滑到底时解析末行 / 最后一条错题完整露出。 */
+         使滑到底时解析末行 / 最后一条错题完整露出。
+         v17（2026-12-05）：用户小米 14 再报——答错后反馈卡下半截仍被「下一题」盖住、
+         滑到底也看不到。本地复测（390×844，默认/大字号）：答后未滚动时底栏盖解析
+         72px；滑到底时间隙只剩约 32px，字号再大一点或机型底栏稍高就会盖回去。
+         把 qcard 底部边距 80px → 120px（间隙约 70px，大字号也够），并在答后自动
+         把被盖住的部分滚出来（见 szRenderQuiz 末尾），两处一起才算修死。 */
       #view-shizheng .qcard .quiz-foot{
         position:fixed; left:0; right:0; bottom:calc(80px + env(safe-area-inset-bottom, 0px)); z-index:5;
         background:var(--surface); border-top:1px solid var(--line);
@@ -904,7 +963,7 @@
         box-shadow:0 -4px 14px rgba(16,24,40,.07);
       }
       #view-shizheng .qcard .quiz-foot:empty{ display:none; }
-      #view-shizheng .qcard{ margin-bottom:80px; }
+      #view-shizheng .qcard{ margin-bottom:120px; }
     </style>
   </head>
   <body>
@@ -940,6 +999,8 @@
         <div class="learn-panel on" id="learnPanel-today">
           <div id="planTodayBar"></div>
           <div id="todayTaskCards"></div>
+          <div id="dailyCard" style="margin-top:16px;"></div>
+          <div id="mockTip" style="margin-top:12px;"></div>
           <div id="wrongReviewCard" style="margin-top:16px;"></div>
         </div>
         <div class="learn-panel" id="learnPanel-course">
@@ -997,6 +1058,15 @@
         <div id="resourcesBody"></div>
       </section>
 
+      <!-- ============ DISTILLED (v17 文字精炼版阅读器) ============ -->
+      <section class="view" id="view-distilled">
+        <div class="sec-head">
+          <h2>文字精炼版</h2>
+          <span class="sub">公开视频与文章的精炼文字版 · 离线可读</span>
+        </div>
+        <div id="distilledBody"></div>
+      </section>
+
       <!-- ============ WEAK ============ -->
       <section class="view" id="view-weak">
         <div class="sec-head">
@@ -1031,6 +1101,7 @@
           <span class="sub">4 道分题型写作题</span>
         </div>
         <div id="essayBody"></div>
+        <div id="essayMaterials"></div>
       </section>
 
       <!-- ============ SETTINGS ============ -->
@@ -1243,6 +1314,15 @@ function esc(s) {
 function modName(mod) {
   return { verbal: "言语理解", logic: "判断推理", math: "数量关系", common: "常识判断", data: "资料分析", graphic: "图形推理" }[mod] || mod;
 }
+/* v17：真题角标——带年份/地区，如“真题 · 2024 河南”；无年份/地区时只显示“真题” */
+function realBadge(q) {
+  if (!q || q.real !== true) return "";
+  var tag = "真题";
+  if (q.year && q.region) tag += " · " + q.year + " " + q.region;
+  else if (q.year) tag += " · " + q.year;
+  else if (q.region) tag += " · " + q.region;
+  return '<span class="chip gold">' + tag + "</span> ";
+}
 
 /* ---- 题库分片加载 ---- */
 var BANK = { manifest: null, cache: {}, loading: {} };
@@ -1275,17 +1355,39 @@ function bankSample(mod, n, cb) {
     var file = typeof chunk === "string" ? chunk : chunk.file; // manifest chunks are {file, count}
     bankChunk(mod, file, function (arr) {
       if (!arr) return cb(null, "分片加载失败，请联网后重试");
-      var pool = shuffleArr(arr.slice());
+      if (arr.length >= n) return cb(pickFrom(arr), null);
+      /* v17：分片题数不足（如只有 1 道的新分片）时，合并不分片再抽 */
+      var all = [], pending = chunks.length;
+      chunks.forEach(function (c) {
+        var f = typeof c === "string" ? c : c.file;
+        bankChunk(mod, f, function (a2) {
+          if (a2) all = all.concat(a2);
+          if (--pending === 0) {
+            if (!all.length) return cb(null, "分片加载失败，请联网后重试");
+            cb(pickFrom(all), null);
+          }
+        });
+      });
+    });
+    /* v17：真题优先抽——先从 real 池抽，不够再用非真题补；题面带 real/year/region 供角标用 */
+    function pickFrom(pool) {
+      var shuffled = shuffleArr(pool.slice());
+      var realPool = [], restPool = [];
+      for (var pi = 0; pi < shuffled.length; pi++) (shuffled[pi].real === true ? realPool : restPool).push(shuffled[pi]);
+      var ordered = realPool.concat(restPool);
       var items = [];
-      for (var i = 0; i < Math.min(n, pool.length); i++) {
-        var q = pool[i];
+      for (var i = 0; i < Math.min(n, ordered.length); i++) {
+        var q = ordered[i];
         var it = { s: q.s, o: q.o, a: q.a, w: q.w || "", mod: modName(mod), bank: true, qid: q.id };
+        if (q.real === true) it.real = true;
+        if (q.year) it.year = q.year;
+        if (q.region) it.region = q.region;
         if (q.d) it.d = q.d;
         if (q.f) it.f = q.f;
         items.push(it);
       }
-      cb(items, null);
-    });
+      return items;
+    }
   });
 }
 function modName(mod) {
@@ -1348,6 +1450,10 @@ function customPickerHtml() {
     '<div class="custom-row">' + counts + "</div>" +
     '<div style="margin-top:12px;"><button type="button" class="btn accent" data-act="custom-start">开始刷题</button></div></div>';
 }
+/* v17 教学优先：练习是检验学会了没有，不是主角——先学课，再练题。
+   大类行点一下展开小类；小类行点一下展开「学什么」（对应课的一句话要点 +
+   去上课），练 10 道只是学完后的检验。学习页 22 节课、四模块教学主线不动，
+   这里只是为「按知识点练」服务。 */
 function renderPractice() {
   var box = $("practiceBody");
   if (!box) return;
@@ -1358,27 +1464,132 @@ function renderPractice() {
   for (var dk in S.doneByMod) totalDone += S.doneByMod[dk];
   var rs = 0, rt = 0;
   for (var k in S.results) { rs += S.results[k].score; rt += S.results[k].total; }
-  var head = '<div class="card prac-head"><div><b>按模块刷题</b><span class="muted">每次随机抽题，答错自动进错题本；首次打开某模块需联网加载。</span></div>' +
-    '<div class="prac-overall">' + (rt ? "总体正确率 " + Math.round(rs / rt * 100) + "% · 已做 " + totalDone + " 道" : "还没有答题记录，先练一组题") + "</div></div>";
+  var head = '<div class="card prac-head"><div><b>按知识点练</b><span class="muted">先学课，再练 10 道检验学会了没有。点开大类看小类，点开小类看学什么、去上课；答错自动进错题本。</span></div>' +
+    '<div class="prac-overall">' + (rt ? "总体正确率 " + Math.round(rs / rt * 100) + "% · 已做 " + totalDone + " 道" : "还没有答题记录，先学一课再来检验") + "</div></div>";
   box.innerHTML = head + '<div class="card"><p class="muted">正在加载题库清单……</p></div>' + customPickerHtml();
   bankManifest(function (m) {
-    var counts = m ? m.modules : {};
-    var h = head + '<div class="card prac-mods">';
-    for (var i = 0; i < PRACTICE_MODS.length; i++) {
-      var md = PRACTICE_MODS[i];
-      var c = counts[md.id] ? counts[md.id].count : 0;
-      var acc = modAcc(md.name);
-      var done = S.doneByMod[md.name] || 0;
-      var isCont = continuing === md.name;
-      h += '<div class="prac-row-wrap"><button class="prac-row" onclick="startPractice(\'' + md.id + '\',10)">' +
-        '<span class="pr-main"><b>' + md.name + '</b><span class="pr-desc">' + md.desc + '</span>' +
-        '<span class="pr-sub">' + masteryDots(acc.pct) + '<span class="pr-count">' + done + "/" + c.toLocaleString() + "</span>" +
-        (acc.pct === null ? '<span class="pr-acc">未开始</span>' : '<span class="pr-acc">正确率 ' + acc.pct + "%</span>") + "</span></span>" +
-        (isCont ? '<span class="pr-cont">继续上次 ▶</span>' : '<span class="pr-chev">›</span>') + "</button>" +
-        '<button type="button" class="btn ghost sm recite-btn" data-act="recite-mod" data-arg="' + md.id + '">背题</button></div>';
+    loadSubcatIndex(function (sidx) {
+      var counts = m ? m.modules : {};
+      var h = head + '<div class="card prac-mods">';
+      for (var i = 0; i < PRACTICE_MODS.length; i++) {
+        var md = PRACTICE_MODS[i];
+        var c = counts[md.id] ? counts[md.id].count : 0;
+        var acc = modAcc(md.name);
+        var done = S.doneByMod[md.name] || 0;
+        var isCont = continuing === md.name;
+        var expanded = !!PRAC_EXPANDED[md.id];
+        /* 小类清单没加载到时退回旧行为（点大类直接练 10 道），不断网可用 */
+        var chev = sidx ? (expanded ? "▾" : "▸") : "›";
+        var rowAct = sidx ? 'data-act="prac-expand" data-arg="' + md.id + '"' : 'onclick="startPractice(\'' + md.id + '\',10)"';
+        h += '<div class="prac-row-wrap"><button class="prac-row" ' + rowAct + '>' +
+          '<span class="pr-main"><b>' + md.name + '</b><span class="pr-desc">' + md.desc + '</span>' +
+          '<span class="pr-sub">' + masteryDots(acc.pct) + '<span class="pr-count">' + done + "/" + c.toLocaleString() + "</span>" +
+          (acc.pct === null ? '<span class="pr-acc">未开始</span>' : '<span class="pr-acc">正确率 ' + acc.pct + "%</span>") + "</span></span>" +
+          (isCont ? '<span class="pr-cont">继续上次</span>' : "") + '<span class="pr-chev">' + chev + "</span></button>" +
+          '<button type="button" class="btn ghost sm recite-btn" data-act="recite-mod" data-arg="' + md.id + '">背题</button></div>';
+        if (sidx && expanded) h += subcatListHtml(md, sidx);
+      }
+      h += "</div>" + customPickerHtml();
+      box.innerHTML = h;
+    });
+  });
+}
+function subcatLessonText(lessons) {
+  if (!lessons || !lessons.length) return "暂无专门课程 · 先按模块系统学";
+  var parts = [];
+  for (var i = 0; i < lessons.length; i++) {
+    var l = lessonById(lessons[i]);
+    parts.push(lessons[i] + (l ? " " + l.title : ""));
+  }
+  return "对应课程：" + parts.join(" · ");
+}
+function subcatListHtml(md, sidx) {
+  var mm = sidx.modules ? sidx.modules[md.id] : null;
+  if (!mm) return "";
+  var h = '<div class="subcat-list">';
+  h += '<button class="subcat-row" onclick="startPractice(\'' + md.id + '\',10)">' +
+    '<span class="pr-main"><b class="subcat-all">全部 · 综合检验</b><span class="pr-lesson">整模块随机 10 道，检验这一模块学得怎么样</span></span>' +
+    '<span class="pr-chev">›</span></button>';
+  for (var i = 0; i < mm.subs.length; i++) {
+    var sub = mm.subs[i];
+    var key = md.id + "/" + sub.name;
+    var acc = subcatAcc(key);
+    var open = !!SUBCAT_OPEN[key];
+    h += '<button class="subcat-row" data-act="subcat-toggle" data-arg="' + key + '">' +
+      '<span class="pr-main"><b>' + sub.name + '</b><span class="pr-lesson">' + subcatLessonText(sub.lessons) + '</span>' +
+      '<span class="pr-sub">' + masteryDots(acc.pct) + '<span class="pr-count">' + acc.done + "/" + sub.count.toLocaleString() + "</span>" +
+      (acc.pct === null ? '<span class="pr-acc">未开始</span>' : '<span class="pr-acc">正确率 ' + acc.pct + "%</span>") + "</span></span>" +
+      '<span class="pr-chev">' + (open ? "▾" : "▸") + "</span></button>";
+    if (open) h += subcatLearnHtml(key, sub);
+  }
+  return h + "</div>";
+}
+function subcatLearnHtml(key, sub) {
+  var h = '<div class="subcat-learn">';
+  if (sub.lessons && sub.lessons.length) {
+    for (var i = 0; i < sub.lessons.length; i++) {
+      var l = lessonById(sub.lessons[i]);
+      if (!l) continue;
+      var unlocked = isUnlocked(lessonIndex(l.id));
+      var what = l.sum || (l.intro && l.intro[0]) || l.title;
+      h += '<div class="sl-what"><b>学什么 · ' + l.id + " " + l.title + "：</b>" + what + "</div>";
+      if (unlocked) h += '<div class="sl-btns"><button type="button" class="btn accent sm" data-act="open-lesson" data-arg="' + l.id + '">去上课</button></div>';
+      else h += '<div class="sl-btns"><span class="sl-lock">未解锁 · 按顺序先过上一课</span></div>';
     }
-    h += "</div>" + customPickerHtml();
-    box.innerHTML = h;
+  } else {
+    h += '<div class="sl-what"><b>学什么：</b>本小类暂无专门课程，先到学习页按模块系统学，再回来练。</div>' +
+      '<div class="sl-btns"><button type="button" class="btn sm" data-act="tab" data-arg="learn">去学习页</button></div>';
+  }
+  h += '<div class="sl-btns" style="margin-top:10px;"><button type="button" class="btn sm" data-act="subcat-quiz" data-arg="' + key + '">练 10 道 · 检验</button></div>';
+  return h + "</div>";
+}
+/* 小类检验：题优先从对应课的对口题池出（课内题先取 30 道），再补小类其余题；
+   真题优先；不足 10 道时用模块随机抽补位。课内学完抽 10 道、≥8 过关的机制
+   不变（那是 startLessonQuiz 的事，这里只是学完后的检验）。 */
+function drawSubcatQuiz(mod, subcatName, lessons, cb) {
+  loadSubcatIndex(function (sidx) {
+    if (!sidx || !sidx.index) { cb(null); return; }
+    var key = mod + "/" + subcatName;
+    var pool = sidx.index[key];
+    if (!pool) { cb(null); return; }
+    var pairs = [];
+    var files = Object.keys(pool);
+    for (var fi = 0; fi < files.length; fi++) {
+      var ids = pool[files[fi]];
+      for (var ii = 0; ii < ids.length; ii++) pairs.push({ file: files[fi], id: ids[ii] });
+    }
+    loadLessonIndex(function (lidx) {
+      var lessonIds = {};
+      if (lidx && lessons) {
+        for (var li = 0; li < lessons.length; li++) {
+          var lp = lidx[lessons[li]];
+          if (lp) for (var lf in lp) for (var li2 = 0; li2 < lp[lf].length; li2++) lessonIds[lp[lf][li2]] = true;
+        }
+      }
+      var inLesson = [], rest = [];
+      for (var pi = 0; pi < pairs.length; pi++) (lessonIds[pairs[pi].id] ? inLesson : rest).push(pairs[pi]);
+      var take = shuffleArr(inLesson).slice(0, 30);
+      if (take.length < 30) take = take.concat(shuffleArr(rest).slice(0, 30 - take.length));
+      if (!take.length) { cb([]); return; }
+      loadLessonQuestions(mod, take, function (matched) {
+        matched.sort(function (x, y) { return (y.real === true ? 1 : 0) - (x.real === true ? 1 : 0); });
+        var need = 10 - matched.length;
+        if (need <= 0) { cb(matched.slice(0, 10)); return; }
+        bankSample(mod, need, function (extra, err) {
+          if (err || !extra || !extra.length) { cb(matched.length ? matched : []); return; }
+          cb(matched.concat(markFallback(extra)));
+        });
+      });
+    });
+  });
+}
+function startSubcatQuiz(mod, subcatName) {
+  var meta = subcatMeta(mod + "/" + subcatName);
+  var box = $("practiceBody");
+  if (box) box.innerHTML = '<div class="card"><p>正在抽' + subcatName + '检验题……</p></div>';
+  drawSubcatQuiz(mod, subcatName, meta ? meta.lessons : [], function (items) {
+    if (!items || !items.length) { alert("抽题失败，请联网后重试"); renderPractice(); return; }
+    startQuiz({ kind: "practice", id: "SUB-" + mod.toUpperCase() + "-" + subcatName, title: subcatName + " · 检验 " + items.length + " 道", mod: modName(mod), subcat: mod + "/" + subcatName, items: items, mode: "instant" });
   });
 }
 
@@ -1411,8 +1622,89 @@ function renderMockList() {
     html += '<div class="mock-card"><b>' + mk.label + '</b><span class="muted">' + (done ? '已考 · 得分 ' + done.score + ' / 120' : '未考') + '</span>' +
       '<button type="button" class="btn" onclick="startBankMock(\'' + mk.id + '\',\'' + mk.label + '\')">开始考试</button></div>';
   }
+  /* v17：真题卷——按模考配比从各模块真题优先抽 120 道拼成整套 */
+  var rm = S.results["REALMOCK"];
+  html += '<div class="mock-card"><b>真题卷 · 行测 120 题</b><span class="muted">' + (rm ? '已考 · 得分 ' + rm.score + ' / 120' : '整套真题拼卷 · 常识 20 / 言语 35 / 数量 15 / 判断 30（图形 10）/ 资料 20') + '</span>' +
+    '<button type="button" class="btn" onclick="startRealMock()">开始考试</button></div>';
   html += '</div></div>';
+  /* v17（P-2）：自定义组卷——自选模块组合、题量、限时，真题优先抽卷；可保存为“我的卷”重考 */
+  html += '<div class="card"><h3>自定义组卷 · 按你的需要成卷</h3>' +
+    '<p class="muted">自选模块组合、题量、限时，按真题优先抽卷；交卷后走同一套模考报告。卷子可保存为“我的卷”，下次直接重考。</p>' +
+    '<div class="acts" style="flex-wrap:wrap;">';
+  var cmMods = [["verbal", "言语理解"], ["logic", "判断推理"], ["math", "数量关系"], ["common", "常识判断"], ["data", "资料分析"], ["graphic", "图形推理"]];
+  for (var ci = 0; ci < cmMods.length; ci++) {
+    var cmOn = CUSTOM_MOCK.mods[cmMods[ci][0]];
+    html += '<button type="button" class="btn' + (cmOn ? " accent" : "") + '" data-act="cm-mod" data-arg="' + cmMods[ci][0] + '">' + (cmOn ? "✓ " : "") + cmMods[ci][1] + '</button>';
+  }
+  html += '</div><div class="acts" style="flex-wrap:wrap;margin-top:10px;"><span class="muted">题量：</span>';
+  [60, 100, 120].forEach(function (n) {
+    html += '<button type="button" class="btn' + (CUSTOM_MOCK.n === n ? " accent" : "") + '" data-act="cm-n" data-arg="' + n + '">' + n + ' 题</button>';
+  });
+  html += '<span class="muted">限时：</span>';
+  [60, 90, 120].forEach(function (m) {
+    html += '<button type="button" class="btn' + (CUSTOM_MOCK.mins === m ? " accent" : "") + '" data-act="cm-mins" data-arg="' + m + '">' + m + ' 分钟</button>';
+  });
+  html += '</div><div class="acts" style="margin-top:12px;"><button type="button" class="btn accent" data-act="cm-start">开始组卷考试</button>' +
+    '<button type="button" class="btn" data-act="cm-save">保存为我的卷</button></div>';
+  if (S.customMocks && S.customMocks.length) {
+    html += '<h4 style="margin-top:14px;">我的卷（' + S.customMocks.length + '）</h4>';
+    for (var si = 0; si < S.customMocks.length; si++) {
+      var sv = S.customMocks[si];
+      html += '<div class="mrow"><span class="mn">' + esc(sv.name) + '</span><span class="mv">' + sv.n + ' 题 · ' + sv.mins + ' 分钟</span>' +
+        '<button type="button" class="btn" data-act="cm-run" data-arg="' + si + '">重考</button>' +
+        '<button type="button" class="btn ghost" data-act="cm-del" data-arg="' + si + '">删除</button></div>';
+    }
+  }
+  html += '</div>';
   box.innerHTML = html;
+}
+/* v17（P-2）：自定义组卷配置（不进 S，页面内暂存） */
+var CUSTOM_MOCK = { mods: { verbal: true, logic: true, math: true, common: true, data: true, graphic: true }, n: 120, mins: 120 };
+var CM_STD = { common: 20, verbal: 35, math: 15, logic: 20, graphic: 10, data: 20 }; // 标准 120 题配比
+function customMockPlan(mods, n) {
+  var sel = [], sum = 0;
+  for (var k in mods) if (mods[k]) { sel.push(k); sum += CM_STD[k] || 0; }
+  if (!sel.length || !sum) return null;
+  var plan = [], acc = 0;
+  for (var i = 0; i < sel.length; i++) {
+    var c = i === sel.length - 1 ? n - acc : Math.round(n * (CM_STD[sel[i]] || 0) / sum);
+    acc += c;
+    plan.push([sel[i], c]);
+  }
+  return plan;
+}
+function startCustomMock(mods, n, mins, id, title) {
+  var plan = customMockPlan(mods, n);
+  if (!plan) { alert("至少选一个模块。"); return; }
+  var box = $("mockList");
+  if (box) box.innerHTML = '<div class="card"><p>正在按你的配置组卷……</p></div>';
+  var items = [], pending = plan.length, failed = false;
+  plan.forEach(function (p) {
+    bankSample(p[0], p[1], function (got, err) {
+      if (err || !got) failed = true;
+      else items = items.concat(got);
+      if (--pending === 0) {
+        if (failed || items.length < Math.min(n, 10)) { alert("组卷抽题失败，请联网后重试"); renderMockList(); return; }
+        startQuiz({ kind: "fullexam", id: id || ("CUSTOM-" + todayKey() + "-" + n), title: title || ("完整模拟考 · 行测（自定义 " + n + " 题）"), items: shuffleArr(items), mode: "exam", seconds: mins * 60 });
+      }
+    });
+  });
+}
+function startRealMock() {
+  var box = $("mockList");
+  if (box) box.innerHTML = '<div class="card"><p>正在拼真题卷……</p></div>';
+  var plan = [["common", 20], ["verbal", 35], ["math", 15], ["logic", 20], ["graphic", 10], ["data", 20]];
+  var items = [], pending = plan.length, failed = false;
+  plan.forEach(function (p) {
+    bankSample(p[0], p[1], function (got, err) {
+      if (err || !got) failed = true;
+      else items = items.concat(got);
+      if (--pending === 0) {
+        if (failed || items.length < 120) { alert("真题卷抽题失败，请联网后重试"); renderMockList(); return; }
+        startQuiz({ kind: "fullexam", id: "REALMOCK", title: "完整模拟考 · 行测（真题卷）", items: shuffleArr(items), mode: "exam", seconds: 120 * 60 });
+      }
+    });
+  });
 }
 function startBankMock(id, label) {
   var fid = String(id || "").toLowerCase();
@@ -1424,6 +1716,74 @@ function startBankMock(id, label) {
     alert("试卷加载失败，请联网后重试");
     renderMockList();
   });
+}
+
+/* ---- v17（L-7 / P-5 / P-6）：新手诊断、每日一练、遗忘曲线复核 ---- */
+function startDiagnosis() {
+  // L-7：新手诊断 20 题（六模块各 3–4 道，真题优先），15 分钟建议；可跳过、可重做
+  var box = $("weakBody");
+  if (box) box.innerHTML = '<div class="card"><p>正在抽摸底题（20 道）……</p></div>';
+  loadSubcatIndex(function () { // 先加载小类索引，保证诊断后能按小类画像（qid 反查）
+    var mods = ["verbal", "logic", "math", "common", "data", "graphic"];
+    var counts = { verbal: 4, logic: 4, math: 3, common: 3, data: 3, graphic: 3 }; // 20 道
+    var all = [], done = 0;
+    mods.forEach(function (mid) {
+      bankSample(mid, counts[mid], function (items) {
+        if (items) all = all.concat(items);
+        done++;
+        if (done === mods.length) {
+          if (all.length < 10) { alert("抽题失败，请联网后重试"); return; }
+          all = shuffleArr(all).slice(0, 20);
+          currentTab = "learn";
+          startQuiz({ kind: "diagnosis", id: "DIAG-" + todayKey(), title: "新手诊断 · 20 道摸底", mod: null, items: all, mode: "instant" });
+        }
+      });
+    });
+  });
+}
+function startDailyQuiz() {
+  // P-5：每日一练——每天 10 道混合（六模块各 1–2 道 + 薄弱点加权 2 道弱项题）；当天做过显示成绩
+  if (S.daily && S.daily.day === todayKey()) { alert("今天的每日一练已经做过啦（" + S.daily.score + " / " + S.daily.total + "），明日再来。"); return; }
+  var weak = weakestSubcats(1);
+  // 暂无小题型数据时（弱项为空），基础题补到 10 道，保证每日一练恒为 10 道
+  var baseCounts = weak.length
+    ? { verbal: 2, logic: 2, math: 1, common: 1, data: 1, graphic: 1 } // 8 道 + 弱项 2 道 = 10
+    : { verbal: 3, logic: 3, math: 1, common: 1, data: 1, graphic: 1 }; // 10 道
+  var mods = Object.keys(baseCounts), all = [], done = 0, weakItems = [];
+  function finish() {
+    var items = shuffleArr(weakItems.concat(all)).slice(0, 10);
+    if (items.length < 5) { alert("抽题失败，请联网后重试"); return; }
+    currentTab = "learn";
+    startQuiz({ kind: "daily", id: "DAILY-" + todayKey(), title: "每日一练 · " + todayKey(), mod: null, items: items, mode: "instant" });
+  }
+  function drawBase() {
+    mods.forEach(function (mid) {
+      bankSample(mid, baseCounts[mid], function (items) {
+        if (items) all = all.concat(items);
+        done++;
+        if (done === mods.length) finish();
+      });
+    });
+  }
+  if (weak.length) {
+    var w = weak[0], meta = subcatMeta(w.key);
+    drawSubcatQuiz(w.modId, w.name, meta ? meta.lessons : [], function (items) {
+      if (items) weakItems = items.slice(0, 2);
+      drawBase();
+    });
+  } else drawBase();
+}
+function startReviewQuiz() {
+  // P-6：遗忘曲线复核——今天到期的待复核题（1/3/7 天）
+  var due = reviewDue();
+  if (!due.length) { alert("今天没有到期的复核题。"); return; }
+  var items = due.slice(0, 10).map(function (en) {
+    return { s: en.s, o: en.o.slice(), a: en.a, w: en.w, f: en.f || null, d: en.d || null,
+      mod: en.mod, src: en.src || "", key: en.key, step: en.step, qid: en.qid || null,
+      real: en.real === true, year: en.year || null, region: en.region || null };
+  });
+  currentTab = "wrong";
+  startQuiz({ kind: "review", id: "REVIEW-" + todayKey(), title: "错题复核 · " + items.length + " 道（1/3/7 天）", mod: null, items: items, mode: "instant" });
 }
 
 /* ---- 随堂测并入课内：学完一块练 1–2 题（2026-12-04 改） ---- */
@@ -1465,6 +1825,191 @@ function loadLessonIndex(cb) {
     for (var i = 0; i < w.length; i++) w[i](null);
   });
 }
+/* v17：小类清单（data/subcategories.json）：{version,total,modules:{mod:{total,subs:[{name,count,lessons}]}},index:{key:{file:[ids]}}}。
+   教学优先：每个小类挂对应课（lessons），小类题池优先从对应课的对口题池出。 */
+var SUBCAT_QIDX = null, SUBCAT_QIDX_LOADING = false, SUBCAT_QIDX_WAIT = [];
+var SUBCAT_BY_ID = null; // v17：题 id -> 小类键（相关讲解用；题库 39,276 道各属唯一小类）
+function buildSubcatById(d) {
+  SUBCAT_BY_ID = {};
+  if (!d || !d.index) return;
+  for (var key in d.index) {
+    var files = d.index[key];
+    for (var f in files) {
+      var ids = files[f];
+      for (var i = 0; i < ids.length; i++) SUBCAT_BY_ID[ids[i]] = key;
+    }
+  }
+}
+function loadSubcatIndex(cb) {
+  if (SUBCAT_QIDX) return cb(SUBCAT_QIDX);
+  SUBCAT_QIDX_WAIT.push(cb);
+  if (SUBCAT_QIDX_LOADING) return;
+  SUBCAT_QIDX_LOADING = true;
+  fetch("data/subcategories.json").then(function (r) {
+    if (!r.ok) throw new Error("http " + r.status);
+    return r.json();
+  }).then(function (d) {
+    SUBCAT_QIDX = d; SUBCAT_QIDX_LOADING = false;
+    buildSubcatById(d);
+    var w = SUBCAT_QIDX_WAIT; SUBCAT_QIDX_WAIT = [];
+    for (var i = 0; i < w.length; i++) w[i](d);
+  }).catch(function () {
+    SUBCAT_QIDX_LOADING = false;
+    var w = SUBCAT_QIDX_WAIT; SUBCAT_QIDX_WAIT = [];
+    for (var i = 0; i < w.length; i++) w[i](null);
+  });
+}
+/* v17：题库 <-> B 站 UP 主（资料库 resources.json 的 subs 字段标了每个视频讲哪个小类）。
+   解析本身不动，只在解析后加「相关讲解」链接；文字精炼版来了之后接在同一位置。 */
+var ZIL_CACHE = null;
+function loadZiliaoku(cb) {
+  if (ZIL_CACHE) return cb(ZIL_CACHE);
+  fetch("data/ziliaoku.json").then(function (r) {
+    if (!r.ok) throw new Error("http " + r.status);
+    return r.json();
+  }).then(function (d) { ZIL_CACHE = d; cb(d); }).catch(function () { cb(null); });
+}
+function distilledForSubcat(key) {
+  if (!ZIL_CACHE || !ZIL_CACHE.by_subcat) return [];
+  var ids = ZIL_CACHE.by_subcat[key] || [];
+  var byId = {};
+  for (var i = 0; i < (ZIL_CACHE.entries || []).length; i++) byId[ZIL_CACHE.entries[i].id] = ZIL_CACHE.entries[i];
+  var out = [];
+  for (var j = 0; j < ids.length; j++) if (byId[ids[j]]) out.push(byId[ids[j]]);
+  return out;
+}
+function distilledById(id) {
+  if (!ZIL_CACHE || !ZIL_CACHE.entries) return null;
+  for (var i = 0; i < ZIL_CACHE.entries.length; i++) if (ZIL_CACHE.entries[i].id === id) return ZIL_CACHE.entries[i];
+  return null;
+}
+/* ---- v17（P-7）：解析结构化「思路拆解」——关键信息→方法→易错点（先做 200 道高频错题，数量/资料） ---- */
+var SIYILU_CACHE = null;
+function loadSiyilu(cb) {
+  if (SIYILU_CACHE) return cb(SIYILU_CACHE);
+  fetch("data/siyilu.json").then(function (r) {
+    if (!r.ok) throw new Error("http " + r.status);
+    return r.json();
+  }).then(function (d) { SIYILU_CACHE = d; cb(d); }).catch(function () { cb(null); });
+}
+function siyiluHtml(q) {
+  // 只有 200 道高频错题（数量/资料）有思路拆解；没有就不显示，只显示原解析
+  if (!SIYILU_CACHE || !SIYILU_CACHE.entries || !q || q.qid == null) return "";
+  var en = SIYILU_CACHE.entries[String(q.qid)];
+  if (!en) return "";
+  var h = '<div class="siyilu"><h4>思路拆解</h4>';
+  if (en.key) h += '<p><b>关键信息：</b>' + esc(en.key) + '</p>';
+  if (en.method) h += '<p><b>方法：</b>' + esc(en.method) + '</p>';
+  if (en.trap) h += '<p><b>易错点：</b>' + esc(en.trap) + '</p>';
+  return h + '</div>';
+}
+function fillSiyiluBox() {
+  var box = $("siyiluBox");
+  if (!box || !Q) return;
+  var q = Q.items[Q.idx], idx = Q.idx;
+  loadSiyilu(function () {
+    if (!Q || Q.idx !== idx) return; // 换题了，不填
+    var b = $("siyiluBox");
+    if (!b) return;
+    b.innerHTML = siyiluHtml(Q.items[Q.idx]);
+  });
+}
+function loadResources(cb) {
+  if (RES_CACHE) return cb(RES_CACHE);
+  fetch("data/resources.json").then(function (r) {
+    if (!r.ok) throw new Error("http " + r.status);
+    return r.json();
+  }).then(function (d) { RES_CACHE = d; cb(d); }).catch(function () { cb(null); });
+}
+function videosForSubcat(key) {
+  if (!RES_CACHE || !RES_CACHE.modules) return [];
+  var out = [];
+  for (var i = 0; i < RES_MODS.length; i++) {
+    var items = RES_CACHE.modules[RES_MODS[i][0]] || [];
+    for (var j = 0; j < items.length; j++) {
+      var subs = items[j].subs || [];
+      for (var k = 0; k < subs.length; k++) if (subs[k] === key) { out.push(items[j]); break; }
+    }
+  }
+  return out;
+}
+function videosForModule(modId) {
+  if (!RES_CACHE || !RES_CACHE.modules) return [];
+  return RES_CACHE.modules[modId] || [];
+}
+function subcatsForLesson(lid) {
+  if (!SUBCAT_QIDX || !SUBCAT_QIDX.modules) return [];
+  var out = [];
+  for (var mod in SUBCAT_QIDX.modules) {
+    var subs = SUBCAT_QIDX.modules[mod].subs || [];
+    for (var i = 0; i < subs.length; i++) {
+      var ls = subs[i].lessons || [];
+      for (var j = 0; j < ls.length; j++) if (ls[j] === lid) { out.push(mod + "/" + subs[i].name); break; }
+    }
+  }
+  return out;
+}
+function subcatKeyForQuestion(q, quiz) {
+  if (quiz && quiz.subcat) return quiz.subcat;
+  if (q && q.qid != null && SUBCAT_BY_ID && SUBCAT_BY_ID[q.qid]) return SUBCAT_BY_ID[q.qid];
+  if (quiz && quiz.kind === "lesson" && quiz.id) {
+    var subs = subcatsForLesson(quiz.id);
+    if (subs.length) return subs[0];
+  }
+  return null;
+}
+function relatedVideosHtmlFor(subcatKey, modName) {
+  var modId = null;
+  if (modName) {
+    for (var mi = 0; mi < PRACTICE_MODS.length; mi++) if (PRACTICE_MODS[mi].name === modName) { modId = PRACTICE_MODS[mi].id; break; }
+  }
+  /* 文字精炼版（v17）：按小类找精炼文字版；小类无对应条目时退回该模块的条目（“其他”小类走这条）。
+     视频链接保留。解析本身不动，只加链接。 */
+  var texts = [];
+  if (subcatKey) texts = distilledForSubcat(subcatKey);
+  if (!texts.length && modId && ZIL_CACHE && ZIL_CACHE.entries) {
+    for (var ti = 0; ti < ZIL_CACHE.entries.length; ti++) {
+      if (ZIL_CACHE.entries[ti].module === modId) { texts.push(ZIL_CACHE.entries[ti]); if (texts.length >= 2) break; }
+    }
+  }
+  var vids = [];
+  if (subcatKey) vids = videosForSubcat(subcatKey);
+  if (!vids.length && modId) vids = videosForModule(modId);
+  if (!texts.length && !vids.length) return "";
+  var h = '<div class="related"><div class="rel-title">相关讲解 · 讲这个知识点的精炼版与视频</div>';
+  if (texts.length) {
+    texts = texts.slice(0, 2);
+    h += '<div class="rel-sub">文字精炼版（本机可读）</div>';
+    for (var i = 0; i < texts.length; i++) {
+      h += '<button type="button" class="rel-link rel-text" data-act="read-distilled" data-arg="' + esc(texts[i].id) + '">' + esc(texts[i].title) + ' <span class="rel-up">（文字版 · ' + texts[i].words + ' 字）</span></button>';
+    }
+    h += '<div class="rel-note">文字版为精炼总结（非视频全文），核实状态见正文。</div>';
+  }
+  if (vids.length) {
+    vids = vids.slice(0, 3);
+    h += '<div class="rel-sub">视频讲解</div>';
+    for (var j = 0; j < vids.length; j++) {
+      h += '<a class="rel-link" href="' + esc(vids[j].url || "") + '" target="_blank" rel="noopener">' + esc(vids[j].title || "") + ' <span class="rel-up">（' + esc(vids[j].up || "") + '）</span></a>';
+    }
+  }
+  h += '</div>';
+  return h;
+}
+var PRAC_EXPANDED = {};   // v17：练习页大类展开态 {modId: true}
+var SUBCAT_OPEN = {};     // v17：小类「学什么」展开态 {subcatKey: true}
+function subcatMeta(key) { // key "mod/Name" -> {mod, name, count, lessons}
+  if (!SUBCAT_QIDX || !SUBCAT_QIDX.modules) return null;
+  var mod = key.split("/")[0];
+  var mm = SUBCAT_QIDX.modules[mod];
+  if (!mm) return null;
+  for (var i = 0; i < mm.subs.length; i++) if (mod + "/" + mm.subs[i].name === key) return { mod: mod, name: mm.subs[i].name, count: mm.subs[i].count, lessons: mm.subs[i].lessons || [] };
+  return null;
+}
+function subcatAcc(key) { // 小类掌握：S.doneBySubcat[key] = {done, correct}
+  var sc = (S.doneBySubcat || {})[key];
+  if (!sc || !sc.done) return { done: 0, correct: 0, pct: null };
+  return { done: sc.done, correct: sc.correct, pct: Math.round(sc.correct / sc.done * 100) };
+}
 /* 本课随堂测题数：非申论课 10 道；申论课取累计内置题，最多 10 道（L13 只有 5 道） */
 function lessonQuizTotal(l) {
   if (lessonBankMod(l)) return 10;
@@ -1474,6 +2019,9 @@ function lessonQuizTotal(l) {
 function lessonQuizPass(l) { return Math.ceil(lessonQuizTotal(l) * 0.8); }
 function toBankItem(q, modKey) {
   var it = { s: q.s, o: q.o, a: q.a, w: q.w || "", mod: modName(modKey), bank: true, qid: q.id };
+  if (q.real === true) it.real = true; // v17：真题标记带进随堂测，供角标与错题本用
+  if (q.year) it.year = q.year;
+  if (q.region) it.region = q.region;
   if (q.d) it.d = q.d;
   if (q.f) it.f = q.f;
   return it;
@@ -1528,8 +2076,10 @@ function drawLessonQuiz(l, cb) {
       }
     }
     pairs = shuffleArr(pairs);
-    var take = pairs.slice(0, 10);
+    var take = pairs.slice(0, 30); // v17：多取一些，让真题优先有得挑
     function finish(matched) {
+      /* v17：随堂测真题优先——对口题里真题排前面 */
+      matched.sort(function (x, y) { return (y.real === true ? 1 : 0) - (x.real === true ? 1 : 0); });
       var need = 10 - matched.length;
       if (need <= 0) { cb(matched.slice(0, 10)); return; }
       bankSample(modKey, need, function (extra, err) {
@@ -1680,6 +2230,44 @@ function refreshReportedBox() {
   }
   box.innerHTML = h;
 }
+/* v17：文字精炼版阅读器。DISTILLED_ID 由 dispatcher 在 showView("distilled") 前置好。
+   正文 body 是构建时由 md 转好的 HTML（已转义后生成，可直接插）；核实状态原样展示，
+   未拿到全文的绝不写成“视频全文/逐字稿”。 */
+var DISTILLED_ID = null;
+function renderDistilled() {
+  var box = $("distilledBody");
+  if (!box) return;
+  var id = DISTILLED_ID;
+  if (!id) { box.innerHTML = '<div class="card"><p class="set-note">没有选中条目。</p></div>'; return; }
+  box.innerHTML = '<div class="card"><p class="set-note">正在加载…</p></div>';
+  loadZiliaoku(function (z) {
+    var e = distilledById(id);
+    if (!e) { box.innerHTML = '<div class="card"><p class="set-note">这条精炼版这次没加载到（可能离线），联网后重试。</p></div>'; return; }
+    var srcLinks = "";
+    for (var i = 0; i < (e.sources || []).length; i++) {
+      srcLinks += '<a class="res-link" href="' + esc(e.sources[i].url || "") + '" target="_blank" rel="noopener">' + esc(e.sources[i].name || "") + ' ↗</a> ';
+    }
+    var subcatKey = null;
+    if (z && z.by_subcat) {
+      for (var k in z.by_subcat) {
+        if (z.by_subcat[k].indexOf(id) >= 0 && ["verbal", "logic", "math", "common", "data", "graphic"].indexOf(k.split("/")[0]) >= 0) { subcatKey = k; break; }
+      }
+    }
+    var h = '<div class="card"><div class="crumb"><button class="back" data-act="distilled-back">← 资料库</button></div>' +
+      '<h3 class="zil-title">' + esc(e.title) + '</h3>' +
+      '<div class="zil-meta">' + (e.type === "video" ? "视频精炼" : "文章精炼") + ' · ' + e.words + ' 字' +
+      (e.lessons && e.lessons.length ? ' · 对应课：' + esc(e.lessons.join("、")) : "") + '</div>' +
+      '<div class="zil-verified">核实状态：' + esc(e.verified || "") + '</div>' +
+      (srcLinks ? '<div class="zil-src">来源：' + srcLinks + '</div>' : "") +
+      '<div class="zil-body">' + e.body + '</div>' +
+      '<div style="margin-top:14px;">' +
+      (subcatKey ? '<button type="button" class="btn accent" data-act="res-practice" data-arg="' + subcatKey + '">练相关题 · ' + subcatKey.split("/")[1] + '</button> ' : "") +
+      (e.module === "essay" ? '<button type="button" class="btn" data-act="tab" data-arg="essay">去写一篇 · 申论写作</button> ' : "") +
+      '<button type="button" class="btn" data-act="distilled-back">返回资料库</button></div></div>';
+    box.innerHTML = h;
+    window.scrollTo(0, 0);
+  });
+}
 document.addEventListener("click", function (e) {
   var t = e.target.closest("[data-act]");
   if (!t) return;
@@ -1748,6 +2336,15 @@ document.addEventListener("click", function (e) {
     }
   }
   else if (act === "sync-now") syncNow();
+  else if (act === "target-save") {
+    var tx = parseInt(($("targetXzz") || {}).value, 10), ts = parseInt(($("targetSl") || {}).value, 10);
+    if (!S.targetScore) S.targetScore = { xzz: null, sl: null };
+    if (!isNaN(tx) && tx >= 0 && tx <= 120) S.targetScore.xzz = tx; else if (isNaN(tx)) S.targetScore.xzz = null;
+    if (!isNaN(ts) && ts >= 0 && ts <= 100) S.targetScore.sl = ts; else if (isNaN(ts)) S.targetScore.sl = null;
+    saveState();
+    var tn = $("targetNote");
+    if (tn) tn.textContent = "已保存：行测 " + (S.targetScore.xzz == null ? "未设" : S.targetScore.xzz + " 分") + " · 申论 " + (S.targetScore.sl == null ? "未设" : S.targetScore.sl + " 分") + "。模考报告会对照这个目标显示差几分。";
+  }
 });
 
 /* ---- 练习池：从模块完整题库随机抽 10 道（2026-12-04 改） ---- */
@@ -1819,21 +2416,49 @@ var RES_MODS = [["verbal", "言语理解"], ["logic", "判断推理"], ["math", 
 function renderResources() {
   var box = $("resourcesBody");
   if (!box) return;
-  if (RES_CACHE) { renderResourcesHtml(box, RES_CACHE); return; }
+  if (RES_CACHE) { renderResourcesHtml(box, RES_CACHE, ZIL_CACHE); return; }
   box.innerHTML = '<div class="card"><p class="set-note">正在加载资料库…</p></div>';
   fetch("data/resources.json").then(function (r) {
     if (!r.ok) throw new Error("http " + r.status);
     return r.json();
   }).then(function (d) {
     RES_CACHE = d;
-    renderResourcesHtml(box, d);
+    renderResourcesHtml(box, d, ZIL_CACHE);
+    loadZiliaoku(function (z) { if (z) renderResourcesHtml(box, RES_CACHE, z); });
   }).catch(function () {
     box.innerHTML = '<div class="card"><h3>资料库</h3><p class="set-note">这次没加载到（可能离线）。资料库是 B 站考公好课的要点提炼，联网后打开「我的」→「资料库」就能看。</p></div>';
   });
 }
-function renderResourcesHtml(box, d) {
+/* v17：文字精炼版（40 条，27,023 字）：视频精炼 25 条 + 文章精炼 15 篇，按模块折叠列出，
+   点开直接在本机读全文；每条带核实状态（未拿到全文的已注明，绝不写成“视频全文”）。 */
+function renderDistilledSection(z) {
+  if (!z || !z.entries || !z.entries.length) return "";
+  var MODS = [["verbal", "言语理解"], ["logic", "判断推理"], ["math", "数量关系"], ["data", "资料分析"], ["common", "常识判断"], ["essay", "申论"], ["general", "通用"]];
+  var byMod = {};
+  for (var i = 0; i < z.entries.length; i++) {
+    var e = z.entries[i];
+    (byMod[e.module] = byMod[e.module] || []).push(e);
+  }
+  var h = '<div class="card"><h3>文字精炼版 · ' + z.entries.length + ' 条</h3><p class="set-note">把公开视频与文章精炼成的文字版（方法、公式、要点），离线可读，点开直接看全文；每条都注明了核实状态——未拿到视频全文与字幕的按标题、简介与通用考法整理，不是逐字稿。视频原链接在每条正文里。</p></div>';
+  for (var m = 0; m < MODS.length; m++) {
+    var items = byMod[MODS[m][0]] || [];
+    if (!items.length) continue;
+    h += '<details class="more-stages res-mod"><summary><span class="ms-title">' + MODS[m][1] + ' · ' + items.length + ' 条</span><span class="ms-chev">▸</span></summary>';
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j];
+      h += '<div class="res-item"><div class="res-up">' + (it.type === "video" ? "视频精炼" : "文章精炼") + ' · ' + it.words + ' 字</div>' +
+        '<div class="res-title">' + esc(it.title) + '</div>' +
+        '<div class="res-sum">核实状态：' + esc(it.verified || "") + '</div>' +
+        '<div style="margin-top:8px;"><button type="button" class="btn ghost sm" data-act="read-distilled" data-arg="' + it.id + '">读文字版</button></div></div>';
+    }
+    h += '</details>';
+  }
+  return h;
+}
+function renderResourcesHtml(box, d, z) {
   var mods = (d && d.modules) || {};
   var h = '<div class="card"><h3>资料库</h3><p class="set-note">B 站上讲考公的好课，按模块整理。每条只做内容总结与要点提炼（方法、公式、易错点），不抄大段原文、不下载视频；点标题去 B 站看原视频。只看公开内容。</p></div>';
+  h += renderDistilledSection(z);
   for (var i = 0; i < RES_MODS.length; i++) {
     var key = RES_MODS[i][0], name = RES_MODS[i][1];
     var items = mods[key] || [];
@@ -1844,7 +2469,12 @@ function renderResourcesHtml(box, d) {
       h += '<div class="res-item"><div class="res-up">UP主：' + esc(it.up || "") + '</div>' +
         '<div class="res-title">' + esc(it.title || "") + '</div>' +
         '<div class="res-sum">' + esc(it.summary || "") + '</div>' +
-        '<a class="res-link" href="' + esc(it.url || "") + '" target="_blank" rel="noopener">去 B 站看原视频 ↗</a></div>';
+        '<a class="res-link" href="' + esc(it.url || "") + '" target="_blank" rel="noopener">去 B 站看原视频 ↗</a>' +
+        /* v17：资料库反向链题——点视频去练这个小类的题（进练习页，展开到该小类，先看学什么再练）；
+           申论视频行测题库无对应小类，不设练题入口。视频有对应的文字精炼版时，加“读文字版”入口。 */
+        '<div style="margin-top:8px;">' +
+        (it.distilled ? '<button type="button" class="btn ghost sm" data-act="read-distilled" data-arg="' + it.distilled + '">读文字版</button> ' : "") +
+        (it.subs && it.subs.length ? '<button type="button" class="btn ghost sm" data-act="res-practice" data-arg="' + it.subs[0] + '">练相关题 · ' + it.subs[0].split("/")[1] + '</button>' : "") + '</div></div>';
     }
     h += '</details>';
   }
@@ -1899,6 +2529,84 @@ function weakestMods() {
   for (var i = 0; i < rows.length; i++) if (rows[i].t > 0) out.push(rows[i]);
   return out;
 }
+
+/* ---- v17（2026-12-05）：薄弱点做到小题型级（L-6）+ 三因子推题（P-6）+ 遗忘曲线 ---- */
+function addDaysStr(ds, n) { // "YYYY-M-D" 加 n 天，返回同格式
+  var p = String(ds || "").split("-");
+  var d = new Date(+p[0], (+p[1] || 1) - 1, +p[2] || 1);
+  d.setDate(d.getDate() + n);
+  return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+}
+function daysAgo(ds) { // 距今天几天（ds 为 "YYYY-M-D"；无效返回 99）
+  var p = String(ds || "").split("-");
+  if (p.length < 3 || isNaN(+p[0])) return 99;
+  var d = new Date(+p[0], (+p[1] || 1) - 1, +p[2] || 1);
+  var t = new Date(); t.setHours(0, 0, 0, 0);
+  return Math.round((t - d) / 86400000);
+}
+function subcatWeakStats() {
+  // 各小类的正确率/做题数，来自 S.doneBySubcat；按正确率从低到高排
+  var out = [], db = S.doneBySubcat || {};
+  for (var k in db) {
+    var sc = db[k];
+    if (!sc || !sc.done) continue;
+    var parts = k.split("/");
+    out.push({ key: k, modId: parts[0], modName: modName(parts[0]), name: parts.slice(1).join("/"),
+      done: sc.done, correct: sc.correct || 0,
+      pct: sc.done ? Math.round((sc.correct || 0) / sc.done * 100) : null,
+      lastDay: sc.lastDay || null });
+  }
+  out.sort(function (a, b) { return (a.pct === null ? 101 : a.pct) - (b.pct === null ? 101 : b.pct); });
+  return out;
+}
+function wrongBySubcat() {
+  // 错题本按小类计数（qid 反查小类；索引未加载时返回空对象）
+  var out = {};
+  if (!SUBCAT_BY_ID) return out;
+  for (var i = 0; i < S.wrong.length; i++) {
+    var en = S.wrong[i], key = en.qid ? SUBCAT_BY_ID[en.qid] : null;
+    if (key) out[key] = (out[key] || 0) + 1;
+  }
+  return out;
+}
+function subcatWeight(sc, wrongMap) {
+  // P-6 三因子：小题型正确率（越低越推）+ 错题复发（同小类反复错加权）+ 时间间隔（超过 3 天没练加权）
+  var w = 100 - (sc.pct === null ? 50 : sc.pct); // 0–100
+  var wc = (wrongMap && wrongMap[sc.key]) || 0;
+  w += Math.min(wc, 5) * 10; // 复发：每道错题 +10，上限 +50
+  var gap = sc.lastDay ? daysAgo(sc.lastDay) : 99;
+  if (gap > 3) w += 20; // 超过 3 天没练 +20
+  return w;
+}
+function weakestSubcats(n) {
+  // 按三因子权重排出的最弱小题型（前 n 个）；没有小类数据时返回 []
+  var stats = subcatWeakStats();
+  if (!stats.length) return [];
+  var wm = wrongBySubcat();
+  stats.sort(function (a, b) { return subcatWeight(b, wm) - subcatWeight(a, wm); });
+  return stats.slice(0, n || 3);
+}
+/* P-6 遗忘曲线：答对移出错题本的题进待复核队列，按 1/3/7 天复核（答对进阶、答错回错题本） */
+function reviewQueueAdd(en) {
+  if (!S.reviewQueue) S.reviewQueue = [];
+  for (var i = 0; i < S.reviewQueue.length; i++) if (S.reviewQueue[i].key === en.key) return;
+  S.reviewQueue.push({ key: en.key, s: en.s, o: en.o.slice(), a: en.a, w: en.w, f: en.f || null,
+    d: en.d || null, mod: en.mod, src: en.src || "", step: 0, next: addDaysStr(todayKey(), 1),
+    qid: en.qid || null, real: en.real === true, year: en.year || null, region: en.region || null });
+}
+function reviewDue() {
+  var out = [], tk = todayKey();
+  for (var i = 0; i < (S.reviewQueue || []).length; i++) {
+    var en = S.reviewQueue[i];
+    if (!en.next || en.next <= tk) out.push(en);
+  }
+  out.sort(function (a, b) { return (a.next || "") < (b.next || "") ? -1 : 1; });
+  return out;
+}
+function reviewQueueRemove(key) {
+  if (!S.reviewQueue) return;
+  for (var i = 0; i < S.reviewQueue.length; i++) if (S.reviewQueue[i].key === key) { S.reviewQueue.splice(i, 1); return; }
+}
 function renderWeak() {
   var box = $("weakBody");
   if (!box) return;
@@ -1915,11 +2623,66 @@ function renderWeak() {
   }
   var top3 = withData.slice(0, 3), names = [];
   for (var k = 0; k < top3.length; k++) names.push("「" + top3[k].name + "」" + top3[k].pct + "%");
-  html += '<div class="advice"><b>最弱的 ' + top3.length + ' 个模块：</b>' + names.join("、") + "。点下面开始针对性强化：最弱模块出 6 道、其他模块随机出 4 道；练对了，这个模块的正确率上去，权重就下来。</div>";
+  /* v17：薄弱点按真题分开统计——错题本里真题几道、其他几道（真题标记自 v17 起记录） */
+  var rwReal = 0;
+  for (var ri = 0; ri < S.wrong.length; ri++) if (S.wrong[ri].real === true) rwReal++;
+  html += '<p class="muted">错题本：真题 ' + rwReal + ' 道 · 其他 ' + (S.wrong.length - rwReal) + ' 道</p>';
+  /* v17（L-6）：薄弱点做到小题型级——最弱的 2–3 个模块下，各展开最弱的 2 个小题型
+     （正确率 + 做题数；做题 <5 道的标「样本少」；点「练 10 道」直接练该小题型） */
+  var subStats = subcatWeakStats();
+  if (subStats.length) {
+    html += '<h3 style="margin-top:18px;">最弱小题型（考点级）</h3>';
+    var shown = 0;
+    for (var mi = 0; mi < top3.length && shown < 3; mi++) {
+      var mSubs = [];
+      for (var si = 0; si < subStats.length; si++) if (subStats[si].modId === top3[mi].id) mSubs.push(subStats[si]);
+      if (!mSubs.length) continue;
+      shown++;
+      html += '<p class="muted" style="margin:12px 0 4px;">' + top3[mi].name + '</p>';
+      for (var sj = 0; sj < Math.min(2, mSubs.length); sj++) {
+        var sc = mSubs[sj];
+        html += '<div class="mrow"><span class="mn">' + sc.name + '</span><span class="track"><i style="width:' + (sc.pct === null ? 0 : sc.pct) + '%"></i></span><span class="mv">' + (sc.pct === null ? "未开始" : sc.pct + "% · " + sc.correct + "/" + sc.done + (sc.done < 5 ? " · 样本少" : "")) + '</span><button class="btn" style="padding:6px 10px;font-size:13px;" data-act="subcat-quiz" data-arg="' + sc.key + '">练 10 道</button></div>';
+      }
+    }
+    if (!shown) html += '<p class="muted">还没有按小题型练过题：去「练习」按小类刷一轮，这里就会展开最弱的小题型。</p>';
+  }
+  var subNote = subStats.length ? "强化抽题按小题型抽：最弱小题型 6 道 + 第二弱小题型 4 道（不再整模块随机）" : "强化抽题按小题型抽：先去「练习」按小类刷一轮，攒够小题型数据后再按小题型抽；现在先按最弱模块抽";
+  html += '<div class="advice"><b>最弱的 ' + top3.length + ' 个模块：</b>' + names.join("、") + "。点下面开始针对性强化：" + subNote + "；练对了，这个小题型的正确率上去，权重就下来。</div>";
   html += '<div class="acts" style="margin-top:12px;"><button class="btn accent" data-act="weak-practice">开始薄弱强化（10 道）</button><button class="btn" data-act="tab" data-arg="practice">去按模块练习</button></div></div>';
   box.innerHTML = html;
 }
 function startWeakPractice() {
+  /* v17（L-6 + P-6）：强化抽题按小题型抽——最弱小题型 6 道 + 第二弱小题型 4 道
+     （三因子权重：正确率 + 错题复发 + 超 3 天没练）。没有小类数据时，先用诊断结果
+     （L-7）里的最弱小题型；连诊断也没有，再退回旧的模块级抽法。 */
+  var subs = weakestSubcats(2);
+  if (!subs.length && S.diagnosis && S.diagnosis.weakSubs && S.diagnosis.weakSubs.length) {
+    subs = S.diagnosis.weakSubs.slice(0, 2).map(function (k) {
+      var p = k.split("/");
+      return { key: k, modId: p[0], modName: modName(p[0]), name: p.slice(1).join("/"), done: 0, correct: 0, pct: null };
+    });
+  }
+  if (subs.length) {
+    var a = subs[0], b = subs[1] || subs[0];
+    var box = $("weakBody");
+    if (box) box.innerHTML = '<div class="card"><p>正在抽题：' + a.name + ' 6 道 + ' + b.name + ' 4 道……</p></div>';
+    var metaA = subcatMeta(a.key), metaB = subcatMeta(b.key);
+    drawSubcatQuiz(a.modId, a.name, metaA ? metaA.lessons : [], function (items1) {
+      drawSubcatQuiz(b.modId, b.name, metaB ? metaB.lessons : [], function (items2) {
+        var items = [];
+        if (items1) items = items.concat(items1.slice(0, 6));
+        if (items2) items = items.concat(items2.slice(0, Math.max(0, 10 - items.length)));
+        if (!items.length) { weakPracticeModuleFallback(); return; }
+        items = shuffleArr(items);
+        currentTab = "weak";
+        startQuiz({ kind: "weak", id: "WEAK-" + a.modId.toUpperCase(), title: "薄弱强化 · " + a.name + " " + Math.min(6, items1 ? items1.length : 0) + " 道 + " + b.name + " " + Math.max(0, items.length - Math.min(6, items1 ? items1.length : 0)) + " 道", mod: a.modName, items: items, mode: "instant" });
+      });
+    });
+    return;
+  }
+  weakPracticeModuleFallback();
+}
+function weakPracticeModuleFallback() {
   var ws = weakestMods();
   if (!ws.length) { alert("还没有答题记录：先去完成一节课的随堂测，或在「练习」里刷 10 道题，再来看薄弱点。"); return; }
   var weak = ws[0];
@@ -2591,6 +3354,16 @@ function szRenderQuiz(keepScroll) {
   }
   h += "</div>";
   box.innerHTML = h;
+  /* v17：答后反馈卡（.why）若被 fixed 的「下一题」底栏盖住，把被盖住的部分滚出来
+     （只滚盖住的那几十像素，不跳回顶部；用户小米 14 再报此 bug 的根治办法，
+     配合 §29 的 qcard 底部 120px 边距，答后解析立即完整可见、滑到底也不盖）。 */
+  if (SZQ.answered) {
+    var whyEl = box.querySelector(".qcard .why"), footEl = box.querySelector(".qcard .quiz-foot");
+    if (whyEl && footEl) {
+      var wBottom = whyEl.getBoundingClientRect().bottom, fTop = footEl.getBoundingClientRect().top;
+      if (wBottom > fTop) window.scrollBy(0, Math.ceil(wBottom - fTop) + 12);
+    }
+  }
   // §21：答完保持在原位看解析，不跳回顶部；换题/开题时才回顶部
   if (!keepScroll) window.scrollTo(0, 0);
 }
@@ -5903,12 +6676,21 @@ function renderMaterials() {
         essays: {},      // 申论写作 {essayId: {text, scores, total, max, day}}
         aiGrades: {},    // 申论 AI 批改 {essayId: {scores, total, max, feedback, rewrite, day}}
         doneByMod: {},   // v11：各模块累计答题数 {模块名: 道数}（练习页已做/总数用；旧进度首次进练习页时从 S.results 回填）
+        doneBySubcat: {}, // v17：各小类累计 {小类键"mod/名": {done, correct}}（练习页小类已做/总数与掌握度用）
         wrong: [],       // 错题本 [{key,s,o,a,w,f,d,mod,src,wrongCount,lastPicked,lastDay}]，跨课程汇总，重做答对后移出
         fav: [],         // v16 收藏夹 [{key,s,o,a,w,f,d,mod,src,note,day,qid}]，只存本机
         topicMaster: {}, // v16 考点掌握 {考点: 同类题练对道数}，≥3 算该考点掌握
         log: [],         // 每次完成的测验记录 {name,score,total,day}
         flags: { learned: false, quizzed: false, reviewed: false, accum: false },
-        checkedIn: false
+        checkedIn: false,
+        /* ---- v17（2026-12-05）：全盘对标高优先级 11 项新增状态 ---- */
+        targetScore: { xzz: null, sl: null }, // M-2 目标分（行测/申论，用户自定，不做预测分）
+        mockHistory: [], // M-1 模考成绩史 [{day,id,title,score,total,perMod:{模块:{s,t}}}]
+        mockProgress: null, // M-3 模考续考 {id,title,items,idx,picked,seconds,day}
+        diagnosis: null, // L-7 新手诊断 {day,perMod:{模块名:{s,t}},weakSubs:[小类键],recommend:[课id]}
+        daily: null, // P-5 每日一练 {day,score,total,done}
+        reviewQueue: [], // P-6 遗忘曲线·待复核 [{key,s,o,a,w,f,d,mod,src,step,next,qid,real,year,region}]
+        customMocks: [] // P-2 我的卷 [{id,name,mods,n,mins,day}]
       };
       var checkinDates = {};   // "YYYY-M-D" -> true，全部历史打卡
       function saveState() {
@@ -6016,7 +6798,8 @@ function renderMaterials() {
           d: q.d || sharedData || null,
           mod: q.mod || modFallback || "综合",
           src: srcTitle, wrongCount: 1, lastPicked: picked, lastDay: todayKey(),
-          qid: q.qid || null // v16：题库题带题号，供错题按考点（课）分组与抽同类题
+          qid: q.qid || null, // v16：题库题带题号，供错题按考点（课）分组与抽同类题
+          real: q.real === true, year: q.year || null, region: q.region || null // v17：真题标记，供错题本分开统计与角标
         });
       }
       var wrongFilter = "全部";
@@ -6032,7 +6815,7 @@ function renderMaterials() {
         var items = [];
         for (var i = 0; i < list.length; i++) {
           var e = list[i];
-          items.push({ s: e.s, o: e.o, a: e.a, w: e.w, f: e.f, d: e.d, _key: e.key });
+          items.push({ s: e.s, o: e.o, a: e.a, w: e.w, f: e.f, d: e.d, _key: e.key, real: e.real === true, year: e.year || null, region: e.region || null }); // v17：错题重做带真题标记
         }
         currentTab = "wrong";
         startQuiz({ kind: "wrongbook", id: "WRONGBOOK", title: "错题本 · 重做", items: items, mode: "instant" });
@@ -6055,7 +6838,8 @@ function renderMaterials() {
         var key = qKey(q);
         if (favFind(key)) return null;
         var en = { key: key, s: q.s, o: (q.o || []).slice(), a: q.a, w: q.w, f: q.f || null,
-          d: q.d || null, mod: q.mod || "综合", src: srcTitle || "", note: "", day: todayKey(), qid: q.qid || null };
+          d: q.d || null, mod: q.mod || "综合", src: srcTitle || "", note: "", day: todayKey(), qid: q.qid || null,
+          real: q.real === true, year: q.year || null, region: q.region || null }; // v17：收藏带真题标记
         S.fav.push(en); saveState(); return en;
       }
       function favRemove(key) {
@@ -6161,6 +6945,9 @@ function renderMaterials() {
           tools += '<button class="wb-fbtn' + (wrongFilter === order[j] ? " on" : "") + '" data-act="wrong-filter" data-arg="' + order[j] + '">' + order[j] + " · " + modCount[order[j]] + "</button>";
         }
         var list = wrongFilteredList();
+        /* v17：错题本按真题分开统计（真题标记自 v17 起记录，之前攒的错题不带标记、计入“其他”） */
+        var rwReal = 0;
+        for (var ri = 0; ri < S.wrong.length; ri++) if (S.wrong[ri].real === true) rwReal++;
         // v16：考点索引未加载时先按解析分组渲染，加载完按课名再重分一组
         if (!LESSON_QIDX && !wrongIdxPending) {
           wrongIdxPending = true;
@@ -6174,6 +6961,7 @@ function renderMaterials() {
           gmap[tp].items.push(list[gi]);
         }
         var html = '<div class="card"><h3>共 ' + S.wrong.length + ' 道错题待重做</h3>' +
+          '<p class="muted">其中真题 ' + rwReal + ' 道 · 其他 ' + (S.wrong.length - rwReal) + ' 道</p>' +
           '<div class="wb-tools">' + tools + "</div>" +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">' +
           '<button class="btn accent" data-act="wrong-redo">重做' + (wrongFilter === "全部" ? "全部错题" : "「" + wrongFilter + "」错题") + "（" + list.length + ' 道）</button>' +
@@ -6193,7 +6981,7 @@ function renderMaterials() {
             var dataHtml = en.d ? '<div class="qdata">' + en.d + "</div>" : "";
             html += '<div class="card wb-item">' +
               '<div class="wb-meta"><span class="chip gold">' + en.mod + '</span><span>来自：' + en.src + '</span><span>错 ' + en.wrongCount + ' 次</span><span>最近 ' + en.lastDay + '</span></div>' +
-              '<div class="qstem">' + en.s + "</div>" + dataHtml + figsHtml(en) +
+              '<div class="qstem">' + realBadge(en) + en.s + "</div>" + dataHtml + figsHtml(en) +
               '<div class="quiz-foot">' +
               '<button class="btn ghost sm" data-act="wrong-toggle" data-arg="' + en.key + '">看解析</button>' +
               '<button class="btn sm" data-act="wrong-redo-one" data-arg="' + en.key + '">重做这道</button>' +
@@ -6243,7 +7031,7 @@ function renderMaterials() {
             var dataHtml = en.d ? '<div class="qdata">' + en.d + "</div>" : "";
             h += '<div class="card wb-item">' +
               '<div class="wb-meta"><span class="chip gold">' + esc(en.mod) + "</span><span>来自：" + esc(en.src || "") + "</span><span>" + esc(en.day || "") + "</span></div>" +
-              '<div class="qstem">' + en.s + "</div>" + dataHtml + figsHtml(en) +
+              '<div class="qstem">' + realBadge(en) + en.s + "</div>" + dataHtml + figsHtml(en) +
               (en.note ? '<div class="fav-note">我的笔记：' + esc(en.note) + "</div>" : "") +
               '<div class="quiz-foot">' +
               '<button class="btn ghost sm" data-act="fav-toggle-detail" data-arg="' + en.key + '">看解析</button>' +
@@ -6431,7 +7219,7 @@ function renderMaterials() {
         if (Q && Q.timerId) { clearInterval(Q.timerId); Q.timerId = null; }
         // §21：离开当前页前记住滚动位置
         viewScrollPos[__shownView] = window.scrollY || window.pageYOffset || 0;
-        var views = ["learn", "plan", "practice", "guide", "resources", "weak", "eval", "exam", "shizheng", "essay", "wrong", "fav", "settings", "player"];
+        var views = ["learn", "plan", "practice", "guide", "resources", "distilled", "weak", "eval", "exam", "shizheng", "essay", "wrong", "fav", "settings", "player"];
         for (var i = 0; i < views.length; i++) {
           $("view-" + views[i]).classList.toggle("on", views[i] === name);
         }
@@ -6447,6 +7235,7 @@ function renderMaterials() {
         if (name === "practice") renderPractice();
         if (name === "guide") renderGuide();
         if (name === "resources") renderResources();
+        if (name === "distilled") renderDistilled();
         if (name === "weak") renderWeak();
         if (name === "shizheng") renderShizheng();
         if (name === "eval") { renderEval(); if (S.log.length) { S.flags.reviewed = true; saveState(); renderToday(); } }
@@ -6506,8 +7295,42 @@ function renderMaterials() {
         var wk = ["日", "一", "二", "三", "四", "五", "六"][d.getDay()];
         $("todayDate").textContent = (d.getMonth() + 1) + "月" + d.getDate() + "日 · 星期" + wk + " · 目标用时 2 小时";
         renderPlanToday();
+        renderDailyCard();
+        renderMockTip();
         renderWrongReviewCard();
         updateAppBar();
+      }
+
+      /* ---- v17（P-5）：每日一练——每天 10 道混合（薄弱点加权 2 道弱项题）；做过显示成绩 +「明日再来」 ---- */
+      function renderDailyCard() {
+        var box = $("dailyCard");
+        if (!box) return;
+        var done = S.daily && S.daily.day === todayKey();
+        var weak = weakestSubcats(1);
+        var weakNote = weak.length ? "（含弱项「" + weak[0].name + "」2 道）" : "";
+        box.innerHTML = '<div class="card"><h3>每日一练</h3>' +
+          (done
+            ? '<p class="muted">今天已完成：' + S.daily.score + ' / ' + S.daily.total + '。明日再来。</p><button type="button" class="btn" data-act="tab" data-arg="wrong">看看错题</button>'
+            : '<p class="muted">每天 10 道混合题，六模块各 1–2 道' + weakNote + '。做完算一次打卡。</p><button type="button" class="btn accent" data-act="daily-start">开始每日一练（10 道）</button>') +
+          (S.diagnosis ? "" : '<p class="muted" style="margin-top:10px;">还没做过摸底？<button type="button" class="btn" data-act="diagnosis-start">新手诊断 · 20 道（15 分钟）</button> 测完告诉你先学哪几课，强化抽题也会优先推最弱的小题型。随时可跳过、可重做。</p>') +
+          '</div>';
+      }
+
+      /* ---- v17（M-1）：考前一周提示——下一套模考在 7 天内时，在「今天」页提示“本周模考日” ---- */
+      function renderMockTip() {
+        var box = $("mockTip");
+        if (!box) return;
+        var now = new Date(); now.setHours(0, 0, 0, 0);
+        var next = null;
+        for (var i = 0; i < MOCKS.length; i++) {
+          var p = MOCKS[i].date.split("-");
+          var d = new Date(+p[0], +p[1] - 1, +p[2]);
+          var diff = Math.round((d - now) / 86400000);
+          if (diff >= 0 && diff <= 7) { next = { label: MOCKS[i].label, diff: diff }; break; }
+        }
+        box.innerHTML = next
+          ? '<div class="card"><p style="margin:0;"><b>本周模考日：</b>' + next.label + (next.diff === 0 ? "（就是今天）" : "（还有 " + next.diff + " 天）") + '。考前把错题本清一遍，模考按 120 分钟整套做。</p><button type="button" class="btn" data-act="tab" data-arg="exam">去模拟考试</button></div>'
+          : "";
       }
 
       /* ---- v15：今天页第三块「错题复习」——待重做错题数，点进去直接开练；没有就显示没有到期复习 ---- */
@@ -6515,9 +7338,14 @@ function renderMaterials() {
         var box = $("wrongReviewCard");
         if (!box) return;
         var n = S.wrong.length;
-        box.innerHTML = '<div class="card"><h3>错题复习</h3>' +
-          (n ? '<p class="muted">今天 ' + n + ' 道错题待重做，重做答对就移出。</p><button type="button" class="btn accent" data-act="wrong-redo-all">开始重做错题（' + n + ' 道）</button>'
-             : '<p class="muted">今天没有到期复习。</p>') + '</div>';
+        /* v17（P-6）：错题复习卡分两组——错题待重做 X 道 + 已掌握待复核 Y 道（今天到期 Z 道） */
+        var due = reviewDue(), qTotal = (S.reviewQueue || []).length;
+        var h = '<div class="card"><h3>错题复习</h3>';
+        if (n) h += '<p class="muted">错题待重做 ' + n + ' 道，重做答对就移出（移出后按 1/3/7 天复核）。</p><button type="button" class="btn accent" data-act="wrong-redo-all">开始重做错题（' + n + ' 道）</button>';
+        if (qTotal) h += '<p class="muted" style="margin-top:10px;">已掌握待复核 ' + qTotal + ' 道，今天到期 ' + due.length + ' 道（答对 1 天→3 天→7 天，全部通过才彻底消失；答错回错题本）。</p>' +
+          (due.length ? '<button type="button" class="btn" data-act="review-start">开始复核（' + due.length + ' 道）</button>' : "");
+        if (!n && !qTotal) h += '<p class="muted">今天没有到期复习。</p>';
+        box.innerHTML = h + '</div>';
       }
 
       /* ================= 课程地图 ================= */
@@ -6647,12 +7475,14 @@ function renderMaterials() {
       function startQuiz(cfg) {
         Q = {
           kind: cfg.kind, id: cfg.id, title: cfg.title, mod: cfg.mod || null,
-          items: cfg.items, data: cfg.data || null, idx: 0,
+          items: cfg.items, data: cfg.data || null, idx: cfg.idx || 0,
           picked: [], revealed: [], score: 0,
           mode: cfg.mode, seconds: cfg.seconds || 0, timerId: null,
-          nextLesson: cfg.nextLesson || null
+          nextLesson: cfg.nextLesson || null,
+          subcat: cfg.subcat || null // v17：小类键（"mod/名"），finishQuiz 累计 doneBySubcat 用
         };
-        for (var i = 0; i < Q.items.length; i++) { Q.picked.push(-1); Q.revealed.push(false); }
+        /* v17（M-3）：续考时恢复已答的答案与题号（cfg.picked / cfg.idx） */
+        for (var i = 0; i < Q.items.length; i++) { Q.picked.push(cfg.picked && cfg.picked[i] != null ? cfg.picked[i] : -1); Q.revealed.push(false); }
         Q.qTimes = []; Q.qClosed = []; Q.marked = []; Q.qStart = Date.now(); // v16：逐题用时 + 答题卡标记
         Q.topic = cfg.topic || null;
         if (Q.mode === "exam" && Q.seconds > 0) {
@@ -6671,6 +7501,37 @@ function renderMaterials() {
         var m = Math.floor(s / 60), ss = s % 60;
         return (m < 10 ? "0" : "") + m + ":" + (ss < 10 ? "0" : "") + ss;
       }
+      /* ---- v17（M-3）：模考暂停 / 续考 ---- */
+      function toggleMockPause() {
+        if (!Q || Q.mode !== "exam" || Q.kind !== "fullexam") return;
+        if (Q.paused) {
+          Q.paused = false;
+          Q.timerId = setInterval(function () {
+            Q.seconds--;
+            var chip = $("examClock");
+            if (chip) chip.textContent = fmtClock(Q.seconds);
+            if (Q.seconds <= 0) { finishQuiz(); }
+          }, 1000);
+        } else {
+          Q.paused = true;
+          if (Q.timerId) { clearInterval(Q.timerId); Q.timerId = null; }
+        }
+        renderQuestion(true);
+      }
+      function saveMockProgress() {
+        if (!Q || Q.kind !== "fullexam" || Q.mode !== "exam") return;
+        var answered = 0;
+        for (var i = 0; i < Q.picked.length; i++) if (Q.picked[i] >= 0) answered++;
+        if (!answered && Q.idx === 0) { S.mockProgress = null; return; } // 刚开考、一个没答，不存
+        S.mockProgress = { id: Q.id, title: Q.title, idx: Q.idx, picked: Q.picked.slice(), seconds: Q.seconds, items: Q.items };
+        saveState();
+      }
+      function resumeMock() {
+        var p = S.mockProgress;
+        if (!p || !p.items || !p.items.length) return;
+        currentTab = "exam";
+        startQuiz({ kind: "fullexam", id: p.id, title: p.title, items: p.items, mode: "exam", seconds: p.seconds, idx: p.idx, picked: p.picked });
+      }
       function renderQuestion(keepScroll) {
         if (Q && Q.qTimes && !(Q.qClosed && Q.qClosed[Q.idx])) stampTime(); // v16：结算当前题已看的时间
         var q = Q.items[Q.idx];
@@ -6678,7 +7539,7 @@ function renderMaterials() {
         var head =
           '<div class="crumb"><button class="back" data-act="quit-quiz">← 退出</button><span class="where">' + Q.title + "</span></div>" +
           '<div class="quiz-head"><div class="qprog"><div class="lab" style="display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:6px;"><span>第 ' + (Q.idx + 1) + " / " + total + ' 题</span><span>' + (Q.mode === "exam" ? "先选答案，最后统一交卷" : Q.mode === "recite" ? "背题模式：直接看答案与解析" : "点选后立即判分") + '</span></div><div class="track"><i style="width:' + ((Q.idx) / total * 100) + '%"></i></div></div>' +
-          (Q.mode === "exam" ? '<span class="timer-chip" id="examClock">' + fmtClock(Q.seconds) + "</span>" : "") + "</div>";
+          (Q.mode === "exam" ? '<span class="timer-chip" id="examClock">' + (Q.paused ? "已暂停" : fmtClock(Q.seconds)) + "</span>" + (Q.kind === "fullexam" ? '<button class="btn" data-act="mock-pause" style="padding:6px 10px;font-size:13px;white-space:nowrap;">' + (Q.paused ? "▶ 继续" : "⏸ 暂停") + "</button>" : "") : "") + "</div>";
         var dataHtml = (q.d || Q.data) ? '<div class="qdata">' + (q.d || Q.data) + "</div>" : "";
         var opts = "";
         for (var i = 0; i < q.o.length; i++) {
@@ -6726,10 +7587,33 @@ function renderMaterials() {
           '<button class="btn ghost sm" data-act="q-mark">' + (Q.marked[Q.idx] ? "★ 已标记" : "标记") + "</button>" +
           (total >= 20 ? '<button class="btn ghost sm" data-act="q-card">答题卡</button>' : "") +
           '<button class="btn ghost sm" data-act="report-q" data-kind="main">题目有误</button></div>';
-        $("playerBody").innerHTML = head + '<div class="qcard"><div class="qstem">' + q.s + "</div>" + dataHtml + figsHtml(q) + '<div class="opts">' + opts + "</div>" + why + noteHtml + foot + qReport + "</div>";
+        /* v17：解析后挂「相关讲解」（B 站 UP 主讲这个小类/课）；解析本身不动。
+           只在解析可见时（背题 / 答后）才填；考试模式未交卷前不显示解析，也就没有相关讲解。 */
+        var relatedBox = why ? '<div class="related-box" id="relatedBox"></div>' : "";
+        var siyiluBox = why ? '<div class="siyilu-box" id="siyiluBox"></div>' : "";
+        $("playerBody").innerHTML = head + '<div class="qcard"><div class="qstem">' + realBadge(q) + q.s + "</div>" + dataHtml + figsHtml(q) + '<div class="opts">' + opts + "</div>" + why + siyiluBox + relatedBox + noteHtml + foot + qReport + "</div>";
+        if (why) { fillSiyiluBox(); fillRelatedBox(); }
         // §21：答完保持在原位看解析，不跳回顶部；换题/开题时才回顶部
         if (Q && !(Q.qClosed && Q.qClosed[Q.idx])) Q.qStart = Date.now(); // v16：新一题重新计时
         if (!keepScroll) window.scrollTo(0, 0);
+      }
+      function fillRelatedBox() {
+        var box = $("relatedBox");
+        if (!box || !Q || !Q.items) return;
+        var q = Q.items[Q.idx];
+        if (!q) return;
+        var quiz = Q, idx = Q.idx;
+        loadResources(function () {
+          loadZiliaoku(function () {
+            loadSubcatIndex(function () {
+              if (Q !== quiz || Q.idx !== idx) return; // 用户已切到别的题，不填
+              var b = $("relatedBox");
+              if (!b) return;
+              var key = subcatKeyForQuestion(q, quiz);
+              b.innerHTML = relatedVideosHtmlFor(key, q.mod || quiz.mod);
+            });
+          });
+        });
       }
       function chooseOption(i) {
         if (!Q) return;
@@ -6764,10 +7648,10 @@ function renderMaterials() {
         }
         return '<div class="rev-item">' +
           '<div class="rev-head"><span class="rn">第 ' + (idx + 1) + " 题</span>" + tag + (time != null ? '<span class="rev-time">用时 ' + fmtSecs(time) + "</span>" : "") + "</div>" +
-          '<div class="rev-q">' + q.s + "</div>" + dataHtml + figsHtml(q) +
+          '<div class="rev-q">' + realBadge(q) + q.s + "</div>" + dataHtml + figsHtml(q) +
           '<div class="rev-opts">' + opts + "</div>" +
           '<div class="rev-ans">你的答案：<b class="' + (right ? "ok" : "bad") + '">' + (my >= 0 ? LETTERS[my] : "未作答") + '</b> · 正确答案：<b class="ok">' + LETTERS[q.a] + "</b></div>" +
-          '<div class="rev-why"><b>解析</b>' + q.w + "</div></div>";
+          '<div class="rev-why"><b>解析</b>' + q.w + "</div>" + siyiluHtml(q) + "</div>";
       }
       function buildReviewHtml(items, picked, sharedData, times) {
         var correct = 0, un = 0;
@@ -6818,9 +7702,66 @@ function renderMaterials() {
         if (Q.kind === "wrongbook") {
           for (var wi = 0; wi < Q.items.length; wi++) {
             var wq = Q.items[wi], wen = findWrong(wq._key);
-            if (Q.picked[wi] === wq.a) { if (wen) { removeWrong(wq._key); wbCleared++; } }
+            /* v17（P-6）：错题本里答对移出的题，进待复核队列（1/3/7 天），不是彻底消失 */
+            if (Q.picked[wi] === wq.a) { if (wen) { removeWrong(wq._key); wbCleared++; reviewQueueAdd(wen); } }
             else if (wen) { wen.wrongCount++; wen.lastPicked = Q.picked[wi]; wen.lastDay = todayKey(); }
           }
+        } else if (Q.kind === "review") {
+          /* v17（P-6）：遗忘曲线复核——答对进阶（1 天→3 天→7 天，全部通过才彻底消失），答错回错题本 */
+          var rvAdvanced = 0, rvBack = 0;
+          for (var ri = 0; ri < Q.items.length; ri++) {
+            var rq = Q.items[ri];
+            if (Q.picked[ri] === rq.a) {
+              rvAdvanced++;
+              if (rq.step >= 2) { reviewQueueRemove(rq.key); }
+              else {
+                for (var qi = 0; qi < S.reviewQueue.length; qi++) {
+                  if (S.reviewQueue[qi].key === rq.key) {
+                    S.reviewQueue[qi].step = rq.step + 1;
+                    S.reviewQueue[qi].next = addDaysStr(todayKey(), rq.step === 0 ? 3 : 7);
+                    break;
+                  }
+                }
+              }
+            } else {
+              rvBack++;
+              reviewQueueRemove(rq.key);
+              recordWrong(rq, Q.picked[ri], Q.title, Q.mod, Q.data);
+            }
+          }
+          Q._rvAdvanced = rvAdvanced; Q._rvBack = rvBack;
+        } else if (Q.kind === "diagnosis") {
+          /* v17（L-7）：摸底不进错题本（还没学，错是正常的），只算诊断结果 */
+          var perMod = {}, perSub = {};
+          for (var di = 0; di < Q.items.length; di++) {
+            var dq = Q.items[di], dok = Q.picked[di] === dq.a;
+            var dmn = dq.mod || "综合";
+            if (!perMod[dmn]) perMod[dmn] = { s: 0, t: 0 };
+            perMod[dmn].t++; if (dok) perMod[dmn].s++;
+            var dsk = dq.qid ? (SUBCAT_BY_ID && SUBCAT_BY_ID[dq.qid]) : null;
+            if (dsk) {
+              if (!perSub[dsk]) perSub[dsk] = { s: 0, t: 0 };
+              perSub[dsk].t++; if (dok) perSub[dsk].s++;
+            }
+          }
+          var subArr = [];
+          for (var dsk2 in perSub) subArr.push({ key: dsk2, s: perSub[dsk2].s, t: perSub[dsk2].t, pct: Math.round(perSub[dsk2].s / perSub[dsk2].t * 100) });
+          subArr.sort(function (x, y) { return x.pct - y.pct; });
+          var wsKeys = [];
+          for (var wki = 0; wki < Math.min(3, subArr.length); wki++) wsKeys.push(subArr[wki].key);
+          var modArr = [];
+          for (var dmn2 in perMod) modArr.push({ mod: dmn2, s: perMod[dmn2].s, t: perMod[dmn2].t, pct: Math.round(perMod[dmn2].s / perMod[dmn2].t * 100) });
+          modArr.sort(function (x, y) { return x.pct - y.pct; });
+          var rec = [];
+          for (var rmi = 0; rmi < Math.min(2, modArr.length) && rec.length < 4; rmi++) {
+            var rmid = WEAK_NAME_TO_ID[modArr[rmi].mod];
+            if (!rmid) continue;
+            var got = 0;
+            for (var rli = 0; rli < LESSONS.length && got < 2; rli++) {
+              if (LESSONS[rli].mod === rmid && !S.passed[LESSONS[rli].id]) { rec.push(LESSONS[rli].id); got++; }
+            }
+          }
+          S.diagnosis = { day: todayKey(), perMod: perMod, weakSubs: wsKeys, recommend: rec };
         } else {
           for (var ci = 0; ci < Q.items.length; ci++) {
             var cq = Q.items[ci];
@@ -6836,9 +7777,27 @@ function renderMaterials() {
           var fItems = [];
           for (var fi = 0; fi < Q.items.length; fi++) {
             var fq = Q.items[fi];
-            fItems.push({ s: fq.s, o: fq.o, a: fq.a, w: fq.w, f: fq.f || null, d: fq.d || null, mod: fq.mod || "综合" });
+            fItems.push({ s: fq.s, o: fq.o, a: fq.a, w: fq.w, f: fq.f || null, d: fq.d || null, mod: fq.mod || "综合", real: fq.real === true, year: fq.year || null, region: fq.region || null }); // v17：模考回顾带真题标记
           }
           S.fullExamReview = { picked: Q.picked.slice(), items: fItems, score: score, total: total, day: todayKey() };
+          /* v17（M-1）：模考成绩进历史（成绩趋势用）；清空本次模考进度（已交卷，不用续考） */
+          if (!S.mockHistory) S.mockHistory = [];
+          var perModH = {};
+          for (var hi = 0; hi < Q.items.length; hi++) {
+            var hm = Q.items[hi].mod || "综合";
+            if (!perModH[hm]) perModH[hm] = { s: 0, t: 0 };
+            perModH[hm].t++;
+            if (Q.picked[hi] === Q.items[hi].a) perModH[hm].s++;
+          }
+          S.mockHistory.push({ day: todayKey(), id: Q.id, title: Q.title, score: score, total: total, perMod: perModH });
+          if (S.mockHistory.length > 50) S.mockHistory = S.mockHistory.slice(-50);
+          S.mockProgress = null;
+        }
+        if (Q.kind === "daily") {
+          /* v17（P-5）：每日一练完成即记当天成绩，并算一次打卡学习行为 */
+          S.daily = { day: todayKey(), score: score, total: total };
+          S.checkedIn = true;
+          checkinDates[todayKey()] = true;
         }
         if (isLesson && passed) S.passed[Q.id] = true;
         if (Q.kind === "similartopic" && Q.topic) {
@@ -6846,10 +7805,17 @@ function renderMaterials() {
           S.topicMaster[Q.topic] = (S.topicMaster[Q.topic] || 0) + score; // v16：同类题练对累计，≥3 算考点掌握
         }
         S.log.unshift({ name: Q.title, score: score, total: total, day: todayKey() });
-        // v11：练习页「已做」累计（单模块测验才计；模考/错题重做不计）
-        if (Q.kind !== "wrongbook" && Q.kind !== "exam" && Q.kind !== "fullexam" && Q.mod) {
+        // v11：练习页「已做」累计（单模块测验才计；模考/错题重做/复核/摸底不计）
+        if (Q.kind !== "wrongbook" && Q.kind !== "exam" && Q.kind !== "fullexam" && Q.kind !== "review" && Q.kind !== "diagnosis" && Q.mod) {
           if (!S.doneByMod) S.doneByMod = {};
           S.doneByMod[Q.mod] = (S.doneByMod[Q.mod] || 0) + total;
+          if (Q.subcat) { // v17：小类已做/正确累计（练习页小类行用）
+            if (!S.doneBySubcat) S.doneBySubcat = {};
+            var sc = S.doneBySubcat[Q.subcat] || { done: 0, correct: 0 };
+            sc.done += total; sc.correct += score;
+            sc.lastDay = todayKey(); // v17（P-6）：记上次练该小类的日期，供三因子“时间间隔”用
+            S.doneBySubcat[Q.subcat] = sc;
+          }
         }
         S.flags.quizzed = true;
         saveState();
@@ -6872,6 +7838,16 @@ function renderMaterials() {
           if (!S.wrong.length) { verdict = "错题全部消灭！"; advice = "这一轮重做全对，错题本已经清空了。过几天再在原课程里重测一遍，能稳住才算真掌握。"; }
           else if (wbCleared) { verdict = "消灭了 " + wbCleared + " 道，还剩 " + S.wrong.length + " 道"; advice = "答对的题已经移出错题本。剩下的先看解析想通错在哪，再重做；连错的题回原课程把对应知识点再学一遍。"; }
           else { verdict = "这轮一道都没消灭"; advice = "别硬刷：先回错题本逐道看解析，把错因想清楚（是概念没懂、方法用错，还是粗心），再来重做。"; }
+        } else if (Q.kind === "review") {
+          var rva = Q._rvAdvanced || 0, rvb = Q._rvBack || 0;
+          if (!rvb) { verdict = "复核全部通过！"; advice = "这 " + rva + " 道题在 1/3/7 天的复核里都答对了，算真正掌握了，不会再出现。"; }
+          else { verdict = "复核通过 " + rva + " 道，" + rvb + " 道回错题本"; advice = "答错的 " + rvb + " 道已回错题本：先看解析想通错因，再重做；答对后还会按 1/3/7 天再复核一遍。"; }
+        } else if (Q.kind === "diagnosis") {
+          verdict = "摸底完成 · " + score + " / " + total;
+          advice = "这只是摸底，不计成绩、不进错题本。下面按模块列了各科正确率，最弱的小题型和建议先学的课已生成：去「学习」按推荐顺序上课，强化抽题也会优先推最弱的小题型。";
+        } else if (Q.kind === "daily") {
+          if (score >= 8) { verdict = "今日一练完成 · " + score + " / " + total + "，状态很好"; advice = "今天的 10 道混合题完成，已算一次打卡。明天再来一组，薄弱的小题型会越推越少。"; }
+          else { verdict = "今日一练完成 · " + score + " / " + total; advice = "今天的 10 道混合题完成，已算一次打卡。错的题已进错题本，先看解析想通错因，明天的一练会再推同类题。"; }
         } else if (Q.kind === "similartopic") {
           var tm = (S.topicMaster && S.topicMaster[Q.topic]) || 0;
           if (tm >= 3) { verdict = "该考点已掌握"; advice = "「" + Q.topic + "」同类题累计练对 " + tm + " 道，算掌握了。原错题重做答对后就会移出错题本。"; }
@@ -6881,14 +7857,35 @@ function renderMaterials() {
           else { verdict = "这个模块还薄弱"; advice = "回基础课把这个模块的课程再学一遍，特别是错题解析里提到的方法，然后回来重练。"; }
         }
         var wrongHtml = "";
+        if (Q.kind === "diagnosis" && S.diagnosis) {
+          /* v17（L-7）：摸底结果页——各模块正确率 + 最弱小题型 + 建议先学的课 */
+          var dg = S.diagnosis, dgMods = [];
+          for (var dgm in dg.perMod) dgMods.push({ mod: dgm, s: dg.perMod[dgm].s, t: dg.perMod[dgm].t });
+          dgMods.sort(function (x, y) { return (x.s / x.t) - (y.s / y.t); });
+          wrongHtml = '<div class="card"><h4>摸底结果 · 各模块正确率</h4>';
+          for (var dgi = 0; dgi < dgMods.length; dgi++) {
+            var dm = dgMods[dgi], dpct = Math.round(dm.s / dm.t * 100);
+            wrongHtml += '<div class="mrow"><span class="mn">' + dm.mod + '</span><span class="track"><i style="width:' + dpct + '%"></i></span><span class="mv">' + dm.s + "/" + dm.t + "</span></div>";
+          }
+          if (dg.weakSubs && dg.weakSubs.length) wrongHtml += '<p class="muted">最弱小题型：' + dg.weakSubs.join("、") + '（强化抽题会优先推这些小题型）</p>';
+          if (dg.recommend && dg.recommend.length) {
+            wrongHtml += '<p><b>建议先学：</b></p><div class="acts">';
+            for (var dri = 0; dri < dg.recommend.length; dri++) {
+              var rl = lessonById(dg.recommend[dri]);
+              if (rl) wrongHtml += '<button class="btn" data-act="open-lesson" data-arg="' + rl.id + '">' + rl.id + ' · ' + rl.title + '</button>';
+            }
+            wrongHtml += '</div>';
+          }
+          wrongHtml += '</div>';
+        }
         if (Q.kind === "exam") {
           // 模拟考试：交卷后展示全卷解析（对错都看），并已存入 S.examReview 供日后回看
-          wrongHtml = buildReviewHtml(Q.items, Q.picked, Q.data, Q.qTimes);
+          wrongHtml += buildReviewHtml(Q.items, Q.picked, Q.data, Q.qTimes);
         } else if (Q.kind === "fullexam") {
           // 完整模拟考：先给分模块成绩，再展示全卷逐题解析；已存入 S.fullExamReview 供回看
-          wrongHtml = modSummaryHtml(Q.items, Q.picked) + buildReviewHtml(Q.items, Q.picked, Q.data, Q.qTimes);
+          wrongHtml += targetScoreHtml(Q.items, Q.picked, score, total) + modSummaryHtml(Q.items, Q.picked) + buildReviewHtml(Q.items, Q.picked, Q.data, Q.qTimes);
         } else if (wrongs.length) {
-          wrongHtml = '<div class="wrong-list"><h4>错题复盘（' + wrongs.length + " 道）</h4>";
+          wrongHtml += '<div class="wrong-list"><h4>错题复盘（' + wrongs.length + " 道）</h4>";
           for (var w = 0; w < wrongs.length; w++) {
             var q = Q.items[wrongs[w]];
             var my = Q.picked[wrongs[w]];
@@ -6932,6 +7929,16 @@ function renderMaterials() {
           acts += '<button class="btn accent" data-act="weak-practice">再练一组薄弱题</button>';
           acts += '<button class="btn" data-act="tab" data-arg="weak">看薄弱点报告</button>';
           acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
+        } else if (Q.kind === "review") {
+          acts += '<button class="btn accent" data-act="tab" data-arg="wrong">回错题本</button>';
+          acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
+        } else if (Q.kind === "diagnosis") {
+          acts += '<button class="btn accent" data-act="diagnosis-start">再测一次</button>';
+          acts += '<button class="btn" data-act="tab" data-arg="weak">看薄弱点报告</button>';
+          acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
+        } else if (Q.kind === "daily") {
+          acts += '<button class="btn accent" data-act="tab" data-arg="learn">回学习</button>';
+          acts += '<button class="btn ghost" data-act="tab" data-arg="wrong">看错题本</button>';
         } else {
           acts += '<button class="btn accent" data-act="requiz">再练一次</button>';
           acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
@@ -6991,6 +7998,46 @@ function renderMaterials() {
       }
 
       /* ================= 模拟考试入口 ================= */
+      /* v17（M-1）：模考成绩趋势——历次总分折线（纯 SVG，不引图表库）+ 最新一次分模块正确率 */
+      function mockTrendHtml() {
+        var h = S.mockHistory || [];
+        if (!h.length) return "";
+        var W = 320, H = 140, pad = 28, max = 120;
+        var pts = h.map(function (e, i) {
+          var x = pad + (h.length === 1 ? (W - pad * 2) / 2 : (W - pad * 2) * i / (h.length - 1));
+          var y = H - pad - (e.score / max) * (H - pad * 2);
+          return { x: x, y: y, e: e };
+        });
+        var path = pts.map(function (p, i) { return (i ? "L" : "M") + p.x.toFixed(1) + "," + p.y.toFixed(1); }).join(" ");
+        var dots = pts.map(function (p) { return '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="4" fill="var(--brand)"/><text x="' + p.x.toFixed(1) + '" y="' + (p.y - 8).toFixed(1) + '" font-size="11" text-anchor="middle" fill="var(--ink)">' + p.e.score + '</text>'; }).join("");
+        var labels = pts.map(function (p) { return '<text x="' + p.x.toFixed(1) + '" y="' + (H - 6) + '" font-size="10" text-anchor="middle" fill="var(--muted)">' + (p.e.day || "").slice(5) + '</text>'; }).join("");
+        var html = '<div class="card" style="margin-top:16px;"><h3>模考成绩趋势</h3>' +
+          '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;max-width:480px;display:block;" role="img" aria-label="模考成绩趋势折线图">' +
+          '<line x1="' + pad + '" y1="' + (H - pad) + '" x2="' + (W - pad) + '" y2="' + (H - pad) + '" stroke="var(--line)" stroke-width="1"/>' +
+          '<path d="' + path + '" fill="none" stroke="var(--brand)" stroke-width="2"/>' + dots + labels + '</svg>';
+        var last = h[h.length - 1];
+        if (last.perMod) {
+          html += '<p class="muted" style="margin-top:8px;">最近一次（' + last.day + ' · ' + last.score + ' / ' + last.total + '）分模块正确率：</p>';
+          for (var k in last.perMod) {
+            var pm = last.perMod[k], pct = pm.t ? Math.round(pm.s / pm.t * 100) : 0;
+            html += '<div class="mrow"><span class="mn">' + k + '</span><span class="track"><i style="width:' + pct + '%"></i></span><span class="mv">' + pct + '% · ' + pm.s + '/' + pm.t + '</span></div>';
+          }
+          if (h.length > 1) {
+            var first = h[0];
+            html += '<p class="muted">首次（' + first.day + ' · ' + first.score + ' 分）→ 最近（' + last.score + ' 分）：' + (last.score >= first.score ? '提高 ' + (last.score - first.score) + ' 分' : '下降 ' + (first.score - last.score) + ' 分') + '。</p>';
+          }
+        }
+        return html + '</div>';
+      }
+      /* v17（M-3）：模考续考提示——退出时自动存的进度 */
+      function mockResumeHtml() {
+        var p = S.mockProgress;
+        if (!p) return "";
+        var mins = Math.max(0, Math.ceil((p.seconds || 0) / 60));
+        return '<div class="card" style="margin-top:16px;"><p style="margin:0;">上次模考做到第 ' + (p.idx + 1) + ' 题（剩约 ' + mins + ' 分钟），已自动保存。</p>' +
+          '<div class="acts" style="margin-top:10px;"><button class="btn accent" data-act="mock-resume">继续上次（第 ' + (p.idx + 1) + ' 题）</button>' +
+          '<button class="btn ghost" data-act="mock-discard">放弃进度，重新开始</button></div></div>';
+      }
       function renderExamIntro() {
         var r = S.results["EXAM"];
         var rev = S.examReview;
@@ -7031,7 +8078,7 @@ function renderMaterials() {
           (frev ? '<button class="btn accent" data-act="view-fullexam-review">回看上次行测全卷解析</button>' : "") +
           '<div id="mockList"></div>' +
           '<button class="btn ghost" data-act="open-essay" data-arg="EXAMESSAY">直接做申论部分</button>' +
-          "</div></div>";
+          "</div></div>" + mockResumeHtml() + mockTrendHtml();
         $("examBody").innerHTML = quickHtml + fullHtml;
         renderMockList();
       }
@@ -7153,6 +8200,69 @@ html += '<button class="lesson-row" data-act="open-essay" data-arg="' + es.id + 
 body.innerHTML = html;
 }
 var currentEssay = null;
+/* ---- v17（E-1）：申论素材库（金句/名言/案例，按经济/民生/治理/文化分组） ---- */
+var ESSAY_MAT_CACHE = null;
+function loadEssayMaterials(cb) {
+  if (ESSAY_MAT_CACHE) return cb(ESSAY_MAT_CACHE);
+  fetch("data/essay-materials.json").then(function (r) {
+    if (!r.ok) throw new Error("http " + r.status);
+    return r.json();
+  }).then(function (d) { ESSAY_MAT_CACHE = d; cb(d); }).catch(function () { cb(null); });
+}
+function renderEssayMaterials() {
+  var box = $("essayMaterials");
+  if (!box) return;
+  loadEssayMaterials(function (d) {
+    var b = $("essayMaterials");
+    if (!b) return;
+    if (!d || !d.items || !d.items.length) { b.innerHTML = ""; return; }
+    var themes = ["经济", "民生", "治理", "文化"];
+    var html = '<div class="card" style="margin-top:16px;"><h3>申论素材库</h3><p class="set-note">时政金句、名言警句、案例，按主题分类；写申论时可引用。内容只取自公开时政与资料库精炼，不抄付费范文。</p>';
+    for (var t = 0; t < themes.length; t++) {
+      var th = themes[t], items = [];
+      for (var i = 0; i < d.items.length; i++) if (d.items[i].theme === th) items.push(d.items[i]);
+      if (!items.length) continue;
+      html += '<details class="more-stages" style="margin-top:10px;"><summary><span class="ms-title">' + th + ' · ' + items.length + ' 条</span><span class="ms-chev">▸</span></summary><div style="margin-top:8px;">';
+      for (var j = 0; j < items.length; j++) {
+        var it = items[j];
+        html += '<div class="mat-item"><span class="chip ' + (it.type === "金句" ? "gold" : it.type === "名言" ? "ok" : "now") + '">' + it.type + '</span><p>' + esc(it.text) + '</p><p class="set-note">' + esc(it.source || "") + '</p></div>';
+      }
+      html += "</div></details>";
+    }
+    b.innerHTML = html + "</div>";
+  });
+}
+/* ---- v17（E-2）：申论范文全文（ES1–ES4 + 模考申论 q1/q2；字数按汉字+数字、不含标点） ---- */
+var ESSAY_FULL_CACHE = null;
+function loadEssayFulltexts(cb) {
+  if (ESSAY_FULL_CACHE) return cb(ESSAY_FULL_CACHE);
+  fetch("data/essay-fulltexts.json").then(function (r) {
+    if (!r.ok) throw new Error("http " + r.status);
+    return r.json();
+  }).then(function (d) { ESSAY_FULL_CACHE = d; cb(d); }).catch(function () { cb(null); });
+}
+function fillEssayFullBox(id) {
+  var box = $("essayFullBox");
+  if (!box) return;
+  loadEssayFulltexts(function (d) {
+    var b = $("essayFullBox");
+    if (!b || !d || !d.items || !d.items[id]) return;
+    var it = d.items[id];
+    var html = '<h4 style="margin-top:14px;">范文全文</h4><p class="set-note">范文仅供参考结构与表达，不可照搬。字数按汉字+数字计（不含标点）。</p>';
+    function fullHtml(txt, label) {
+      var paras = esc(txt).split(/\n+/).filter(function (p) { return p.trim(); });
+      var body = "";
+      for (var i = 0; i < paras.length; i++) body += "<p>" + paras[i] + "</p>";
+      // 字数按汉字+数字计（不含标点）；开头的「范文仅供参考……」提示语不计入字数
+      var n = txt.replace(/^范文仅供参考结构与表达，不可照搬。\s*/, "").replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, "").length;
+      return (label ? "<h5>" + label + "</h5>" : "") + '<div class="essay-full">' + body + '</div><p class="set-note">全文约 ' + n + ' 字（汉字+数字，不含标点）。</p>';
+    }
+    if (it.full) html += fullHtml(it.full);
+    if (it.q1) html += fullHtml(it.q1, "第一题 · 归纳概括");
+    if (it.q2) html += fullHtml(it.q2, "第二题 · 大作文");
+    b.innerHTML = html;
+  });
+}
 function openEssay(id) {
 var es = essayById(id); if (!es) return;
 currentEssay = id;
@@ -7181,11 +8291,12 @@ $("playerBody").innerHTML =
           '<button class="btn" data-act="ai-grade" id="aiGradeBtn">AI 批改</button></div>' +
           '<p class="note-line" id="aiGradeHint"></p>' +
           '<div id="aiGradeBox"></div>' +
-'<div class="ref-box" id="essayRef"><h4>参考要点（对照查漏）</h4><ul>' + pts + "</ul><h4>范文思路</h4><p>" + es.model + "</p></div>" +
+'<div class="ref-box" id="essayRef"><h4>参考要点（对照查漏）</h4><ul>' + pts + "</ul><h4>范文思路</h4><p>" + es.model + '</p><div id="essayFullBox"></div></div>' +
 '<h3 style="margin-top:18px;"><span class="dot"></span>自评打分表</h3>' + rub +
 '<div class="rub-total">自评总分：<span id="rubTotal">' + (st.scores? st.total: 0) + "</span> / " + rubricTotal(es) + " 分" + (st.scores? ' <span style="font-size:13px;color:var(--muted);font-family:inherit;">（上次保存于 ' + st.day + "）</span>": "") + "</div>" +
 '<p class="note-line" id="essaySaveNote"></p>' +
 "</div></div>";
+fillEssayFullBox(id);
 showView("player");
 }
 function essayRubricSum() {
@@ -7260,6 +8371,31 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         currentTab = "exam";
         startQuiz({ kind: "fullexam", id: "FULLEXAM", title: "完整模拟考 · 行测", items: buildFullExam(), mode: "exam", seconds: FULL_MINUTES * 60 });
       }
+      /* v17（M-2）：目标分对照——行测目标分（用户在「我的」里自己定的数，不是系统预测）
+         模考报告里对照显示差几分；没设目标时不显示这一行。 */
+      function targetScoreHtml(items, picked, score, total) {
+        var t = (S.targetScore && S.targetScore.xzz) || null;
+        if (!t || !total) return "";
+        var pct = Math.round(score / total * 100);
+        var diff = score - t;
+        var h = '<div class="card" style="margin-bottom:12px;"><h4>目标分对照（行测目标 ' + t + ' 分）</h4>' +
+          '<p>本次 ' + score + ' / ' + total + '（' + pct + '%）' +
+          (diff >= 0 ? '，<b style="color:var(--good);">已超过目标 ' + diff + ' 分</b>' : '，<b style="color:var(--bad);">还差 ' + (-diff) + ' 分</b>') + '。</p>';
+        /* 分模块差几分：按各模块满分占比折算目标分 */
+        var agg = {};
+        for (var i = 0; i < items.length; i++) {
+          var m = items[i].mod || "综合";
+          if (!agg[m]) agg[m] = { s: 0, t: 0 };
+          agg[m].t++;
+          if (picked[i] === items[i].a) agg[m].s++;
+        }
+        var rows = [];
+        for (var k in agg) {
+          var share = Math.round(t * agg[k].t / total);
+          rows.push('<span class="ms">' + k + ' <b>' + agg[k].s + ' / ' + agg[k].t + '</b>（目标约 ' + share + ' 分' + (agg[k].s >= share ? '，达标' : '，差 ' + (share - agg[k].s) + ' 分') + '）</span>');
+        }
+        return h + '<div class="modsum">' + rows.join("") + '</div></div>';
+      }
       function modSummaryHtml(items, picked) {
         var agg = {}, order = [], i;
         for (i = 0; i < items.length; i++) {
@@ -7333,6 +8469,12 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<p class="set-note">申论写作里点「AI 批改」，由 AI 按评分标准打分、指出丢分点并给改写建议。只用 DeepSeek V4（批得最准，按量约 1 分钱一篇）。Key 只存在这台设备上，不会上传到任何地方，也不进进度备份。没有 Key 时批改不可用。</p>' +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="dsKeyInput" placeholder="粘贴 sk- 开头的 DeepSeek API Key" style="flex:1;min-width:200px;" autocomplete="off" /><button class="btn" data-act="ds-key-save">保存 Key</button><button class="btn ghost" data-act="ds-key-clear">清除</button></div>' +
           '<p class="set-note" id="dsKeyState" style="margin-top:10px;"></p></div>' +
+          '<div class="card" style="margin-top:16px;"><h3>目标分（自己定，不做预测）</h3>' +
+          '<p class="set-note">行测和申论的目标分由你自己定（比如行测 70 分、申论 70 分）。模考报告和薄弱点报告会对照目标分显示差几分、分模块差几分；目标分不是系统预测的分。</p>' +
+          '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><label>行测目标 <input type="number" id="targetXzz" min="0" max="120" step="1" value="' + ((S.targetScore && S.targetScore.xzz) || "") + '" placeholder="如 70" style="width:80px;" /> / 120 分</label>' +
+          '<label>申论目标 <input type="number" id="targetSl" min="0" max="100" step="1" value="' + ((S.targetScore && S.targetScore.sl) || "") + '" placeholder="如 70" style="width:80px;" /> / 100 分</label>' +
+          '<button class="btn" data-act="target-save">保存目标分</button></div>' +
+          '<p class="set-note" id="targetNote" style="margin-top:10px;">' + (S.targetScore && (S.targetScore.xzz || S.targetScore.sl) ? '当前目标：行测 ' + (S.targetScore.xzz || "未设") + ' 分 · 申论 ' + (S.targetScore.sl || "未设") + ' 分。' : '还没设目标分。') + '</p></div>' +
           '<div class="card" style="margin-top:16px;"><h3>进度云同步 · Supabase</h3>' +
           '<p class="set-note">把本机进度同步到你自己的 Supabase（表 kaogong_progress）。打开 App 时若在线，会自动拉取云端较新的进度；进度变化后几秒内自动上传；离线时只用本机进度，不影响刷题。</p>' +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="sbKeyInput" placeholder="粘贴 Supabase anon public key（eyJ 开头）" style="flex:1;min-width:200px;" autocomplete="off" /><button class="btn" data-act="sb-key-save">保存并同步</button></div>' +
@@ -7400,8 +8542,10 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         return {
           passed: S.passed, results: S.results, log: S.log, examReview: S.examReview,
           fullExamReview: S.fullExamReview, wrong: S.wrong, essays: S.essays, aiGrades: S.aiGrades, doneByMod: S.doneByMod,
-          fav: S.fav, topicMaster: S.topicMaster,
+          doneBySubcat: S.doneBySubcat, fav: S.fav, topicMaster: S.topicMaster,
           flags: S.flags, checkedIn: S.checkedIn,
+          targetScore: S.targetScore, mockHistory: S.mockHistory, mockProgress: S.mockProgress,
+          diagnosis: S.diagnosis, daily: S.daily, reviewQueue: S.reviewQueue, customMocks: S.customMocks,
           day: todayKey(), checkins: checkinDates
         };
       }
@@ -7415,9 +8559,17 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (d.wrong && d.wrong.length) S.wrong = d.wrong;
         if (d.fav && d.fav.length) S.fav = d.fav;
         if (d.topicMaster) S.topicMaster = d.topicMaster;
+        if (d.targetScore) S.targetScore = d.targetScore;
+        if (d.mockHistory) S.mockHistory = d.mockHistory;
+        if (d.mockProgress) S.mockProgress = d.mockProgress;
+        if (d.diagnosis) S.diagnosis = d.diagnosis;
+        if (d.daily) S.daily = d.daily;
+        if (d.reviewQueue) S.reviewQueue = d.reviewQueue;
+        if (d.customMocks) S.customMocks = d.customMocks;
         if (d.essays) S.essays = d.essays;
         if (d.aiGrades) S.aiGrades = d.aiGrades;
         if (d.doneByMod) S.doneByMod = d.doneByMod;
+        if (d.doneBySubcat) S.doneBySubcat = d.doneBySubcat;
         if (d.checkins) checkinDates = d.checkins;
         if (d.day === todayKey()) {
           if (d.flags) S.flags = d.flags;
@@ -7455,7 +8607,34 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           }
           if (!needConfirm) finishQuiz();
         }
-        else if (act === "quit-quiz") { if (Q && Q.timerId) clearInterval(Q.timerId); Q = null; showView(currentTab); }
+        else if (act === "quit-quiz") { if (Q && Q.timerId) clearInterval(Q.timerId); if (Q) saveMockProgress(); Q = null; showView(currentTab); }
+        else if (act === "mock-pause") toggleMockPause();
+        else if (act === "mock-resume") resumeMock();
+        else if (act === "mock-discard") { S.mockProgress = null; saveState(); renderExamIntro(); }
+        else if (act === "daily-start") startDailyQuiz();
+        else if (act === "diagnosis-start") startDiagnosis();
+        else if (act === "review-start") startReviewQuiz();
+        else if (act === "cm-mod") { CUSTOM_MOCK.mods[t.getAttribute("data-arg")] = !CUSTOM_MOCK.mods[t.getAttribute("data-arg")]; renderMockList(); }
+        else if (act === "cm-n") { CUSTOM_MOCK.n = parseInt(t.getAttribute("data-arg"), 10) || 120; renderMockList(); }
+        else if (act === "cm-mins") { CUSTOM_MOCK.mins = parseInt(t.getAttribute("data-arg"), 10) || 120; renderMockList(); }
+        else if (act === "cm-start") startCustomMock(CUSTOM_MOCK.mods, CUSTOM_MOCK.n, CUSTOM_MOCK.mins);
+        else if (act === "cm-save") {
+          if (!S.customMocks) S.customMocks = [];
+          var selNames = [];
+          for (var cmk in CUSTOM_MOCK.mods) if (CUSTOM_MOCK.mods[cmk]) selNames.push(modName(cmk));
+          S.customMocks.push({ name: (selNames.join(" + ") || "自定义卷") + " · " + CUSTOM_MOCK.n + " 题 · " + CUSTOM_MOCK.mins + " 分钟", mods: JSON.parse(JSON.stringify(CUSTOM_MOCK.mods)), n: CUSTOM_MOCK.n, mins: CUSTOM_MOCK.mins });
+          saveState(); renderMockList();
+        }
+        else if (act === "cm-run") {
+          var cmi = parseInt(t.getAttribute("data-arg"), 10);
+          var cv = S.customMocks && S.customMocks[cmi];
+          if (cv) startCustomMock(cv.mods, cv.n, cv.mins, "CUSTOM-" + cmi, "完整模拟考 · 行测（" + cv.name + "）");
+        }
+        else if (act === "cm-del") {
+          var cdi = parseInt(t.getAttribute("data-arg"), 10);
+          if (S.customMocks) { S.customMocks.splice(cdi, 1); saveState(); }
+          renderMockList();
+        }
         else if (act === "requiz") {
           // 由结果页触发：根据最近一次记录重开同一套题
           var last = S.log[0];
@@ -7510,6 +8689,15 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "fav-toggle-detail") { var fd = $("favD-" + arg); if (fd) { var fon = fd.classList.toggle("show"); t.textContent = fon ? "收起解析" : "看解析"; } }
         else if (act === "fav-practice") { if (S.fav.length) startFavQuiz(shuffleArr(S.fav.slice()).slice(0, 10)); }
         else if (act === "recite-mod") startRecite("mod", arg);
+        /* ---- v17：练习页两级（教学优先） ---- */
+        else if (act === "prac-expand") { PRAC_EXPANDED[arg] = !PRAC_EXPANDED[arg]; renderPractice(); }
+        else if (act === "subcat-toggle") { SUBCAT_OPEN[arg] = !SUBCAT_OPEN[arg]; renderPractice(); }
+        else if (act === "subcat-quiz") { var sq = arg.split("/"); if (sq.length === 2) startSubcatQuiz(sq[0], sq[1]); }
+        /* ---- v17：资料库反向链题——进练习页，展开到该小类（先看学什么再练） ---- */
+        else if (act === "res-practice") { var rp = arg.split("/"); if (rp.length === 2) { PRAC_EXPANDED[rp[0]] = true; SUBCAT_OPEN[arg] = true; showView("practice"); } }
+        /* ---- v17：文字精炼版阅读器 ---- */
+        else if (act === "read-distilled") { DISTILLED_ID = arg; showView("distilled"); }
+        else if (act === "distilled-back") { showView("resources"); }
         else if (act === "recite-wrong") startRecite("wrong");
         else if (act === "recite-fav") startRecite("fav");
         else if (act === "recite-again") { if (LAST_RECITE) startRecite(LAST_RECITE.kind, LAST_RECITE.arg); }
@@ -7542,9 +8730,11 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
       renderCourse();
       renderExamIntro();
       renderEssayList();
+      renderEssayMaterials(); // v17（E-1）：申论素材库
       renderSettings();
       refreshNetBanner();
       cachePageCopy();
+      loadSiyilu(function () {}); // v17（P-7）：预加载思路拆解（200 道），全卷解析里同步取用
 </script>
   </body>
 </html>
