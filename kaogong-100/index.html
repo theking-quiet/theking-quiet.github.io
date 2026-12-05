@@ -823,6 +823,20 @@
       /* 随堂测启动卡 */
       .quiz-start h3{ font-size:17px; margin-bottom:8px; }
       .quiz-start .btn{ margin-top:12px; }
+
+      /* ---------- §27 v12（2026-12-05）：页尾留白收紧 + 课内分步器改 fixed ---------- */
+      /* .wrap 底部内边距之前有 3 条互相打架的规则（118px / 124px / 96px，最后一条 96px
+         占了上风，还丢了 safe-area）；实测 5 个页签底部可见空白 24–129px。
+         统一成一条放在最后：84px + safe-area——盖住 62px 胶囊底栏 + 10px 间隙后还留
+         约 12px 可见空隙，带刘海的 iPhone 也不会被盖住正文。 */
+      .wrap{ padding-bottom:calc(84px + env(safe-area-inset-bottom, 0px)); }
+      /* 课内分步器：v10 用的 position:sticky 在课内页还是会跟着滑走（用户反馈）；
+         改成 fixed 钉在屏幕底部（步骤页底栏是隐藏的，不会重叠；切出步骤页后
+         #view-player display:none，底栏随之消失）。覆盖 §21 的 sticky 规则。 */
+      #view-player .teach .stepper{
+        position:fixed; left:0; right:0; bottom:0; z-index:5;
+        margin:0; padding:12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+      }
     </style>
   </head>
   <body>
@@ -963,7 +977,6 @@
 
       <!-- ============ SETTINGS ============ -->
       <section class="view" id="view-settings">
-        <div class="crumb"><button class="back" data-act="tab" data-arg="learn">← 学习</button><span class="where">我的</span></div>
         <div class="sec-head">
           <h2>我的</h2>
           <span class="sub">学习评价 · 错题本 · 使用说明 · 数据备份</span>
@@ -1609,7 +1622,7 @@ document.addEventListener("click", function (e) {
   else if (act === "custom-mod") { CUSTOM_PICK.mod = t.getAttribute("data-arg") || "verbal"; renderPractice(); }
   else if (act === "custom-n") { CUSTOM_PICK.n = parseInt(t.getAttribute("data-arg"), 10) || 10; renderPractice(); }
   else if (act === "custom-start") { startPractice(CUSTOM_PICK.mod, CUSTOM_PICK.n); }
-  else if (act === "study-ciyu") { window.open("ciyu.html", "_blank"); }
+  else if (act === "study-ciyu") { location.href = "ciyu.html"; }   /* v12：本页打开（window.open("_blank") 在 Capacitor WebView 里不稳，且包里本无此文件） */
   else if (act === "weak-practice") startWeakPractice();
   else if (act === "ai-grade") aiGradeEssay();
   else if (act === "ds-key-save") {
@@ -1718,7 +1731,7 @@ function renderGuide() {
   if (!box) return;
   box.innerHTML =
     '<div class="card"><h3>100 天计划</h3><p class="set-note">Day 1（2026-12-04）→ Day 100（2027-03-13），考试日为预估，以官方公告为准；每天 2 小时。四个阶段：P1 基础（第 1–28 天，22 课按顺序学完）、P2 强化（第 29–59 天，每天资料分析打底，每周一个专项，周日复盘错题，申论每周 1 篇）、P3 模考冲刺（第 60–87 天，每周六 1 套行测模考、周日复盘）、P4 考前（第 88–100 天，只做错题与高频冲刺，2 套模考收尾）。每天干什么看「学习」页上方，任务卡点了直接去做；完整安排见「我的」→「100 天计划表」。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>课程与解锁</h3><p class="set-note">22 节课按 4 个模块分组：基础（L1–L14）、进阶（L15–L22）、强化（7 组训练）、考前冲刺（6 套模考 + 错题复盘 + 时政）；上一课随堂测 ≥80% 过关才解锁下一课。「学习」页下方是全部课程地图。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>课程与解锁</h3><p class="set-note">22 节课按 4 个模块分组：基础 11 课（L1–L5、L7、L9、L11–L13、L20，直接上手，不需要前置基础）、进阶 11 课（L6、L8、L10、L14–L19、L21、L22，在基础之上加深）、强化（7 组训练）、考前冲刺（6 套模考 + 错题复盘 + 时政）；上一课随堂测 ≥80% 过关才解锁下一课。「学习」页下方是全部课程地图。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>随堂测</h3><p class="set-note">学完一课再做题：每课 10 道和本课知识点对口的题（申论课用本课内置题，L13 是 5 道），≥80% 过关；每题当场判分给解析；答完最后一题先看本题反馈，再点「查看结果」看总结；每次重测都重新随机抽；答错自动进错题本。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>练习池</h3><p class="set-note">按模块从完整题库随机抽 10 道；答错进错题本。图形推理题干图含四个选项图，点选项字母作答。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>模考</h3><p class="set-note">快速模拟 10 题（混合六个模块，限时 15 分钟，6 分过关）。完整模拟考：行测 120 题 120 分钟，60 分过关（常识 20 / 言语 35 / 数量 15 / 判断 30，其中图形推理 10 / 资料 20），6 套卷（2 月 6 日、13 日、20 日、27 日、3 月 6 日、10 日），交卷后看分模块成绩与全卷逐题解析；行测之后接着做申论部分（归纳概括 20 分＋大作文 45 分）。</p></div>' +
@@ -1730,8 +1743,8 @@ function renderGuide() {
     '<div class="card" style="margin-top:16px;"><h3>申论 AI 批改</h3><p class="set-note">写完申论点「AI 批改」，AI 会按评分标准逐项打分、指出丢分原因并给改写建议。两个通道都能用：默认 DeepSeek V4（约 1 分钱一篇），不想花钱切到智谱 GLM-4-Flash（免费）。先在「我的」→「AI 批改」里选通道、粘贴对应的 Key（只存在这台设备上，不进进度备份）；离线时批改不可用。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>字体大小</h3><p class="set-note">「我的」→「字体大小」三档可调：标准 / 大 / 特大，点一下即时生效，题目、选项、解析、教学、资料库、时政、申论写作的字都会跟着变大；选择只存在这台设备上。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>薄弱点与强化</h3><p class="set-note">「我的」→「薄弱点」按模块算正确率，列出最弱的 3 个模块；点「开始薄弱强化」抽 10 道题（最弱模块 6 道、其他模块随机 4 道），练对了，这个模块的正确率上去、权重就下来。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>每月时政</h3><p class="set-note">「时政」页签里是 2026 年每月时政条目（按月分组，带考点提示与来源）和 48 道刷题；每月初更新后随构建进包。刷题成绩与错题本存在这台设备上，和独立时政页共用同一份记录。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>进度与备份</h3><p class="set-note">进度、成绩、错题本、打卡、申论草稿默认只存在这台设备的浏览器里；清浏览器数据或换设备会丢。在「我的」→「进度云同步」填好 anon key 后，进度会自动同步到你自己的 Supabase，换设备打开 App 会自动拉取；也可以在「我的」→「数据备份」导出 JSON，换设备后导入恢复。</p></div>';
+    '<div class="card" style="margin-top:16px;"><h3>每月时政</h3><p class="set-note">「时政」页签里是 2026 年每月时政条目（按月分组，带考点提示与来源）和刷题；云端实时更新，打开就拉最新，不用等重装，离线时显示上次的缓存或内置快照。刷题成绩与错题本存在这台设备上，和独立时政页共用同一份记录。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>进度与备份</h3><p class="set-note">进度、成绩、错题本、打卡、申论草稿默认只存在这台设备的浏览器里；清浏览器数据或换设备会丢。进度会自动同步到你自己的 Supabase（anon key 由构建自动注入；没注入时在「我的」→「进度云同步」里粘贴一次也行），换设备打开 App 会自动拉取；也可以在「我的」→「数据备份」导出 JSON，换设备后导入恢复。云同步只同步学习进度、成绩、错题本、申论草稿与打卡；AI 的 Key、字体大小、时政刷题进度不同步，只存在这台设备上，卸载 App 或清除浏览器数据会丢。</p></div>';
 }
 
 /* ---- 资料库：B 站考公好课（2026-12-04 新增） ---- */
@@ -2024,17 +2037,21 @@ function aiGradeEssay() {
    任何一步失败都静默降级为仅本机进度，App 照常使用。 */
 var SYNC_CFG = {
   url: "https://gnvvqutyssoornkscpiu.supabase.co",
-  /* __SUPABASE_ANON_KEY__：Supabase 控制台 → Settings → API → anon public key。
-     留空时云同步不可用（状态显示“未配置”）。也可以在「我的」→「进度云同步」里粘贴，
-     那样 Key 只存在这台设备上，不进代码、不进仓库；设置里填了的优先于这里。 */
-  key: ""
+  /* anon key 由 CI 工作流在构建时注入（GitHub 机密 SUPABASE_ANON_KEY 替换下面的占位）；
+     占位只允许出现在这里（key 的值），别写进注释或提示文案，否则注入会把真 key
+     写进注释/界面。留空（未注入）时云同步不可用（状态显示“未配置”）。
+     也可以在「我的」→「进度云同步」里粘贴，那样 Key 只存在这台设备上，
+     不进代码、不进仓库；设置里填了的优先于这里。 */
+  key: "__SUPABASE_ANON_KEY__"
 };
 var SB_KEY_LS = "kaogong100-supabase-anon-key";
 var SYNC_META_LS = "kaogong100-sync-v1";
 var SYNC = { status: "unknown", lastSyncAt: null, lastHash: "", tableMissing: false, busy: false, timer: null };
 function syncKey() {
   try { var k = localStorage.getItem(SB_KEY_LS); if (k && k.trim()) return k.trim(); } catch (e) {}
-  return (SYNC_CFG.key || "").trim();
+  var cfg = (SYNC_CFG.key || "").trim();
+  if (cfg.indexOf("__SUPABASE") === 0) return ""; /* 本地构建未注入占位：视为未配置，不当真 key 发出去 */
+  return cfg;
 }
 function syncMetaLoad() {
   try {
@@ -2059,7 +2076,7 @@ function localProgressEmpty() {
     !Object.keys(s.aiGrades || {}).length;
 }
 function syncNoteFor(st) {
-  if (st === "noconfig") return "还没填 anon key：去 Supabase 控制台 → Settings → API，复制 anon public key 粘贴到下面输入框；也可以填进代码里的 __SUPABASE_ANON_KEY__ 占位后重新打包。";
+  if (st === "noconfig") return "还没填 anon key：打包时由构建自动注入；没注入时去 Supabase 控制台 → Settings → API，复制 anon public key 粘贴到下面输入框。";
   if (st === "notable") return "云端表 kaogong_progress 还没建：在 Supabase 控制台 SQL 编辑器里运行一次建表 SQL，再点「立即同步」。";
   if (st === "off") return "现在离线，只用本机进度；联网后会自动同步。";
   if (st === "err") return "这次同步失败，本机进度不受影响，联网后点「立即同步」重试。";
@@ -2283,7 +2300,7 @@ function refreshFontButtons() {
    首次打开需联网，之后由 SW 缓存离线可用。
    进度：沿用独立页的 localStorage 键 shizheng-study-v1，结构与独立页完全一致
    {history:[{ts,score,total,mode}], wrongs:[{id,count,ts}]}，两边共用、互不丢。 */
-var SZ = { data: null };
+var SZ = { data: null, src: "snapshot" };
 var SZ_KEY = "shizheng-study-v1";
 var SZQ = null; // {round, idx, score, wrongs, answered, picked, mode}
 function szLoadStore() {
@@ -2299,13 +2316,110 @@ function szSaveStore(st) {
 }
 function szLoadData(cb) {
   if (SZ.data) return cb(SZ.data);
+  var cached = szLoadCloudCache();
   fetch("data/shizheng.json").then(function (r) {
     if (!r.ok) throw new Error("http " + r.status);
     return r.json();
-  }).then(function (d) {
-    SZ.data = d;
-    cb(d);
-  }).catch(function () { cb(null); });
+  }).then(function (snap) {
+    /* 先拿快照保底，再试云端：拉到就用云端合并版并更新缓存；
+       拉不到用上次的缓存，没有缓存才用快照。离线时不等待，直接用缓存/快照。 */
+    szCloudFetch(snap, function (merged) {
+      if (merged) { SZ.data = merged; SZ.src = "cloud"; }
+      else if (cached) { SZ.data = cached; SZ.src = "cache"; }
+      else { SZ.data = snap; SZ.src = "snapshot"; }
+      cb(SZ.data);
+    });
+  }).catch(function () {
+    if (cached) { SZ.data = cached; SZ.src = "cache"; cb(cached); }
+    else cb(null);
+  });
+}
+
+/* ---- 时政云端实时更新（2026-12-05 v12）：打开时政拉 Supabase 最新数据 ---- */
+/* 云端表 shizheng_items / shizheng_questions（见 shizheng-supabase.sql + sync_shizheng.py）。
+   条目 id = 2026-{月份2位}-{该月内序号3位}；题目 id = 它在 BANK 里的下标，
+   和 App 错题本 wrongs[].id 是同一个数，只追加、不重排，旧错题不会对错位。
+   合并规则是按 id 覆盖：云端有的行覆盖快照对应行，云端没有的月份/题目留快照；
+   新行追加在末尾。拉不到（离线、没配 key、表还没建）就用缓存或快照，离线照常看、照常刷。 */
+var SZ_CLOUD_KEY = "shizheng-cloud-v1";
+var SZ_REFRESHED = false;
+function szLoadCloudCache() {
+  try {
+    var raw = localStorage.getItem(SZ_CLOUD_KEY);
+    if (!raw) return null;
+    var d = JSON.parse(raw);
+    if (d && d.data && Array.isArray(d.data.months) && Array.isArray(d.data.questions)) return d.data;
+  } catch (e) {}
+  return null;
+}
+function szSaveCloudCache(d) {
+  try { localStorage.setItem(SZ_CLOUD_KEY, JSON.stringify({ savedAt: Date.now(), data: d })); } catch (e) {}
+}
+function szMergeCloud(snap, itemRows, qRows) {
+  var MONTH_KEYS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+  var months = [], m, j;
+  for (m = 0; m < 12; m++) {
+    var mo = (snap.months && snap.months[m]) || { key: MONTH_KEYS[m], label: (m + 1) + " 月", items: [] };
+    var items = [];
+    for (j = 0; j < mo.items.length; j++) {
+      var it = mo.items[j];
+      items.push({ _id: "2026-" + ("0" + (m + 1)).slice(-2) + "-" + ("00" + j).slice(-3),
+        d: it.d, t: it.t, star: !!it.star, s: it.s, p: it.p, src: it.src, url: it.url, c: it.c });
+    }
+    months.push({ key: mo.key, label: mo.label, items: items });
+  }
+  for (var i = 0; i < (itemRows || []).length; i++) {
+    var r = itemRows[i];
+    var mi = (r.month | 0) - 1;
+    if (mi < 0 || mi > 11 || !r.id) continue;
+    var item = { _id: r.id, d: r.d, t: r.t, star: !!r.star, s: r.s || "", p: r.p || "", src: r.src || "", url: r.url || "", c: r.c || undefined };
+    var found = -1;
+    for (var k = 0; k < months[mi].items.length; k++) if (months[mi].items[k]._id === r.id) { found = k; break; }
+    if (found >= 0) months[mi].items[found] = item;
+    else months[mi].items.push(item);
+  }
+  for (m = 0; m < 12; m++) {
+    months[m].items.sort(function (a, b) { return a._id < b._id ? -1 : a._id > b._id ? 1 : 0; });
+    for (j = 0; j < months[m].items.length; j++) delete months[m].items[j]._id;
+  }
+  var qs = (snap.questions || []).slice();
+  var rows = (qRows || []).slice().sort(function (a, b) { return a.id - b.id; });
+  for (var qi = 0; qi < rows.length; qi++) {
+    var q = rows[qi];
+    var qq = { q: q.q, opts: q.opts, a: q.a, e: q.e || "" };
+    if (q.id >= 0 && q.id < qs.length) qs[q.id] = qq;
+    else if (q.id === qs.length) qs.push(qq);
+    /* 云端 id 跳号（同步不完整）时直接丢弃，绝不让下标错位 */
+  }
+  return { months: months, questions: qs };
+}
+function szCloudFetch(snap, cb) {
+  var key = (typeof syncKey === "function") ? syncKey() : "";
+  if (!key || !navigator.onLine) { cb(null); return; }
+  var done = false;
+  function fin(v) { if (done) return; done = true; cb(v); }
+  setTimeout(function () { fin(null); }, 6000); /* 6 秒拉不到就用缓存/快照，不让用户干等 */
+  var H = { "apikey": key, "Authorization": "Bearer " + key, "Accept": "application/json" };
+  Promise.all([
+    fetch(SYNC_CFG.url + "/rest/v1/shizheng_items?select=*&order=month.asc,idx.asc", { headers: H }).then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); }),
+    fetch(SYNC_CFG.url + "/rest/v1/shizheng_questions?select=*&order=id.asc", { headers: H }).then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+  ]).then(function (res) {
+    var merged = szMergeCloud(snap, res[0] || [], res[1] || []);
+    szSaveCloudCache(merged);
+    fin(merged);
+  }).catch(function () { fin(null); });
+}
+function szCloudRefresh() {
+  /* App 启动时静默预热一次：只写缓存，不动当前页面；下次打开时政（离线时）直接用缓存 */
+  if (SZ_REFRESHED || SZ.data) return;
+  SZ_REFRESHED = true;
+  if (typeof syncKey !== "function" || !syncKey() || !navigator.onLine) return;
+  fetch("data/shizheng.json").then(function (r) {
+    if (!r.ok) throw new Error("http " + r.status);
+    return r.json();
+  }).then(function (snap) {
+    szCloudFetch(snap, function () {});
+  }).catch(function () {});
 }
 function szMonthTotal(d) {
   var n = 0;
@@ -2326,7 +2440,7 @@ function renderShizheng() {
     var lastScore = "—";
     if (st.history.length) { var lh = st.history[st.history.length - 1]; lastScore = lh.score + " / " + lh.total; }
     var h = '<div class="card"><h3>2026 年时政 · ' + total + ' 条 · 刷题 ' + d.questions.length + ' 道</h3>' +
-      '<p class="muted">每月初更新：新条目与新题随每月构建进包。看完条目去刷题，答错自动进错题本。</p>' +
+      '<p class="muted">数据来源：' + (SZ.src === "cloud" ? "云端最新（打开自动拉取，不用等重装）" : SZ.src === "cache" ? "本机缓存（上次拉到的最新，离线也能看）" : "内置快照（离线时显示）") + '。看完条目去刷题，答错自动进错题本。</p>' +
       '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">' +
       '<button type="button" class="btn accent" data-act="sz-start">开始刷题（10 道）</button>' +
       (st.wrongs.length ? '<button type="button" class="btn" data-act="sz-redo">错题重做（' + st.wrongs.length + ' 道）</button>' : '') +
@@ -2504,6 +2618,7 @@ syncMetaLoad();
 applyTheme();
 applyFontSize();
 setTimeout(function () { cloudPull(); }, 1000);
+setTimeout(function () { szCloudRefresh(); }, 1500); /* v12：启动时静默预热时政云端数据，只写缓存，不动页面 */
 
 /* ---- §19 折叠：我的页各卡片默认收起（本地进度/离线/备份/AI/云同步/外观/字体） ---- */
 /* renderSettings 每次重建 innerHTML 后由 refreshSettingsExtras 调这里；节点是移动不是复制，输入框监听不受影响。 */
@@ -2623,13 +2738,14 @@ renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSum
 })();
 
 /* ---- v11（2026-12-05）：学习页按 4 个模块分组 ---- */
-/* 基础 = L1–L14（一遍概念与方法）；进阶 = L15–L22（各模块后半段偏深入的课）；
+/* 基础 = 直接上手、不需要前置基础的课（11 课）；进阶 = 在基础之上加深加难、
+   需要先学过基础的课（11 课）。按难度分，不按课号分（2026-12-05 v12 用户定）。
    强化 = 7 组强化训练 D1–D7；考前冲刺 = 6 套完整模考 + 错题复盘 + 时政。
    课程地图默认只展开「下一课」所在的组；错题复盘只提醒去「我的」→「错题本」，
    不在学习页另开入口（v10 定）。 */
 var COURSE_GROUPS = [
-  { id: "basic", name: "基础", sub: "入门概念与方法", lessons: ["L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L11", "L12", "L13", "L14"] },
-  { id: "advanced", name: "进阶", sub: "各模块的深入与专项", lessons: ["L15", "L16", "L17", "L18", "L19", "L20", "L21", "L22"] },
+  { id: "basic", name: "基础", sub: "直接上手，不需要前置基础", lessons: ["L1", "L2", "L3", "L4", "L5", "L7", "L9", "L11", "L12", "L13", "L20"] },
+  { id: "advanced", name: "进阶", sub: "在基础之上加深，需要先学过基础", lessons: ["L6", "L8", "L10", "L14", "L15", "L16", "L17", "L18", "L19", "L21", "L22"] },
   { id: "drill", name: "强化", sub: "按模块集中练，哪里弱练哪里", drills: true },
   { id: "final", name: "考前冲刺", sub: "整套模拟，练节奏和心态", final: true }
 ];
@@ -2714,7 +2830,7 @@ renderCourse = renderCourseV11;
 /* ---- v11（2026-12-05）：学习资料区（学习页，课程地图下方） ---- */
 /* 从「我的」→「更多」搬过来：资料库、每月时政（原来就在更多里）。
    背诵手册：App 里没有这个入口，内容用现成的成语页（仓库根目录 ciyu.html，
-   构建时拷进 kaogong-100/，新标签页打开）。历年真题：App 里没有入口，
+   构建时拷进 kaogong-100/，本页打开（location.href，App 内可用））。历年真题：App 里没有入口，
    也没有可用的真题来源（按不导入真题的规矩），这次不编，先不放。 */
 function renderStudyMaterials() {
   var box = $("studyMaterials");
@@ -2722,7 +2838,7 @@ function renderStudyMaterials() {
   box.innerHTML = '<div class="card"><h3>学习资料</h3><p class="muted">课外再看这些，不占课程进度。</p><div class="hub-grid">' +
     '<button class="hub-item" data-act="tab" data-arg="resources"><b>资料库</b><span>B 站考公好课：方法、公式与要点，按模块整理</span></button>' +
     '<button class="hub-item" data-act="tab" data-arg="shizheng"><b>每月时政</b><span>2026 年时政条目 · 按月分组 · 刷题巩固</span></button>' +
-    '<button class="hub-item" data-act="study-ciyu"><b>背诵手册</b><span>考公高频成语词语：释义、例句与易错点（新页面打开）</span></button>' +
+    '<button class="hub-item" data-act="study-ciyu"><b>背诵手册</b><span>考公高频成语词语：释义、例句与易错点（本页打开）</span></button>' +
     "</div></div>";
 }
 

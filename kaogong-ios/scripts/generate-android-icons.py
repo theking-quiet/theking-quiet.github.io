@@ -5,14 +5,15 @@ The launcher icon PNGs are binary, so they are not stored in the repo (the
 GitHub connector cannot push binary files). Instead, every build generates
 them from the master icon hosted in the project's public Supabase bucket.
 
-Source icon: green background with a white graduation cap, 1024x1024 PNG.
+Source icon: teal (#0D9488) background with a white ring + check mark
+(青底圆环对勾，v12 icon), 1024x1024 PNG.
 Outputs (under android/app/src/main/res/):
   - mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png
   - mipmap-{...}/ic_launcher_round.png  (circular mask)
   - mipmap-{...}/ic_launcher_foreground.png  (adaptive-icon foreground)
   - drawable[-land|-port]-{...}/splash.png + drawable/splash.png
-    (green background with the cap centred)
-Also sets res/values/ic_launcher_background.xml to the icon green.
+    (teal background with the mark centred)
+Also sets res/values/ic_launcher_background.xml to the icon teal.
 
 Usage: python3 scripts/generate-android-icons.py
 Run from the kaogong-ios directory (or pass --android-dir).
@@ -28,7 +29,7 @@ ICON_URL = (
     "https://gnvvqutyssoornkscpiu.supabase.co"
     "/storage/v1/object/public/kaogong-img/kaogong100-icon-180.png"
 )
-ICON_GREEN = (10, 158, 109)  # #0A9E6D
+ICON_TEAL = (13, 148, 136)  # #0D9488 (teal, v12 icon: white ring + check on teal)
 
 DENSITIES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 FG_SIZES = {"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 432}
@@ -95,11 +96,11 @@ def main() -> int:
             mipmap / "ic_launcher_foreground.png"
         )
 
-    # Splash screens: green background, cap centred (the icon's own green
-    # matches the background, so only the white cap shows).
+    # Splash screens: teal background, mark centred (the icon's own teal
+    # matches the background, so only the white mark shows).
     def splash(size):
         w, h = size
-        img = Image.new("RGB", (w, h), ICON_GREEN)
+        img = Image.new("RGB", (w, h), ICON_TEAL)
         side = int(min(w, h) * 0.42)
         img.paste(src.resize((side, side), Image.LANCZOS), ((w - side) // 2, (h - side) // 2))
         return img
@@ -114,12 +115,12 @@ def main() -> int:
         splash(size).save(out / "splash.png")
     splash((480, 320)).save(res / "drawable" / "splash.png")
 
-    # Adaptive-icon background must match the icon green.
+    # Adaptive-icon background must match the icon teal.
     bg = res / "values" / "ic_launcher_background.xml"
     bg.write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n'
         "<resources>\n"
-        '    <color name="ic_launcher_background">#0A9E6D</color>\n'
+        '    <color name="ic_launcher_background">#0D9488</color>\n'
         "</resources>\n",
         encoding="utf-8",
     )
