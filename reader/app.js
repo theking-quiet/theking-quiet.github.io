@@ -1,4 +1,4 @@
-/* 阅读 · app.js —— 本地阅读器 v1（iOS 第一版）
+/* 阅读 · app.js —— 本地阅读器 v1.3.0（文库8 设计语言统一改版）
  *
  * 纯本机、只支持 EPUB 与 TXT。网页版手写 JS，无打包步骤。
  * 存储：元数据 IndexedDB；书文件 App 内优先 Capacitor Filesystem
@@ -154,8 +154,8 @@
   }
 
   /* ================= 设置 ================= */
-  // v1.1 默认值（文库8 ReaderPreferences）：字号 19、行距 1.72、边距 26（上下 8）、段间距 12
-  var DEFAULT_READ = { fontSize: 19, lineHeight: 1.72, margin: 26, paraSpace: 12, align: 'justify', pageMode: 'paginated', fontFamily: 'system', titleFont: 'system' };
+  // v1.3 默认值（文库8 ReaderPreferences）：字号 19、行距 1.72、左右边距 26、上下边距 8、段间距 12、字距 0.1、字重 400、翻页动效滑动
+  var DEFAULT_READ = { fontSize: 19, lineHeight: 1.72, margin: 26, marginV: 8, paraSpace: 12, letterSpacing: 0.1, fontWeight: 400, pageEffect: 'slide', align: 'justify', pageMode: 'paginated', fontFamily: 'system', titleFont: 'system' };
   var DEFAULT_SETTINGS = {
     sort: 'recent', flowEnabled: true, flowMode: 'shelfList', gridDensity: 'm',
     tapLayout: 'standard', nightBrightness: 0.82,
@@ -174,6 +174,11 @@
     if (settings.gridDensity == null) settings.gridDensity = 'm';
     if (settings.tapLayout == null) settings.tapLayout = 'standard';
     if (settings.nightBrightness == null) settings.nightBrightness = 0.82;
+    // 迁移：v1.2 的 defaultRead 补新键（上下边距/字距/字重/翻页动效），老用户设置无缝继承
+    if (settings.defaultRead.marginV == null) settings.defaultRead.marginV = 8;
+    if (settings.defaultRead.letterSpacing == null) settings.defaultRead.letterSpacing = 0.1;
+    if (settings.defaultRead.fontWeight == null) settings.defaultRead.fontWeight = 400;
+    if (settings.defaultRead.pageEffect == null) settings.defaultRead.pageEffect = 'slide';
   }
   function saveSettings() { return kvSet('settings', settings); }
   function readSettingsFor(book) {
@@ -709,13 +714,41 @@
       }
     });
   }
-  function showBookDetail(book) {
-    showModal(book.title,
-      '<div class="left">作者：' + esc(book.author) + '<br>格式：' + book.format.toUpperCase() +
-      '<br>大小：' + fmtSize(book.size) + '<br>导入时间：' + fmtDate(book.addedAt) +
-      '<br>总章节：' + book.chapters.length + ' 章</div>',
-      [{ label: '知道了', primary: true }]);
+  /* ---------- 弹层显隐（NovelMotion enter 420ms / exit 320ms） ---------- */
+  function showOverlay(id) {
+    var el = $(id);
+    if (!el) return;
+    clearTimeout(el._ht);
+    el.classList.remove('closing');
+    el.classList.remove('hidden');
   }
+  function hideOverlay(id) {
+    var el = $(id);
+    if (!el || el.classList.contains('hidden') || el.classList.contains('closing')) return;
+    if (settings.reduceMotion) { el.classList.add('hidden'); return; }
+    el.classList.add('closing');
+    el._ht = setTimeout(function () { el.classList.add('hidden'); el.classList.remove('closing'); }, 320);
+  }
+  function showBookDetail(book) {
+    var idx = books.findIndex(function (b) { return b.id === book.id; });
+    var sheet = $('detail-sheet');
+    sheet.innerHTML =
+      '<div class="dt-cover">' + coverHTML(book) + '</div>' +
+      '<div class="dt-code">NO.' + String(idx + 1).padStart(3, '0') + ' / ' + flowFileCode(idx) + '</div>' +
+      '<div class="dt-title">' + esc(book.title) + '</div>' +
+      '<div class="dt-author">' + esc(book.author || '未知作者') + '</div>' +
+      '<div class="dt-meta">' + book.format.toUpperCase() + ' · ' + fmtSize(book.size) + ' · ' + book.chapters.length + ' 章<br>导入于 ' + fmtDate(book.addedAt) + '</div>' +
+      '<div class="dt-prog"><div class="bar"><i style="width:' + Math.round(book.progress * 100) + '%"></i></div><span class="pct">' + Math.round(book.progress * 100) + '%</span></div>' +
+      '<div class="dt-last">' + esc(lastReadText(book)) + '</div>' +
+      '<div class="dt-actions"><button class="pill-btn" id="dt-open">' + (book.progress > 0 && !book.finished ? '继续阅读' : '开始阅读') + '</button></div>' +
+      '<div class="dt-links"><button id="dt-rename">重命名</button><button id="dt-del" class="danger">删除</button></div>';
+    showOverlay('detail-scrim');
+    showOverlay('detail-sheet');
+    sheet.querySelector('#dt-open').addEventListener('click', function () { closeDetailSheet(); openBook(book); });
+    sheet.querySelector('#dt-rename').addEventListener('click', function () { closeDetailSheet(); promptRename(book); });
+    sheet.querySelector('#dt-del').addEventListener('click', function () { closeDetailSheet(); confirmDelete(book); });
+  }
+  function closeDetailSheet() { hideOverlay('detail-sheet'); hideOverlay('detail-scrim'); }
   function confirmDelete(book) {
     showModal('删除《' + book.title + '》？', '本地文件与阅读进度会一起删除。', [
       { label: '取消' },
@@ -765,12 +798,10 @@
     var hasFlow = (mode === 'shelfList' || mode === 'shelfGrid') && list.length > 0;
     var hasGrid = (mode === 'shelfGrid' || mode === 'grid') && list.length > 0;
     var hasList = (mode === 'list' || mode === 'shelfList') && list.length > 0;
-    // 非列表模式：隐藏顶栏标题、显示大标题
-    $('shelf-title').classList.toggle('hidden', mode !== 'list');
-    $('masthead').classList.toggle('hidden', mode === 'list');
-    if (mode !== 'list') {
-      $('masthead-code').textContent = list.length + ' 本 · 本地书架';
-    }
+    // 顶栏 56px 只放操作按钮；书架标题统一用大标题块 ArchiveMasthead（23pt/800 + 档案编号行）
+    $('shelf-title').classList.add('hidden');
+    $('masthead').classList.remove('hidden');
+    $('masthead-code').textContent = String(list.length).padStart(2, '0') + ' / LOCAL ARCHIVE';
     $('shelf-flow').classList.toggle('hidden', !hasFlow);
     $('flow-info').classList.toggle('hidden', !hasFlow);
     $('shelf-list').classList.toggle('hidden', !hasList);
@@ -827,7 +858,9 @@
           '<div class="prog"><div class="bar"><i style="width:' + Math.round(book.progress * 100) + '%"></i></div>' +
           '<span class="pct">' + Math.round(book.progress * 100) + '%</span></div>' +
           '<div class="last">' + esc(lastReadText(book)) + '</div></div>' +
+          '<button class="row-more" title="更多">···</button>' +
           '<div class="swipe-actions"><button class="rename">重命名</button><button class="del">删除</button></div>';
+        row.querySelector('.row-more').addEventListener('click', function (e) { e.stopPropagation(); showBookDetail(book); });
         row.querySelector('.rename').addEventListener('click', function (e) { e.stopPropagation(); promptRename(book); });
         row.querySelector('.del').addEventListener('click', function (e) { e.stopPropagation(); confirmDelete(book); });
         attachRowGestures(row, book);
@@ -844,10 +877,12 @@
         var cell = document.createElement('div');
         cell.className = 'grid-cell';
         cell.innerHTML =
+          '<button class="grid-more" title="更多">···</button>' +
           '<div class="gcover">' + coverHTML(book) + '</div>' +
           '<div class="gt">' + esc(book.title) + '</div>' +
           '<div class="ga">' + esc(book.author || '未知作者') + '</div>' +
           '<div class="gp">' + Math.round(book.progress * 100) + '%</div>';
+        cell.querySelector('.grid-more').addEventListener('click', function (e) { e.stopPropagation(); showBookDetail(book); });
         attachGridGestures(cell, book);
         container.appendChild(cell);
       })(list[i]);
@@ -857,6 +892,7 @@
   function attachGridGestures(cell, book) {
     var startX = 0, startY = 0, startT = 0, longTimer = null;
     cell.addEventListener('pointerdown', function (e) {
+      if (e.target.closest && e.target.closest('.grid-more')) return;
       startX = e.clientX; startY = e.clientY; startT = Date.now();
       longTimer = setTimeout(function () {
         if (navigator.vibrate && settings.haptics) navigator.vibrate(10);
@@ -868,6 +904,7 @@
     });
     cell.addEventListener('pointerup', function (e) {
       clearTimeout(longTimer);
+      if (e.target.closest && e.target.closest('.grid-more')) return;
       var dt = Date.now() - startT;
       if (Math.abs(e.clientX - startX) < 10 && Math.abs(e.clientY - startY) < 10 && dt < 400) openBook(book);
     });
@@ -876,6 +913,7 @@
   function attachRowGestures(row, book) {
     var startX = 0, startY = 0, startT = 0, swiped = false, longTimer = null;
     row.addEventListener('pointerdown', function (e) {
+      if (e.target.closest && e.target.closest('.row-more')) return;
       startX = e.clientX; startY = e.clientY; startT = Date.now(); swiped = false;
       longTimer = setTimeout(function () {
         if (navigator.vibrate && settings.haptics) navigator.vibrate(10);
@@ -890,6 +928,7 @@
     });
     row.addEventListener('pointerup', function (e) {
       clearTimeout(longTimer);
+      if (e.target.closest && e.target.closest('.row-more')) return;
       var dt = Date.now() - startT;
       var dx = e.clientX - startX, dy = e.clientY - startY;
       if (swiped) return;
@@ -1072,7 +1111,32 @@
     layoutFlow(animate);
     if (settings.haptics && navigator.vibrate) navigator.vibrate(8);
   }
-  // 吸附 420ms，easeOutBack 轻微过冲；循环时走最短距离；减弱动效 dur=0
+  // 吸附 420ms，settle 曲线 cubic-bezier(.2,1.08,.34,1)（NovelMotion.settle，带轻微过冲）；循环时走最短距离；减弱动效 dur=0
+  // 通用 cubic-bezier 求解（牛顿迭代 + 二分兜底）
+  function cubicBezierEasing(x1, y1, x2, y2) {
+    function sampleX(t) { var u = 1 - t; return 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t; }
+    function sampleY(t) { var u = 1 - t; return 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t; }
+    function sampleDX(t) { var u = 1 - t; return 3 * u * u * x1 + 6 * u * t * (x2 - x1) + 3 * t * t * (1 - x2); }
+    return function (x) {
+      if (x <= 0) return 0;
+      if (x >= 1) return 1;
+      var t = x;
+      for (var i = 0; i < 8; i++) {
+        var err = sampleX(t) - x;
+        if (Math.abs(err) < 1e-4) break;
+        var d = sampleDX(t);
+        if (Math.abs(d) < 1e-4) break;
+        t -= err / d;
+      }
+      if (t < 0 || t > 1) {
+        var lo = 0, hi = 1;
+        t = x;
+        for (var j = 0; j < 12; j++) { if (sampleX(t) < x) lo = t; else hi = t; t = (lo + hi) / 2; }
+      }
+      return sampleY(clamp(t, 0, 1));
+    };
+  }
+  var easeSettle = cubicBezierEasing(0.2, 1.08, 0.34, 1);
   function flowAnimateTo(target, done) {
     cancelAnimationFrame(flow.raf);
     var start = flow.pos, t0 = performance.now(), dur = settings.reduceMotion ? 0 : 420;
@@ -1085,7 +1149,7 @@
     if (dur === 0) { flow.pos = target; flow.index = ((Math.round(target) % n) + n) % n; layoutFlow(false); if (done) done(); return; }
     function step(t) {
       var p = clamp((t - t0) / dur, 0, 1);
-      var e = 1 + 1.6 * Math.pow(p - 1, 3) + 0.6 * Math.pow(p - 1, 2); // easeOutBack
+      var e = easeSettle(p);
       flow.pos = start + d * e;
       layoutFlow(false);
       if (p < 1) flow.raf = requestAnimationFrame(step);
@@ -1311,6 +1375,17 @@
       if (chIdx >= 0) reader.chapterIndex = chIdx;
       updateReaderChrome();
       scheduleSave();
+      // 翻页动效（文库8 ReaderPageEffect）：渐隐用容器透明度过渡近似；滑动是 epub.js 自带；无动画则去掉渡
+      var eff = (readCfg().pageEffect || 'slide');
+      var ev = $('epub-view');
+      if (eff === 'fade') {
+        ev.style.transition = 'opacity 300ms ease';
+        ev.style.opacity = '0';
+        requestAnimationFrame(function () { requestAnimationFrame(function () { ev.style.opacity = '1'; }); });
+      } else {
+        ev.style.transition = 'none';
+        ev.style.opacity = '1';
+      }
     });
     rendition.on('rendered', function () { hookEpubIframe(); });
     // 位置生成（百分比进度用）；失败则用 spine 位置估算
@@ -1359,6 +1434,10 @@
         'line-height': cfg.lineHeight + ' !important',
         'padding-left': cfg.margin + 'px !important',
         'padding-right': cfg.margin + 'px !important',
+        'padding-top': (cfg.marginV == null ? 8 : cfg.marginV) + 'px !important',
+        'padding-bottom': (cfg.marginV == null ? 8 : cfg.marginV) + 'px !important',
+        'letter-spacing': (cfg.letterSpacing == null ? 0.1 : cfg.letterSpacing) + 'px !important',
+        'font-weight': (cfg.fontWeight || 400) + ' !important',
         'text-align': cfg.align === 'justify' ? 'justify' : 'left'
       },
       'p': {
@@ -1367,6 +1446,8 @@
         // 段落必须自己带 !important 行高/字号，行距切换才生效
         'line-height': cfg.lineHeight + ' !important',
         'font-size': cfg.fontSize + 'pt !important',
+        'letter-spacing': (cfg.letterSpacing == null ? 0.1 : cfg.letterSpacing) + 'px !important',
+        'font-weight': (cfg.fontWeight || 400) + ' !important',
         'font-family': ff + ' !important',
         'color': theme.fg + ' !important'
       },
@@ -1512,10 +1593,16 @@
     pages.style.fontFamily = ff;
     pages.style.fontSize = cfg.fontSize + 'pt';
     pages.style.lineHeight = String(cfg.lineHeight);
+    pages.style.letterSpacing = (cfg.letterSpacing == null ? 0.1 : cfg.letterSpacing) + 'px';
+    pages.style.fontWeight = String(cfg.fontWeight || 400);
     pages.style.textAlign = cfg.align === 'justify' ? 'justify' : 'left';
+    pages.style.transition = 'none';
+    pages.style.opacity = '1';
     pages.querySelectorAll('.txt-page').forEach(function (pg) {
       pg.style.paddingLeft = cfg.margin + 'px';
       pg.style.paddingRight = cfg.margin + 'px';
+      pg.style.paddingTop = (cfg.marginV == null ? 8 : cfg.marginV) + 'px';
+      pg.style.paddingBottom = (cfg.marginV == null ? 8 : cfg.marginV) + 'px';
     });
     pages.querySelectorAll('.txt-page > h2').forEach(function (h) {
       h.style.fontFamily = fontFamilyCSS(cfg.titleFont || 'system');
@@ -1556,7 +1643,22 @@
     }
     reader.txtPage = clamp(page, 0, reader.txtPageCount - 1);
     var viewH = $('txt-view').clientHeight;
-    $('txt-pages').style.transform = 'translateY(' + (-reader.txtPage * viewH) + 'px)';
+    // 翻页动效（文库8，TXT 完整实现）：滑动 300ms 位移 / 渐隐 300ms 透明度 / 无动画
+    var eff = cfg.pageEffect || 'slide';
+    var pagesEl = $('txt-pages');
+    if (eff === 'fade') {
+      pagesEl.style.transition = 'opacity 300ms ease';
+      pagesEl.style.opacity = '0';
+      pagesEl.style.transform = 'translateY(' + (-reader.txtPage * viewH) + 'px)';
+      requestAnimationFrame(function () { requestAnimationFrame(function () { pagesEl.style.opacity = '1'; }); });
+    } else if (eff === 'none') {
+      pagesEl.style.transition = 'none';
+      pagesEl.style.transform = 'translateY(' + (-reader.txtPage * viewH) + 'px)';
+    } else {
+      pagesEl.style.transition = 'transform 300ms ease';
+      pagesEl.style.opacity = '1';
+      pagesEl.style.transform = 'translateY(' + (-reader.txtPage * viewH) + 'px)';
+    }
     reader.progress = reader.txtPageCount > 1 ? reader.txtPage / (reader.txtPageCount - 1) : 1;
     // 推断当前章节：取页面顶部所在的 section
     var y = reader.txtPage * viewH;
@@ -1646,7 +1748,7 @@
 
   /* ---------- 目录 / 书签 ---------- */
   function closeReaderOverlays() {
-    ['toc-drawer', 'toc-scrim', 'settings-sheet', 'sheet-scrim', 'bm-sheet', 'bm-scrim'].forEach(function (id) { $(id).classList.add('hidden'); });
+    ['toc-drawer', 'toc-scrim', 'settings-sheet', 'sheet-scrim', 'bm-sheet', 'bm-scrim', 'detail-sheet', 'detail-scrim'].forEach(function (id) { hideOverlay(id); });
   }
   function openToc() {
     var b = reader.book; if (!b) return;
@@ -1654,8 +1756,8 @@
     $('toc-count').textContent = '共 ' + b.chapters.length + ' 章';
     $('toc-search').value = '';
     renderTocList('');
-    $('toc-drawer').classList.remove('hidden');
-    $('toc-scrim').classList.remove('hidden');
+    showOverlay('toc-drawer');
+    showOverlay('toc-scrim');
   }
   function renderTocList(q) {
     var b = reader.book;
@@ -1730,8 +1832,8 @@
       });
       list.appendChild(row);
     });
-    $('bm-sheet').classList.remove('hidden');
-    $('bm-scrim').classList.remove('hidden');
+    showOverlay('bm-sheet');
+    showOverlay('bm-scrim');
   }
   async function jumpToBookmark(bm) {
     if (reader.kind === 'epub' && reader.rendition && bm.cfi) {
@@ -1786,207 +1888,269 @@
   }
 
   /* ================= 阅读设置面板 ================= */
-  var panelOpenGroup = 'size';
+  var panelCat = null; // 阅读设置面板当前分类：null = 九宫格总览
   var fontPickTarget = 'body'; // 字体页从哪来：body 正文 / title 标题
+  /* ---------- 阅读设置面板：文库8 ReaderTools「分类九宫格 + 详情页」两级 ---------- */
+  var READ_CATS = [
+    { id: 'font', name: '字体', glyph: 'Aa' },
+    { id: 'para', name: '段落', glyph: '¶' },
+    { id: 'screen', name: '屏幕', glyph: '◐' },
+    { id: 'theme', name: '主题', glyph: '◑' },
+    { id: 'turn', name: '翻页', glyph: '⇄' },
+    { id: 'bookmark', name: '书签', glyph: '⚑' }
+  ];
+  function catSummary(id) {
+    var cfg = readCfg();
+    var nb = settings.nightBrightness == null ? 0.82 : settings.nightBrightness;
+    if (id === 'font') return cfg.fontSize + ' pt · ' + ({ 400: '常规', 500: '适中', 600: '加粗' })[cfg.fontWeight || 400];
+    if (id === 'para') return Number(cfg.lineHeight).toFixed(2) + ' 倍 · ' + (cfg.paraSpace === 0 ? '经典' : cfg.paraSpace + ' px');
+    if (id === 'screen') return '左右 ' + cfg.margin + ' · 上下 ' + (cfg.marginV == null ? 8 : cfg.marginV);
+    if (id === 'theme') return ({ light: '浅色', milk: '奶白', parchment: '羊皮纸', sage: '浅苔', dark: '夜读' })[resolveTheme()] + ' · ' + Math.round(nb * 100) + '%';
+    if (id === 'turn') return ({ slide: '滑动', fade: '渐隐', none: '无动画' })[cfg.pageEffect || 'slide'] + ' · ' + ({ standard: '标准', bothNext: '两侧下一页', rightHand: '右手', leftHand: '左手' })[settings.tapLayout || 'standard'];
+    if (id === 'bookmark') { var n = reader.book ? reader.book.bookmarks.length : 0; return n ? n + ' 个已保存' : '暂无书签'; }
+    return '';
+  }
   function openReadSettings() {
+    panelCat = null; // 每次打开回到九宫格总览
     renderReadSettings();
-    $('settings-sheet').classList.remove('hidden');
-    $('sheet-scrim').classList.remove('hidden');
+    showOverlay('settings-sheet');
+    showOverlay('sheet-scrim');
   }
   function renderReadSettings() {
-    var cfg = readCfg();
     var g = $('settings-groups');
     g.innerHTML = '';
-    // 分组头带当前值摘要（文库8：每类右上角显示当前值）
-    function group(id, title, sum, bodyHTML) {
-      var div = document.createElement('div');
-      div.className = 'set-group' + (panelOpenGroup === id ? ' open' : '');
-      div.innerHTML = '<button class="ghead"><span>' + title + '</span><span class="sum">' + (sum || '') + '</span><span class="chev">' + (panelOpenGroup === id ? '▾' : '▸') + '</span></button><div class="gbody">' + bodyHTML + '</div>';
-      div.querySelector('.ghead').addEventListener('click', function () {
-        panelOpenGroup = panelOpenGroup === id ? '' : id;
-        renderReadSettings();
+    if (!panelCat) {
+      var grid = document.createElement('div');
+      grid.id = 'set-grid';
+      READ_CATS.forEach(function (c) {
+        var t = document.createElement('button');
+        t.className = 'set-tile';
+        t.dataset.cat = c.id;
+        t.innerHTML = '<span class="tile-glyph">' + c.glyph + '</span><span class="tile-name">' + c.name + '</span><span class="tile-sum">' + esc(catSummary(c.id)) + '</span>';
+        t.addEventListener('click', function () { panelCat = c.id; renderReadSettings(); });
+        grid.appendChild(t);
       });
-      g.appendChild(div);
-      return div.querySelector('.gbody');
+      g.appendChild(grid);
+    } else {
+      var cat = READ_CATS.filter(function (c) { return c.id === panelCat; })[0] || READ_CATS[0];
+      var wrap = document.createElement('div');
+      wrap.id = 'set-detail';
+      wrap.innerHTML = '<div class="set-detail-head"><button class="icon-btn" id="set-back"><span class="glyph">‹</span></button><div class="sd-title">' + cat.name + '</div></div><div class="sd-body"></div>';
+      wrap.querySelector('#set-back').addEventListener('click', function () { panelCat = null; renderReadSettings(); });
+      g.appendChild(wrap);
+      renderReadDetail(wrap.querySelector('.sd-body'), panelCat);
     }
-    // live：拖动滑杆时只实时重绘排版，不重建面板（不重定位）
-    function setRead(patch, mode) {
-      var b = reader.book;
-      if (!b.read) b.read = {};
-      Object.assign(b.read, patch);
-      saveBookMeta(b);
-      if (mode === 'live') {
-        applyReadSettingsLive();
-        updateSample();
-        // 同步分组头摘要与快捷档高亮，不重建面板
-        var cfg2 = readCfg();
-        document.querySelectorAll('.slider-row').forEach(function (row) {
-          var key = row.dataset.key;
-          if (!key) return;
-          var val = row.querySelector('.sval');
-          if (val) val.textContent = sliderValText(key, cfg2[key]);
-          var input = row.querySelector('input[type=range]');
-          if (input) input.value = cfg2[key];
-          row.querySelectorAll('.quick5 button').forEach(function (btn) {
-            btn.classList.toggle('on', String(btn.dataset.s) === String(cfg2[key]));
-          });
-        });
-        document.querySelectorAll('.ghead .sum').forEach(function (sumEl) {
-          var gid = sumEl.closest('.set-group');
-          if (!gid) return;
-        });
-        return;
-      }
-      applyReadSettings();
-      renderReadSettings();
+    updateSample();
+  }
+  // live：拖动滑杆时只实时重绘排版，不重建面板
+  function setRead(patch, mode) {
+    var b = reader.book;
+    if (!b.read) b.read = {};
+    Object.assign(b.read, patch);
+    saveBookMeta(b);
+    if (mode === 'live') {
+      applyReadSettingsLive();
+      updateSample();
+      refreshReadPanelValues();
+      return;
     }
-    function sliderValText(key, v) {
-      if (key === 'fontSize') return v + ' pt';
-      if (key === 'lineHeight') return Number(v).toFixed(2);
-      if (key === 'margin') return v + ' px';
-      if (key === 'paraSpace') return v === 0 ? '经典' : v + ' px';
-      if (key === 'nightBrightness') return Math.round(v * 100) + '%';
-      return String(v);
-    }
-    // 滑杆组：滑杆 + 数值 + 快捷档，拖动实时预览（多看/微信读书式连续调节）
-    function sliderGroup(id, title, key, min, max, step, quick, fmt) {
-      var body = group(id, title, sliderValText(key, cfg[key]), '');
-      var row = document.createElement('div');
-      row.className = 'slider-row';
-      row.dataset.key = key;
-      row.innerHTML =
-        '<input type="range" min="' + min + '" max="' + max + '" step="' + step + '" value="' + cfg[key] + '" aria-label="' + title + '">' +
-        '<span class="sval">' + sliderValText(key, cfg[key]) + '</span>' +
-        '<div class="quick5">' + quick.map(function (q) {
-          return '<button data-s="' + q.value + '" class="' + (String(cfg[key]) === String(q.value) ? 'on' : '') + '">' + q.label + '</button>';
-        }).join('') + '</div>';
-      var input = row.querySelector('input');
-      input.addEventListener('input', function () {
-        var p = {}; p[key] = parseFloat(input.value);
-        setRead(p, 'live');
-        var val = row.querySelector('.sval');
-        if (val) val.textContent = sliderValText(key, p[key]);
-        row.querySelectorAll('.quick5 button').forEach(function (btn) {
-          btn.classList.toggle('on', String(btn.dataset.s) === String(p[key]));
-        });
-        // 分组头摘要同步
-        var head = row.closest('.set-group');
-        if (head) { var sum = head.querySelector('.ghead .sum'); if (sum) sum.textContent = sliderValText(key, p[key]); }
-      });
+    applyReadSettings();
+    renderReadSettings();
+  }
+  function sliderValText(key, v) {
+    if (key === 'fontSize') return v + ' pt';
+    if (key === 'lineHeight') return Number(v).toFixed(2);
+    if (key === 'margin' || key === 'marginV') return v + ' px';
+    if (key === 'paraSpace') return v === 0 ? '经典' : v + ' px';
+    if (key === 'letterSpacing') return (v > 0 ? '+' : '') + Number(v).toFixed(1);
+    if (key === 'nightBrightness') return Math.round(v * 100) + '%';
+    return String(v);
+  }
+  function refreshReadPanelValues() {
+    var cfg = readCfg();
+    document.querySelectorAll('#settings-groups .slider-block').forEach(function (row) {
+      var key = row.dataset.key;
+      if (!key) return;
+      var v = key === 'nightBrightness' ? (settings.nightBrightness == null ? 0.82 : settings.nightBrightness) : cfg[key];
+      var val = row.querySelector('.sval');
+      if (val) val.textContent = sliderValText(key, v);
+      var input = row.querySelector('input[type=range]');
+      if (input) input.value = v;
       row.querySelectorAll('.quick5 button').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var p = {}; p[key] = parseFloat(btn.dataset.s);
-          setRead(p, 'live');
-          input.value = p[key];
-          var val = row.querySelector('.sval');
-          if (val) val.textContent = sliderValText(key, p[key]);
-          row.querySelectorAll('.quick5 button').forEach(function (b2) {
-            b2.classList.toggle('on', b2 === btn);
-          });
-          var head = row.closest('.set-group');
-          if (head) { var sum = head.querySelector('.ghead .sum'); if (sum) sum.textContent = sliderValText(key, p[key]); }
-        });
-      });
-      body.appendChild(row);
-    }
-    sliderGroup('size', '字号', 'fontSize', 14, 24, 1,
-      [{ label: '小', value: 15 }, { label: '中', value: 17 }, { label: '大', value: 19 }, { label: '特大', value: 21 }, { label: '超大', value: 23 }]);
-    sliderGroup('lh', '行距', 'lineHeight', 1.3, 2.2, 0.05,
-      [{ label: '紧凑', value: 1.3 }, { label: '适中', value: 1.4 }, { label: '标准', value: 1.6 }, { label: '疏朗', value: 1.9 }]);
-    sliderGroup('mg', '页边距', 'margin', 8, 48, 1,
-      [{ label: '窄', value: 16 }, { label: '适中', value: 24 }, { label: '宽', value: 36 }]);
-    sliderGroup('ps', '段间距', 'paraSpace', 0, 32, 1,
-      [{ label: '经典', value: 0 }, { label: '标准', value: 12 }, { label: '疏朗', value: 20 }]);
-    // 字体：正文与标题分开选（多看：标题靠字体与留白区分，不靠字号）
-    var curFont = cfg.fontFamily === 'system' ? '系统字体' : fontDisplayName(cfg.fontFamily);
-    var curTitleFont = cfg.titleFont === 'system' ? '系统字体' : fontDisplayName(cfg.titleFont);
-    var bFont = group('font', '字体', curFont, '');
-    bFont.innerHTML =
-      '<div class="rowline"><div class="lab">正文：' + esc(curFont) + '<div class="hint">默认用 iOS 系统字体；想换字体，去字体页按需下载（只存本机）。</div></div><button class="pill-btn ghost" id="go-fonts">选字体</button></div>' +
-      '<div class="rowline"><div class="lab">标题：' + esc(curTitleFont) + '<div class="hint">标题另用一种字体，与正文区分。</div></div><button class="pill-btn ghost" id="go-fonts-title">选标题字体</button></div>';
-    function openFontsFor(target) {
-      fontPickTarget = target;
-      closeReaderOverlays();
-      showView('fonts');
-      renderFonts();
-    }
-    bFont.querySelector('#go-fonts').addEventListener('click', function () { openFontsFor('body'); });
-    bFont.querySelector('#go-fonts-title').addEventListener('click', function () { openFontsFor('title'); });
-    // 分段器组：通用 onPick
-    function segGroup(id, title, sum, options, cur, onPick) {
-      var body = group(id, title, sum, '');
-      var seg = document.createElement('div');
-      seg.className = 'seg';
-      options.forEach(function (o) {
-        var btn = document.createElement('button');
-        btn.textContent = o.label;
-        if (String(o.value) === String(cur)) btn.className = 'on';
-        btn.addEventListener('click', function () { onPick(o.value); });
-        seg.appendChild(btn);
-      });
-      body.appendChild(seg);
-    }
-    segGroup('al', '对齐', cfg.align === 'justify' ? '两端对齐' : '左对齐',
-      [{ label: '两端对齐', value: 'justify' }, { label: '左对齐', value: 'left' }], cfg.align,
-      function (v) { setRead({ align: v }); });
-    segGroup('pm', '翻页方式', cfg.pageMode === 'paginated' ? '滑动翻页' : '上下滚动',
-      [{ label: '滑动翻页', value: 'paginated' }, { label: '上下滚动', value: 'scrolled' }], cfg.pageMode,
-      function (v) { setRead({ pageMode: v }); });
-    var tapLabels = { standard: '标准', bothNext: '两侧下一页', rightHand: '右手', leftHand: '左手' };
-    segGroup('tap', '点按分区', tapLabels[settings.tapLayout] || '标准',
-      [{ label: '标准', value: 'standard' }, { label: '两侧下一页', value: 'bothNext' }, { label: '右手', value: 'rightHand' }, { label: '左手', value: 'leftHand' }], settings.tapLayout,
-      function (v) {
-        settings.tapLayout = v;
-        saveSettings();
-        renderReadSettings();
-      });
-    // 主题：5 种纸（文库8）+ 夜间亮度滑杆
-    var themeNames = { light: '浅色', milk: '奶白', parchment: '羊皮纸', sage: '浅苔', dark: '夜读' };
-    var bTheme = group('theme', '主题', themeNames[resolveTheme()] || '浅色', '');
-    bTheme.innerHTML =
-      '<div class="swatches">' +
-      [['light', 'sw-light', '浅色'], ['milk', 'sw-milk', '奶白'], ['parchment', 'sw-parchment', '羊皮纸'], ['sage', 'sw-sage', '浅苔'], ['dark', 'sw-dark', '夜读']].map(function (t) {
-        return '<button class="swatch ' + t[1] + (resolveTheme() === t[0] ? ' on' : '') + '" data-t="' + t[0] + '" title="' + t[2] + '"></button>';
-      }).join('') +
-      '<button class="pill-btn ghost" id="night-btn">' + (settings.night ? '🌙 夜间开' : '🌙 夜间关') + '</button></div>' +
-      '<div class="slider-row" data-key="nightBrightness"><input type="range" min="0.35" max="1" step="0.01" value="' + (settings.nightBrightness == null ? 0.82 : settings.nightBrightness) + '" aria-label="夜间亮度"><span class="sval">' + Math.round((settings.nightBrightness == null ? 0.82 : settings.nightBrightness) * 100) + '%</span></div>' +
-      '<div class="hint" style="margin:4px 0 8px">夜间亮度：只暗正文，控件不受影响（文库8 默认 82%）。</div>' +
-      '<div class="rowline"><div class="lab">跟随系统外观<div class="hint">开：浅色/深色跟随 iOS 系统；奶白/羊皮纸/浅苔仍手动选。</div></div><button class="toggle' + (settings.followSystem ? ' on' : '') + '" id="follow-toggle"></button></div>' +
-      '<div class="rowline"><div class="lab">设为全部书籍默认</div><button class="toggle" id="apply-all-toggle"></button></div>' +
-      '<div class="rowline"><div class="lab">书签</div><button class="pill-btn ghost" id="open-bm">查看书签</button></div>';
-    bTheme.querySelectorAll('.swatch').forEach(function (sw) {
-      sw.addEventListener('click', function () {
-        settings.theme = sw.dataset.t; settings.night = false;
-        saveSettings(); applyTheme(); applyReadSettings(); renderReadSettings();
+        btn.classList.toggle('on', String(btn.dataset.s) === String(v));
       });
     });
-    bTheme.querySelector('#night-btn').addEventListener('click', function () {
-      settings.night = !settings.night;
-      saveSettings(); applyTheme(); applyReadSettings(); renderReadSettings();
+    document.querySelectorAll('#settings-groups .set-tile').forEach(function (tile) {
+      var sum = tile.querySelector('.tile-sum');
+      if (sum) sum.textContent = catSummary(tile.dataset.cat);
     });
-    var nbInput = bTheme.querySelector('input[type=range]');
-    nbInput.addEventListener('input', function () {
-      settings.nightBrightness = parseFloat(nbInput.value);
+  }
+  // 滑杆组（竖排：标题行 + 滑杆 + 快捷档），拖动实时预览（多看/微信读书式连续调节）
+  function readSlider(body, title, key, min, max, step, quick) {
+    var cfg = readCfg();
+    var row = document.createElement('div');
+    row.className = 'slider-block';
+    row.dataset.key = key;
+    row.innerHTML =
+      '<div class="slider-head"><span>' + title + '</span><span class="sval">' + sliderValText(key, cfg[key]) + '</span></div>' +
+      '<input type="range" min="' + min + '" max="' + max + '" step="' + step + '" value="' + cfg[key] + '" aria-label="' + title + '">' +
+      (quick ? '<div class="quick5">' + quick.map(function (q) {
+        return '<button data-s="' + q.value + '" class="' + (String(cfg[key]) === String(q.value) ? 'on' : '') + '">' + q.label + '</button>';
+      }).join('') + '</div>' : '');
+    var input = row.querySelector('input');
+    function applyVal(v) {
+      var p = {}; p[key] = parseFloat(v);
+      setRead(p, 'live');
+    }
+    input.addEventListener('input', function () { applyVal(input.value); });
+    row.querySelectorAll('.quick5 button').forEach(function (btn) {
+      btn.addEventListener('click', function () { applyVal(btn.dataset.s); });
+    });
+    body.appendChild(row);
+  }
+  // 设置级滑杆（夜间亮度，存在 settings 不在 read 里）
+  function settingsSlider(body, title, key, min, max, step) {
+    var row = document.createElement('div');
+    row.className = 'slider-block';
+    row.dataset.key = key;
+    var v = settings[key] == null ? 0.82 : settings[key];
+    row.innerHTML =
+      '<div class="slider-head"><span>' + title + '</span><span class="sval">' + sliderValText(key, v) + '</span></div>' +
+      '<input type="range" min="' + min + '" max="' + max + '" step="' + step + '" value="' + v + '" aria-label="' + title + '">';
+    var input = row.querySelector('input');
+    input.addEventListener('input', function () {
+      settings[key] = parseFloat(input.value);
       saveSettings();
       applyTheme();
       applyReadSettingsLive();
       updateSample();
-      var val = nbInput.parentElement.querySelector('.sval');
-      if (val) val.textContent = Math.round(settings.nightBrightness * 100) + '%';
+      refreshReadPanelValues();
     });
-    bTheme.querySelector('#follow-toggle').addEventListener('click', function () {
-      settings.followSystem = !settings.followSystem;
-      saveSettings(); applyTheme(); applyReadSettings(); renderReadSettings();
-    });
-    bTheme.querySelector('#apply-all-toggle').addEventListener('click', function (e) {
-      settings.defaultRead = Object.assign({}, readCfg());
-      saveSettings();
-      e.target.classList.add('on');
-      toast('已设为全部书籍默认');
-    });
-    bTheme.querySelector('#open-bm').addEventListener('click', function () { closeReaderOverlays(); openBookmarks(); });
-    updateSample();
+    body.appendChild(row);
   }
+  function segRow(body, title, options, cur, onPick) {
+    var wrap = document.createElement('div');
+    wrap.className = 'seg-block';
+    wrap.innerHTML = '<div class="seg-title">' + title + '</div>';
+    var seg = document.createElement('div');
+    seg.className = 'seg seg-wrap';
+    options.forEach(function (o) {
+      var btn = document.createElement('button');
+      btn.textContent = o.label;
+      if (String(o.value) === String(cur)) btn.className = 'on';
+      btn.addEventListener('click', function () { onPick(o.value); });
+      seg.appendChild(btn);
+    });
+    wrap.appendChild(seg);
+    body.appendChild(wrap);
+  }
+  function renderReadDetail(body, id) {
+    var cfg = readCfg();
+    if (id === 'font') {
+      readSlider(body, '字号', 'fontSize', 10, 27, 1,
+        [{ label: '小', value: 15 }, { label: '中', value: 17 }, { label: '大', value: 19 }, { label: '特大', value: 21 }, { label: '超大', value: 23 }]);
+      segRow(body, '字重', [{ label: '常规', value: 400 }, { label: '适中', value: 500 }, { label: '加粗', value: 600 }], cfg.fontWeight || 400,
+        function (v) { setRead({ fontWeight: v }); });
+      var curFont = cfg.fontFamily === 'system' ? '系统字体' : fontDisplayName(cfg.fontFamily);
+      var curTitleFont = cfg.titleFont === 'system' ? '系统字体' : fontDisplayName(cfg.titleFont);
+      var f = document.createElement('div');
+      f.innerHTML =
+        '<div class="rowline"><div class="lab">正文：' + esc(curFont) + '<div class="hint">默认用 iOS 系统字体；想换字体，去字体页按需下载（只存本机）。</div></div><button class="pill-btn ghost" id="go-fonts">选字体</button></div>' +
+        '<div class="rowline"><div class="lab">标题：' + esc(curTitleFont) + '<div class="hint">标题另用一种字体，与正文区分。</div></div><button class="pill-btn ghost" id="go-fonts-title">选标题字体</button></div>';
+      f.querySelector('#go-fonts').addEventListener('click', function () { openFontsFor('body'); });
+      f.querySelector('#go-fonts-title').addEventListener('click', function () { openFontsFor('title'); });
+      body.appendChild(f);
+    } else if (id === 'para') {
+      readSlider(body, '行距', 'lineHeight', 1.3, 2.2, 0.05,
+        [{ label: '紧凑', value: 1.3 }, { label: '适中', value: 1.4 }, { label: '标准', value: 1.6 }, { label: '疏朗', value: 1.9 }]);
+      readSlider(body, '段间距', 'paraSpace', 0, 32, 1,
+        [{ label: '经典', value: 0 }, { label: '标准', value: 12 }, { label: '疏朗', value: 20 }]);
+      readSlider(body, '字距', 'letterSpacing', -0.5, 3, 0.05, null);
+      segRow(body, '对齐', [{ label: '两端对齐', value: 'justify' }, { label: '左对齐', value: 'left' }], cfg.align,
+        function (v) { setRead({ align: v }); });
+    } else if (id === 'screen') {
+      readSlider(body, '左右边距', 'margin', 0, 80, 1,
+        [{ label: '窄', value: 16 }, { label: '适中', value: 24 }, { label: '宽', value: 36 }]);
+      readSlider(body, '上下边距', 'marginV', 0, 80, 1,
+        [{ label: '窄', value: 8 }, { label: '适中', value: 16 }, { label: '宽', value: 32 }]);
+      settingsSlider(body, '夜间亮度', 'nightBrightness', 0.35, 1, 0.01);
+      var hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.style.cssText = 'margin:4px 0 8px';
+      hint.textContent = '夜间亮度：只暗正文，控件不受影响（文库8 默认 82%）。';
+      body.appendChild(hint);
+    } else if (id === 'theme') {
+      var t = document.createElement('div');
+      t.innerHTML =
+        '<div class="swatches">' +
+        [['light', 'sw-light', '浅色'], ['milk', 'sw-milk', '奶白'], ['parchment', 'sw-parchment', '羊皮纸'], ['sage', 'sw-sage', '浅苔'], ['dark', 'sw-dark', '夜读']].map(function (x) {
+          return '<button class="swatch ' + x[1] + (resolveTheme() === x[0] ? ' on' : '') + '" data-t="' + x[0] + '" title="' + x[2] + '"></button>';
+        }).join('') +
+        '<button class="pill-btn ghost" id="night-btn">' + (settings.night ? '🌙 夜间开' : '🌙 夜间关') + '</button></div>' +
+        '<div class="rowline"><div class="lab">跟随系统外观<div class="hint">开：浅色/深色跟随 iOS 系统；奶白/羊皮纸/浅苔仍手动选。</div></div><button class="toggle' + (settings.followSystem ? ' on' : '') + '" id="follow-toggle"></button></div>' +
+        '<div class="rowline"><div class="lab">设为全部书籍默认</div><button class="toggle" id="apply-all-toggle"></button></div>';
+      t.querySelectorAll('.swatch').forEach(function (sw) {
+        sw.addEventListener('click', function () {
+          settings.theme = sw.dataset.t; settings.night = false;
+          saveSettings(); applyTheme(); applyReadSettings(); renderReadSettings();
+        });
+      });
+      t.querySelector('#night-btn').addEventListener('click', function () {
+        settings.night = !settings.night;
+        saveSettings(); applyTheme(); applyReadSettings(); renderReadSettings();
+      });
+      t.querySelector('#follow-toggle').addEventListener('click', function () {
+        settings.followSystem = !settings.followSystem;
+        saveSettings(); applyTheme(); applyReadSettings(); renderReadSettings();
+      });
+      t.querySelector('#apply-all-toggle').addEventListener('click', function (e) {
+        settings.defaultRead = Object.assign({}, readCfg());
+        saveSettings();
+        e.target.classList.add('on');
+        toast('已设为全部书籍默认');
+      });
+      body.appendChild(t);
+    } else if (id === 'turn') {
+      segRow(body, '翻页方式', [{ label: '滑动翻页', value: 'paginated' }, { label: '上下滚动', value: 'scrolled' }], cfg.pageMode,
+        function (v) { setRead({ pageMode: v }); });
+      segRow(body, '翻页动效', [{ label: '滑动', value: 'slide' }, { label: '渐隐', value: 'fade' }, { label: '无动画', value: 'none' }], cfg.pageEffect || 'slide',
+        function (v) { setRead({ pageEffect: v }); });
+      segRow(body, '点按分区', [{ label: '标准', value: 'standard' }, { label: '两侧下一页', value: 'bothNext' }, { label: '右手', value: 'rightHand' }, { label: '左手', value: 'leftHand' }], settings.tapLayout,
+        function (v) { settings.tapLayout = v; saveSettings(); renderReadSettings(); });
+      var note = document.createElement('div');
+      note.className = 'hint';
+      note.style.cssText = 'margin:8px 0';
+      note.textContent = '标准：左 28% 上一页、右 28% 下一页、中间呼出菜单；右手：右侧上方上一页、其余下一页；左手：左侧上方上一页、其余下一页。';
+      body.appendChild(note);
+    } else if (id === 'bookmark') {
+      var b = reader.book;
+      var add = document.createElement('div');
+      add.className = 'rowline';
+      add.innerHTML = '<div class="lab">书签<div class="hint">' + (b && b.bookmarks.length ? b.bookmarks.length + ' 个已保存，点一条跳过去。' : '还没有书签，点右上角的星星就能留一个。') + '</div></div><button class="pill-btn ghost" id="bm-add">加当前页书签</button>';
+      add.querySelector('#bm-add').addEventListener('click', function () {
+        toggleBookmark();
+        renderReadSettings();
+      });
+      body.appendChild(add);
+      if (b) {
+        b.bookmarks.slice().reverse().forEach(function (bm) {
+          var row = document.createElement('div');
+          row.className = 'bm-row';
+          var ch = b.chapters[bm.chapter] || {};
+          row.innerHTML = '<div class="ex">' + esc(bm.excerpt || '') + '</div><div class="meta">' + esc(ch.title || '') + ' · ' + fmtDate(bm.time) + '</div>';
+          row.addEventListener('click', function () { closeReaderOverlays(); jumpToBookmark(bm); });
+          body.appendChild(row);
+        });
+      }
+    }
+  }
+  function openFontsFor(target) {
+    fontPickTarget = target;
+    closeReaderOverlays();
+    showView('fonts');
+    renderFonts();
+  }
+
   // 实时预览：只改样例文字样式，不重建面板
   function updateSample() {
     var cfg = readCfg();
@@ -1994,6 +2158,8 @@
     if (!sample) return;
     sample.style.fontSize = cfg.fontSize + 'pt';
     sample.style.lineHeight = String(cfg.lineHeight);
+    sample.style.letterSpacing = (cfg.letterSpacing == null ? 0.1 : cfg.letterSpacing) + 'px';
+    sample.style.fontWeight = String(cfg.fontWeight || 400);
     sample.style.fontFamily = fontFamilyCSS(cfg.fontFamily);
     var theme = readerTheme();
     sample.style.color = theme.fg; sample.style.background = theme.bg;
@@ -2031,7 +2197,7 @@
   function renderSettings() {
     var el = $('settings-scroll');
     el.innerHTML =
-      '<div class="sec"><div class="sec-title">书架</div>' +
+      '<div class="sec-head"><div class="sh-code">01 / SHELF</div><div class="sh-title">书架</div><div class="sh-sub">视图、密度与动效</div></div><div class="sec">' +
       '<div class="srow"><div class="lab">立体书架<div class="sub">关掉后回到列表，顶栏切换按钮隐藏。</div></div><button class="toggle' + (settings.flowEnabled ? ' on' : '') + '" id="set-flow"></button></div>' +
       '<div class="srow"><div class="lab">书架视图<div class="sub">列表 / 书架+列表 / 书架+宫格 / 宫格。</div></div><button class="pill-btn ghost" id="set-view">' + ({ list: '列表', shelfList: '书架+列表', shelfGrid: '书架+宫格', grid: '宫格' })[settings.flowMode] + '</button></div>' +
       '<div class="srow"><div class="lab">宫格密度<div class="sub">每格宽度：小 92 / 中 140 / 大 196。</div></div><button class="pill-btn ghost" id="set-density">' + ({ s: '小', m: '中', l: '大' })[settings.gridDensity] + '</button></div>' +
@@ -2039,20 +2205,20 @@
       '<div class="srow"><div class="lab">减弱动效<div class="sub">开后翻页、吸附、面板弹出都没有动画。</div></div><button class="toggle' + (settings.reduceMotion ? ' on' : '') + '" id="set-motion"></button></div>' +
       '<div class="srow"><div class="lab">排序</div><button class="pill-btn ghost" id="set-sort">' + ({ recent: '最近阅读', title: '按书名', added: '按导入时间' })[settings.sort] + '</button></div>' +
       '</div>' +
-      '<div class="sec"><div class="sec-title">外观</div>' +
+      '<div class="sec-head"><div class="sh-code">02 / APPEARANCE</div><div class="sh-title">外观</div><div class="sh-sub">跟随系统与夜间</div></div><div class="sec">' +
       '<div class="srow"><div class="lab">跟随系统外观</div><button class="toggle' + (settings.followSystem ? ' on' : '') + '" id="set-follow"></button></div>' +
       '<div class="srow"><div class="lab">夜间</div><button class="toggle' + (settings.night ? ' on' : '') + '" id="set-night"></button></div>' +
       '<div class="srow" id="set-font-row"><div class="lab">字体<div class="sub">默认系统字体；可按需下载开源字体。</div></div><span class="val">' + esc(fontDisplayName(readSettingsFor(null).fontFamily)) + '</span><span class="go">›</span></div>' +
       '</div>' +
-      '<div class="sec"><div class="sec-title">数据</div>' +
+      '<div class="sec-head"><div class="sh-code">03 / DATA</div><div class="sh-title">数据</div><div class="sh-sub">备份与导出</div></div><div class="sec">' +
       '<div class="srow"><div class="lab">导出备份<div class="sub">书架元数据 + 进度 + 书签，打成一个 JSON 文件。</div></div><button class="pill-btn ghost" id="set-export">导出</button></div>' +
       '</div>' +
-      '<div class="sec"><div class="sec-title">书源</div>' +
+      '<div class="sec-head"><div class="sh-code">04 / SOURCES</div><div class="sh-title">书源</div><div class="sh-sub">找书与书源管理</div></div><div class="sec">' +
       '<div class="srow"><div class="lab">找书<div class="sub">搜书、下载进本地书架；只出 EPUB 和 TXT，下载的书存本机。</div></div><button class="pill-btn ghost" id="set-find">打开</button></div>' +
       '<div id="settings-sources"></div>' +
       '<div class="srow"><div class="lab">导入书源<div class="sub">粘贴 Legado 书源 JSON，或从地址导入。</div></div><button class="pill-btn ghost" id="set-import-source">导入</button></div>' +
       '</div>' +
-      '<div class="about">阅读 v1.2 · 纯本机，不联网、不上传、不设书本数量上限。<br>EPUB 与 TXT only；不做 PDF、听书、云同步。<br>书源只在搜书和下载时联网；不设账号、不同步、不统计。下载的 EPUB 原样保存，书内样式一个字节都不动。<br>书架与阅读界面设计参考 <a class="link" href="https://github.com/mikufoxxx/Wenku8_Flutter" target="_blank" rel="noopener">mikufoxxx/Wenku8_Flutter</a>（GPL-3.0）。书源规则格式兼容 <a class="link" href="https://github.com/Aminark/legado-ios" target="_blank" rel="noopener">Legado</a> 开源书源。</div>';
+      '<div class="about">阅读 v1.3.0 · 纯本机，不联网、不上传、不设书本数量上限。<br>EPUB 与 TXT only；不做 PDF、听书、云同步。<br>书源只在搜书和下载时联网；不设账号、不同步、不统计。下载的 EPUB 原样保存，书内样式一个字节都不动。<br>书架与阅读界面设计参考 <a class="link" href="https://github.com/mikufoxxx/Wenku8_Flutter" target="_blank" rel="noopener">mikufoxxx/Wenku8_Flutter</a>（GPL-3.0）。书源规则格式兼容 <a class="link" href="https://github.com/Aminark/legado-ios" target="_blank" rel="noopener">Legado</a> 开源书源。</div>';
     function bindToggle(id, key, after) {
       el.querySelector(id).addEventListener('click', function (e) {
         settings[key] = !settings[key];
@@ -2127,6 +2293,7 @@
     if (!window.FONTS_CATALOG) { el.innerHTML = '<div class="empty">字体目录加载失败</div>'; return; }
     var cfg = readCfg();
     var html = '<div class="about">默认用 iOS 系统字体。下面的开源字体（全部 SIL OFL 1.1）可按需下载到本机；中文按字重单个下，只提供 Regular；西文多为单文件可变字体。下载后在阅读设置里选字体即生效。</div>';
+    html += '<div class="sec-head"><div class="sh-code">01 / FONTS</div><div class="sh-title">字体</div><div class="sh-sub">系统字体默认 · 开源字体按需下载，只存本机</div></div>';
     var curBody = cfg.fontFamily === 'system' ? '系统字体' : fontDisplayName(cfg.fontFamily);
     var curTitle = (cfg.titleFont || 'system') === 'system' ? '系统字体' : fontDisplayName(cfg.titleFont);
     html += '<div class="sec"><div class="font-cur srow"><div class="lab">正文字体<div class="sub">' + esc(curBody) + '</div></div><button class="pill-btn ghost" data-act="sys-body">恢复系统</button></div>' +
@@ -2340,12 +2507,12 @@
     $('source-import-text').value = '';
     $('source-import-url').value = '';
     $('source-import-err').textContent = '';
-    $('source-import-scrim').classList.remove('hidden');
-    $('source-import-sheet').classList.remove('hidden');
+    showOverlay('source-import-scrim');
+    showOverlay('source-import-sheet');
   }
   function closeSourceImport() {
-    $('source-import-scrim').classList.add('hidden');
-    $('source-import-sheet').classList.add('hidden');
+    hideOverlay('source-import-scrim');
+    hideOverlay('source-import-sheet');
   }
   function afterSourceImport(r, errEl) {
     var msg = '';
@@ -2500,6 +2667,18 @@
       var b = flow.list[flow.index];
       if (b) openBook(b);
     });
+    $('flow-book-title').addEventListener('click', function (e) {
+      e.stopPropagation(); // 点书名看详情，不直接打开
+      var b = flow.list[flow.index];
+      if (b) showBookDetail(b);
+    });
+    $('masthead').querySelector('.mh-title').addEventListener('click', function () {
+      // 点大标题切排序（与设置里同步）
+      var order = ['recent', 'title', 'added'];
+      settings.sort = order[(order.indexOf(settings.sort) + 1) % 3];
+      saveSettings(); sortBooks(); renderShelf();
+      toast('排序：' + ({ recent: '最近阅读', title: '按书名', added: '按导入时间' })[settings.sort]);
+    });
     $('shelf-title').addEventListener('click', function () {
       // 长按标题改排序在设置里；点标题切排序（与设置里同步）
       var order = ['recent', 'title', 'added'];
@@ -2563,7 +2742,7 @@
     }, 200));
     // 对外暴露（供本机验证脚本调用）
     window.Reader = {
-      version: '1.2.0',
+      version: '1.3.0',
       books: function () { return books; },
       settings: function () { return settings; },
       openBook: openBook,
