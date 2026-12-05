@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="theme-color" content="#ffffff" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f0d" />
+    <meta name="theme-color" content="#edf1f6" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0e13" />
     <script data-theme-init>try{var __t=localStorage.getItem("kaogong100-theme")||"auto";var __d=document.documentElement;if(__t==="dark"){__d.setAttribute("data-theme","dark")}else if(__t==="light"){__d.setAttribute("data-theme","light")}else{__d.removeAttribute("data-theme")}}catch(__e){}try{var __f=localStorage.getItem("kaogong100-font-size")||"md";if(__f==="lg"||__f==="xl"){document.documentElement.setAttribute("data-fs",__f)}}catch(__e){}try{if(/Android/.test(navigator.userAgent)&&location.hostname==="localhost")document.documentElement.classList.add("android")}catch(__e){}
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", function () {
@@ -184,7 +184,7 @@
       /* ---------- v15：学习页三区切换（今天 / 课程 / 资料） ---------- */
       .learn-subtabs{ display:flex; gap:8px; margin:2px 0 14px; }
       .learn-subtabs .lstab{ flex:1; padding:10px 0; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--muted); font-size:15px; font-weight:700; cursor:pointer; }
-      .learn-subtabs .lstab.on{ background:var(--brand); border-color:var(--brand); color:#fff; }
+      .learn-subtabs .lstab.on{ background:var(--brand); border-color:var(--brand); color:var(--brand-ink); }
       .learn-panel{ display:none; }
       .learn-panel.on{ display:block; }
       .group-head{
@@ -1000,6 +1000,25 @@
       #view-player .quiz-top .crumb{ margin-bottom:10px; }
       #view-player .quiz-top .quiz-head{ margin-bottom:0; }
       html.android #view-player .quiz-top{ padding-top:calc(10px + max(env(safe-area-inset-top,0px),24px)); }
+
+      /* ---------- §35 v19（2026-12-05）：顶部满屏 + 粉笔蓝 ---------- */
+      /* 顶部：用户 iPhone 实测——标题 top 82px、状态栏文字底边 38px 之间 44px 纯白
+         死带；根因是 .wrap 10px 上边距 + appbar 6px+59px 安全区叠加，且 appbar
+         底色 --surface（白）与页面 --bg 断层，白块高 100px。修法：appbar 底色改
+         --bg（与做题页 .quiz-top 同款实底色，滚动不透）、.wrap 上边距清零、
+         appbar 上边距 8px+安全区；标题 top 约 72px（粉笔 74px），状态栏区自顶
+         到底都是页面底色，不再有白条。深色同理。安卓规则（html.android）
+         优先级更高、不受影响（标题 top 44px→34px，仍高于状态栏）。 */
+      .wrap{ padding-top:0; }
+      .appbar{ padding-top:calc(8px + env(safe-area-inset-top, 0px)); background:var(--bg); }
+      #view-player .quiz-top{ padding-top:calc(8px + env(safe-area-inset-top,0px)); }
+      /* 粉笔蓝：实测粉笔图取色 #1e75ff（H217 S100% L55.9%，白字 4.16 不达标）；
+         同色相降亮度到 #0e6bff，白字 4.60:1。比原来 #2563eb 更亮更柔和。
+         v18 的主次分层结构不动，只换色；深色沿用 #6ea8fe（已是同色相亮蓝）。 */
+      :root{ --brand:#0e6bff; --accent:#0e6bff; --brand-soft:#ecf3ff; --tint-ink:#0056de; }
+      @media (prefers-color-scheme: dark){ :root{ --brand:#6ea8fe; --accent:#6ea8fe; --brand-soft:#1d2b45; --tint-ink:#6ea8fe; } }
+      html[data-theme="light"]{ --brand:#0e6bff; --accent:#0e6bff; --brand-soft:#ecf3ff; --tint-ink:#0056de; }
+      html[data-theme="dark"]{ --brand:#6ea8fe; --accent:#6ea8fe; --brand-soft:#1d2b45; --tint-ink:#6ea8fe; }
     </style>
   </head>
   <body>
@@ -3090,7 +3109,7 @@ function applyTheme() {
   else if (m === "light") d.setAttribute("data-theme", "light");
   else d.removeAttribute("data-theme");
   var mc = document.querySelector('meta[name="theme-color"]');
-  if (mc) mc.setAttribute("content", effectiveTheme() === "dark" ? "#0c0f0d" : "#ffffff");
+  if (mc) mc.setAttribute("content", effectiveTheme() === "dark" ? "#0b0e13" : "#edf1f6");
   refreshThemeButtons();
 }
 function refreshThemeButtons() {

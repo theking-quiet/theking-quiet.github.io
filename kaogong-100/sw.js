@@ -1,5 +1,5 @@
 /* 考公上岸 · 100天冲刺 — offline cache */
-var CACHE = 'kaogong100-v19';   /* v18: 2026-12-05 HIG 审校（按钮主次分层：强调色并进品牌蓝、次级改浅底 tint；新手诊断独立成行；做题页顶栏固定） — old v18 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
+var CACHE = 'kaogong100-v20';   /* v19: 2026-12-05 顶部满屏（appbar 底色改 --bg、.wrap 上边距清零、theme-color 跟页面底色）+ 粉笔蓝（实测粉笔图取色 #1e75ff，降亮度到 #0e6bff，白字 4.60:1；次级 tint 同步换色） — old v19 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
 var PRECACHE = ['index.html', 'data/manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); }).catch(function () {}));
