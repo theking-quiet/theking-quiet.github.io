@@ -253,6 +253,34 @@
   #import-bar { flex: none; background: var(--card); margin: 8px 16px 0; border-radius: 10px; padding: 10px 14px; font-size: 13px; color: var(--sub); }
   #import-bar .bar { height: 3px; border-radius: 2px; background: var(--line); margin-top: 6px; overflow: hidden; }
   #import-bar .bar i { display: block; height: 100%; background: var(--accent); }
+  /* ---------- 找书（书源） ---------- */
+  #sources-search-wrap { flex: none; display: flex; gap: 8px; padding: 4px 16px 8px; }
+  #sources-input { flex: 1; min-width: 0; height: 36px; border: none; border-radius: 10px; background: var(--input); color: var(--text); padding: 0 12px; font-size: 15px; outline: none; }
+  #sources-chips { flex: none; display: flex; gap: 8px; padding: 0 16px 8px; overflow-x: auto; }
+  .src-chip { flex: none; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--input); font-size: 14px; color: var(--text); }
+  .src-chip.on { background: var(--accent); color: #fff; font-weight: 700; }
+  .src-status { flex: none; padding: 0 16px 4px; font-size: 13px; color: var(--sub); line-height: 1.5; }
+  .src-status .err { color: #FF3B30; }
+  #sources-results { padding-top: 4px; }
+  .src-row { display: flex; gap: 12px; background: var(--card); border-radius: 14px; padding: 12px; margin-bottom: 8px; box-shadow: var(--shadow); }
+  .src-row .cover { width: 48px; height: 64px; flex: none; border-radius: 3px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.12); background: #E8DCC8; display: flex; align-items: center; justify-content: center; text-align: center; }
+  .src-row .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .src-row .cover .ct { font-size: 11px; font-weight: 700; color: #333; padding: 4px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .src-row .info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+  .src-row .title { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .src-row .author { font-size: 13px; color: var(--sub); }
+  .src-row .meta { font-size: 12px; color: var(--sub); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.5; }
+  .src-row .src { font-size: 12px; color: var(--accent); }
+  /* ---------- 书源导入浮层 ---------- */
+  #source-import-sheet { position: fixed; left: 0; right: 0; bottom: 0; background: var(--sheet); z-index: 61; border-radius: 16px 16px 0 0; padding: 0 20px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 24px rgba(0,0,0,.2); }
+  #source-import-sheet .bm-head { padding: 16px 0 8px; font-size: 17px; font-weight: 700; }
+  #source-import-sheet .hint { font-size: 12px; color: var(--sub); line-height: 1.5; margin-bottom: 8px; }
+  #source-import-sheet textarea { width: 100%; border: 1px solid var(--line); border-radius: 9px; background: var(--input); color: var(--text); padding: 10px 12px; font-size: 14px; font-family: ui-monospace, Menlo, monospace; resize: vertical; outline: none; }
+  #source-import-sheet input[type="text"] { width: 100%; height: 40px; border: 1px solid var(--line); border-radius: 9px; background: var(--input); color: var(--text); padding: 0 12px; font-size: 15px; margin-top: 8px; outline: none; }
+  #source-import-sheet .merr { color: #FF3B30; font-size: 13px; margin-top: 6px; min-height: 16px; white-space: pre-wrap; }
+  #source-import-sheet .mbtns { display: flex; gap: 10px; margin-top: 12px; }
+  #source-import-sheet .mbtns button { flex: 1; height: 44px; border-radius: 11px; font-size: 15px; font-weight: 700; background: var(--input); }
+  #source-import-sheet .mbtns button.primary { background: var(--accent); color: #fff; }
   @media (prefers-reduced-motion: reduce) {
     * { transition-duration: 0s !important; animation-duration: 0s !important; }
   }
@@ -265,6 +293,7 @@
     <div class="topbar">
       <h1 id="shelf-title">书架</h1>
       <button class="icon-btn" id="btn-view-toggle" title="切换视图"><span class="glyph" id="view-toggle-glyph">▦</span></button>
+      <button class="icon-btn text" id="btn-find" title="找书">找书</button>
       <button class="icon-btn" id="btn-settings" title="设置"><span class="glyph">⚙</span></button>
       <button class="icon-btn" id="btn-import" title="导入"><span class="glyph">＋</span></button>
     </div>
@@ -328,6 +357,19 @@
     </div>
     <div class="page-scroll" id="fonts-scroll"></div>
   </div>
+
+  <!-- ============ 找书 ============ -->
+  <div id="view-sources" class="view hidden">
+    <div class="topbar">
+      <button class="icon-btn" id="btn-sources-back"><span class="glyph">‹</span></button>
+      <h1>找书</h1>
+      <button class="icon-btn text" id="btn-source-manage">书源</button>
+    </div>
+    <div id="sources-search-wrap"><input type="search" id="sources-input" placeholder="搜书名或作者" autocomplete="off"><button class="pill-btn" id="btn-sources-search">搜索</button></div>
+    <div id="sources-chips"></div>
+    <div id="sources-status" class="src-status"></div>
+    <div class="page-scroll" id="sources-results"></div>
+  </div>
 </div>
 
 <!-- 目录抽屉 -->
@@ -353,6 +395,17 @@
   <div id="bm-list"></div>
 </div>
 
+<!-- 书源导入 -->
+<div id="source-import-scrim" class="scrim hidden"></div>
+<div id="source-import-sheet" class="hidden">
+  <div class="bm-head">导入书源</div>
+  <div class="hint">粘贴 Legado 书源 JSON（单个或数组），或填一个书源 JSON 地址。只认 Legado 规则格式；@js: 等代码类规则会被拒绝执行。</div>
+  <textarea id="source-import-text" placeholder='{"bookSourceName":"…","bookSourceUrl":"…","searchUrl":"…","ruleSearch":{…}}' rows="6"></textarea>
+  <input type="text" id="source-import-url" placeholder="或：书源 JSON 地址（https://…）" autocomplete="off">
+  <div class="merr" id="source-import-err"></div>
+  <div class="mbtns"><button id="btn-source-import-cancel">取消</button><button class="primary" id="btn-source-import-url">从地址导入</button><button class="primary" id="btn-source-import-text">导入</button></div>
+</div>
+
 <!-- 弹框 / 操作表 / 提示 -->
 <div id="modal-wrap" class="hidden"><div id="modal"></div></div>
 <div id="actionsheet-wrap" class="hidden"><div id="actionsheet"></div></div>
@@ -364,6 +417,7 @@
 <script src="vendor/epub.js"></script>
 <script src="vendor/cap/capacitor-umd.js"></script>
 <script src="fonts-catalog.js"></script>
+<script src="sources.js"></script>
 <script type="importmap">{"imports":{"@capacitor/core":"./vendor/cap/capacitor-core.js"}}</script>
 <script type="module" src="cap-plugins.js"></script>
 <script src="app.js"></script>

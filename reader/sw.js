@@ -1,14 +1,15 @@
 /* 阅读 · Service Worker
- * 缓存版本：v4（每次改动缓存内容时递增版本号，例如 v2、v3……）
+ * 缓存版本：v5（每次改动缓存内容时递增版本号，例如 v2、v3……）
  * 策略：安装时预缓存应用壳；运行时缓存优先、网络兜底。
  * 注意：Capacitor 的 iOS WebView 里 Service Worker 行为与 Safari 略有差异，
  * 离线能力以真机实测为准，不要只信桌面浏览器。
  */
-var CACHE_NAME = 'reader-v4';
+var CACHE_NAME = 'reader-v5';
 var CORE_ASSETS = [
   './',
   './index.html',
   './app.js',
+  './sources.js',
   './cap-plugins.js',
   './fonts-catalog.js',
   './vendor/jszip.min.js',

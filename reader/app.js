@@ -1209,7 +1209,7 @@
   }
 
   function showView(name) {
-    ['shelf', 'reader', 'settings', 'fonts'].forEach(function (v) {
+    ['shelf', 'reader', 'settings', 'fonts', 'sources'].forEach(function (v) {
       $('view-' + v).classList.toggle('hidden', v !== name);
     });
   }
@@ -2047,7 +2047,12 @@
       '<div class="sec"><div class="sec-title">数据</div>' +
       '<div class="srow"><div class="lab">导出备份<div class="sub">书架元数据 + 进度 + 书签，打成一个 JSON 文件。</div></div><button class="pill-btn ghost" id="set-export">导出</button></div>' +
       '</div>' +
-      '<div class="about">阅读 v1.1 · 纯本机，不联网、不上传、不设书本数量上限。<br>EPUB 与 TXT only；不做 PDF、听书、云同步。<br>书架与阅读界面设计参考 <a class="link" href="https://github.com/mikufoxxx/Wenku8_Flutter" target="_blank" rel="noopener">mikufoxxx/Wenku8_Flutter</a>（GPL-3.0）。</div>';
+      '<div class="sec"><div class="sec-title">书源</div>' +
+      '<div class="srow"><div class="lab">找书<div class="sub">搜书、下载进本地书架；只出 EPUB 和 TXT，下载的书存本机。</div></div><button class="pill-btn ghost" id="set-find">打开</button></div>' +
+      '<div id="settings-sources"></div>' +
+      '<div class="srow"><div class="lab">导入书源<div class="sub">粘贴 Legado 书源 JSON，或从地址导入。</div></div><button class="pill-btn ghost" id="set-import-source">导入</button></div>' +
+      '</div>' +
+      '<div class="about">阅读 v1.2 · 纯本机，不联网、不上传、不设书本数量上限。<br>EPUB 与 TXT only；不做 PDF、听书、云同步。<br>书源只在搜书和下载时联网；不设账号、不同步、不统计。下载的 EPUB 原样保存，书内样式一个字节都不动。<br>书架与阅读界面设计参考 <a class="link" href="https://github.com/mikufoxxx/Wenku8_Flutter" target="_blank" rel="noopener">mikufoxxx/Wenku8_Flutter</a>（GPL-3.0）。书源规则格式兼容 <a class="link" href="https://github.com/Aminark/legado-ios" target="_blank" rel="noopener">Legado</a> 开源书源。</div>';
     function bindToggle(id, key, after) {
       el.querySelector(id).addEventListener('click', function (e) {
         settings[key] = !settings[key];
@@ -2079,6 +2084,41 @@
     });
     el.querySelector('#set-font-row').addEventListener('click', function () { showView('fonts'); renderFonts(); });
     el.querySelector('#set-export').addEventListener('click', exportBackup);
+    el.querySelector('#set-find').addEventListener('click', function () { openSources(); });
+    el.querySelector('#set-import-source').addEventListener('click', openSourceImport);
+    renderSettingsSources();
+  }
+
+  /* ================= 书源管理（设置页内嵌） ================= */
+  async function renderSettingsSources() {
+    var box = $('settings-sources');
+    if (!box || !window.ReaderSources) return;
+    try { await ensureSourcesLoaded(); } catch (e) { box.innerHTML = ''; return; }
+    var list = window.ReaderSources.getSources();
+    var html = '';
+    list.forEach(function (s) {
+      html += '<div class="srow"><div class="lab">' + esc(s.bookSourceName) +
+        '<div class="sub">' + esc([s.bookSourceGroup, s.note].filter(Boolean).join(' · ')) + '</div></div>' +
+        (s._builtin ? '' : '<button class="pill-btn ghost" data-del="' + esc(s.id) + '">删除</button>') +
+        '<button class="toggle' + (s.enabled ? ' on' : '') + '" data-toggle="' + esc(s.id) + '"></button></div>';
+    });
+    box.innerHTML = html;
+    box.querySelectorAll('[data-toggle]').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        var src = window.ReaderSources.findSource(btn.dataset.toggle);
+        await window.ReaderSources.setEnabled(btn.dataset.toggle, !(src && src.enabled));
+        renderSettingsSources();
+      });
+    });
+    box.querySelectorAll('[data-del]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.dataset.del;
+        showModal('删除这个书源？', '只删书源设置，已下载的书不受影响。', [
+          { label: '取消' },
+          { label: '删除', danger: true, onClick: function () { window.ReaderSources.deleteSource(id).then(renderSettingsSources); } }
+        ]);
+      });
+    });
   }
 
   /* ================= 字体页 ================= */
@@ -2168,6 +2208,186 @@
     });
   }
 
+  /* ================= 找书（书源） ================= */
+  var srcState = { keyword: '', sourceId: 'all', results: [], searching: false, loaded: false };
+  async function ensureSourcesLoaded() {
+    if (srcState.loaded) return;
+    if (!window.ReaderSources) throw new Error('书源引擎未加载');
+    await window.ReaderSources.loadSources();
+    srcState.loaded = true;
+  }
+  function enabledSources() {
+    return window.ReaderSources.getSources().filter(function (s) { return s.enabled; });
+  }
+  async function openSources() {
+    try { await ensureSourcesLoaded(); } catch (e) { toast('书源加载失败：' + e.message); return; }
+    showView('sources');
+    renderSourceChips();
+    renderSourceResults();
+  }
+  function renderSourceChips() {
+    var el = $('sources-chips');
+    var list = enabledSources();
+    var html = '<button class="src-chip' + (srcState.sourceId === 'all' ? ' on' : '') + '" data-id="all">全部</button>';
+    list.forEach(function (s) {
+      html += '<button class="src-chip' + (srcState.sourceId === s.id ? ' on' : '') + '" data-id="' + esc(s.id) + '">' + esc(s.bookSourceName) + '</button>';
+    });
+    el.innerHTML = html;
+    el.querySelectorAll('.src-chip').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        srcState.sourceId = btn.dataset.id;
+        renderSourceChips();
+        if (srcState.keyword.trim()) runSourceSearch();
+      });
+    });
+  }
+  async function runSourceSearch() {
+    var key = $('sources-input').value.trim();
+    if (!key) { toast('先输入书名或作者'); return; }
+    srcState.keyword = key;
+    srcState.searching = true;
+    renderSourceStatus('正在搜索…');
+    renderSourceResults();
+    var ids = srcState.sourceId === 'all' ? null : [srcState.sourceId];
+    var out;
+    try {
+      out = await window.ReaderSources.searchAll(key, ids);
+    } catch (e) {
+      srcState.searching = false;
+      renderSourceStatus('搜索失败：' + (e.message || '未知错误'), true);
+      return;
+    }
+    srcState.searching = false;
+    srcState.results = out;
+    renderSourceStatus('');
+    renderSourceResults();
+  }
+  function renderSourceStatus(text, isErr) {
+    var el = $('sources-status');
+    if (!text) { el.innerHTML = ''; return; }
+    el.innerHTML = isErr ? '<span class="err">' + esc(text) + '</span>' : esc(text);
+  }
+  function renderSourceResults() {
+    var el = $('sources-results');
+    var out = srcState.results || [];
+    if (srcState.searching) { el.innerHTML = '<div class="empty">正在搜索…</div>'; return; }
+    if (!srcState.keyword) {
+      el.innerHTML = '<div class="empty">输入书名或作者，点搜索。<br>只出 EPUB 和 TXT；下到的书直接进本地书架，离线可读。</div>';
+      return;
+    }
+    var html = '';
+    var total = 0;
+    out.forEach(function (group, gi) {
+      var items = group.items || [];
+      total += items.length;
+      if (group.error) {
+        html += '<div class="src-status"><span class="err">' + esc(group.source.bookSourceName) + '：' + esc(group.error) + '</span></div>';
+      }
+      items.forEach(function (it, i) {
+        html += '<div class="src-row" data-g="' + gi + '" data-i="' + i + '">' +
+          '<div class="cover">' + (it.coverUrl ? '<img alt="" src="' + esc(it.coverUrl) + '">' : '<div class="ct" style="background:' + coverColor(it.title) + '">' + esc(shortTitle(it.title)) + '</div>') + '</div>' +
+          '<div class="info"><div class="title">' + esc(it.title) + '</div>' +
+          '<div class="author">' + esc(it.author || '未知作者') + '</div>' +
+          (it.intro ? '<div class="meta">' + esc(it.intro.slice(0, 80)) + '</div>' : '') +
+          '<div class="src">' + esc(it.sourceName) + (it.format ? ' · ' + it.format.toUpperCase() : '') + '</div></div></div>';
+      });
+    });
+    if (!total) {
+      html += '<div class="empty">没搜到这本书，换个书名或作者试试</div>';
+    }
+    el.innerHTML = html;
+    el.querySelectorAll('.src-row').forEach(function (row) {
+      row.addEventListener('click', function () {
+        var g = out[parseInt(row.dataset.g, 10)];
+        var it = g.items[parseInt(row.dataset.i, 10)];
+        openSourceDetail(g.source, it);
+      });
+    });
+  }
+  function openSourceDetail(source, item) {
+    var isFile = window.ReaderSources.isSupportedFileUrl(item.bookUrl);
+    var body = '<div class="left">作者：' + esc(item.author || '未知作者') +
+      (item.intro ? '<br>简介：' + esc(item.intro.slice(0, 200)) : '') +
+      '<br>来源：' + esc(source.bookSourceName) +
+      (isFile ? '<br>格式：' + (item.format || 'EPUB/TXT') + '（直接下载，原样保存）' : '<br>下载方式：按章节拼成 TXT 存入书架') + '</div>';
+    showModal(item.title, body, [
+      { label: '取消' },
+      { label: isFile ? '下载' : '下载（拼成 TXT）', primary: true, onClick: function () { downloadSourceBook(source, item); } }
+    ]);
+  }
+  async function downloadSourceBook(source, item) {
+    showImportBar(true, '正在准备下载…', 0);
+    try {
+      var dl = await window.ReaderSources.downloadBook(source, item, function (frac, text) {
+        showImportBar(true, text, frac);
+      });
+      showImportBar(true, '正在导入《' + item.title + '》…', 1);
+      var type = dl.format === 'epub' ? 'application/epub+zip' : 'text/plain';
+      var file = new File([dl.buffer], dl.filename, { type: type });
+      var book = await importOne(file);
+      showImportBar(false);
+      sortBooks(); renderShelf();
+      if (book === 'dup') { toast('《' + item.title + '》已在书架中'); return; }
+      toast('已下载《' + book.title + '》' + (dl.assembled ? '（' + dl.chapters + ' 章拼成 TXT）' : ''));
+      showView('shelf');
+      openBook(book);
+    } catch (e) {
+      showImportBar(false);
+      toast('下载失败：' + (e.message || '未知错误'), 3500);
+    }
+  }
+  function openSourceImport() {
+    $('source-import-text').value = '';
+    $('source-import-url').value = '';
+    $('source-import-err').textContent = '';
+    $('source-import-scrim').classList.remove('hidden');
+    $('source-import-sheet').classList.remove('hidden');
+  }
+  function closeSourceImport() {
+    $('source-import-scrim').classList.add('hidden');
+    $('source-import-sheet').classList.add('hidden');
+  }
+  function afterSourceImport(r, errEl) {
+    var msg = '';
+    if (r.errors.length) msg += '失败：' + r.errors.join('\n');
+    if (r.warnings.length) msg += (msg ? '\n' : '') + r.warnings.join('\n');
+    return msg;
+  }
+  async function finishSourceImport(r) {
+    var errEl = $('source-import-err');
+    if (!r.ok) { errEl.textContent = r.errors.join('\n'); return; }
+    var added = await window.ReaderSources.addSources(r.sources);
+    var msg = '';
+    if (added.added.length) msg += '已导入：' + added.added.join('、');
+    if (added.skipped.length) msg += (msg ? '\n' : '') + '已存在，跳过：' + added.skipped.join('、');
+    msg += (msg ? '\n' : '') + afterSourceImport(r, errEl);
+    errEl.textContent = msg;
+    if (added.added.length) {
+      toast('已导入 ' + added.added.length + ' 个书源');
+      renderSettingsSources();
+      setTimeout(closeSourceImport, 700);
+    }
+  }
+  async function doSourceImportFromText() {
+    var text = $('source-import-text').value.trim();
+    var errEl = $('source-import-err');
+    if (!text) { errEl.textContent = '先粘贴书源 JSON'; return; }
+    var r = window.ReaderSources.importSourcesJson(text);
+    await finishSourceImport(r);
+  }
+  async function doSourceImportFromUrl() {
+    var url = $('source-import-url').value.trim();
+    var errEl = $('source-import-err');
+    if (!url) { errEl.textContent = '先填书源 JSON 地址'; return; }
+    errEl.textContent = '正在拉取…';
+    try {
+      var r = await window.ReaderSources.importFromUrl(url);
+      await finishSourceImport(r);
+    } catch (e) {
+      errEl.textContent = '拉取失败：' + (e.message || '网络不通或该地址不允许跨域访问');
+    }
+  }
+
   /* ================= 备份导出 ================= */
   function exportBackup() {
     var data = {
@@ -2243,6 +2463,18 @@
     if (typeof window.ePub === 'undefined') console.warn('[阅读] epub.js 未加载，EPUB 解析将不可用');
     // 事件绑定
     $('btn-import').addEventListener('click', triggerImport);
+    $('btn-find').addEventListener('click', openSources);
+    $('btn-sources-back').addEventListener('click', function () { showView('shelf'); renderShelf(); });
+    $('btn-sources-search').addEventListener('click', runSourceSearch);
+    $('sources-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') runSourceSearch(); });
+    $('sources-input').addEventListener('input', debounce(function (e) {
+      if (e.target.value.trim()) runSourceSearch();
+    }, 600));
+    $('btn-source-manage').addEventListener('click', function () { renderSettings(); showView('settings'); });
+    $('source-import-scrim').addEventListener('click', closeSourceImport);
+    $('btn-source-import-cancel').addEventListener('click', closeSourceImport);
+    $('btn-source-import-text').addEventListener('click', doSourceImportFromText);
+    $('btn-source-import-url').addEventListener('click', doSourceImportFromUrl);
     $('file-input').addEventListener('change', function (e) {
       importFiles(e.target.files);
       e.target.value = '';
@@ -2331,18 +2563,29 @@
     }, 200));
     // 对外暴露（供本机验证脚本调用）
     window.Reader = {
-      version: '1.1.0',
+      version: '1.2.0',
       books: function () { return books; },
       settings: function () { return settings; },
       openBook: openBook,
       importFiles: importFiles,
+      importOne: importOne,
       handleOpenUrl: handleOpenUrl,
       deleteBook: deleteBook,
       renameBook: renameBook,
       parseTxt: parseTxt,
       parseEpub: parseEpub,
       decodeTxt: decodeTxt,
-      isChapterLine: isChapterLine
+      isChapterLine: isChapterLine,
+      sources: {
+        open: openSources,
+        searchAll: function (key, ids) { return window.ReaderSources.searchAll(key, ids); },
+        getSources: function () { return window.ReaderSources.getSources(); },
+        importJson: function (text) { return window.ReaderSources.importSourcesJson(text); },
+        addSources: function (list) { return window.ReaderSources.addSources(list); },
+        setEnabled: function (id, on) { return window.ReaderSources.setEnabled(id, on); },
+        deleteSource: function (id) { return window.ReaderSources.deleteSource(id); },
+        downloadBook: function (source, item, onProgress) { return window.ReaderSources.downloadBook(source, item, onProgress); }
+      }
     };
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
