@@ -1,5 +1,5 @@
 /* 考公上岸 · 100天冲刺 — offline cache */
-var CACHE = 'kaogong100-v18';   /* v17: 2026-12-05 真题导入（题库 39,276 道、真题 26,938 道、真题优先抽、真题角标、真题卷） — old v17 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
+var CACHE = 'kaogong100-v19';   /* v18: 2026-12-05 HIG 审校（按钮主次分层：强调色并进品牌蓝、次级改浅底 tint；新手诊断独立成行；做题页顶栏固定） — old v18 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
 var PRECACHE = ['index.html', 'data/manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); }).catch(function () {}));
