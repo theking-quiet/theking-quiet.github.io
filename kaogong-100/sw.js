@@ -1,5 +1,5 @@
 /* 考公上岸 · 100天冲刺 — offline cache */
-var CACHE = 'kaogong100-v21';   /* v21: 2026-12-05 背诵手册顶栏安卓状态栏兜底（ciyu.html 顶栏加 html.android 规则，见该文件 v20.1 注释；index.html 顶栏 v18 已有同款兜底） — old v20 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
+var CACHE = 'kaogong100-v22';   /* v22: 2026-12-05 课程页/解析回看/申论写作顶栏安全区（index.html §36：#view-player 裸 .crumb 加 env + html.android 兜底） — old v21 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
 var PRECACHE = ['index.html', 'data/manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); }).catch(function () {}));

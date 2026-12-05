@@ -1012,6 +1012,23 @@
       .wrap{ padding-top:0; }
       .appbar{ padding-top:calc(8px + env(safe-area-inset-top, 0px)); background:var(--bg); }
       #view-player .quiz-top{ padding-top:calc(8px + env(safe-area-inset-top,0px)); }
+      /* ---------- §36 v22（2026-12-05）：课程页/解析回看/申论写作顶栏安全区 ---------- */
+      /* 用户 iPhone 截图（21:53）：第 1 课分步器页左上角「← 学习」顶进状态栏时间。
+         根因：player 页隐藏了 .appbar（见 showView），课程页的 .crumb 是裸的 in-flow
+         元素（renderLessonView 直接插进 #playerBody），从没带过 env(safe-area-inset-top)；
+         .quiz-top（v18/v19）与 .appbar 都有安全区，只有这几处裸 .crumb 漏了。
+         同款兜底：iOS 靠 env()（iPhone 16 Pro 实测 59px，按钮顶边落到 67px，灵动岛之下）；
+         安卓 Capacitor 里 env() 是 0，html.android 规则至少留 24px（与 §32/v21 同款）。
+         只命中 #playerBody 的直接子 .crumb：.quiz-top 里的 .crumb 不受影响（顶栏自己已留白，不叠加）。
+         覆盖的四处：课程分步器（renderLessonView）、模拟考解析回看（showExamReview /
+         showFullExamReview）、申论写作（openEssay 渲染）；资料库精炼（#view-distilled）
+         与时政刷题（#view-shizheng）的 .crumb 在页签视图里、appbar 可见，不用动。 */
+      #view-player #playerBody > .crumb{
+        padding-top:calc(8px + env(safe-area-inset-top, 0px));
+      }
+      html.android #view-player #playerBody > .crumb{
+        padding-top:calc(10px + max(env(safe-area-inset-top, 0px), 24px));
+      }
       /* 粉笔蓝：实测粉笔图取色 #1e75ff（H217 S100% L55.9%，白字 4.16 不达标）；
          同色相降亮度到 #0e6bff，白字 4.60:1。比原来 #2563eb 更亮更柔和。
          v18 的主次分层结构不动，只换色；深色沿用 #6ea8fe（已是同色相亮蓝）。 */
