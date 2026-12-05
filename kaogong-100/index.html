@@ -771,14 +771,10 @@
       <div class="appbar"><div class="appbar-title">考公上岸 · 100天冲刺</div><div class="appbar-sub" id="appBarSub"></div></div>
       <!-- status strip -->
       <div class="statusbar">
-        <div class="goal">
-          <b>目标：2027 年河南省考 · 100 天冲刺</b> · 12/4 – 3/13 · 每天 2 小时
-        </div>
         <div class="prog">
           <div class="lab"><span>课程总进度</span><b id="progText">0 / 22 课</b></div>
           <div class="track"><i id="progBar"></i></div>
         </div>
-        <div class="stat-mini"><div class="num" id="statAcc">—</div><div class="cap">累计正确率</div></div>
         <div class="stat-mini"><div class="num" id="statDone">0</div><div class="cap">已过关课程</div></div>
         <div class="stat-mini"><div class="num" id="statStreak">0</div><div class="cap">连续打卡</div></div>
       </div>
@@ -814,7 +810,6 @@
             </div>
           </div>
         </div>
-        <div class="next-lesson" id="wrongEntryBox" style="border-left-color:var(--gold);"></div>
         <details class="more-stages learn-div" id="courseMapWrap">
           <summary><span class="ms-title">全部课程</span><span class="ms-sub">按顺序学：上一课随堂测 ≥ 4 分过关，才解锁下一课</span><span class="ms-chev">▸</span></summary>
           <div id="courseMap"></div>
@@ -927,10 +922,7 @@
         <div id="playerBody"></div>
       </section>
 
-              <p class="foot-note">
-         100 天冲刺版：22 节基础课＋ 7 组强化训练＋ 6 套完整模拟考＋申论写作。题库 36,194 道：言语/判断/数量/常识来自「没钱考什么公」（ERRRC/kaogong-shuati），资料分析 3,672 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版），仅限个人学习。数量关系 2,199 道中 1,144 道的题干或解析已用公式图补回，其余仍为空缺状态。资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。<br />
-         进度、成绩、错题与打卡默认只保存在这台设备的浏览器里；在「我的」里打开云同步后，也会同步到你自己的 Supabase。图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。使用说明见「我的」；每月时政见「时政」页签。
-       </p>
+      
     </div>
 
     <script>
@@ -1012,11 +1004,10 @@ function taskAction(t) {
     for (var i = 0; i < MOCKS.length; i++) if (MOCKS[i].id === mid) mk = MOCKS[i];
     return "startBankMock('" + mid + "', '" + (mk ? mk.label : "模考 " + n) + "')";
   }
-  if (t.type === "review" && /错题/.test(t.ref)) return "showView('wrong')"; // 复盘错题 → 错题本
-  return ""; // 其余复盘（成语、公式、时政等）与机动日：纯文字任务，无入口
+  return ""; // 复盘（含错题复盘）与机动日：纯文字任务，无入口——错题本只在「我的」里（2026-12-05 v10）
 }
 function taskBtnText(t) {
-  var m = { lesson: "去上课", practice: "去刷题", drill: "去强化", essay: "去写作", mock: "去模考", review: "去错题本" };
+  var m = { lesson: "去上课", practice: "去刷题", drill: "去强化", essay: "去写作", mock: "去模考" };
   return m[t.type] || "去看看";
 }
 
@@ -1164,14 +1155,38 @@ var PRACTICE_MODS = [
   { id: "data", name: "资料分析", desc: "材料与图表齐全的银行题；先学 L9 / L10 / L19 的方法再练" },
   { id: "common", name: "常识判断", desc: "法律、科技人文、河南、政治理论" }
 ];
+/* ---- 练习页正确率（2026-12-05 v10）：累计正确率从顶部状态条和学习评价搬到这里 ---- */
+/* 总体 + 六模块分列，和学习评价原来用的同一口径（S.results 按最近成绩汇总）。 */
+function practiceAccHtml() {
+  var modAgg = {};
+  for (var m = 0; m < MODS.length; m++) modAgg[MODS[m]] = { s: 0, t: 0 };
+  var rs = 0, rt = 0;
+  for (var k in S.results) {
+    var r = S.results[k];
+    rs += r.score; rt += r.total;
+    if (r.mod && modAgg[r.mod]) { modAgg[r.mod].s += r.score; modAgg[r.mod].t += r.total; }
+  }
+  var rows = "";
+  for (var i = 0; i < MODS.length; i++) {
+    var a = modAgg[MODS[i]];
+    var pct = a.t ? Math.round(a.s / a.t * 100) : null;
+    rows += '<div class="mrow"><span class="mn">' + MODS[i] + '</span><span class="track"><i style="width:' + (pct || 0) + '%"></i></span><span class="mv">' + (pct === null ? "未开始" : pct + "% · " + a.s + "/" + a.t) + "</span></div>";
+  }
+  var overallBar = rt ? Math.round(rs / rt * 100) : 0;
+  var overall = rt ? Math.round(rs / rt * 100) + "% · " + rs + "/" + rt : "还没有答题记录";
+  return '<div class="card"><h3>我的正确率</h3>' +
+    '<div class="mrow"><span class="mn">总体</span><span class="track"><i style="width:' + overallBar + '%"></i></span><span class="mv">' + overall + "</span></div>" +
+    rows +
+    (rt ? "" : '<p class="set-note">先练一组题，这里就会按模块算出正确率。</p>') + "</div>";
+}
 function renderPractice() {
   var box = $("practiceBody");
   if (!box) return;
   var html = '<div class="card"><h3>按模块刷题</h3><p class="muted">每次随机抽题，答错自动进错题本；首次打开某模块需联网加载。</p>';
-  box.innerHTML = html + '<p class="muted">正在加载题库清单……</p></div>';
+  box.innerHTML = practiceAccHtml() + html + '<p class="muted">正在加载题库清单……</p></div>';
   bankManifest(function (m) {
     var counts = m ? m.modules : {};
-    var h = html + '<div class="mod-grid">';
+    var h = practiceAccHtml() + html + '<div class="mod-grid">';
     for (var i = 0; i < PRACTICE_MODS.length; i++) {
       var md = PRACTICE_MODS[i];
       var c = counts[md.id] ? counts[md.id].count : 0;
@@ -1272,7 +1287,8 @@ function inlineDist(n) {
 }
 /* ---- 课程内容页：分步器（2026-12-04 粉笔风重构） ---- */
 /* 一课拆成一步步翻页：从零讲起 → 方法步骤 → 例题精讲（一）→ 例题精讲（二）→ 易错点+小结 → 随堂测结果。
-   每步一个板块 + 就地 1–2 道随堂练；结果步只在 5 道做完后由 inlineFinish 打开。 */
+   每步一个板块 + 就地 1–2 道随堂练；结果步在 5 道做完后由 inlineFinish 渲染进结果步，
+   由用户点分步器的「查看结果」进入（§22：答完最后一题不再自动跳结果步）。 */
 function teachStepHtml(title, bodyHtml) {
   return '<div class="t-step"><h3><span class="dot"></span>' + title + '</h3><div class="t-step-body">' + bodyHtml + "</div></div>";
 }
@@ -1294,6 +1310,7 @@ function lessonStepShow(i) {
   if (next) {
     if (i === resIdx) { next.disabled = true; next.textContent = "已是最后一步"; }
     else if (i === resIdx - 1 && !ILQ.done) { next.disabled = true; next.textContent = "做完随堂测出结果"; }
+    else if (i === resIdx - 1 && ILQ.done) { next.disabled = false; next.textContent = "查看结果"; } // §22：5 道做完后，下一步就是看结果
     else { next.disabled = false; next.textContent = "下一步"; }
   }
   // §21：换步后平滑滚动回顶部（不用瞬间跳顶；减弱动效时用瞬间滚动）
@@ -1421,8 +1438,8 @@ function inlineFinish() {
   if (box) {
     box.innerHTML = '<div class="inline-result"><div class="score">' + score + "<small> / " + total + '</small></div>' +
       '<div class="verdict-t ' + (passed ? "pass" : "fail") + '">' + verdict + "</div><p>" + advice + '</p><div class="acts">' + acts + "</div></div>";
-    lessonStepShow(document.querySelectorAll(".lesson-steps .lstep").length - 1); // 切到结果步
-    if (box.scrollIntoView) box.scrollIntoView();
+    // §22：结果只渲染进结果步，不自动跳过去——答完最后一题先留在本题，看完对错和解析，
+    // 再由用户点分步器的「查看结果」进结果步（之前是答完立刻跳走，最后一题的反馈看不到）。
   }
 }
 /* ---- 题目有误上报（2026-12-04 v8）：点一下记本机，不联网、不填表 ---- */
@@ -1593,6 +1610,7 @@ function renderGuide() {
     '<div class="card" style="margin-top:16px;"><h3>随堂测</h3><p class="set-note">在课里做：学完一个板块（从零讲起 / 方法步骤 / 例题精讲）就地练 1–2 题，共 5 题；每题当场判分给解析；5 题做完按总分算，≥4 分过关；每次重测都从该模块题库重新随机抽 5 道；答错自动进错题本。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>练习池</h3><p class="set-note">按模块从完整题库随机抽 10 道；答错进错题本。图形推理题干图含四个选项图，点选项字母作答。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>模考</h3><p class="set-note">快速模拟 10 题（混合六个模块，限时 15 分钟，6 分过关）。完整模拟考：行测 120 题 120 分钟，60 分过关（常识 20 / 言语 35 / 数量 15 / 判断 30，其中图形推理 10 / 资料 20），6 套卷（2 月 6 日、13 日、20 日、27 日、3 月 6 日、10 日），交卷后看分模块成绩与全卷逐题解析；行测之后接着做申论部分（归纳概括 20 分＋大作文 45 分）。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>申论写作</h3><p class="set-note">4 道分题型写作题（归纳概括、贯彻执行、综合分析、大作文），写完对照参考要点和范文思路自评打分；模考里另有 1 道完整申论（归纳概括＋大作文）。草稿自动保存在本机。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>错题本</h3><p class="set-note">随堂测、强化、练习、模考里答错的题自动收进来；重做答对就移出；在原课程里重测答对，同样会移出。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>打卡</h3><p class="set-note">完成一次随堂测、强化训练或模拟考试后可以打卡；「学习」页显示连续打卡天数与近 7 天打卡。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>离线与图片</h3><p class="set-note">课程、错题与进度已内置在页面里；刷题分片与模考卷首次打开需联网加载，之后由浏览器缓存；图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。</p></div>' +
@@ -5755,9 +5773,6 @@ renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSum
         $("progText").textContent = pc + " / " + LESSONS.length + " 课";
         $("progBar").style.width = (pc / LESSONS.length * 100) + "%";
         $("statDone").textContent = pc;
-        var rs = 0, rt = 0;
-        for (var k in S.results) { rs += S.results[k].score; rt += S.results[k].total; }
-        $("statAcc").textContent = rt ? Math.round(rs / rt * 100) + "%" : "—";
         $("statStreak").textContent = streakDays();
         updateAppBar();
         var wb = $("wrongTabBadge");
@@ -5774,19 +5789,7 @@ renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSum
         $("todayDate").textContent = (d.getMonth() + 1) + "月" + d.getDate() + "日 · 星期" + wk + " · 目标用时 2 小时";
         renderPlanToday();
         updateAppBar();
-        var wbox = $("wrongEntryBox");
-        if (wbox) {
-          if (S.wrong.length) {
-            wbox.innerHTML =
-              '<div class="nl-t"><div class="k" style="color:var(--gold);">错题本 · 待重做</div><b>还有 ' + S.wrong.length + ' 道错题没消灭</b></div>' +
-              '<button class="btn ghost" data-act="tab" data-arg="wrong">进错题本看解析</button>' +
-              '<button class="btn accent" data-act="wrong-redo-all">直接重做</button>';
-          } else {
-            wbox.innerHTML =
-              '<div class="nl-t"><div class="k" style="color:var(--gold);">错题本</div><b>暂时没有错题</b></div>' +
-              '<button class="btn ghost" data-act="tab" data-arg="wrong">进错题本</button>';
-          }
-        }
+        // 错题本入口已搬走：只在「我的」里，学习页不再放（2026-12-05 v10）。
         var btn = $("checkinBtn");
         $("checkinCard").classList.toggle("done", S.checkedIn);
         if (S.checkedIn) {
@@ -5912,11 +5915,6 @@ renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSum
             '<span class="no">写</span>' +
             '<span class="lr-main"><b>申论写作练习</b><span class="lr-meta">4 道分题型写作题 · 带参考要点、范文思路和自评打分表 · 草稿自动保存</span></span>' +
             '<span class="chip now">去写作</span></button>';
-          html += '<div class="stage"><h3>错题本</h3><span class="stage-sub">答错自动汇总，重做答对移出</span></div>';
-          html += '<button class="lesson-row" data-act="tab" data-arg="wrong">' +
-            '<span class="no">错</span>' +
-            '<span class="lr-main"><b>我的错题本</b><span class="lr-meta">' + (S.wrong.length ? "点开看原题和解析，或直接重做；答对了就移出错题本" : "暂时没有错题，答错的题会自动收进来") + '</span></span>' +
-            (S.wrong.length ? '<span class="chip gold">' + S.wrong.length + ' 道待重做</span>' : '<span class="chip ok">空空如也</span>') + "</button>";
           html += '<p class="note-line">申论的功夫一半在动笔：学完第 13、14、21、22 课后，去上面「申论写作练习」按题型完整写一篇，再对照参考要点和打分表自查。</p>';
         }
         $("courseMap").innerHTML = html;
@@ -6215,8 +6213,7 @@ renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSum
         body.innerHTML =
           '<div class="eval-grid">' +
           '<div class="eval-stat"><div class="num">' + pc + " / " + LESSONS.length + '</div><div class="cap">已过关课程</div></div>' +
-          '<div class="eval-stat"><div class="num">' + rt + '</div><div class="cap">累计答题（按最近成绩）</div></div>' +
-          '<div class="eval-stat"><div class="num">' + acc + '%</div><div class="cap">累计正确率</div></div></div>' +
+          '<div class="eval-stat"><div class="num">' + rt + '</div><div class="cap">累计答题（按最近成绩）</div></div></div>' +
           '<div class="card"><h3>各模块掌握程度</h3>' + rows +
           '<div class="advice"><b>下一步建议：</b>' + advice + "</div></div>" +
           '<div class="card" style="margin-top:16px;"><h3>最近成绩</h3>' + hist + "</div>";
