@@ -1,0 +1,126 @@
+name: Build Reader iOS IPA (unsigned)
+
+# Builds an unsigned IPA of the local reader app ("阅读", EPUB + TXT only,
+# fully on-device) wrapped in a Capacitor shell, on a GitHub-hosted macOS
+# runner. No Mac and no paid Apple Developer account needed. Install the
+# IPA with Sideloadly (free Apple ID, 7-day re-sign).
+#
+# Layout: this repo is the GitHub Pages site. The Capacitor project lives
+# in reader-ios/ and the web assets in reader/ (same repo).
+#
+# Trigger: MANUAL ONLY (workflow_dispatch). There is deliberately NO push
+# trigger: pushing files must never start a build; the main agent triggers
+# a build by hand from the Actions tab when a new IPA is wanted.
+# (Path filters only apply to push/pull_request triggers, so none are
+# listed here. The paths this build consumes are: reader-ios/**,
+# reader/**, and this workflow file itself.)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: reader-ios/package-lock.json
+
+      - name: Copy reader web assets
+        run: |
+          rm -rf reader-ios/www
+          mkdir -p reader-ios/www
+          cp reader/index.html reader/app.js reader/sw.js reader/cap-plugins.js reader/fonts-catalog.js reader-ios/www/
+          cp -r reader/vendor reader-ios/www/
+          echo "web assets:"; du -sh reader-ios/www; ls reader-ios/www reader-ios/www/vendor
+
+      - name: Install dependencies
+        working-directory: reader-ios
+        run: npm ci
+
+      - name: Download app icons from Supabase (public bucket)
+        # AppIcon 与启动图 PNG 不能走 push-files（只收 UTF-8 文本），
+        # 存在公开桶 kaogong-img 的 reader/ 路径下，构建时拉下来。
+        # 公开可读，无需 key；key 绝不进代码。
+        run: |
+          ICON_BASE="https://gnvvqutyssoornkscpiu.supabase.co/storage/v1/object/public/kaogong-img/reader"
+          ASSETS="reader-ios/ios/App/App/Assets.xcassets"
+          curl -fsSL "$ICON_BASE/AppIcon-1024.png" -o "$ASSETS/AppIcon.appiconset/AppIcon-512@2x.png"
+          curl -fsSL "$ICON_BASE/splash-2732x2732.png" -o "$ASSETS/Splash.imageset/splash-2732x2732.png"
+          curl -fsSL "$ICON_BASE/splash-2732x2732-1.png" -o "$ASSETS/Splash.imageset/splash-2732x2732-1.png"
+          curl -fsSL "$ICON_BASE/splash-2732x2732-2.png" -o "$ASSETS/Splash.imageset/splash-2732x2732-2.png"
+          file "$ASSETS/AppIcon.appiconset/AppIcon-512@2x.png" "$ASSETS/Splash.imageset/splash-2732x2732.png"
+
+      - name: Sync Capacitor iOS
+        working-directory: reader-ios
+        run: npx cap sync ios
+
+      - name: Build unsigned app
+        # No shared .xcscheme in the Capacitor template, so build by target.
+        working-directory: reader-ios
+        run: |
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$PWD/build/Release-iphoneos"
+
+      - name: Package IPA
+        working-directory: reader-ios
+        run: |
+          mkdir -p Payload
+          cp -r build/Release-iphoneos/App.app Payload/
+          ditto -c -k --sequesterRsrc --keepParent Payload Reader-unsigned.ipa
+          ls -lh Reader-unsigned.ipa
+          shasum -a 256 Reader-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reader-unsigned
+          path: reader-ios/Reader-unsigned.ipa
+          retention-days: 30
+
+      - name: Write build status
+        if: always()
+        working-directory: reader-ios
+        run: |
+          if [ -f Reader-unsigned.ipa ]; then
+            SIZE=$(stat -f%z Reader-unsigned.ipa)
+            SHA=$(shasum -a 256 Reader-unsigned.ipa | awk '{print $1}')
+            STATUS="success"
+          else
+            SIZE=0
+            SHA=""
+            STATUS="failed"
+          fi
+
+          cat > build-status.json <<EOF
+          {
+            "status": "$STATUS",
+            "run_id": "${{ github.run_id }}",
+            "run_number": ${{ github.run_number }},
+            "sha": "${{ github.sha }}",
+            "ipa": "Reader-unsigned.ipa",
+            "size_bytes": $SIZE,
+            "sha256": "$SHA",
+            "built_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "artifact_url": "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          }
+          EOF
+
+          cat build-status.json
+
+      - name: Commit build status
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add reader-ios/build-status.json
+          git commit -m "build: reader iOS unsigned IPA #${{ github.run_number }} [skip ci]" || echo "nothing to commit"
+          git push origin HEAD:main || echo "push failed"
