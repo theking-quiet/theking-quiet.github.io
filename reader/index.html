@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<!-- 锁死缩放：用户在考公 App 上抱怨过一不小心界面就放大，此处禁止缩放 -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#F7F7F5">
+<title>阅读</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text);
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    overflow: hidden;
+  }
+  html[data-theme="light"] { --bg:#F7F7F5; --card:#FFFFFF; --text:#1A1A1A; --sub:#8A8A8E; --line:#E5E5EA; --accent:#1DB954; --sheet:#FFFFFF; --input:#EFEFF0; --shadow:0 2px 8px rgba(0,0,0,.12); }
+  html[data-theme="dark"] { --bg:#000000; --card:#1C1C1E; --text:#E5E5E5; --sub:#98989D; --line:#38383A; --accent:#1DB954; --sheet:#1C1C1E; --input:#2C2C2E; --shadow:0 2px 8px rgba(0,0,0,.5); }
+  html[data-theme="eye"] { --bg:#E8F0E4; --card:#F2F7EF; --text:#2A332A; --sub:#6B7A6B; --line:#CBD8CB; --accent:#1DB954; --sheet:#F2F7EF; --input:#DCE8DA; --shadow:0 2px 8px rgba(0,0,0,.10); }
+  html[data-theme="paper"] { --bg:#F5EFE0; --card:#FBF7EA; --text:#3A3226; --sub:#8A7D63; --line:#E2D9BE; --accent:#1DB954; --sheet:#FBF7EA; --input:#EDE5CB; --shadow:0 2px 8px rgba(0,0,0,.10); }
+  button { font-family: inherit; border: none; background: none; color: var(--text); cursor: pointer; }
+  input[type="text"], input[type="search"] { font-family: inherit; }
+  .hidden { display: none !important; }
+  #app { height: 100%; display: flex; flex-direction: column; }
+  .view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  /* ---------- 顶栏 ---------- */
+  .topbar { height: 56px; flex: none; display: flex; align-items: center; padding: 0 8px 0 16px; gap: 4px; }
+  .topbar h1 { font-size: 17px; font-weight: 700; flex: 1; }
+  .icon-btn { width: 44px; height: 44px; font-size: 22px; display: flex; align-items: center; justify-content: center; border-radius: 22px; }
+  .icon-btn:active { background: var(--input); }
+  .icon-btn .glyph { font-size: 22px; line-height: 1; }
+  .icon-btn.text { width: auto; padding: 0 10px; font-size: 17px; color: var(--accent); }
+  /* ---------- 书架列表 ---------- */
+  #search-wrap { flex: none; padding: 4px 16px 8px; }
+  #search-input { width: 100%; height: 36px; border: none; border-radius: 10px; background: var(--input); color: var(--text); padding: 0 12px; font-size: 15px; outline: none; }
+  #shelf-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px 16px 24px; }
+  .book-row { display: flex; gap: 12px; background: var(--card); border-radius: 14px; padding: 12px; margin-bottom: 8px; min-height: 96px; box-shadow: var(--shadow); position: relative; }
+  .book-row .cover { width: 52px; height: 72px; flex: none; border-radius: 6px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.12); background: #E8DCC8; display: flex; align-items: center; justify-content: center; text-align: center; }
+  .book-row .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .book-row .cover .ct { font-size: 12px; font-weight: 700; color: #333; padding: 4px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .book-row .info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+  .book-row .title { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .book-row .author { font-size: 13px; color: var(--sub); }
+  .book-row .prog { display: flex; align-items: center; gap: 8px; }
+  .book-row .bar { flex: 1; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .book-row .bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+  .book-row .pct { font-size: 12px; color: var(--sub); flex: none; }
+  .book-row .last { font-size: 12px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .book-row .swipe-actions { position: absolute; right: 0; top: 0; bottom: 0; display: none; }
+  .book-row.swiped .swipe-actions { display: flex; }
+  .swipe-actions button { width: 72px; color: #fff; font-size: 15px; }
+  .swipe-actions .rename { background: #8A8A8E; border-radius: 0; }
+  .swipe-actions .del { background: #FF3B30; border-radius: 0 14px 14px 0; }
+  .empty { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--sub); font-size: 15px; line-height: 1.8; padding: 24px; }
+  /* ---------- 立体书架 ---------- */
+  #shelf-flow { flex: 1; position: relative; overflow: hidden; background: linear-gradient(180deg, #FBF9F4, #F1EDE4); }
+  html[data-theme="dark"] #shelf-flow { background: linear-gradient(180deg, #1C1C1E, #101010); }
+  html[data-theme="eye"] #shelf-flow { background: linear-gradient(180deg, #EDF3E9, #DDE8D8); }
+  html[data-theme="paper"] #shelf-flow { background: linear-gradient(180deg, #FAF4E3, #EFE6CC); }
+  #flow-title { position: absolute; top: 24px; left: 0; right: 0; text-align: center; padding: 0 24px; }
+  #flow-title .t { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #flow-title .a { font-size: 13px; color: var(--sub); margin-top: 4px; }
+  #flow-title .p { width: 120px; height: 3px; border-radius: 2px; background: var(--line); margin: 10px auto 0; overflow: hidden; }
+  #flow-title .p i { display: block; height: 100%; background: var(--accent); }
+  #flow-track { position: absolute; left: 0; right: 0; top: 50%; height: 320px; margin-top: -170px; }
+  #flow-shelf { position: absolute; left: 0; right: 0; top: 50%; height: 10px; margin-top: 100px; background: #D8C3A5; border-top: 2px solid rgba(255,255,255,.6); }
+  html[data-theme="dark"] #flow-shelf { background: #3A2E22; border-top-color: rgba(255,255,255,.15); }
+  .flow-cover { position: absolute; top: 50%; left: 50%; width: 180px; height: 260px; margin: -130px 0 0 -90px; border-radius: 6px; overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.28); background: #E8DCC8; will-change: transform, opacity; }
+  .flow-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .flow-cover .ct { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 17px; font-weight: 700; color: #333; padding: 16px; line-height: 1.4; }
+  #flow-hint { position: absolute; bottom: 28px; left: 0; right: 0; text-align: center; font-size: 12px; color: var(--sub); }
+  /* ---------- 阅读页 ---------- */
+  #view-reader { background: var(--bg); }
+  #reader-top, #reader-bottom { position: absolute; left: 0; right: 0; z-index: 30; transition: transform .2s ease, opacity .2s ease; background: rgba(247,247,245,.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  html[data-theme="dark"] #reader-top, html[data-theme="dark"] #reader-bottom { background: rgba(0,0,0,.85); }
+  html[data-theme="eye"] #reader-top, html[data-theme="eye"] #reader-bottom { background: rgba(232,240,228,.92); }
+  html[data-theme="paper"] #reader-top, html[data-theme="paper"] #reader-bottom { background: rgba(245,239,224,.92); }
+  #reader-top { top: 0; padding-top: env(safe-area-inset-top); height: calc(56px + env(safe-area-inset-top)); display: flex; align-items: center; padding-left: 4px; padding-right: 4px; }
+  #reader-top .mid { flex: 1; min-width: 0; text-align: center; }
+  #reader-top .bt { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #reader-top .ch { font-size: 12px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #reader-bottom { bottom: 0; padding-bottom: env(safe-area-inset-bottom); height: calc(64px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; padding-left: 12px; padding-right: 12px; }
+  #reader-bottom .rb { font-size: 15px; padding: 10px 8px; flex: none; }
+  #reader-bottom .prog-wrap { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  #reader-bottom .prog-wrap .pct { font-size: 12px; color: var(--sub); flex: none; width: 34px; text-align: center; }
+  #reader-progress { flex: 1; -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px; background: var(--line); outline: none; }
+  #reader-progress::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 10px; background: var(--accent); }
+  #reader-top.menus-hidden { transform: translateY(-110%); opacity: 0; pointer-events: none; }
+  #reader-bottom.menus-hidden { transform: translateY(110%); opacity: 0; pointer-events: none; }
+  #reader-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  #epub-view { position: absolute; inset: 0; }
+  #txt-view { position: absolute; inset: 0; overflow: hidden; }
+  #txt-pages { position: absolute; left: 0; right: 0; top: 0; will-change: transform; }
+  #txt-scroll { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .txt-page { padding: 24px 24px; }
+  .txt-page h2 { font-size: 20px; font-weight: 700; margin: 24px 0; }
+  .txt-page p { margin: 0 0 12px; text-indent: 2em; }
+  .txt-page p.no-indent { text-indent: 0; }
+  #tap-zones { position: absolute; inset: 0; z-index: 20; display: flex; }
+  #tap-zones div { height: 100%; }
+  #tap-left { width: 30%; } #tap-center { width: 40%; } #tap-right { width: 30%; }
+  #reader-loading { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; color: var(--sub); font-size: 15px; background: var(--bg); }
+  #resume-tip { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 50; background: rgba(0,0,0,.8); color: #fff; font-size: 13px; padding: 8px 14px; border-radius: 16px; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; }
+  /* ---------- 目录抽屉 / 浮层 ---------- */
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 60; }
+  #toc-drawer { position: fixed; top: 0; bottom: 0; left: 0; width: 80%; max-width: 340px; background: var(--sheet); z-index: 61; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); box-shadow: 4px 0 24px rgba(0,0,0,.2); }
+  #toc-drawer .toc-head { padding: 16px; border-bottom: 1px solid var(--line); }
+  #toc-drawer .toc-head .t { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #toc-drawer .toc-head .n { font-size: 12px; color: var(--sub); margin-top: 4px; }
+  #toc-drawer .toc-search { padding: 10px 16px 4px; }
+  #toc-drawer .toc-search input { width: 100%; height: 34px; border: none; border-radius: 9px; background: var(--input); color: var(--text); padding: 0 10px; font-size: 14px; outline: none; }
+  #toc-list { flex: 1; overflow-y: auto; padding: 8px 0 24px; }
+  .toc-group { padding: 10px 16px 4px; font-size: 13px; font-weight: 700; color: var(--sub); }
+  .toc-item { display: flex; align-items: center; gap: 8px; padding: 11px 16px; font-size: 15px; }
+  .toc-item.indent { padding-left: 32px; }
+  .toc-item .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toc-item .st { font-size: 12px; color: var(--sub); flex: none; }
+  .toc-item.current { color: var(--accent); font-weight: 700; }
+  .toc-item.current::before { content: ""; width: 3px; align-self: stretch; background: var(--accent); border-radius: 2px; margin-left: -8px; }
+  /* ---------- 设置面板（阅读） ---------- */
+  #settings-sheet { position: fixed; left: 0; right: 0; bottom: 0; height: 55%; background: var(--sheet); z-index: 61; border-radius: 16px 16px 0 0; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -4px 24px rgba(0,0,0,.2); }
+  #settings-sheet .sample { padding: 16px 20px 8px; font-size: 17px; line-height: 1.6; border-bottom: 1px solid var(--line); }
+  #settings-groups { flex: 1; overflow-y: auto; padding: 8px 0 16px; }
+  .set-group { border-bottom: 1px solid var(--line); }
+  .set-group > button.ghead { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; font-size: 16px; }
+  .set-group > button.ghead .chev { color: var(--sub); }
+  .set-group .gbody { padding: 0 20px 16px; display: none; }
+  .set-group.open .gbody { display: block; }
+  .seg { display: flex; gap: 6px; }
+  .seg button { flex: 1; height: 36px; border-radius: 9px; background: var(--input); font-size: 14px; }
+  .seg button.on { background: var(--accent); color: #fff; font-weight: 700; }
+  .stepper { display: flex; align-items: center; gap: 12px; }
+  .stepper button { width: 44px; height: 36px; border-radius: 9px; background: var(--input); font-size: 18px; }
+  .stepper .val { flex: 1; text-align: center; font-size: 16px; font-weight: 700; }
+  .quick5 { display: flex; gap: 6px; margin-top: 10px; }
+  .quick5 button { flex: 1; height: 32px; border-radius: 8px; background: var(--input); font-size: 13px; }
+  .quick5 button.on { background: var(--accent); color: #fff; font-weight: 700; }
+  .swatches { display: flex; gap: 12px; align-items: center; }
+  .swatch { width: 40px; height: 40px; border-radius: 10px; border: 2px solid transparent; }
+  .swatch.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .sw-light { background: #F7F7F5; border-color: #ddd; } .sw-dark { background: #000; } .sw-eye { background: #E8F0E4; } .sw-paper { background: #F5EFE0; }
+  .rowline { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; font-size: 15px; }
+  .rowline .hint { font-size: 12px; color: var(--sub); margin-top: 2px; }
+  .toggle { width: 52px; height: 32px; border-radius: 16px; background: var(--line); position: relative; flex: none; transition: background .2s; }
+  .toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 28px; height: 28px; border-radius: 14px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); transition: left .2s; }
+  .toggle.on { background: var(--accent); }
+  .toggle.on::after { left: 22px; }
+  .sheet-foot { padding: 8px 20px 12px; text-align: center; }
+  .sheet-foot button { color: var(--accent); font-size: 15px; padding: 8px; }
+  /* ---------- 书签浮层 ---------- */
+  #bm-sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 55%; background: var(--sheet); z-index: 61; border-radius: 16px 16px 0 0; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -4px 24px rgba(0,0,0,.2); }
+  #bm-sheet .bm-head { padding: 16px 20px 8px; font-size: 17px; font-weight: 700; }
+  #bm-list { flex: 1; overflow-y: auto; padding: 0 0 16px; }
+  .bm-item { padding: 12px 20px; border-bottom: 1px solid var(--line); }
+  .bm-item .ex { font-size: 15px; line-height: 1.5; }
+  .bm-item .meta { font-size: 12px; color: var(--sub); margin-top: 4px; }
+  /* ---------- 设置页 / 字体页 ---------- */
+  .page-scroll { flex: 1; overflow-y: auto; padding: 8px 16px 32px; }
+  .sec { background: var(--card); border-radius: 14px; margin-bottom: 12px; overflow: hidden; }
+  .sec .sec-title { padding: 12px 16px 4px; font-size: 13px; color: var(--sub); }
+  .sec .srow { display: flex; align-items: center; gap: 10px; padding: 13px 16px; font-size: 16px; border-top: 1px solid var(--line); }
+  .sec .srow:first-of-type { border-top: none; }
+  .sec .srow .lab { flex: 1; min-width: 0; }
+  .sec .srow .lab .sub { font-size: 12px; color: var(--sub); margin-top: 2px; line-height: 1.4; }
+  .sec .srow .val { color: var(--sub); font-size: 15px; flex: none; }
+  .sec .srow .go { color: var(--sub); flex: none; }
+  .font-item { padding: 14px 16px; border-top: 1px solid var(--line); }
+  .font-item:first-of-type { border-top: none; }
+  .font-item .fn { font-size: 16px; font-weight: 700; }
+  .font-item .fz { font-size: 13px; color: var(--sub); margin-top: 2px; }
+  .font-item .fnote { font-size: 12px; color: var(--sub); margin-top: 4px; line-height: 1.5; }
+  .font-item .fbtns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+  .pill-btn { height: 34px; padding: 0 14px; border-radius: 17px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 700; }
+  .pill-btn.ghost { background: var(--input); color: var(--text); }
+  .pill-btn:disabled { opacity: .5; }
+  .link { color: var(--accent); font-size: 13px; }
+  .about { font-size: 13px; color: var(--sub); line-height: 1.7; padding: 4px 16px; }
+  /* ---------- 弹框 / 操作表 / 提示 ---------- */
+  #modal-wrap { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.4); padding: 32px; }
+  #modal { background: var(--sheet); border-radius: 16px; width: 100%; max-width: 340px; padding: 20px; max-height: 70vh; overflow-y: auto; }
+  #modal .mt { font-size: 17px; font-weight: 700; text-align: center; }
+  #modal .mb { font-size: 15px; line-height: 1.6; margin-top: 10px; text-align: center; color: var(--text); }
+  #modal .mb.left { text-align: left; }
+  #modal .mb .fail-line { padding: 4px 0; }
+  #modal input.minput { width: 100%; height: 40px; border: 1px solid var(--line); border-radius: 9px; background: var(--input); color: var(--text); padding: 0 12px; font-size: 16px; margin-top: 12px; outline: none; }
+  #modal .merr { color: #FF3B30; font-size: 13px; margin-top: 6px; min-height: 16px; }
+  #modal .mbtns { display: flex; gap: 10px; margin-top: 16px; }
+  #modal .mbtns button { flex: 1; height: 44px; border-radius: 11px; font-size: 16px; font-weight: 700; background: var(--input); }
+  #modal .mbtns button.primary { background: var(--accent); color: #fff; }
+  #modal .mbtns button.danger { background: #FF3B30; color: #fff; }
+  #modal .mbtns button:disabled { opacity: .4; }
+  #actionsheet-wrap { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(0,0,0,.4); }
+  #actionsheet { background: var(--sheet); border-radius: 16px 16px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); }
+  #actionsheet button { display: block; width: 100%; height: 52px; font-size: 17px; border-top: 1px solid var(--line); }
+  #actionsheet button:first-child { border-top: none; }
+  #actionsheet button.danger { color: #FF3B30; }
+  #toast { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 100; background: rgba(0,0,0,.85); color: #fff; font-size: 14px; padding: 10px 16px; border-radius: 20px; max-width: 92vw; text-align: center; pointer-events: none; }
+  #import-bar { flex: none; background: var(--card); margin: 8px 16px 0; border-radius: 10px; padding: 10px 14px; font-size: 13px; color: var(--sub); }
+  #import-bar .bar { height: 3px; border-radius: 2px; background: var(--line); margin-top: 6px; overflow: hidden; }
+  #import-bar .bar i { display: block; height: 100%; background: var(--accent); }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition-duration: 0s !important; animation-duration: 0s !important; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- ============ 书架 ============ -->
+  <div id="view-shelf" class="view">
+    <div class="topbar">
+      <h1 id="shelf-title">书架</h1>
+      <button class="icon-btn" id="btn-view-toggle" title="切换视图"><span class="glyph" id="view-toggle-glyph">▦</span></button>
+      <button class="icon-btn" id="btn-settings" title="设置"><span class="glyph">⚙</span></button>
+      <button class="icon-btn" id="btn-import" title="导入"><span class="glyph">＋</span></button>
+    </div>
+    <div id="import-bar" class="hidden"><div id="import-text">正在导入…</div><div class="bar"><i id="import-fill" style="width:0%"></i></div></div>
+    <div id="search-wrap" class="hidden"><input type="search" id="search-input" placeholder="搜索书名或作者" autocomplete="off"></div>
+    <div id="shelf-list"></div>
+    <div id="shelf-flow" class="hidden">
+      <div id="flow-title"><div class="t" id="flow-book-title"></div><div class="a" id="flow-book-sub"></div><div class="p"><i id="flow-book-bar" style="width:0%"></i></div></div>
+      <div id="flow-track"></div>
+      <div id="flow-shelf"></div>
+      <div id="flow-hint">左右滑动换书 · 点中间的书继续读</div>
+    </div>
+    <div id="shelf-empty" class="empty hidden">书架还是空的，点右上角 ＋ 导入第一本书吧</div>
+  </div>
+
+  <!-- ============ 阅读 ============ -->
+  <div id="view-reader" class="view hidden">
+    <div id="reader-stage">
+      <div id="epub-view" class="hidden"></div>
+      <div id="txt-view" class="hidden">
+        <div id="txt-scroll"><div id="txt-pages"></div></div>
+      </div>
+      <div id="tap-zones"><div id="tap-left"></div><div id="tap-center"></div><div id="tap-right"></div></div>
+      <div id="reader-loading" class="hidden">正在打开，请稍等…</div>
+      <div id="resume-tip" class="hidden"></div>
+    </div>
+    <div id="reader-top" class="menus-hidden">
+      <button class="icon-btn" id="btn-back"><span class="glyph">‹</span></button>
+      <div class="mid"><div class="bt" id="reader-book-title"></div><div class="ch" id="reader-chapter"></div></div>
+      <button class="icon-btn" id="btn-bookmark"><span class="glyph" id="bookmark-glyph">☆</span></button>
+    </div>
+    <div id="reader-bottom" class="menus-hidden">
+      <button class="rb" id="btn-toc">☰ 目录</button>
+      <div class="prog-wrap"><span class="pct" id="prog-chapter">0%</span><input type="range" id="reader-progress" min="0" max="1000" value="0"><span class="pct" id="prog-book">0%</span></div>
+      <button class="rb" id="btn-read-settings">⚙ 设置</button>
+    </div>
+  </div>
+
+  <!-- ============ 设置 ============ -->
+  <div id="view-settings" class="view hidden">
+    <div class="topbar">
+      <button class="icon-btn" id="btn-settings-back"><span class="glyph">‹</span></button>
+      <h1>设置</h1>
+    </div>
+    <div class="page-scroll" id="settings-scroll"></div>
+  </div>
+
+  <!-- ============ 字体 ============ -->
+  <div id="view-fonts" class="view hidden">
+    <div class="topbar">
+      <button class="icon-btn" id="btn-fonts-back"><span class="glyph">‹</span></button>
+      <h1>字体</h1>
+    </div>
+    <div class="page-scroll" id="fonts-scroll"></div>
+  </div>
+</div>
+
+<!-- 目录抽屉 -->
+<div id="toc-scrim" class="scrim hidden"></div>
+<div id="toc-drawer" class="hidden">
+  <div class="toc-head"><div class="t" id="toc-book-title"></div><div class="n" id="toc-count"></div></div>
+  <div class="toc-search"><input type="search" id="toc-search" placeholder="搜索章节" autocomplete="off"></div>
+  <div id="toc-list"></div>
+</div>
+
+<!-- 阅读设置面板 -->
+<div id="sheet-scrim" class="scrim hidden"></div>
+<div id="settings-sheet" class="hidden">
+  <div class="sample" id="settings-sample">永和九年，岁在癸丑，暮春之初，会于会稽山阴之兰亭。</div>
+  <div id="settings-groups"></div>
+  <div class="sheet-foot"><button id="btn-reset-read">恢复默认</button></div>
+</div>
+
+<!-- 书签浮层 -->
+<div id="bm-scrim" class="scrim hidden"></div>
+<div id="bm-sheet" class="hidden">
+  <div class="bm-head">书签</div>
+  <div id="bm-list"></div>
+</div>
+
+<!-- 弹框 / 操作表 / 提示 -->
+<div id="modal-wrap" class="hidden"><div id="modal"></div></div>
+<div id="actionsheet-wrap" class="hidden"><div id="actionsheet"></div></div>
+<div id="toast" class="hidden"></div>
+
+<input type="file" id="file-input" accept=".epub,.txt,application/epub+zip,text/plain" multiple class="hidden">
+
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/epub.js"></script>
+<script src="vendor/cap/capacitor-umd.js"></script>
+<script src="fonts-catalog.js"></script>
+<script type="importmap">{"imports":{"@capacitor/core":"./vendor/cap/capacitor-core.js"}}</script>
+<script type="module" src="cap-plugins.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
