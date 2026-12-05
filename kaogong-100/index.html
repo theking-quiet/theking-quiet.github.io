@@ -2768,7 +2768,7 @@ function renderCheckinState() {
    基础/进阶只是难度标签，不再是分组坐标；解锁仍是 L1→L22 线性。
    模考已从课程页拿掉（只留底栏「模考」页签）；错题复盘、每月时政两行也拿掉
    （错题去「今天」页的错题复习 / 「我的」→「错题本」，时政去「资料」页）。
-   每节行只留标题 + 状态；顶部筛选复用 courseFilter（全部/言语/判断/数量/资料/常识/申论）。 */
+   每节行只留标题 + 状态；顶部筛选复用 courseFilter（全部/言语/判断/数量/资料/常识/政治理论/申论）。 */
 function lessonRowHtmlV15(l, i) {
   var un = isUnlocked(i);
   return '<button class="lesson-row ' + (S.passed[l.id] ? "passed" : un ? "current" : "locked") + '" data-act="open-lesson" data-arg="' + l.id + '"' + (un ? "" : " disabled") + ">" +
@@ -2780,9 +2780,12 @@ function renderCourseV11() {
   var box = $("courseMap");
   var fbar = $("courseFilterBar");
   if (!box) return;
-  var fmods = ["全部", "言语理解", "判断推理", "数量关系", "资料分析", "常识判断", "申论"];
+  var fmods = ["全部", "言语理解", "判断推理", "数量关系", "资料分析", "常识判断", "政治理论", "申论"];
   if (courseFilter !== "全部" && fmods.indexOf(courseFilter) < 0) courseFilter = "全部";
   var filtering = courseFilter !== "全部";
+  /* v15.1：L20 的 mod 仍是「常识判断」（政治理论、经济、地理同属常识课），
+     「政治理论」筛选按标题匹配，只出 L20（政治理论、经济与地理）。 */
+  function matchFilter(it) { return !filtering || (courseFilter === "政治理论" ? it.title.indexOf("政治理论") >= 0 : it.mod === courseFilter); }
   if (fbar) {
     var fHtml = "";
     for (var f = 0; f < fmods.length; f++) {
@@ -2793,16 +2796,16 @@ function renderCourseV11() {
   var html = '<div class="stage"><h3>22 节课 · 按顺序学</h3><span class="stage-sub">上一课随堂测 ≥ 80% 过关，才解锁下一课</span></div>';
   for (var i = 0; i < LESSONS.length; i++) {
     var l = LESSONS[i];
-    if (filtering && l.mod !== courseFilter) continue;
+    if (!matchFilter(l)) continue;
     html += lessonRowHtmlV15(l, i);
   }
   var drillShown = false;
-  for (var j = 0; j < DRILLS.length; j++) { if (!filtering || DRILLS[j].mod === courseFilter) { drillShown = true; break; } }
+  for (var j = 0; j < DRILLS.length; j++) { if (matchFilter(DRILLS[j])) { drillShown = true; break; } }
   if (drillShown) {
     html += '<div class="stage"><h3>按模块强化</h3><span class="stage-sub">固定 5 题 · 对口课后练；想随机抽题去「练习」页</span></div>';
     for (var j2 = 0; j2 < DRILLS.length; j2++) {
       var dr = DRILLS[j2];
-      if (filtering && dr.mod !== courseFilter) continue;
+      if (!matchFilter(dr)) continue;
       var rr = S.results[dr.id];
       html += '<button class="lesson-row" data-act="open-drill" data-arg="' + dr.id + '">' +
         '<span class="no">练</span>' +
