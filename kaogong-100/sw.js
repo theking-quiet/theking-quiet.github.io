@@ -1,5 +1,5 @@
 /* 考公上岸 · 100天冲刺 — offline cache */
-var CACHE = 'kaogong100-v16';   /* v15.1: 2026-12-05 课程筛选加「政治理论」一枚（点它只出 L20）— old v15 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
+var CACHE = 'kaogong100-v17';   /* v16: 2026-12-05 收藏/笔记/背题模式/答题卡/逐题用时+练后小报告/错题按考点分类 — old v16 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
 var PRECACHE = ['index.html', 'data/manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); }).catch(function () {}));
