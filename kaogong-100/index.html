@@ -181,6 +181,12 @@
 
       /* ---------- course map: module filter + collapsible groups ---------- */
       .course-filter{ display:flex; gap:8px; flex-wrap:wrap; margin:2px 0 4px; }
+      /* ---------- v15：学习页三区切换（今天 / 课程 / 资料） ---------- */
+      .learn-subtabs{ display:flex; gap:8px; margin:2px 0 14px; }
+      .learn-subtabs .lstab{ flex:1; padding:10px 0; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--muted); font-size:15px; font-weight:700; cursor:pointer; }
+      .learn-subtabs .lstab.on{ background:var(--brand); border-color:var(--brand); color:#fff; }
+      .learn-panel{ display:none; }
+      .learn-panel.on{ display:block; }
       .group-head{
         display:flex; gap:12px; align-items:center; width:100%; text-align:left;
         background:var(--surface2); border:1px solid var(--line); border-radius:var(--radius);
@@ -878,15 +884,7 @@
       <div class="net-banner" id="netBanner">当前处于离线状态。课程、错题与进度已内置在页面里，可以照常学习；刷题分片与模考卷需联网加载一次，加载过的由缓存提供。</div>
 
       <div class="appbar"><div class="appbar-title">考公上岸 · 100天冲刺</div><div class="appbar-sub" id="appBarSub"></div></div>
-      <!-- status strip -->
-      <div class="statusbar">
-        <div class="prog">
-          <div class="lab"><span>课程总进度</span><b id="progText">0 / 22 课</b></div>
-          <div class="track"><i id="progBar"></i></div>
-        </div>
-        <div class="stat-mini"><div class="num" id="statDone">0</div><div class="cap">已过关课程</div></div>
-        <div class="stat-mini"><div class="num" id="statStreak">0</div><div class="cap">连续打卡</div></div>
-      </div>
+      <!-- v15：顶栏状态条已拿掉（进度只在「今天」页一处 + 「课程」页每节状态），只留标题行 -->
 
       <!-- tabs -->
       <nav class="tabs appnav" role="tablist" aria-label="学习系统导航">
@@ -898,32 +896,30 @@
       </nav>
 
       <!-- ============ TODAY ============ -->
+      <!-- v15：学习页拆成三个一级入口（今天 / 课程 / 资料），学习页顶部切换；底栏 5 个页签不动。
+           今天页只留：接着学大卡 + 今日 3 项任务 + 错题复习。打卡与统计已搬去「我的」。 -->
       <section class="view on" id="view-learn">
         <div class="sec-head">
-          <h2>今天干什么</h2>
+          <h2>学习</h2>
           <span class="sub" id="todayDate"></span>
-        <div id="planTodayBar"></div>
         </div>
-        <div class="plan-grid">
-          <div>
-            <div id="todayTaskCards"></div>
-          </div>
-          <div>
-            <div class="card checkin" id="checkinCard">
-              <h3>今日打卡</h3>
-              <p id="checkinHint">先完成一次随堂测、强化训练或模拟考试，就能打卡。</p>
-              <button class="btn accent" id="checkinBtn" disabled>完成今日打卡</button>
-              <div class="stamp" aria-hidden="true"><div class="s1">已打卡</div><div class="s2">上岸计划</div></div>
-              <div class="week-cap">近 7 天打卡</div>
-              <div class="week-strip" id="weekStrip"></div>
-            </div>
-          </div>
+        <div class="learn-subtabs" role="tablist" aria-label="学习分区">
+          <button class="lstab on" data-act="learn-sub" data-arg="today" role="tab" aria-selected="true">今天</button>
+          <button class="lstab" data-act="learn-sub" data-arg="course" role="tab" aria-selected="false">课程</button>
+          <button class="lstab" data-act="learn-sub" data-arg="materials" role="tab" aria-selected="false">资料</button>
         </div>
-        <details class="more-stages learn-div" id="courseMapWrap">
-          <summary><span class="ms-title">全部课程</span><span class="ms-sub">按顺序学：上一课随堂测 ≥ 80% 过关，才解锁下一课</span><span class="ms-chev">▸</span></summary>
+        <div class="learn-panel on" id="learnPanel-today">
+          <div id="planTodayBar"></div>
+          <div id="todayTaskCards"></div>
+          <div id="wrongReviewCard" style="margin-top:16px;"></div>
+        </div>
+        <div class="learn-panel" id="learnPanel-course">
+          <div id="courseFilterBar"></div>
           <div id="courseMap"></div>
-        </details>
-        <div id="studyMaterials" style="margin-top:16px;"></div>
+        </div>
+        <div class="learn-panel" id="learnPanel-materials">
+          <div id="materialsBody"></div>
+        </div>
       </section>
 
 
@@ -1162,18 +1158,20 @@ function renderPlanToday() {
   if (!d) { if (el) el.innerHTML = ""; if (cards) cards.innerHTML = ""; return; }
   var ph = phaseOf(d.phase);
   if (el) {
-    // 今日英雄卡：Day N + 阶段 + 进度条 + 开始今天的学习（下一课）
+    // v15：接着学大卡只留「第 N 天 · 阶段 · 当日标题」+ 下一课标题 + 一句话这节学什么 + 一个大按钮。
+    // 进度条已拿掉（进度只在课程页每节状态）；「看完整 100 天计划表」只留「资料」页一处。
     var nextL = null;
     for (var ni = 0; ni < LESSONS.length; ni++) { if (!S.passed[LESSONS[ni].id]) { nextL = LESSONS[ni]; break; } }
-    var pc = passedCount(), ppct = LESSONS.length ? Math.round(pc / LESSONS.length * 100) : 0;
+    var oneLiner = "";
+    if (nextL && nextL.intro && nextL.intro[0]) {
+      oneLiner = nextL.intro[0].length > 60 ? nextL.intro[0].slice(0, 60) + "…" : nextL.intro[0];
+    }
     var cta = nextL
       ? '<button type="button" class="btn accent" onclick="openLessonInline(\'' + nextL.id + '\')">开始今天的学习 · ' + esc(nextL.title) + '</button>'
       : '<button type="button" class="btn accent" onclick="showView(\'exam\')">基础课已过关 · 去模拟考试</button>';
     el.innerHTML = '<div class="plan-today"><b>第 ' + d.day + ' 天 · ' + (ph ? ph.name : "") + ' · ' + esc(d.title) + '</b>' +
-      '<div class="hero-prog"><div class="prog"><div class="lab"><span>基础课进度</span><b>已过关 ' + pc + ' / ' + LESSONS.length + ' 课</b></div>' +
-      '<div class="track"><i style="width:' + ppct + '%"></i></div></div></div>' +
-      '<div class="hero-cta">' + cta +
-      '<button type="button" class="btn" onclick="showView(\'plan\')">看完整 100 天计划表</button></div></div>';
+      (nextL ? '<p class="muted" style="margin:8px 0 0;">下一课：' + esc(nextL.title) + '。' + esc(oneLiner) + '</p>' : '') +
+      '<div class="hero-cta">' + cta + '</div></div>';
   }
   if (!cards) return;
   var h = '<div class="card"><h3>今日任务</h3><div class="today-tasks">';
@@ -1185,7 +1183,6 @@ function renderPlanToday() {
       '<span class="task-tag">' + taskLabel(t) + '</span> ' +
       '<b>' + esc(taskRefText(t)) + '</b>' +
       '<span class="muted">' + (t.count ? t.count + ' 道 · ' : '') + t.minutes + ' 分钟</span>' +
-      ((t.type === "practice" || t.type === "review" || t.type === "rest") && t.note ? '<span class="muted">' + esc(t.note) + '</span>' : '') +
       (actJs ? '<button type="button" class="btn sm" onclick="' + actJs + '">' + taskBtnText(t) + '</button>' : '') +
       (locked ? '<span class="muted">未解锁 · 先过上一课</span>' : '') +
       '</div>';
@@ -1193,7 +1190,7 @@ function renderPlanToday() {
   h += '</div></div>';
   if (passedCount() >= LESSONS.length) {
     h += '<div class="card"><h3>基础课程已全部过关</h3><div style="display:flex;gap:10px;flex-wrap:wrap;">' +
-      '<button type="button" class="btn" onclick="showView(\'learn\');setTimeout(function(){var d=document.querySelector(\'.learn-div\');if(d&&d.scrollIntoView)d.scrollIntoView();},50)">去强化训练</button>' +
+      '<button type="button" class="btn" onclick="switchLearnSub(\'course\')">去强化训练</button>' +
       '<button type="button" class="btn accent" onclick="showView(\'exam\')">去模拟考试</button></div></div>';
   }
   cards.innerHTML = h;
@@ -1594,6 +1591,7 @@ function renderLessonView(l, idx) {
     stepsHtml +
     '<div class="stepper"><button class="btn" data-act="lesson-step-prev">上一步</button><span class="step-ind"></span><button class="btn accent" data-act="lesson-step-next">下一步</button></div>' +
     (S.passed[l.id] ? '<div style="margin-top:10px;"><span class="chip ok">✓ 本课已过关，重测可刷新成绩</span></div>' : "") +
+    (l.mod === "申论" ? '<div style="margin-top:12px;"><button class="btn accent" data-act="tab" data-arg="essay">去写一篇 · 申论写作</button><p class="set-note" style="margin-top:8px;">课里只教方法，写作统一在「申论」页签里完成，写完对照要点自评，也可用 AI 批改。</p></div>' : "") +
     "</div>";
   lessonStepShow(0);
 }
@@ -1651,7 +1649,17 @@ document.addEventListener("click", function (e) {
   }
   else if (act === "lesson-step-prev") lessonStepShow((LSTEP ? LSTEP.step : 0) - 1);
   else if (act === "lesson-step-next") lessonStepShow((LSTEP ? LSTEP.step : 0) + 1);
-  else if (act === "course-group-v11") { var gid = t.getAttribute("data-arg"); if (gid) { courseGroupOpen[gid] = !courseGroupOpen[gid]; renderCourseV11(); } }
+  else if (act === "learn-sub") switchLearnSub(t.getAttribute("data-arg"));
+  else if (act === "checkin-do") {
+    if (S.checkedIn || !studiedToday()) return;
+    S.checkedIn = true;
+    checkinDates[todayKey()] = true;
+    saveState();
+    renderStatus();
+    renderCheckinState();
+    updateCheckinSummary();
+    renderToday();
+  }
   else if (act === "custom-mod") { CUSTOM_PICK.mod = t.getAttribute("data-arg") || "verbal"; renderPractice(); }
   else if (act === "custom-n") { CUSTOM_PICK.n = parseInt(t.getAttribute("data-arg"), 10) || 10; renderPractice(); }
   else if (act === "custom-start") { startPractice(CUSTOM_PICK.mod, CUSTOM_PICK.n); }
@@ -1738,7 +1746,7 @@ bankManifest(function () { if (typeof currentTab !== "undefined" && currentTab =
 function updateAppBar() {
   var el = $("appBarSub");
   if (!el) return;
-  el.textContent = "第 " + planDayIndex() + " 天 · 已过关 " + passedCount() + " / " + LESSONS.length + " 课" + (S.checkedIn ? " · 今日已打卡" : "");
+  el.textContent = "第 " + planDayIndex() + " 天";
 }
 
 /* ---- 使用说明（集中在「我的」里一次讲清，2026-12-04 新增） ---- */
@@ -1746,20 +1754,20 @@ function renderGuide() {
   var box = $("guideBody");
   if (!box) return;
   box.innerHTML =
-    '<div class="card"><h3>100 天计划</h3><p class="set-note">Day 1（2026-12-04）→ Day 100（2027-03-13），考试日为预估，以官方公告为准；每天 2 小时。四个阶段：P1 基础（第 1–28 天，22 课按顺序学完）、P2 强化（第 29–59 天，每天资料分析打底，每周一个专项，周日复盘错题，申论每周 1 篇）、P3 模考冲刺（第 60–87 天，每周六 1 套行测模考、周日复盘）、P4 考前（第 88–100 天，只做错题与高频冲刺，2 套模考收尾）。每天干什么看「学习」页上方，任务卡点了直接去做；完整安排见「我的」→「100 天计划表」。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>课程与解锁</h3><p class="set-note">22 节课按 4 个模块分组：基础 11 课（L1–L5、L7、L9、L11–L13、L20，直接上手，不需要前置基础）、进阶 11 课（L6、L8、L10、L14–L19、L21、L22，在基础之上加深）、强化（7 组训练）、考前冲刺（6 套模考 + 错题复盘 + 时政）；上一课随堂测 ≥80% 过关才解锁下一课。「学习」页下方是全部课程地图。</p></div>' +
+    '<div class="card"><h3>100 天计划</h3><p class="set-note">Day 1（2026-12-04）→ Day 100（2027-03-13），考试日为预估，以官方公告为准；每天 2 小时。四个阶段：P1 基础（第 1–28 天，22 课按顺序学完）、P2 强化（第 29–59 天，每天资料分析打底，每周一个专项，周日复盘错题，申论每周 1 篇）、P3 模考冲刺（第 60–87 天，每周六 1 套行测模考、周日复盘）、P4 考前（第 88–100 天，只做错题与高频冲刺，2 套模考收尾）。每天干什么看「学习」→「今天」，任务卡点了直接去做；完整安排见「学习」→「资料」→「100 天计划表」。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>课程与解锁</h3><p class="set-note">22 节课按 L1→L22 单线排列：基础 11 课（L1–L5、L7、L9、L11–L13、L20，直接上手，不需要前置基础）、进阶 11 课（L6、L8、L10、L14–L19、L21、L22，在基础之上加深），基础/进阶只是难度标签；上一课随堂测 ≥80% 过关才解锁下一课。课程在「学习」→「课程」里，可按模块筛选；强化是 7 组按模块的训练；模考只在底栏「模考」页签。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>随堂测</h3><p class="set-note">学完一课再做题：每课 10 道和本课知识点对口的题（申论课用本课内置题，L13 是 5 道），≥80% 过关；每题当场判分给解析；答完最后一题先看本题反馈，再点「查看结果」看总结；每次重测都重新随机抽；答错自动进错题本。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>练习池</h3><p class="set-note">按模块从完整题库随机抽 10 道；答错进错题本。图形推理题干图含四个选项图，点选项字母作答。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>模考</h3><p class="set-note">快速模拟 10 题（混合六个模块，限时 15 分钟，6 分过关）。完整模拟考：行测 120 题 120 分钟，60 分过关（常识 20 / 言语 35 / 数量 15 / 判断 30，其中图形推理 10 / 资料 20），6 套卷（2 月 6 日、13 日、20 日、27 日、3 月 6 日、10 日），交卷后看分模块成绩与全卷逐题解析；行测之后接着做申论部分（归纳概括 20 分＋大作文 45 分）。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>申论写作</h3><p class="set-note">4 道分题型写作题（归纳概括、贯彻执行、综合分析、大作文），写完对照参考要点和范文思路自评打分；模考里另有 1 道完整申论（归纳概括＋大作文）。草稿自动保存在本机。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>错题本</h3><p class="set-note">随堂测、强化、练习、模考里答错的题自动收进来；重做答对就移出；在原课程里重测答对，同样会移出。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>打卡</h3><p class="set-note">完成一次随堂测、强化训练或模拟考试后可以打卡；「学习」页显示连续打卡天数与近 7 天打卡。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>打卡</h3><p class="set-note">完成一次随堂测、强化训练或模拟考试后可以打卡；在「我的」→「今日打卡」里打卡，显示连续打卡天数与近 7 天打卡。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>离线与图片</h3><p class="set-note">课程、错题与进度已内置在页面里；刷题分片与模考卷首次打开需联网加载，之后由浏览器缓存；图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>数据来源</h3><p class="set-note">题库 36,194 道：言语 / 判断 / 数量 / 常识来自「没钱考什么公」（ERRRC/kaogong-shuati），已筛掉无答案、坏选项与重复题；资料分析 3,672 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版）；仅限个人学习。全部带官方解析；其中 1,013 道资料分析题与 135 道图形推理题带原库“疑点待复核”标注，原样保留。数量关系 2,199 道中 1,144 道的题干或解析带公式图，其余公式仍为空缺，未编造；资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>申论 AI 批改</h3><p class="set-note">写完申论点「AI 批改」，AI 会按评分标准逐项打分、指出丢分原因并给改写建议。只用 DeepSeek V4（约 1 分钱一篇）。先在「我的」→「AI 批改」里粘贴你的 Key（只存在这台设备上，不进进度备份）；离线时批改不可用。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>字体大小</h3><p class="set-note">「我的」→「字体大小」三档可调：标准 / 大 / 特大，点一下即时生效，题目、选项、解析、教学、资料库、时政、申论写作的字都会跟着变大；选择只存在这台设备上。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>薄弱点与强化</h3><p class="set-note">「我的」→「薄弱点」按模块算正确率，列出最弱的 3 个模块；点「开始薄弱强化」抽 10 道题（最弱模块 6 道、其他模块随机 4 道），练对了，这个模块的正确率上去、权重就下来。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>每月时政</h3><p class="set-note">「时政」页签里是 2026 年每月时政条目（按月分组，带考点提示与来源）和刷题；云端实时更新，打开就拉最新，不用等重装，离线时显示上次的缓存或内置快照。刷题成绩与错题本存在这台设备上，和独立时政页共用同一份记录。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>每月时政</h3><p class="set-note">「学习」→「资料」→「每月时政」里是 2026 年每月时政条目（按月分组，带考点提示与来源）和刷题；云端实时更新，打开就拉最新，不用等重装，离线时显示上次的缓存或内置快照。刷题成绩与错题本存在这台设备上，和独立时政页共用同一份记录。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>进度与备份</h3><p class="set-note">进度、成绩、错题本、打卡、申论草稿默认只存在这台设备的浏览器里；清浏览器数据或换设备会丢。进度会自动同步到你自己的 Supabase（anon key 由构建自动注入；没注入时在「我的」→「进度云同步」里粘贴一次也行），换设备打开 App 会自动拉取；也可以在「我的」→「数据备份」导出 JSON，换设备后导入恢复。云同步只同步学习进度、成绩、错题本、申论草稿与打卡；AI 的 Key、字体大小、时政刷题进度不同步，只存在这台设备上，卸载 App 或清除浏览器数据会丢。</p></div>';
 }
 
@@ -2597,7 +2605,7 @@ function szRenderResult() {
 
 /* ---- 把新功能挂到旧函数上（函数声明会提升，addon 执行时旧函数已可用） ---- */
 var _renderSettings0 = renderSettings;
-renderSettings = function () { _renderSettings0(); refreshSettingsExtras(); };
+renderSettings = function () { _renderSettings0(); foldCheckinCard(); updateCheckinSummary(); refreshSettingsExtras(); renderCheckinState(); };
 var _openEssay0 = openEssay;
 openEssay = function (id) { _openEssay0(id); renderAiGradeBox(id); };
 window.addEventListener("online", function () { if (syncKey()) cloudPull(); else updateSyncUI(); });
@@ -2670,9 +2678,34 @@ function updateCheckinSummary() {
   } catch (e) {}
 }
 
-/* ---- §19：renderToday 包一层，打卡折叠只包一次、状态每次刷新 ---- */
-var _renderToday0 = renderToday;
-renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSummary(); };
+/* ---- v15：打卡卡的状态刷新（按钮/提示/近 7 天），卡片已搬进「我的」页，由 renderSettings 包装调用 ---- */
+function renderCheckinState() {
+  var card = $("checkinCard");
+  if (!card) return;
+  var btn = $("checkinBtn");
+  if (!btn) return;
+  card.classList.toggle("done", S.checkedIn);
+  if (S.checkedIn) {
+    btn.disabled = true; btn.textContent = "今日已打卡";
+    $("checkinHint").textContent = "打卡完成，已连续打卡 " + streakDays() + " 天。";
+  } else if (studiedToday()) {
+    btn.disabled = false; btn.textContent = "完成今日打卡";
+    $("checkinHint").textContent = "今天已经有学习记录了，可以打卡。";
+  } else {
+    btn.disabled = true; btn.textContent = "完成今日打卡";
+    $("checkinHint").textContent = "先完成一次随堂测、强化训练或模拟考试，就能打卡。";
+  }
+  var ws = $("weekStrip");
+  if (ws) {
+    var wkNames = ["日", "一", "二", "三", "四", "五", "六"], wh = "";
+    for (var wi = 6; wi >= 0; wi--) {
+      var dd = new Date(); dd.setDate(dd.getDate() - wi);
+      var on = !!checkinDates[todayKey(dd)];
+      wh += '<span class="wd' + (on ? " on" : "") + (wi === 0 ? " today" : "") + '"><i>' + (on ? "✓" : "") + "</i><em>" + wkNames[dd.getDay()] + "</em></span>";
+    }
+    ws.innerHTML = wh;
+  }
+}
 
 /* ---- §21 折叠展开/收起过渡（2026-12-05）：details 高度动画，约 180ms ---- */
 /* 覆盖：全部课程/更多/资料库分组/我的卡片（.more-stages）、时政月（.sz-month）、
@@ -2731,102 +2764,66 @@ renderToday = function () { _renderToday0(); foldCheckinCard(); updateCheckinSum
    强化 = 7 组强化训练 D1–D7；考前冲刺 = 6 套完整模考 + 错题复盘 + 时政。
    课程地图默认只展开「下一课」所在的组；错题复盘只提醒去「我的」→「错题本」，
    不在学习页另开入口（v10 定）。 */
-var COURSE_GROUPS = [
-  { id: "basic", name: "基础", sub: "直接上手，不需要前置基础", lessons: ["L1", "L2", "L3", "L4", "L5", "L7", "L9", "L11", "L12", "L13", "L20"] },
-  { id: "advanced", name: "进阶", sub: "在基础之上加深，需要先学过基础", lessons: ["L6", "L8", "L10", "L14", "L15", "L16", "L17", "L18", "L19", "L21", "L22"] },
-  { id: "drill", name: "强化", sub: "按模块集中练，哪里弱练哪里", drills: true },
-  { id: "final", name: "考前冲刺", sub: "整套模拟，练节奏和心态", final: true }
-];
-var courseGroupOpen = {};
-var courseGroupOpenInit = false;
-function lessonRowHtmlV11(l, i) {
+/* ---- v15（2026-12-05）：课程页改成 L1→L22 单线排列，不再按基础/进阶分组。
+   基础/进阶只是难度标签，不再是分组坐标；解锁仍是 L1→L22 线性。
+   模考已从课程页拿掉（只留底栏「模考」页签）；错题复盘、每月时政两行也拿掉
+   （错题去「今天」页的错题复习 / 「我的」→「错题本」，时政去「资料」页）。
+   每节行只留标题 + 状态；顶部筛选复用 courseFilter（全部/言语/判断/数量/资料/常识/申论）。 */
+function lessonRowHtmlV15(l, i) {
   var un = isUnlocked(i);
-  var qn = lessonQuizTotal(l);
   return '<button class="lesson-row ' + (S.passed[l.id] ? "passed" : un ? "current" : "locked") + '" data-act="open-lesson" data-arg="' + l.id + '"' + (un ? "" : " disabled") + ">" +
     '<span class="no">' + (S.passed[l.id] ? "✓" : (i + 1)) + "</span>" +
-    '<span class="lr-main"><b>' + l.title + '</b><span class="lr-meta">' + l.mod + " · 约 " + l.mins + " 分钟 · 随堂测 " + qn + " 道</span></span>" +
+    '<span class="lr-main"><b>' + l.title + '</b></span>' +
     chipForLesson(l, i) + "</button>";
 }
 function renderCourseV11() {
   var box = $("courseMap");
+  var fbar = $("courseFilterBar");
   if (!box) return;
-  if (!courseGroupOpenInit) {
-    courseGroupOpenInit = true;
-    var nextIdx = -1;
-    for (var n = 0; n < LESSONS.length; n++) if (!S.passed[LESSONS[n].id]) { nextIdx = n; break; }
-    var nextGroup = nextIdx < 0 ? "final" : (nextIdx < 14 ? "basic" : "advanced");
-    courseGroupOpen = { basic: nextGroup === "basic", advanced: nextGroup === "advanced", drill: false, final: nextGroup === "final" };
+  var fmods = ["全部", "言语理解", "判断推理", "数量关系", "资料分析", "常识判断", "申论"];
+  if (courseFilter !== "全部" && fmods.indexOf(courseFilter) < 0) courseFilter = "全部";
+  var filtering = courseFilter !== "全部";
+  if (fbar) {
+    var fHtml = "";
+    for (var f = 0; f < fmods.length; f++) {
+      fHtml += '<button class="wb-fbtn' + (courseFilter === fmods[f] ? " on" : "") + '" data-act="course-filter" data-arg="' + fmods[f] + '">' + fmods[f] + "</button>";
+    }
+    fbar.innerHTML = '<div class="course-filter">' + fHtml + "</div>";
   }
-  var html = "";
-  for (var g = 0; g < COURSE_GROUPS.length; g++) {
-    var grp = COURSE_GROUPS[g];
-    var open = !!courseGroupOpen[grp.id];
-    var meta = "";
-    if (grp.lessons) {
-      var gp = 0;
-      for (var li = 0; li < grp.lessons.length; li++) if (S.passed[grp.lessons[li]]) gp++;
-      meta = grp.sub + " · " + grp.lessons.length + " 节课 · 已过关 " + gp + " 节";
-    } else if (grp.drills) {
-      meta = grp.sub + " · " + DRILLS.length + " 组 · 每组 5 题";
-    } else if (grp.final) {
-      meta = grp.sub + " · " + MOCKS.length + " 套完整模考";
+  var html = '<div class="stage"><h3>22 节课 · 按顺序学</h3><span class="stage-sub">上一课随堂测 ≥ 80% 过关，才解锁下一课</span></div>';
+  for (var i = 0; i < LESSONS.length; i++) {
+    var l = LESSONS[i];
+    if (filtering && l.mod !== courseFilter) continue;
+    html += lessonRowHtmlV15(l, i);
+  }
+  var drillShown = false;
+  for (var j = 0; j < DRILLS.length; j++) { if (!filtering || DRILLS[j].mod === courseFilter) { drillShown = true; break; } }
+  if (drillShown) {
+    html += '<div class="stage"><h3>按模块强化</h3><span class="stage-sub">固定 5 题 · 对口课后练；想随机抽题去「练习」页</span></div>';
+    for (var j2 = 0; j2 < DRILLS.length; j2++) {
+      var dr = DRILLS[j2];
+      if (filtering && dr.mod !== courseFilter) continue;
+      var rr = S.results[dr.id];
+      html += '<button class="lesson-row" data-act="open-drill" data-arg="' + dr.id + '">' +
+        '<span class="no">练</span>' +
+        '<span class="lr-main"><b>' + dr.title + '</b></span>' +
+        (rr ? '<span class="chip ' + (rr.score >= PASS_LINE ? "ok" : "gold") + '">上次 ' + rr.score + "/" + rr.total + "</span>" : '<span class="chip now">去训练</span>') + "</button>";
     }
-    html += '<button class="group-head' + (open ? " open" : "") + '" data-act="course-group-v11" data-arg="' + grp.id + '" aria-expanded="' + (open ? "true" : "false") + '">' +
-      '<span class="gh-name">' + grp.name + '</span><span class="gh-meta">' + meta + '</span>' +
-      '<span class="gh-chev">▸</span></button>';
-    html += '<div class="group-body' + (open ? " open" : "") + '">';
-    if (grp.lessons) {
-      for (var k = 0; k < grp.lessons.length; k++) {
-        var l = lessonById(grp.lessons[k]);
-        html += lessonRowHtmlV11(l, lessonIndex(l.id));
-      }
-    } else if (grp.drills) {
-      for (var j = 0; j < DRILLS.length; j++) {
-        var dr = DRILLS[j];
-        var rr = S.results[dr.id];
-        html += '<button class="lesson-row" data-act="open-drill" data-arg="' + dr.id + '">' +
-          '<span class="no">练</span>' +
-          '<span class="lr-main"><b>' + dr.title + '</b><span class="lr-meta">' + dr.mod + " · 5 题 · 即时讲评" + "</span></span>" +
-          (rr ? '<span class="chip ' + (rr.score >= PASS_LINE ? "ok" : "gold") + '">上次 ' + rr.score + "/" + rr.total + "</span>" : '<span class="chip now">去训练</span>') + "</button>";
-      }
-    } else if (grp.final) {
-      for (var m = 0; m < MOCKS.length; m++) {
-        var mk = MOCKS[m];
-        var done = S.results[mk.id.toUpperCase()];
-        html += '<button class="lesson-row" data-act="start-bank-mock" data-arg="' + mk.id + '">' +
-          '<span class="no">考</span>' +
-          '<span class="lr-main"><b>' + mk.label + '</b><span class="lr-meta">行测 120 题 · 限时 120 分钟</span></span>' +
-          (done ? '<span class="chip ' + (done.score >= FULL_PASS ? "ok" : "gold") + '">已考 · ' + done.score + " / 120</span>" : '<span class="chip now">去考试</span>') + "</button>";
-      }
-      // 错题复盘：点一下去「我的」页（错题本入口在那里），学习页本身不另开错题本入口
-      html += '<button class="lesson-row" data-act="tab" data-arg="settings">' +
-        '<span class="no">复</span>' +
-        '<span class="lr-main"><b>错题复盘</b><span class="lr-meta">去「我的」→「错题本」重做' + (S.wrong.length ? " · 现在 " + S.wrong.length + " 道待重做" : " · 现在没有错题") + "</span></span>" +
-        '<span class="chip now">去「我的」</span></button>';
-      html += '<button class="lesson-row" data-act="tab" data-arg="shizheng">' +
-        '<span class="no">政</span>' +
-        '<span class="lr-main"><b>每月时政</b><span class="lr-meta">2026 年时政条目 · 按月分组 · 刷题巩固</span></span>' +
-        '<span class="chip now">去看时政</span></button>';
-    }
-    html += "</div>";
   }
   box.innerHTML = html;
-  renderStudyMaterials();
 }
 renderCourse = renderCourseV11;
 
-/* ---- v11（2026-12-05）：学习资料区（学习页，课程地图下方） ---- */
-/* 从「我的」→「更多」搬过来：资料库、每月时政（原来就在更多里）。
-   背诵手册：App 里没有这个入口，内容用现成的成语页（仓库根目录 ciyu.html，
-   构建时拷进 kaogong-100/，本页打开（location.href，App 内可用））。历年真题：App 里没有入口，
-   也没有可用的真题来源（按不导入真题的规矩），这次不编，先不放。 */
-function renderStudyMaterials() {
-  var box = $("studyMaterials");
+/* ---- v15（2026-12-05）：资料页（学习页第三区）——资料库 / 每月时政 / 背诵手册 / 100 天计划表 / 薄弱点全部收在这里 ---- */
+function renderMaterials() {
+  var box = $("materialsBody");
   if (!box) return;
   box.innerHTML = '<div class="card"><h3>学习资料</h3><p class="muted">课外再看这些，不占课程进度。</p><div class="hub-grid">' +
     '<button class="hub-item" data-act="tab" data-arg="resources"><b>资料库</b><span>B 站考公好课：方法、公式与要点，按模块整理</span></button>' +
     '<button class="hub-item" data-act="tab" data-arg="shizheng"><b>每月时政</b><span>2026 年时政条目 · 按月分组 · 刷题巩固</span></button>' +
     '<button class="hub-item" data-act="study-ciyu"><b>背诵手册</b><span>考公高频成语词语：释义、例句与易错点（本页打开）</span></button>' +
+    '<button class="hub-item" data-act="tab" data-arg="plan"><b>100 天计划表</b><span>逐日安排与阶段目标</span></button>' +
+    '<button class="hub-item" data-act="tab" data-arg="weak"><b>薄弱点</b><span>各模块正确率、最弱 3 个模块与针对性强化</span></button>' +
     "</div></div>";
 }
 
@@ -6069,7 +6066,7 @@ function renderStudyMaterials() {
           if (tbEl) tbEl.setAttribute("aria-selected", tabs[j] === tabFor ? "true" : "false");
         }
         if (name !== "player") currentTab = name;
-        if (name === "learn") { renderToday(); renderCourse(); }
+        if (name === "learn") { renderToday(); renderCourse(); renderMaterials(); }
         if (name === "plan") renderPlan();
         if (name === "practice") renderPractice();
         if (name === "guide") renderGuide();
@@ -6089,13 +6086,35 @@ function renderStudyMaterials() {
         __shownView = name;
       }
 
+      /* ---- v15：学习页三区切换（今天 / 课程 / 资料），切区后回顶部；进入学习页不强制回今天，保留上次停的区 ---- */
+      var learnSub = "today";
+      function switchLearnSub(name) {
+        if (name !== "today" && name !== "course" && name !== "materials") name = "today";
+        learnSub = name;
+        var tabs = document.querySelectorAll("#view-learn .lstab");
+        for (var i = 0; i < tabs.length; i++) {
+          var on = tabs[i].getAttribute("data-arg") === name;
+          tabs[i].classList.toggle("on", on);
+          tabs[i].setAttribute("aria-selected", on ? "true" : "false");
+        }
+        var panels = ["today", "course", "materials"];
+        for (var j = 0; j < panels.length; j++) {
+          var p = $("learnPanel-" + panels[j]);
+          if (p) p.classList.toggle("on", panels[j] === name);
+        }
+        if (name === "course") renderCourse();
+        if (name === "materials") renderMaterials();
+        window.scrollTo(0, 0);
+      }
+
       /* ================= 顶部状态 ================= */
+      /* v15：顶栏状态条已拿掉，progText / progBar / statDone / statStreak 节点不存在；各处判空，进度只在「今天」页与「课程」页。 */
       function renderStatus() {
         var pc = passedCount();
-        $("progText").textContent = pc + " / " + LESSONS.length + " 课";
-        $("progBar").style.width = (pc / LESSONS.length * 100) + "%";
-        $("statDone").textContent = pc;
-        $("statStreak").textContent = streakDays();
+        var pt = $("progText"); if (pt) pt.textContent = pc + " / " + LESSONS.length + " 课";
+        var pb = $("progBar"); if (pb) pb.style.width = (pc / LESSONS.length * 100) + "%";
+        var sd = $("statDone"); if (sd) sd.textContent = pc;
+        var ss = $("statStreak"); if (ss) ss.textContent = streakDays();
         updateAppBar();
         var wb = $("wrongTabBadge");
         if (wb) {
@@ -6110,30 +6129,18 @@ function renderStudyMaterials() {
         var wk = ["日", "一", "二", "三", "四", "五", "六"][d.getDay()];
         $("todayDate").textContent = (d.getMonth() + 1) + "月" + d.getDate() + "日 · 星期" + wk + " · 目标用时 2 小时";
         renderPlanToday();
+        renderWrongReviewCard();
         updateAppBar();
-        // 错题本入口已搬走：只在「我的」里，学习页不再放（2026-12-05 v10）。
-        var btn = $("checkinBtn");
-        $("checkinCard").classList.toggle("done", S.checkedIn);
-        if (S.checkedIn) {
-          btn.disabled = true; btn.textContent = "今日已打卡";
-          $("checkinHint").textContent = "打卡完成，已连续打卡 " + streakDays() + " 天。";
-        } else if (studiedToday()) {
-          btn.disabled = false; btn.textContent = "完成今日打卡";
-          $("checkinHint").textContent = "今天已经有学习记录了，可以打卡。";
-        } else {
-          btn.disabled = true; btn.textContent = "完成今日打卡";
-          $("checkinHint").textContent = "先完成一次随堂测、强化训练或模拟考试，就能打卡。";
-        }
-        var ws = $("weekStrip");
-        if (ws) {
-          var wkNames = ["日", "一", "二", "三", "四", "五", "六"], wh = "";
-          for (var wi = 6; wi >= 0; wi--) {
-            var dd = new Date(); dd.setDate(dd.getDate() - wi);
-            var on = !!checkinDates[todayKey(dd)];
-            wh += '<span class="wd' + (on ? " on" : "") + (wi === 0 ? " today" : "") + '"><i>' + (on ? "✓" : "") + "</i><em>" + wkNames[dd.getDay()] + "</em></span>";
-          }
-          ws.innerHTML = wh;
-        }
+      }
+
+      /* ---- v15：今天页第三块「错题复习」——待重做错题数，点进去直接开练；没有就显示没有到期复习 ---- */
+      function renderWrongReviewCard() {
+        var box = $("wrongReviewCard");
+        if (!box) return;
+        var n = S.wrong.length;
+        box.innerHTML = '<div class="card"><h3>错题复习</h3>' +
+          (n ? '<p class="muted">今天 ' + n + ' 道错题待重做，重做答对就移出。</p><button type="button" class="btn accent" data-act="wrong-redo-all">开始重做错题（' + n + ' 道）</button>'
+             : '<p class="muted">今天没有到期复习。</p>') + '</div>';
       }
 
       /* ================= 课程地图 ================= */
@@ -6864,6 +6871,13 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<div class="set-note" id="reportedBox" style="margin-top:10px;"></div>' +
           '</details>' +
           '</div></div>' +
+          '<div class="card checkin" id="checkinCard" style="margin-top:16px;">' +
+          '<h3>今日打卡</h3>' +
+          '<p id="checkinHint">先完成一次随堂测、强化训练或模拟考试，就能打卡。</p>' +
+          '<button class="btn accent" id="checkinBtn" data-act="checkin-do" disabled>完成今日打卡</button>' +
+          '<div class="stamp" aria-hidden="true"><div class="s1">已打卡</div><div class="s2">上岸计划</div></div>' +
+          '<div class="week-cap">近 7 天打卡</div>' +
+          '<div class="week-strip" id="weekStrip"></div></div>' +
           '<div class="card" style="margin-top:16px;"><h3>本地进度</h3>' +
           '<p class="set-note">只存在这台设备的浏览器里；清浏览器数据或换设备会丢。</p></div>' +
           '<div class="card" style="margin-top:16px;"><h3>离线使用</h3>' +
@@ -7047,14 +7061,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
       for (var tb = 0; tb < tabBtns.length; tb++) {
         tabBtns[tb].addEventListener("click", function () { showView(this.getAttribute("data-view")); });
       }
-      $("checkinBtn").addEventListener("click", function () {
-        if (S.checkedIn || !studiedToday()) return;
-        S.checkedIn = true;
-        checkinDates[todayKey()] = true;
-        saveState();
-        renderStatus();
-        renderToday();
-      });
+      /* v15：打卡按钮已搬进「我的」页（renderSettings 动态生成），点击走 data-act="checkin-do" 委托，不再这里绑定。 */
 
       /* ================= 初始化 ================= */
       renderStatus();
