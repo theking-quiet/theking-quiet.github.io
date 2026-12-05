@@ -1,5 +1,5 @@
 /* 考公上岸 · 100天冲刺 — offline cache */
-var CACHE = 'kaogong100-v12';   /* v12: 2026-12-05 背诵手册本页打开（location.href）+ 成语页顶「← 返回」入口、课内分步器 fixed 钉底、我的页去顶栏返回、页尾留白统一收紧（84px + safe-area）— old v11 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
+var CACHE = 'kaogong100-v13';   /* v13: 2026-12-05 答题页「下一题」底栏改 fixed 钉底（§28）— old v12 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
 var PRECACHE = ['index.html', 'data/manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); }).catch(function () {}));

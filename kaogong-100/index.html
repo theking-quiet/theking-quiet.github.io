@@ -837,6 +837,20 @@
         position:fixed; left:0; right:0; bottom:0; z-index:5;
         margin:0; padding:12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
       }
+
+      /* ---------- §28 v13（2026-12-05）：答题页「下一题」底栏改 fixed 钉底 ---------- */
+      /* 用户反馈（11:15 iPhone 截图）：答题页解析很长时，§21 的 sticky 底栏悬在屏幕
+         底部上方 10px+安全区、下面还露出解析文字；滚动中整条 72px 底栏一直盖着解析
+         （三档字号实测 s25/s50/s75 重叠均为 72px），看着像浮在半空挡视线。
+         按 §27 分步器的办法改成 fixed 钉死在屏幕底部：不再悬空、下面不再露字；
+         未作答时按钮区是空的，直接隐藏，不留空条。覆盖 §21 的 sticky 规则。 */
+      #view-player .qcard .quiz-foot{
+        position:fixed; left:0; right:0; bottom:0; z-index:5;
+        background:var(--surface); border-top:1px solid var(--line);
+        margin:0; padding:12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+        box-shadow:0 -4px 14px rgba(16,24,40,.07);
+      }
+      #view-player .qcard .quiz-foot:empty{ display:none; }
     </style>
   </head>
   <body>
