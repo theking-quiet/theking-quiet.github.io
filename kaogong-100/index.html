@@ -1616,7 +1616,7 @@ function subcatLearnHtml(key, sub) {
   return h + "</div>";
 }
 /* 小类检验：题优先从对应课的对口题池出（课内题先取 30 道），再补小类其余题；
-   真题优先；不足 10 道时用模块随机抽补位。课内学完抽 10 道、≥8 过关的机制
+   真题优先；不足 10 道时用模块随机抽补位。课内学完抽 10 道、基础 ≥7 / 进阶 ≥8 过关的机制
    不变（那是 startLessonQuiz 的事，这里只是学完后的检验）。 */
 function drawSubcatQuiz(mod, subcatName, lessons, cb) {
   loadSubcatIndex(function (sidx) {
@@ -1873,8 +1873,8 @@ function lessonBankMod(lesson) {
 /* 一课 4 步：概念与方法 → 例题精讲 → 易错点与小结 → 随堂测。
    随堂题不再嵌在教学中间；学完点「开始随堂测」，进玩家答题：
    非申论课抽 10 道本课对口题（data/lesson-questions.json 的题库分类索引），
-   ≥8 分过关；申论课无题库，用本课累计内置题（L13 5 道，L14/L21/L22 各 10 道），
-   按 80% 算过关线。答完最后一题先看本题反馈，再点「查看结果」看总结
+   基础课 ≥7 分、进阶课 ≥8 分过关；申论课无题库，用本课累计内置题（L13 5 道，L14/L21/L22 各 10 道），
+   按本课难度算过关线（基础 70%、进阶 80%）。答完最后一题先看本题反馈，再点「查看结果」看总结
    （玩家已有该逻辑，见 v10）。 */
 var LSTEP = null; // 课内分步器状态 {lessonId, step}
 var LESSON_QIDX = null; // 对口题索引 {lessonId: {chunkFile: [qid]}}，见 classify-lessons.py
@@ -2087,8 +2087,11 @@ function lessonQuizTotal(l) {
   if (lessonBankMod(l)) return 10;
   return Math.min(10, lessonQuizItems(l).length);
 }
-/* 过关线：题数的 80%（10 道→8 分，5 道→4 分） */
-function lessonQuizPass(l) { return Math.ceil(lessonQuizTotal(l) * 0.8); }
+/* 过关线（2026-12-09 用户定）：基础课 70%，进阶课 80%（10 道→基础 7 分 / 进阶 8 分，5 道→4 分）。
+   进阶 11 课：L6、L8、L10、L14–L19、L21、L22；其余 11 课为基础。 */
+var ADV_LESSONS = { L6: 1, L8: 1, L10: 1, L14: 1, L15: 1, L16: 1, L17: 1, L18: 1, L19: 1, L21: 1, L22: 1 };
+function lessonPassRate(l) { return (l && ADV_LESSONS[l.id]) ? 0.8 : 0.7; }
+function lessonQuizPass(l) { return Math.ceil(lessonQuizTotal(l) * lessonPassRate(l)); }
 function toBankItem(q, modKey) {
   var it = { s: q.s, o: q.o, a: q.a, w: q.w || "", mod: modName(modKey), bank: true, qid: q.id };
   if (q.real === true) it.real = true; // v17：真题标记带进随堂测，供角标与错题本用
@@ -2465,7 +2468,7 @@ function renderGuide() {
   if (!box) return;
   box.innerHTML =
     '<div class="card"><h3>100 天计划</h3><p class="set-note">Day 1（2026-12-04）→ Day 100（2027-03-13），考试日为预估，以官方公告为准；每天 2 小时。四个阶段：P1 基础（第 1–28 天，22 课按顺序学完）、P2 强化（第 29–59 天，每天资料分析打底，每周一个专项，周日复盘错题，申论每周 1 篇）、P3 模考冲刺（第 60–87 天，每周六 1 套行测模考、周日复盘）、P4 考前（第 88–100 天，只做错题与高频冲刺，2 套模考收尾）。每天干什么看「学习」→「今天」，任务卡点了直接去做；完整安排见「学习」→「资料」→「100 天计划表」。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>课程与解锁</h3><p class="set-note">22 节课按 L1→L22 单线排列：基础 11 课（L1–L5、L7、L9、L11–L13、L20，直接上手，不需要前置基础）、进阶 11 课（L6、L8、L10、L14–L19、L21、L22，在基础之上加深），基础/进阶只是难度标签；上一课随堂测 ≥80% 过关才解锁下一课。课程在「学习」→「课程」里，可按模块筛选；强化是 7 组按模块的训练；模考只在底栏「模考」页签。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>课程与解锁</h3><p class="set-note">22 节课按 L1→L22 单线排列：基础 11 课（L1–L5、L7、L9、L11–L13、L20，直接上手，不需要前置基础）、进阶 11 课（L6、L8、L10、L14–L19、L21、L22，在基础之上加深），基础/进阶只是难度标签；基础课随堂测 ≥70%、进阶课 ≥80% 过关才解锁下一课。课程在「学习」→「课程」里，可按模块筛选；强化是 7 组按模块的训练；模考只在底栏「模考」页签。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>随堂测</h3><p class="set-note">学完一课再做题：每课 10 道和本课知识点对口的题（申论课用本课内置题，L13 是 5 道），≥80% 过关；每题当场判分给解析；答完最后一题先看本题反馈，再点「查看结果」看总结；每次重测都重新随机抽；答错自动进错题本。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>练习池</h3><p class="set-note">按模块从完整题库随机抽 10 道；答错进错题本。图形推理题干图含四个选项图，点选项字母作答。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>模考</h3><p class="set-note">快速模拟 10 题（混合六个模块，限时 15 分钟，6 分过关）。完整模拟考：行测 120 题 120 分钟，60 分过关（常识 20 / 言语 35 / 数量 15 / 判断 30，其中图形推理 10 / 资料 20），6 套卷（2 月 6 日、13 日、20 日、27 日、3 月 6 日、10 日），交卷后看分模块成绩与全卷逐题解析；行测之后接着做申论部分（归纳概括 20 分＋大作文 45 分）。</p></div>' +
@@ -7473,7 +7476,7 @@ function renderMaterials() {
           fHtml += '<button class="wb-fbtn' + (courseFilter === mods[f] ? " on" : "") + '" data-act="course-filter" data-arg="' + mods[f] + '">' + mods[f] + "</button>";
         }
         html += '<div class="course-filter">' + fHtml + "</div>";
-        html += '<div class="stage"><h3>第一阶段 · 基础</h3><span class="stage-sub">' + LESSONS.length + ' 节课 · 随堂测 ≥4 分过关解锁下一课</span></div>';
+        html += '<div class="stage"><h3>第一阶段 · 基础</h3><span class="stage-sub">' + LESSONS.length + ' 节课 · 随堂测按难度过关（基础 ≥70%、进阶 ≥80%）解锁下一课</span></div>';
         for (var g = 0; g < mods.length; g++) {
           var gm = mods[g];
           if (filtering && gm !== courseFilter) continue;
@@ -7775,7 +7778,7 @@ function renderMaterials() {
         }
         var total = Q.items.length;
         var isLesson = Q.kind === "lesson";
-        var passLine = Q.kind === "exam" ? EXAM.passLine : Q.kind === "fullexam" ? FULL_PASS : Q.kind === "wrongbook" ? total : isLesson ? Math.ceil(total * 0.8) : (total > PASS_LINE ? Math.ceil(total * 0.6) : PASS_LINE); // v11：随堂测按 80% 过关（10 道→8 分，5 道→4 分）
+        var passLine = Q.kind === "exam" ? EXAM.passLine : Q.kind === "fullexam" ? FULL_PASS : Q.kind === "wrongbook" ? total : isLesson ? Math.ceil(total * lessonPassRate({ id: Q.id })) : (total > PASS_LINE ? Math.ceil(total * 0.6) : PASS_LINE); // v11：随堂测按课的难度过关（基础 70%、进阶 80%；10 道→基础 7 分 / 进阶 8 分，5 道→4 分）
         var passed = score >= passLine;
         /* ---- 错题本同步：答错收进来，答对移出去 ---- */
         var wbCleared = 0;
