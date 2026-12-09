@@ -16,7 +16,21 @@ self.addEventListener('fetch', function (e) {
   var url = e.request.url;
   var isData = url.indexOf('/data/') !== -1;
   var isImg = url.indexOf('supabase.co/storage/v1/object/public/kaogong-img/') !== -1;
-  if (isData || isImg) {
+  var isShizheng = url.indexOf('/data/shizheng.json') !== -1; /* 时政快照常更新：后台刷新，下次打开即新版，不用升缓存名 */
+  if (isShizheng) {
+    /* stale-while-revalidate：有缓存先给缓存，同时后台拉新版写进缓存；没缓存就等网络，断网回缓存 */
+    e.respondWith(caches.match(e.request).then(function (hit) {
+      var net = fetch(e.request).then(function (res) {
+        if (res && res.ok) {
+          var copy = res.clone();
+          caches.open(CACHE).then(function (c) { c.put(e.request, copy); }).catch(function () {});
+        }
+        return res;
+      }).catch(function () { return hit || null; });
+      if (hit) { e.waitUntil(net); return hit; }
+      return net;
+    }));
+  } else if (isData || isImg) {
     e.respondWith(caches.match(e.request).then(function (hit) {
       if (hit) return hit;
       return fetch(e.request).then(function (res) {

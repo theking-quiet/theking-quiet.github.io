@@ -686,7 +686,7 @@
       .sz-wrong .wa b{ color:var(--ok); }
       .sz-wrong p{ font-size:14px; line-height:1.7; margin:0 0 6px; }
       .sz-wrong .wb-meta{ margin-bottom:0; }
-      .sz-wrong .rm{ border:0; background:transparent; color:var(--muted); font-size:13px; text-decoration:underline; padding:0; min-height:0; }
+      .sz-wrong .rm{ border:0; background:transparent; color:var(--muted); font-size:13px; text-decoration:underline; padding:6px 10px; min-height:36px; }
 
       /* ---------- §18 字体大小：标准 / 大 / 特大 ---------- */
       body{ font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",Roboto,sans-serif; }
@@ -2092,6 +2092,12 @@ function lessonQuizTotal(l) {
 var ADV_LESSONS = { L6: 1, L8: 1, L10: 1, L14: 1, L15: 1, L16: 1, L17: 1, L18: 1, L19: 1, L21: 1, L22: 1 };
 function lessonPassRate(l) { return (l && ADV_LESSONS[l.id]) ? 0.8 : 0.7; }
 function lessonQuizPass(l) { return Math.ceil(lessonQuizTotal(l) * lessonPassRate(l)); }
+/* 最近成绩 chip 是否标绿：随堂测按本课难度线判定（基础 70% / 进阶 80%），其他记录沿用 80%。 */
+function logEntryOk(it) {
+  if (!it || !it.total) return false;
+  if (it.name) for (var i = 0; i < LESSONS.length; i++) if (it.name === LESSONS[i].title + " · 随堂测") return it.score >= lessonQuizPass(LESSONS[i]);
+  return it.score / it.total >= 0.8;
+}
 function toBankItem(q, modKey) {
   var it = { s: q.s, o: q.o, a: q.a, w: q.w || "", mod: modName(modKey), bank: true, qid: q.id };
   if (q.real === true) it.real = true; // v17：真题标记带进随堂测，供角标与错题本用
@@ -2469,7 +2475,7 @@ function renderGuide() {
   box.innerHTML =
     '<div class="card"><h3>100 天计划</h3><p class="set-note">Day 1（2026-12-04）→ Day 100（2027-03-13），考试日为预估，以官方公告为准；每天 2 小时。四个阶段：P1 基础（第 1–28 天，22 课按顺序学完）、P2 强化（第 29–59 天，每天资料分析打底，每周一个专项，周日复盘错题，申论每周 1 篇）、P3 模考冲刺（第 60–87 天，每周六 1 套行测模考、周日复盘）、P4 考前（第 88–100 天，只做错题与高频冲刺，2 套模考收尾）。每天干什么看「学习」→「今天」，任务卡点了直接去做；完整安排见「学习」→「资料」→「100 天计划表」。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>课程与解锁</h3><p class="set-note">22 节课按 L1→L22 单线排列：基础 11 课（L1–L5、L7、L9、L11–L13、L20，直接上手，不需要前置基础）、进阶 11 课（L6、L8、L10、L14–L19、L21、L22，在基础之上加深），基础/进阶只是难度标签；基础课随堂测 ≥70%、进阶课 ≥80% 过关才解锁下一课。课程在「学习」→「课程」里，可按模块筛选；强化是 7 组按模块的训练；模考只在底栏「模考」页签。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>随堂测</h3><p class="set-note">学完一课再做题：每课 10 道和本课知识点对口的题（申论课用本课内置题，L13 是 5 道），≥80% 过关；每题当场判分给解析；答完最后一题先看本题反馈，再点「查看结果」看总结；每次重测都重新随机抽；答错自动进错题本。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>随堂测</h3><p class="set-note">学完一课再做题：每课 10 道和本课知识点对口的题（申论课用本课内置题，L13 是 5 道），基础课 ≥70%、进阶课 ≥80% 过关；每题当场判分给解析；答完最后一题先看本题反馈，再点「查看结果」看总结；每次重测都重新随机抽；答错自动进错题本。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>练习池</h3><p class="set-note">按模块从完整题库随机抽 10 道；答错进错题本。图形推理题干图含四个选项图，点选项字母作答。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>模考</h3><p class="set-note">快速模拟 10 题（混合六个模块，限时 15 分钟，6 分过关）。完整模拟考：行测 120 题 120 分钟，60 分过关（常识 20 / 言语 35 / 数量 15 / 判断 30，其中图形推理 10 / 资料 20），6 套卷（2 月 6 日、13 日、20 日、27 日、3 月 6 日、10 日），交卷后看分模块成绩与全卷逐题解析；行测之后接着做申论部分（归纳概括 20 分＋大作文 45 分）。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>申论写作</h3><p class="set-note">4 道分题型写作题（归纳概括、贯彻执行、综合分析、大作文），写完对照参考要点和范文思路自评打分；模考里另有 1 道完整申论（归纳概括＋大作文）。草稿自动保存在本机。</p></div>' +
@@ -3175,7 +3181,7 @@ function refreshFontButtons() {
    首次打开需联网，之后由 SW 缓存离线可用。
    进度：沿用独立页的 localStorage 键 shizheng-study-v1，结构与独立页完全一致
    {history:[{ts,score,total,mode}], wrongs:[{id,count,ts}]}，两边共用、互不丢。 */
-var SZ = { data: null, src: "snapshot" };
+var SZ = { data: null, src: "snapshot", cacheSavedAt: 0, bgRetry: false };
 var SZ_KEY = "shizheng-study-v1";
 var SZQ = null; // {round, idx, score, wrongs, answered, picked, mode}
 function szLoadStore() {
@@ -3223,9 +3229,17 @@ function szLoadCloudCache() {
     var raw = localStorage.getItem(SZ_CLOUD_KEY);
     if (!raw) return null;
     var d = JSON.parse(raw);
-    if (d && d.data && Array.isArray(d.data.months) && Array.isArray(d.data.questions)) return d.data;
+    if (d && d.data && Array.isArray(d.data.months) && Array.isArray(d.data.questions)) { SZ.cacheSavedAt = d.savedAt || 0; return d.data; }
   } catch (e) {}
+  SZ.cacheSavedAt = 0;
   return null;
+}
+/* 缓存拉取日期（"12 月 7 日"），没有时间戳的老缓存显示"上次" */
+function szCacheDate() {
+  var t = SZ.cacheSavedAt || 0;
+  if (!t) return "上次";
+  var cd = new Date(t);
+  return (cd.getMonth() + 1) + " 月 " + cd.getDate() + " 日";
 }
 function szSaveCloudCache(d) {
   try { localStorage.setItem(SZ_CLOUD_KEY, JSON.stringify({ savedAt: Date.now(), data: d })); } catch (e) {}
@@ -3314,8 +3328,12 @@ function renderShizheng() {
     var total = szMonthTotal(d);
     var lastScore = "—";
     if (st.history.length) { var lh = st.history[st.history.length - 1]; lastScore = lh.score + " / " + lh.total; }
+    var latest = -1;
+    for (var mi = 0; mi < d.months.length; mi++) if (d.months[mi].items.length) latest = mi;
+    var latestDate = "";
+    if (latest >= 0) { var lmo = d.months[latest], lit = lmo.items[lmo.items.length - 1]; latestDate = "最新条目 " + lmo.label + " " + parseInt(lit.d, 10) + " 日。"; }
     var h = '<div class="card"><h3>2026 年时政 · ' + total + ' 条 · 刷题 ' + d.questions.length + ' 道</h3>' +
-      '<p class="muted">数据来源：' + (SZ.src === "cloud" ? "云端最新（打开自动拉取，不用等重装）" : SZ.src === "cache" ? "本机缓存（上次拉到的最新，离线也能看）" : "内置快照（离线时显示）") + '。看完条目去刷题，答错自动进错题本。</p>' +
+      '<p class="muted">数据来源：' + (SZ.src === "cloud" ? "云端最新（打开自动拉取，不用等重装）" : SZ.src === "cache" ? "本机缓存（" + szCacheDate() + "拉取，离线也能看）" : "内置快照（离线时显示；联网后重新进入本页会自动拉最新）") + '。' + latestDate + '看完条目去刷题，答错自动进错题本。</p>' +
       '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">' +
       '<button type="button" class="btn accent" data-act="sz-start">开始刷题（10 道）</button>' +
       (st.wrongs.length ? '<button type="button" class="btn" data-act="sz-redo">错题重做（' + st.wrongs.length + ' 道）</button>' : '') +
@@ -3335,8 +3353,6 @@ function renderShizheng() {
       h += '</p>';
     }
     h += '</div>';
-    var latest = -1;
-    for (var mi = 0; mi < d.months.length; mi++) if (d.months[mi].items.length) latest = mi;
     for (var m = 0; m < d.months.length; m++) {
       var mo = d.months[m];
       if (!mo.items.length) continue;
@@ -3372,6 +3388,14 @@ function renderShizheng() {
     }
     h += '</div>';
     box.innerHTML = h;
+    /* 不是云端最新时，后台再试拉一次云端再重画（今早云端挂掉、首次加载失败就一直停在快照的教训）：
+       拉到了就换成云端版；拉不到什么也不做。同一会话只试一次，不反复等 6 秒。 */
+    if (SZ.src !== "cloud" && !SZ.bgRetry && !SZQ) {
+      SZ.bgRetry = true;
+      szCloudFetch(SZ.data, function (merged) {
+        if (merged) { SZ.data = merged; SZ.src = "cloud"; if (!SZQ) renderShizheng(); }
+      });
+    }
   });
 }
 function szMakeRound(entries) {
@@ -3682,7 +3706,7 @@ function renderCourseV11() {
     }
     fbar.innerHTML = '<div class="course-filter">' + fHtml + "</div>";
   }
-  var html = '<div class="stage"><h3>22 节课 · 按顺序学</h3><span class="stage-sub">上一课随堂测 ≥ 80% 过关，才解锁下一课</span></div>';
+  var html = '<div class="stage"><h3>22 节课 · 按顺序学</h3><span class="stage-sub">上一课随堂测按难度过关（基础 ≥70%、进阶 ≥80%），才解锁下一课</span></div>';
   for (var i = 0; i < LESSONS.length; i++) {
     var l = LESSONS[i];
     if (!matchFilter(l)) continue;
@@ -7538,9 +7562,6 @@ function renderMaterials() {
 
       /* ---------- 教学页 ---------- */
       // 教学板块默认折叠，点标题展开 / 收起，打开一节课不用一口气滑到底
-      function teachBlockHtml(title, bodyHtml) {
-        return '<div class="t-block closed"><h3 class="teach-h" data-act="teach-toggle" aria-expanded="false"><span class="dot"></span>' + title + '<span class="t-chev">▸</span></h3><div class="teach-body">' + bodyHtml + "</div></div>";
-      }
       function figsHtml(q) {
         if (!q.f || !q.f.length) return "";
         var asOptions = q.f.length === q.o.length;
@@ -8063,13 +8084,13 @@ function renderMaterials() {
         }
         var advice;
         if (pc >= LESSONS.length) advice = "基础课已全部过关。接下来以强化训练 + 每周一次模拟考试为主，错题按模块归类复盘，考前两周只做真题套卷和错题。";
-        else if (weakest && weakestPct < 60) advice = "目前最薄弱的是「" + weakest + "」（正确率 " + weakestPct + "%）。建议：先暂停往前赶，把这个模块的基础课回炉一遍，再做对应强化训练，正确率回到 80% 以上再继续。";
+        else if (weakest && weakestPct < 60) advice = "目前最薄弱的是「" + weakest + "」（正确率 " + weakestPct + "%）。建议：先暂停往前赶，把这个模块的基础课回炉一遍，再做对应强化训练，正确率稳定在过关线（基础 70%、进阶 80%）以上再继续。";
         else if (weakest) advice = "整体在稳步推进，相对弱一点的是「" + weakest + "」（" + weakestPct + "%）。不用停课，每天积累时段优先补这个模块即可。";
         else advice = "继续按课程顺序推进，每天学一课、测一课。";
         var hist = "";
         for (var h = 0; h < Math.min(S.log.length, 6); h++) {
           var it = S.log[h];
-          hist += '<div class="hist-item"><span class="ht">' + it.name + '</span><span class="chip ' + (it.score / it.total >= 0.8 ? "ok" : "gold") + '">' + it.score + " / " + it.total + "</span></div>";
+          hist += '<div class="hist-item"><span class="ht">' + it.name + '</span><span class="chip ' + (logEntryOk(it) ? "ok" : "gold") + '">' + it.score + " / " + it.total + "</span></div>";
         }
         body.innerHTML =
           '<div class="eval-grid">' +
@@ -8413,46 +8434,12 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
 }
 
       /* ================= 完整模拟考（行测 120 题 + 申论） ================= */
-      var FULL_PLAN = [
-        { mod: "常识判断", n: 20 }, { mod: "言语理解", n: 35 }, { mod: "数量关系", n: 15 },
-        { mod: "判断推理", n: 30 }, { mod: "资料分析", n: 20 }
-      ];
-      var FULL_TOTAL = 120, FULL_MINUTES = 120, FULL_PASS = 60;
-      var EXAM_MODS = ["言语理解", "言语理解", "判断推理", "判断推理", "数量关系", "数量关系", "资料分析", "资料分析", "常识判断", "申论"];
-      function examCandidates() {
-        var out = [], seen = {}, i, j;
-        function push(q, mod, sharedData) {
-          var it = { s: q.s, o: q.o, a: q.a, w: q.w, f: q.f || null, d: q.d || sharedData || null, mod: q.mod || mod };
-          var k = qKey(it);
-          if (seen[k]) return;
-          seen[k] = 1; out.push(it);
-        }
-        for (i = 0; i < LESSONS.length; i++) for (j = 0; j < LESSONS[i].quiz.length; j++) push(LESSONS[i].quiz[j], LESSONS[i].mod, LESSONS[i].data);
-        for (i = 0; i < DRILLS.length; i++) for (j = 0; j < DRILLS[i].quiz.length; j++) push(DRILLS[i].quiz[j], DRILLS[i].mod, DRILLS[i].data);
-        for (i = 0; i < BIGPOOL.length; i++) push(BIGPOOL[i], BIGPOOL[i].mod, null);
-        for (i = 0; i < EXAM.quiz.length; i++) push(EXAM.quiz[i], EXAM_MODS[i], null);
-        return out;
-      }
+      var FULL_PASS = 60; // 完整模拟考行测过关线（120 题，满分 120 分）
       function shuffleArr(arr) {
         for (var i = arr.length - 1; i > 0; i--) {
           var j = Math.floor(Math.random() * (i + 1)), t = arr[i]; arr[i] = arr[j]; arr[j] = t;
         }
         return arr;
-      }
-      function buildFullExam() {
-        var cand = examCandidates(), items = [];
-        for (var p = 0; p < FULL_PLAN.length; p++) {
-          var pool = [];
-          for (var i = 0; i < cand.length; i++) if (cand[i].mod === FULL_PLAN[p].mod) pool.push(cand[i]);
-          shuffleArr(pool);
-          if (!pool.length) continue;
-          for (var k = 0; k < FULL_PLAN[p].n; k++) items.push(pool[k % pool.length]);
-        }
-        return items;
-      }
-      function startFullExam() {
-        currentTab = "exam";
-        startQuiz({ kind: "fullexam", id: "FULLEXAM", title: "完整模拟考 · 行测", items: buildFullExam(), mode: "exam", seconds: FULL_MINUTES * 60 });
       }
       /* v17（M-2）：目标分对照——行测目标分（用户在「我的」里自己定的数，不是系统预测）
          模考报告里对照显示差几分；没设目标时不显示这一行。 */
