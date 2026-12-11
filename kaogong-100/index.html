@@ -1170,7 +1170,7 @@
       <section class="view" id="view-essay">
         <div class="sec-head">
           <h2>申论写作</h2>
-          <span class="sub">4 道分题型写作题</span>
+          <span class="sub">181 道写作题</span>
         </div>
         <div id="essayBody"></div>
         <div id="essayMaterials"></div>
@@ -2478,7 +2478,7 @@ function renderGuide() {
     '<div class="card" style="margin-top:16px;"><h3>随堂测</h3><p class="set-note">学完一课再做题：每课 10 道和本课知识点对口的题（申论课用本课内置题，L13 是 5 道），基础课 ≥70%、进阶课 ≥80% 过关；每题当场判分给解析；答完最后一题先看本题反馈，再点「查看结果」看总结；每次重测都重新随机抽；答错自动进错题本。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>练习池</h3><p class="set-note">按模块从完整题库随机抽 10 道；答错进错题本。图形推理题干图含四个选项图，点选项字母作答。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>模考</h3><p class="set-note">快速模拟 10 题（混合六个模块，限时 15 分钟，6 分过关）。完整模拟考：行测 120 题 120 分钟，60 分过关（常识 20 / 言语 35 / 数量 15 / 判断 30，其中图形推理 10 / 资料 20），6 套卷（2 月 6 日、13 日、20 日、27 日、3 月 6 日、10 日），交卷后看分模块成绩与全卷逐题解析；行测之后接着做申论部分（归纳概括 20 分＋大作文 45 分）。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>申论写作</h3><p class="set-note">4 道分题型写作题（归纳概括、贯彻执行、综合分析、大作文），写完对照参考要点和范文思路自评打分；模考里另有 1 道完整申论（归纳概括＋大作文）。草稿自动保存在本机。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>申论写作</h3><p class="set-note">181 道写作题（真题 165 道＋原创练习 12 道），写完对照参考要点和范文思路自评打分；模考里另有 1 套完整申论（归纳概括＋大作文）。草稿自动保存在本机。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>错题本</h3><p class="set-note">随堂测、强化、练习、模考里答错的题自动收进来；重做答对就移出；在原课程里重测答对，同样会移出。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>打卡</h3><p class="set-note">完成一次随堂测、强化训练或模拟考试后可以打卡；在「我的」→「今日打卡」里打卡，显示连续打卡天数与近 7 天打卡。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>离线与图片</h3><p class="set-note">课程、错题与进度已内置在页面里；刷题分片与模考卷首次打开需联网加载，之后由浏览器缓存；图片首次加载走你自己的 Supabase，之后缓存在手机里离线可用。</p></div>' +
@@ -7342,7 +7342,7 @@ function renderMaterials() {
         if (name === "shizheng") renderShizheng();
         if (name === "eval") { renderEval(); if (S.log.length) { S.flags.reviewed = true; saveState(); renderToday(); } }
         if (name === "exam") renderExamIntro();
-        if (name === "essay") renderEssayList();
+        if (name === "essay") { renderEssayList(); ensureEssayData(function () { renderEssayList(); }); }
         if (name === "settings") renderSettings();
         if (name === "wrong") { renderWrong(); if (S.log.length) { S.flags.reviewed = true; saveState(); } }
         if (name === "fav") renderFav();
@@ -7556,7 +7556,7 @@ function renderMaterials() {
           html += '<div class="stage"><h3>申论写作</h3><span class="stage-sub">归纳概括、倡议书、综合分析、大作文各一道，写完对照要点自评</span></div>';
           html += '<button class="lesson-row" data-act="tab" data-arg="essay">' +
             '<span class="no">写</span>' +
-            '<span class="lr-main"><b>申论写作练习</b><span class="lr-meta">4 道分题型写作题 · 带参考要点、范文思路和自评打分表 · 草稿自动保存</span></span>' +
+            '<span class="lr-main"><b>申论写作练习</b><span class="lr-meta">181 道写作题 · 带参考要点、范文思路和自评打分表 · 草稿自动保存</span></span>' +
             '<span class="chip now">去写作</span></button>';
           html += '<p class="note-line">申论的功夫一半在动笔：学完第 13、14、21、22 课后，去上面「申论写作练习」按题型完整写一篇，再对照参考要点和打分表自查。</p>';
         }
@@ -8269,6 +8269,7 @@ rubric: [
 { name: "语言", max: 10, desc: "流畅、有议论文语体、无明显语病得 10 分；口号堆砌、错别字多酌情扣"}
 ]
 },
+
 {
 id: "EXAMESSAY", title: "完整模拟考 · 申论部分", type: "整套申论（概括 + 大作文）", mins: 150,
 materials: "\n材料一：老旧小区改造是近年来的民生热点。某市在改造中推行「居民议事会」：改什么、怎么改，先由居民投票商量。东风小区原计划把空地改成停车场，议事会上老人们提出更缺活动场地，最终方案改成「一半停车、一半健身广场」，还加装了电梯和无障碍坡道。改造完成后，居民满意度达 97%。该市住建局负责人说：「改造改的是房子，通的是人心。政府大包大揽，居民不领情；让居民全程参与，矛盾反而少了。」\n材料二：但在另一些小区，改造推进得并不顺利。有的小区施工方进场后才发现地下管网资料不全，挖开路面又停工，一停就是两个月，居民意见很大；有的小区改造资金靠区级财政单打独斗，钱花完，后续的物业维护没人接手，不到两年设施又破损了；还有的小区居民意见不统一：低层住户反对装电梯、高层住户天天催，议事开了五次也没达成一致，最后项目搁置。\n材料三：基层治理专家指出，老旧小区改造是系统工程，「硬件」改造之外，更难的是「软件」：居民协商机制、资金筹措机制、后续长效管理机制，三个机制缺一个，改造成果就守不住。",
@@ -8308,6 +8309,40 @@ body.innerHTML = html;
 }
 var currentEssay = null;
 /* ---- v17（E-1）：申论素材库（金句/名言/案例，按经济/民生/治理/文化分组） ---- */
+/* ---- v23：申论题库懒加载（真题/原创大题库放 data/essays-*.json；打开申论页签时加载，失败时只显示内置 4 道） ---- */
+var ESSAY_DATA_URLS = ["data/essays-henan.json", "data/essays-guokao.json", "data/essays-original.json"];
+var ESSAY_DATA_STATE = 0; /* 0 未加载，1 加载中，2 已加载 */
+var ESSAY_DATA_WAITERS = [];
+function mergeEssayFile(d) {
+  if (!d || !d.entries) return;
+  var mats = d.mats || {};
+  for (var i = 0; i < d.entries.length; i++) {
+    var e = d.entries[i];
+    if (essayById(e.id)) continue;
+    if (e.mat) { e.materials = mats[e.mat] || ""; delete e.mat; }
+    ESSAYS.push(e);
+  }
+}
+function ensureEssayData(cb) {
+  if (ESSAY_DATA_STATE === 2) { if (cb) cb(true); return; }
+  if (cb) ESSAY_DATA_WAITERS.push(cb);
+  if (ESSAY_DATA_STATE === 1) return;
+  ESSAY_DATA_STATE = 1;
+  var left = ESSAY_DATA_URLS.length, okCount = 0;
+  ESSAY_DATA_URLS.forEach(function (u) {
+    fetch(u).then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); }).then(function (d) {
+      mergeEssayFile(d); okCount++;
+      if (--left === 0) finish();
+    }).catch(function () {
+      if (--left === 0) finish();
+    });
+  });
+  function finish() {
+    ESSAY_DATA_STATE = (okCount === ESSAY_DATA_URLS.length) ? 2 : 0;
+    var ws = ESSAY_DATA_WAITERS; ESSAY_DATA_WAITERS = [];
+    for (var i = 0; i < ws.length; i++) ws[i](okCount > 0);
+  }
+}
 var ESSAY_MAT_CACHE = null;
 function loadEssayMaterials(cb) {
   if (ESSAY_MAT_CACHE) return cb(ESSAY_MAT_CACHE);
@@ -8508,7 +8543,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<button class="hub-item" data-act="tab" data-arg="eval"><b>学习评价</b><span>掌握情况、薄弱模块与下一步建议</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="wrong"><b>错题本' + (S.wrong.length ? ' <span class="wb-badge" id="wrongTabBadge">' + S.wrong.length + '</span>' : '<span class="wb-badge" id="wrongTabBadge" style="display:none;"></span>') + '</b><span>答错的题都在这里，重做答对就移出</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="fav"><b>收藏夹' + (S.fav.length ? ' <span class="wb-badge">' + S.fav.length + '</span>' : '') + '</b><span>收藏的好题与笔记，答对的题也能留</span></button>' +
-          '<button class="hub-item" data-act="tab" data-arg="essay"><b>申论写作</b><span>4 道分题型写作题，带参考要点与自评打分表</span></button>' +
+          '<button class="hub-item" data-act="tab" data-arg="essay"><b>申论写作</b><span>181 道写作题，带参考要点与自评打分表</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="plan"><b>100 天计划表</b><span>逐日安排与阶段目标</span></button>' +
           '<details class="more-stages hub-more"><summary><span class="ms-title">更多</span><span class="ms-chev">▸</span></summary>' +
           '<button class="hub-item" data-act="tab" data-arg="guide"><b>使用说明</b><span>计划、课程、随堂测、练习、模考、错题本、打卡、离线与数据来源</span></button>' +
@@ -8803,6 +8838,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
       renderCourse();
       renderExamIntro();
       renderEssayList();
+      ensureEssayData(function () { renderEssayList(); });
       renderEssayMaterials(); // v17（E-1）：申论素材库
       renderSettings();
       refreshNetBanner();
