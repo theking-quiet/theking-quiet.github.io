@@ -170,6 +170,16 @@
       .lesson-row .lr-main b{ font-size:16px; display:block; }
       .lesson-row .lr-meta{ font-size:13px; color:var(--muted); margin-top:2px; }
       .lesson-row.locked{ opacity:.55; }
+      /* ---- v24：申论按题型分类（两列卡片，点分类看题） ---- */
+      .essay-cat-grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+      .essay-cat{
+        display:block; width:100%; text-align:left; background:var(--surface); border:1px solid var(--line);
+        border-radius:var(--radius); padding:14px 14px; box-shadow:var(--shadow); color:var(--ink);
+      }
+      .essay-cat b{ font-size:16px; display:block; }
+      .essay-cat span{ font-size:13px; color:var(--muted); display:block; margin-top:2px; }
+      .essay-cat.all{ background:var(--accent); border-color:var(--accent); color:#fff; }
+      .essay-cat.all span{ color:rgba(255,255,255,.85); }
       .chip{
         flex:0 0 auto; font-size:12.5px; font-weight:700; border-radius:99px; padding:4px 11px;
         background:var(--surface2); color:var(--muted); min-height:28px; display:inline-flex; align-items:center;
@@ -8291,19 +8301,90 @@ if (!S.essays[id]) S.essays[id] = { text: "", scores: null, total: 0, max: 0, da
 return S.essays[id];
 }
 function rubricTotal(es) { var t = 0; for (var i = 0; i < es.rubric.length; i++) t += es.rubric[i].max; return t;}
+/* ---- v24：申论按题型分类（题干关键词规则，本地实测 3,566 道全覆盖；与 shenlun-classify.js 同规则） ---- */
+var ESSAY_CAT = ""; /* "" = 分类总览，"全部" = 全部列表，否则为选中分类 */
+var ESSAY_CATS = ["概括问题", "概括原因", "概括举措", "概括成效", "概括综合", "词句理解", "启示分析", "变化分析", "关系分析", "原因分析", "看法评价", "分析综合", "对策建议", "提出对策", "方案计划", "汇报报告", "发言讲话", "书信类", "通知公告", "宣传简报", "短评评论", "贯彻其他", "大作文", "评论短文"];
+function essayStem(e) {
+  var p = (e.prompt || "").replace(/\n/g, " ");
+  if (p.indexOf("关联材料：") === 0) {
+    var k = p.search(/请|给定|上|“/);
+    p = (k > 0) ? p.slice(k) : p;
+  }
+  return p;
+}
+function essayHas(list) { return function (p) { for (var i = 0; i < list.length; i++) if (p.indexOf(list[i]) !== -1) return true; return false; }; }
+function essayClassify(e) {
+  if (e._cat) return e._cat;
+  var p = essayStem(e), c = "其他", t = e.type;
+  if (t === "归纳概括") {
+    if (p.indexOf("启示") !== -1) c = "启示分析";
+    else if (essayHas(["原因", "为什么", "成因", "何以"])(p)) c = "概括原因";
+    else if (essayHas(["问题", "不足", "困境", "短板", "难点", "痛点"])(p)) c = "概括问题";
+    else if (essayHas(["举措", "做法", "措施", "如何", "是怎样", "经验", "探索", "推进"])(p)) c = "概括举措";
+    else if (essayHas(["成效", "效果", "作用", "影响", "意义", "便利", "变化", "成果", "收获"])(p)) c = "概括成效";
+    else c = "概括综合";
+  } else if (t === "综合分析") {
+    if (p.indexOf("理解") !== -1 && /画线|句子|词语|这句话|这段话|含义|所指|“.*?”/.test(p)) c = "词句理解";
+    else if (p.indexOf("启示") !== -1) c = "启示分析";
+    else if (p.indexOf("变化") !== -1) c = "变化分析";
+    else if (essayHas(["短评", "评论"])(p)) c = "短评评论";
+    else if (essayHas(["建议", "对策", "措施"])(p)) c = "对策建议";
+    else if (essayHas(["原因", "为什么"])(p)) c = "原因分析";
+    else if (essayHas(["看法", "评价", "怎么看", "谈谈你对", "如何看待"])(p)) c = "看法评价";
+    else if (p.indexOf("关系") !== -1) c = "关系分析";
+    else c = "分析综合";
+  } else if (t === "贯彻执行") {
+    if (essayHas(["倡议书", "公开信", "感谢信", "邀请函", "慰问信", "回信", "一封信"])(p)) c = "书信类";
+    else if (essayHas(["通知", "公告", "通告"])(p)) c = "通知公告";
+    else if (essayHas(["汇报", "报告", "情况汇报", "调研报告"])(p)) c = "汇报报告";
+    else if (essayHas(["发言稿", "讲话稿", "发言提纲", "发言", "讲话", "演讲"])(p)) c = "发言讲话";
+    else if (essayHas(["短评", "评论"])(p)) c = "短评评论";
+    else if (essayHas(["方案", "计划", "工作方案", "实施方案"])(p)) c = "方案计划";
+    else if (essayHas(["宣传", "简报", "导言", "编者按", "报道", "新闻稿"])(p)) c = "宣传简报";
+    else if (essayHas(["对策", "建议", "措施", "工作建议"])(p)) c = "提出对策";
+    else c = "贯彻其他";
+  } else if (t === "文章写作") {
+    c = (p.indexOf("评论") !== -1 && p.indexOf("写一篇文章") === -1) ? "评论短文" : "大作文";
+  }
+  e._cat = c; return c;
+}
 function renderEssayList() {
 var body = $("essayBody");
 if (!body) return;
-var html = '';
-for (var i = 0; i < ESSAYS.length; i++) {
-var es = ESSAYS[i];
+var i, es, counts = {}, total = 0;
+for (i = 0; i < ESSAYS.length; i++) {
+es = ESSAYS[i];
 if (es.id === "EXAMESSAY") continue;
+var c = essayClassify(es);
+counts[c] = (counts[c] || 0) + 1;
+total++;
+}
+var html = '';
+if (!ESSAY_CAT) {
+html += '<p class="set-note">按题型分类，点一个分类看题；也可以直接看全部。</p>';
+if (ESSAY_DATA_STATE !== 2) html += '<p class="set-note">题库加载中，数字会变全…</p>';
+html += '<div class="essay-cat-grid">';
+html += '<button class="essay-cat all" data-act="essay-cat-all"><b>全部题目</b><span>' + total + ' 道 · 按原顺序</span></button>';
+for (i = 0; i < ESSAY_CATS.length; i++) {
+var cat = ESSAY_CATS[i], n = counts[cat] || 0;
+if (!n) continue;
+html += '<button class="essay-cat" data-act="essay-cat" data-arg="' + cat + '"><b>' + cat + '</b><span>' + n + ' 道</span></button>';
+}
+html += "</div>";
+} else {
+html += '<p><button class="btn ghost sm" data-act="essay-cat-back">← 全部分类</button></p>';
+html += '<p class="set-note">' + ESSAY_CAT + ' · ' + (ESSAY_CAT === "全部" ? total : (counts[ESSAY_CAT] || 0)) + ' 道</p>';
+for (i = 0; i < ESSAYS.length; i++) {
+es = ESSAYS[i];
+if (es.id === "EXAMESSAY") continue;
+if (ESSAY_CAT !== "全部" && essayClassify(es) !== ESSAY_CAT) continue;
 var st = S.essays[es.id];
 var chip = st && st.scores? '<span class="chip ok">已自评 ' + st.total + " / " + st.max + " 分</span>"
 : (st && st.text? '<span class="chip gold">草稿已保存 · ' + st.text.length + " 字</span>": '<span class="chip now">去写作</span>');
 html += '<button class="lesson-row" data-act="open-essay" data-arg="' + es.id + '">' +
 '<span class="no">写</span>' +
 '<span class="lr-main"><b>' + es.title + '</b><span class="lr-meta">' + es.type + " · 建议 " + es.mins + " 分钟 · 满分 " + rubricTotal(es) + " 分</span></span>" + chip + "</button>";
+}
 }
 body.innerHTML = html;
 }
@@ -8786,6 +8867,9 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "start-bank-mock") startBankMock(arg);
         else if (act === "view-fullexam-review") showFullExamReview();
         else if (act === "open-essay") openEssay(arg);
+        else if (act === "essay-cat") { ESSAY_CAT = arg; renderEssayList(); }
+        else if (act === "essay-cat-all") { ESSAY_CAT = "全部"; renderEssayList(); }
+        else if (act === "essay-cat-back") { ESSAY_CAT = ""; renderEssayList(); }
         else if (act === "essay-toggle-ref") { var rf = $("essayRef"); if (rf) { var on = rf.classList.toggle("show"); t.textContent = on ? "收起参考要点与范文思路" : "看参考要点与范文思路"; } }
         else if (act === "essay-save-score") saveEssayScore();
         else if (act === "offline-download") downloadOffline();

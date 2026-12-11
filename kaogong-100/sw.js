@@ -1,5 +1,5 @@
 /* 考公上岸 · 100天冲刺 — offline cache */
-var CACHE = 'kaogong100-v24';   /* v24: 2026-12-11 申论扩至 3,566 道（第二批 893 套已并入，范文全文改拆两文件 essay-fulltexts-1/2.json，须清旧缓存）；v23: 2026-12-11 申论写作扩至 181 道，data/essay-fulltexts.json 已更新（cache-first，须清旧缓存）；v22: 2026-12-05 课程页/解析回看/申论写作顶栏安全区（index.html §36：#view-player 裸 .crumb 加 env + html.android 兜底） — old v21 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
+var CACHE = 'kaogong100-v25';   /* v25: 2026-12-11 申论页签按题型分 24 类（题干关键词规则，index.html 内分类；data 文件未动）；v24: 2026-12-11 申论扩至 3,566 道（第二批 893 套已并入，范文全文改拆两文件 essay-fulltexts-1/2.json，须清旧缓存）；v23: 2026-12-11 申论写作扩至 181 道，data/essay-fulltexts.json 已更新（cache-first，须清旧缓存）；v22: 2026-12-05 课程页/解析回看/申论写作顶栏安全区（index.html §36：#view-player 裸 .crumb 加 env + html.android 兜底） — old v21 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
 var PRECACHE = ['index.html', 'data/manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); }).catch(function () {}));
