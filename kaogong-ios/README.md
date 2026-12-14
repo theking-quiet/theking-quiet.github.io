@@ -21,3 +21,5 @@ Capacitor 壳 + 100 天冲刺空间（静态站）打包的 iOS 应用。
 - `npm install` → `npx cap sync ios`（需要 Mac + Xcode 才能真机编译）。
 
 <!-- build trigger 2026-12-14 v26 -->
+
+<!-- build trigger 2026-12-14 v27 -->
