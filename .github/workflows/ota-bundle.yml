@@ -1,0 +1,37 @@
+name: Build OTA bundle
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'kaogong-100/index.html'
+      - 'kaogong-100/sw.js'
+      - '.github/workflows/ota-bundle.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build bundle zip
+        run: |
+          mkdir -p ota-staging/data kaogong-100/ota
+          cp kaogong-100/index.html kaogong-100/sw.js ota-staging/
+          for f in manifest.json essays-index.json essay-materials.json siyilu.json shizheng.json lesson-questions.json subcategories.json ziliaoku.json resources.json; do
+            [ -f "kaogong-100/data/$f" ] && cp "kaogong-100/data/$f" ota-staging/data/ || true
+          done
+          VER="ota-${{ github.run_number }}-${{ github.run_attempt }}"
+          (cd ota-staging && zip -r "../kaogong-100/ota/bundle.zip" . >/dev/null)
+          printf '{"version": "%s", "url": "https://theking-quiet.github.io/kaogong-100/ota/bundle.zip"}\n' "$VER" > kaogong-100/ota.json
+          ls -lh kaogong-100/ota/bundle.zip; cat kaogong-100/ota.json
+      - name: Commit bundle
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add kaogong-100/ota/bundle.zip kaogong-100/ota.json
+          git commit -m "ota: bundle ${{ github.run_number }} [skip ci]" || echo "nothing to commit"
+          git push origin HEAD:main || echo "push failed"
