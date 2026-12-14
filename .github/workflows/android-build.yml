@@ -97,7 +97,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
-          gradle-version: 8.2.1
+          gradle-version: 8.7
 
       - name: Restore release keystore
         working-directory: kaogong-ios/android
