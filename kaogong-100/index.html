@@ -46,7 +46,7 @@
       *{ box-sizing:border-box; }
       html{ -webkit-text-size-adjust:100%; }
       body{
-        margin:0; background:var(--bg); color:var(--ink);
+        margin:0; background:var(--bg); color:var(--ink); overscroll-behavior-y:none;
         font-family:"Noto Sans SC",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
         font-size:16px; line-height:1.65;
       }
@@ -156,6 +156,7 @@
       .stage h3{ font-size:19px; font-weight:900; }
       .stage .stage-sub{ color:var(--muted); font-size:13.5px; }
       .lesson-row{
+        content-visibility:auto; contain-intrinsic-size:auto 76px;
         display:flex; gap:14px; align-items:center; width:100%; text-align:left;
         background:var(--surface); border:1px solid var(--line); border-radius:var(--radius);
         padding:14px 16px; margin-top:10px; box-shadow:var(--shadow); color:var(--ink);
@@ -563,7 +564,7 @@
       .ai-cmt{ color:var(--muted); font-size:13.5px; }
       .ai-sec{ margin-top:10px; font-size:14.5px; line-height:1.7; white-space:pre-wrap; }
       .ai-sec b{ display:block; margin-bottom:2px; }
-      input[type="password"]{ font-size:15px; }
+      input,textarea,select{ font-size:16px; }
 
       /* ---------- §16 粉笔风：单主色 tokens（浅色） ---------- */
       :root{
@@ -7354,6 +7355,16 @@ function renderMaterials() {
         if (name === "eval") { renderEval(); if (S.log.length) { S.flags.reviewed = true; saveState(); renderToday(); } }
         if (name === "exam") renderExamIntro();
         if (name === "essay") { renderEssayList(); ensureEssayData(function () { renderEssayList(); }); }
+        /* v27: 空闲时预取申论题库进缓存，进页签即开；省流量/慢网跳过 */
+        if (!window.__essayPrefetch) { window.__essayPrefetch = 1;
+          var prefetchEssay = function () {
+            var c = navigator.connection;
+            if (c && (c.saveData || /2g/.test(c.effectiveType || ""))) return;
+            ensureEssayData(null);
+          };
+          if ("requestIdleCallback" in window) requestIdleCallback(prefetchEssay, { timeout: 8000 });
+          else setTimeout(prefetchEssay, 4000);
+        }
         if (name === "settings") renderSettings();
         if (name === "wrong") { renderWrong(); if (S.log.length) { S.flags.reviewed = true; saveState(); } }
         if (name === "fav") renderFav();
@@ -8375,6 +8386,7 @@ html += "</div>";
 } else {
 html += '<p><button class="btn ghost sm" data-act="essay-cat-back">← 全部分类</button></p>';
 html += '<p class="set-note">' + ESSAY_CAT + ' · ' + (ESSAY_CAT === "全部" ? total : (counts[ESSAY_CAT] || 0)) + ' 道</p>';
+var rows = [];
 for (i = 0; i < ESSAYS.length; i++) {
 es = ESSAYS[i];
 if (es.id === "EXAMESSAY") continue;
@@ -8382,12 +8394,34 @@ if (ESSAY_CAT !== "全部" && essayClassify(es) !== ESSAY_CAT) continue;
 var st = S.essays[es.id];
 var chip = st && st.scores? '<span class="chip ok">已自评 ' + st.total + " / " + st.max + " 分</span>"
 : (st && st.text? '<span class="chip gold">草稿已保存 · ' + st.text.length + " 字</span>": '<span class="chip now">去写作</span>');
-html += '<button class="lesson-row" data-act="open-essay" data-arg="' + es.id + '">' +
+rows.push('<button class="lesson-row" data-act="open-essay" data-arg="' + es.id + '">' +
 '<span class="no">写</span>' +
-'<span class="lr-main"><b>' + es.title + '</b><span class="lr-meta">' + es.type + " · 建议 " + es.mins + " 分钟 · 满分 " + rubricTotal(es) + " 分</span></span>" + chip + "</button>";
+'<span class="lr-main"><b>' + es.title + '</b><span class="lr-meta">' + es.type + " · 建议 " + es.mins + " 分钟 · 满分 " + rubricTotal(es) + " 分</span></span>" + chip + "</button>");
 }
+ESSAY_ROWS_PENDING = rows.slice(80);
+html += rows.slice(0, 80).join("");
+if (ESSAY_ROWS_PENDING.length) html += '<div id="essayMoreSentinel" class="set-note" style="text-align:center;padding:14px;">加载更多…</div>';
 }
 body.innerHTML = html;
+essayRowsObserve();
+}
+var ESSAY_ROWS_PENDING = [];
+function essayRowsObserve() {
+var s = document.getElementById("essayMoreSentinel");
+if (!s || !ESSAY_ROWS_PENDING.length) return;
+if (!("IntersectionObserver" in window)) { essayRowsMore(); return; }
+var ob = new IntersectionObserver(function (en) {
+if (en[0].isIntersecting) { ob.disconnect(); essayRowsMore(); }
+}, { rootMargin: "600px" });
+ob.observe(s);
+}
+function essayRowsMore() {
+var s = document.getElementById("essayMoreSentinel");
+if (!s) { ESSAY_ROWS_PENDING = []; return; }
+var chunk = ESSAY_ROWS_PENDING.splice(0, 120);
+s.insertAdjacentHTML("beforebegin", chunk.join(""));
+if (!ESSAY_ROWS_PENDING.length) { s.remove(); return; }
+essayRowsObserve();
 }
 var currentEssay = null;
 /* ---- v17（E-1）：申论素材库（金句/名言/案例，按经济/民生/治理/文化分组） ---- */
@@ -8400,9 +8434,20 @@ function mergeEssayFile(d) {
   var mats = d.mats || {};
   for (var i = 0; i < d.entries.length; i++) {
     var e = d.entries[i];
-    if (essayById(e.id)) continue;
+    var exist = essayById(e.id);
+    if (exist && !exist._stub) continue;
     if (e.mat) { e.materials = mats[e.mat] || ""; delete e.mat; }
-    ESSAYS.push(e);
+    if (exist) { e._cat = exist._cat; ESSAYS[ESSAYS.indexOf(exist)] = e; }
+    else ESSAYS.push(e);
+  }
+}
+/* v27: 申论索引先行——先拉 0.5MB 索引出分类与题单，全文后台补齐替换占位 */
+function mergeEssayIndex(d) {
+  if (!d || !d.entries) return;
+  for (var i = 0; i < d.entries.length; i++) {
+    var e = d.entries[i];
+    if (essayById(e.id)) continue;
+    ESSAYS.push({ id: e.id, title: e.title, type: e.type, mins: e.mins, _cat: e.cat, _stub: 1, rubric: [{ name: "", max: e.max || 0, desc: "" }] });
   }
 }
 function ensureEssayData(cb) {
@@ -8410,6 +8455,9 @@ function ensureEssayData(cb) {
   if (cb) ESSAY_DATA_WAITERS.push(cb);
   if (ESSAY_DATA_STATE === 1) return;
   ESSAY_DATA_STATE = 1;
+  fetch("data/essays-index.json").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    if (d) { mergeEssayIndex(d); renderEssayList(); }
+  }).catch(function () {});
   var left = ESSAY_DATA_URLS.length, okCount = 0;
   ESSAY_DATA_URLS.forEach(function (u) {
     fetch(u).then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); }).then(function (d) {
@@ -8497,6 +8545,7 @@ function fillEssayFullBox(id) {
 }
 function openEssay(id) {
 var es = essayById(id); if (!es) return;
+if (es._stub) { ensureEssayData(function () { openEssay(id); }); return; }
 currentEssay = id;
 currentTab = id === "EXAMESSAY"? "exam": "essay";
 var st = essayState(id);
