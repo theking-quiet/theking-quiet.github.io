@@ -324,7 +324,7 @@
       .review-list{ text-align:left; max-width:720px; margin:22px auto 0; }
       .review-list > h4{ margin:0 0 4px; font-size:16px; }
       .review-list .rl-sub{ font-size:13.5px; color:var(--muted); margin:0 0 6px; }
-      .rev-item{ border-top:1px dashed var(--line); padding:16px 0 6px; }
+      .rev-item{ border-top:1px dashed var(--line); padding:16px 0 6px; content-visibility:auto; contain-intrinsic-size:auto 340px; } /* v31：全卷解析 120 题离屏不渲染，滚动更顺 */
       .rev-head{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
       .rev-head .rn{ font-family:"Noto Serif SC",serif; font-weight:900; font-size:15px; }
       .rev-tag{ font-size:12.5px; font-weight:700; border-radius:99px; padding:3px 10px; min-height:24px; display:inline-flex; align-items:center; }
@@ -783,6 +783,13 @@
       .cg-cell.marked{ background:var(--gold-soft); border-color:var(--gold); color:var(--gold); }
       .cg-cell.cur{ outline:2px solid var(--brand); outline-offset:1px; }
       .cg-cell .cg-m{ display:block; font-size:10px; font-weight:400; }
+      /* v31：最后 5 分钟计时变红；答题卡图例 */
+      .timer-chip.warn{ color:#fff; background:var(--bad); }
+      .cg-legend{ display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; color:var(--muted); margin-top:10px; }
+      .cg-legend i{ display:inline-block; width:14px; height:14px; border-radius:4px; border:1.5px solid var(--line); vertical-align:-2px; margin-right:5px; background:var(--surface); }
+      .cg-legend i.done{ background:var(--ok-soft); border-color:var(--ok); }
+      .cg-legend i.marked{ background:var(--gold-soft); border-color:var(--gold); }
+      .cg-legend i.cur{ outline:2px solid var(--brand); outline-offset:1px; }
       .note-ta{ width:100%; min-height:110px; border:1.5px solid var(--line); border-radius:12px; padding:12px; font-size:15px; line-height:1.7; background:var(--surface); color:var(--ink); font-family:inherit; resize:vertical; }
       .prac-row-wrap{ display:flex; align-items:center; gap:8px; }
       .prac-row-wrap .prac-row{ flex:1; min-width:0; width:auto; }
@@ -1465,7 +1472,7 @@ var BADQ = {"verbal":[1965,1987,2133,2149,2181,2325,2419,3287,3329,3339,3375,338
 var BADQ_SET = {}; for (var _bm in BADQ) { BADQ_SET[_bm] = {}; for (var _bi = 0; _bi < BADQ[_bm].length; _bi++) BADQ_SET[_bm][BADQ[_bm][_bi]] = 1; }
 function bankManifest(cb) {
   if (BANK.manifest) return cb(BANK.manifest);
-  fetch("data/manifest.json").then(function (r) { return r.json(); }).then(function (m) {
+  fetch("data/manifest.json").then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); }).then(function (m) {
     BANK.manifest = m; cb(m);
   }).catch(function () { cb(null); });
 }
@@ -1474,7 +1481,7 @@ function bankChunk(mod, file, cb) {
   if (BANK.cache[key]) return cb(BANK.cache[key]);
   if (BANK.loading[key]) { BANK.loading[key].push(cb); return; }
   BANK.loading[key] = [cb];
-  fetch("data/" + file).then(function (r) { return r.json(); }).then(function (arr) {
+  fetch("data/" + file).then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); }).then(function (arr) {
     if (BADQ_SET[mod] && Array.isArray(arr)) arr = arr.filter(function (q) { return !BADQ_SET[mod][q.id]; });
     BANK.cache[key] = arr;
     var cbs = BANK.loading[key]; delete BANK.loading[key];
@@ -1846,9 +1853,10 @@ function startRealMock() {
 }
 function startBankMock(id, label) {
   var fid = String(id || "").toLowerCase();
+  if (!label) for (var mi = 0; mi < MOCKS.length; mi++) if (MOCKS[mi].id === fid) label = MOCKS[mi].label;
   var box = $("mockList");
   if (box) box.innerHTML = '<div class="card"><p>正在加载试卷……</p></div>';
-  fetch("data/" + fid + ".json").then(function (r) { return r.json(); }).then(function (paper) {
+  fetch("data/" + fid + ".json").then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); }).then(function (paper) {
     startQuiz({ kind: "fullexam", id: fid.toUpperCase(), title: "完整模拟考 · 行测（" + (label || paper.date || "") + "）", items: paper.items, mode: "exam", seconds: 120 * 60 });
   }).catch(function () {
     alert("试卷加载失败，请联网后重试");
@@ -7065,7 +7073,7 @@ function renderMaterials() {
         var i = Q.idx;
         if (Q.qClosed && Q.qClosed[i]) return;
         if (Q.qStart) Q.qTimes[i] = (Q.qTimes[i] || 0) + (Date.now() - Q.qStart) / 1000;
-        Q.qStart = Date.now();
+        Q.qStart = Q.paused ? null : Date.now(); // v31：暂停期间不计逐题用时
       }
       /* 练后小报告：总用时/平均每题/超时题（只在计时过的场次出现） */
       function timeReportHtml() {
@@ -7149,7 +7157,7 @@ function renderMaterials() {
             var dataHtml = en.d ? '<div class="qdata">' + en.d + "</div>" : "";
             html += '<div class="card wb-item">' +
               '<div class="wb-meta"><span class="chip gold">' + esc(en.mod) + '</span><span>来自：' + esc(en.src || "") + '</span><span>错 ' + en.wrongCount + ' 次</span><span>最近 ' + esc(en.lastDay || "") + '</span></div>' +
-              '<div class="qstem">' + realBadge(en) + en.s + "</div>" + dataHtml + figsHtml(en) +
+              '<div class="qstem">' + realBadge(en) + stemHtml(en) + "</div>" + dataHtml + figsHtml(en) +
               '<div class="quiz-foot">' +
               '<button class="btn ghost sm" data-act="wrong-toggle" data-arg="' + en.key + '">看解析</button>' +
               '<button class="btn sm" data-act="wrong-redo-one" data-arg="' + en.key + '">重做这道</button>' +
@@ -7199,7 +7207,7 @@ function renderMaterials() {
             var dataHtml = en.d ? '<div class="qdata">' + en.d + "</div>" : "";
             h += '<div class="card wb-item">' +
               '<div class="wb-meta"><span class="chip gold">' + esc(en.mod) + "</span><span>来自：" + esc(en.src || "") + "</span><span>" + esc(en.day || "") + "</span></div>" +
-              '<div class="qstem">' + realBadge(en) + en.s + "</div>" + dataHtml + figsHtml(en) +
+              '<div class="qstem">' + realBadge(en) + stemHtml(en) + "</div>" + dataHtml + figsHtml(en) +
               (en.note ? '<div class="fav-note">我的笔记：' + esc(en.note) + "</div>" : "") +
               '<div class="quiz-foot">' +
               '<button class="btn ghost sm" data-act="fav-toggle-detail" data-arg="' + en.key + '">看解析</button>' +
@@ -7240,8 +7248,9 @@ function renderMaterials() {
         }
         var items = [], title = "背题";
         if (kind === "wrong") {
-          for (var i = 0; i < S.wrong.length; i++) {
-            var w = S.wrong[i];
+          var wrongSrc = wrongFilteredList(); // v31：背题与按钮上的道数一致，按当前筛选
+          for (var i = 0; i < wrongSrc.length; i++) {
+            var w = wrongSrc[i];
             items.push({ s: w.s, o: w.o, a: w.a, w: w.w, f: w.f, d: w.d, mod: w.mod, qid: w.qid || null, _key: w.key });
           }
           title = "错题本 · 背题";
@@ -7361,7 +7370,10 @@ function renderMaterials() {
           if (Q.picked[i] >= 0 || Q.revealed[i]) done++;
           if (Q.marked[i]) marked++;
         }
-        var h = '<h3>答题卡</h3><p class="sheet-sub">已答 ' + done + ' / ' + total + ' 题 · 未答 ' + (total - done) + ' 题' + (marked ? " · 已标记 " + marked + " 题" : "") + '。点题号直接跳过去。</p><div class="card-grid">';
+        var firstUn = -1;
+        for (var fu = 0; fu < total; fu++) if (!(Q.picked[fu] >= 0 || Q.revealed[fu])) { firstUn = fu; break; }
+        var h = '<h3>答题卡</h3><p class="sheet-sub">已答 ' + done + ' / ' + total + ' 题 · 未答 ' + (total - done) + ' 题' + (marked ? " · 已标记 " + marked + " 题" : "") + '。点题号直接跳过去。</p>' +
+          '<div class="cg-legend"><span><i class="done"></i>已答</span><span><i></i>未答</span><span><i class="marked"></i>已标记</span><span><i class="cur"></i>当前题</span></div><div class="card-grid">';
         for (var j = 0; j < total; j++) {
           var cls = "cg-cell";
           if (Q.picked[j] >= 0 || Q.revealed[j]) cls += " done";
@@ -7370,6 +7382,7 @@ function renderMaterials() {
           h += '<button class="' + cls + '" data-act="card-jump" data-arg="' + j + '">' + (j + 1) + (Q.marked[j] ? '<span class="cg-m">已标记</span>' : "") + "</button>";
         }
         h += '</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">';
+        if (firstUn >= 0 && firstUn !== Q.idx) h += '<button class="btn" data-act="card-jump" data-arg="' + firstUn + '">跳到第一道未答（第 ' + (firstUn + 1) + ' 题）</button>';
         if (Q.mode === "exam") h += '<button class="btn accent" data-act="q-submit">交卷</button>';
         h += '<button class="btn ghost" data-act="sheet-close">关闭</button></div>';
         openSheet(h);
@@ -7629,7 +7642,7 @@ function renderMaterials() {
           html += '<button class="lesson-row" data-act="tab" data-arg="exam">' +
             '<span class="no">全</span>' +
             '<span class="lr-main"><b>完整模拟考 · 行测</b><span class="lr-meta">120 题 · 限时 120 分钟 · 6 套卷按真实题量组卷 · 交卷后全卷解析可回看，之后接着做申论</span></span>' +
-            (fer ? '<span class="chip ' + (fer.score >= FULL_PASS ? "ok" : "gold") + '">上次 ' + fer.score + "/" + fer.total + " 分</span>" : '<span class="chip now">去考试</span>') + "</button>";
+            (fer ? '<span class="chip ' + (fer.score >= Math.ceil(fer.total / 2) ? "ok" : "gold") + '">上次 ' + fer.score + "/" + fer.total + " 分</span>" : '<span class="chip now">去考试</span>') + "</button>";
           html += '<div class="stage"><h3>申论写作</h3><span class="stage-sub">归纳概括、倡议书、综合分析、大作文各一道，写完对照要点自评</span></div>';
           html += '<button class="lesson-row" data-act="tab" data-arg="essay">' +
             '<span class="no">写</span>' +
@@ -7667,18 +7680,36 @@ function renderMaterials() {
         };
         /* v17（M-3）：续考时恢复已答的答案与题号（cfg.picked / cfg.idx） */
         for (var i = 0; i < Q.items.length; i++) { Q.picked.push(cfg.picked && cfg.picked[i] != null ? cfg.picked[i] : -1); Q.revealed.push(false); }
-        Q.qTimes = []; Q.qClosed = []; Q.marked = []; Q.qStart = Date.now(); // v16：逐题用时 + 答题卡标记
+        Q.qTimes = cfg.qTimes ? cfg.qTimes.slice() : []; Q.qClosed = []; Q.marked = cfg.marked ? cfg.marked.slice() : []; Q.qStart = Date.now(); // v16：逐题用时 + 答题卡标记；v31：续考恢复标记与已用时间
         Q.topic = cfg.topic || null;
-        if (Q.mode === "exam" && Q.seconds > 0) {
-          Q.timerId = setInterval(function () {
-            Q.seconds--;
-            var chip = $("examClock");
-            if (chip) chip.textContent = fmtClock(Q.seconds);
-            if (Q.seconds <= 0) { finishQuiz(); }
-          }, 1000);
-        }
+        Q.paused = false; Q.warned5 = Q.seconds <= 300; // v31：已在最后 5 分钟内开考/续考，不再弹提醒
+        if (Q.mode === "exam" && Q.seconds > 0) startExamClock();
         renderQuestion();
         showView("player");
+      }
+      /* v31：倒计时按截止时刻算，切后台/锁屏回来也是真实剩余时间（原来 setInterval 逐秒减，后台被系统挂起就等于暂停） */
+      function startExamClock() {
+        if (!Q) return;
+        Q.deadline = Date.now() + Q.seconds * 1000;
+        if (Q.timerId) clearInterval(Q.timerId);
+        Q.timerId = setInterval(tickExamClock, 500);
+      }
+      function tickExamClock() {
+        if (!Q || Q.paused || !Q.deadline) return;
+        Q.seconds = Math.max(0, Math.ceil((Q.deadline - Date.now()) / 1000));
+        var chip = $("examClock");
+        if (chip) { chip.textContent = fmtClock(Q.seconds); chip.classList.toggle("warn", Q.seconds <= 300); }
+        if (Q.seconds <= 300 && Q.seconds > 0 && !Q.warned5) { Q.warned5 = true; showQToast("还剩 5 分钟，注意答题节奏"); }
+        if (Q.seconds <= 0) finishQuiz();
+      }
+      function syncExamClock() {
+        if (Q && Q.mode === "exam" && !Q.paused && Q.deadline) Q.seconds = Math.max(0, Math.ceil((Q.deadline - Date.now()) / 1000));
+      }
+      /* v31：「再考一次」按卷型分发——真题卷/自定义卷不是 data/ 下的试卷文件，原来一律拼文件名必失败 */
+      function mockRestartBtn(id, label) {
+        if (/^MOCK-\d+$/i.test(id || "")) return '<button class="btn" data-act="start-bank-mock" data-arg="' + id + '">' + label + "</button>";
+        if (id === "REALMOCK") return '<button class="btn" data-act="start-real-mock">' + label + "</button>";
+        return '<button class="btn" data-act="tab" data-arg="exam">回模拟考试再考</button>';
       }
       function fmtClock(s) {
         if (s < 0) s = 0;
@@ -7690,41 +7721,52 @@ function renderMaterials() {
         if (!Q || Q.mode !== "exam" || Q.kind !== "fullexam") return;
         if (Q.paused) {
           Q.paused = false;
-          Q.timerId = setInterval(function () {
-            Q.seconds--;
-            var chip = $("examClock");
-            if (chip) chip.textContent = fmtClock(Q.seconds);
-            if (Q.seconds <= 0) { finishQuiz(); }
-          }, 1000);
+          Q.qStart = Date.now();
+          startExamClock(); // v31：按暂停时冻住的剩余秒数重新起算截止时刻
         } else {
+          syncExamClock();
           Q.paused = true;
+          stampTime(); // 结算当前题已看时间，暂停期间不再累计
           if (Q.timerId) { clearInterval(Q.timerId); Q.timerId = null; }
+          Q.deadline = null;
         }
         renderQuestion(true);
       }
       function saveMockProgress() {
         if (!Q || Q.kind !== "fullexam" || Q.mode !== "exam") return;
+        syncExamClock(); // v31：存的是真实剩余秒数
         var answered = 0;
         for (var i = 0; i < Q.picked.length; i++) if (Q.picked[i] >= 0) answered++;
         if (!answered && Q.idx === 0) { S.mockProgress = null; return; } // 刚开考、一个没答，不存
-        S.mockProgress = { id: Q.id, title: Q.title, idx: Q.idx, picked: Q.picked.slice(), seconds: Q.seconds, items: Q.items };
+        S.mockProgress = { id: Q.id, title: Q.title, idx: Q.idx, picked: Q.picked.slice(), seconds: Q.seconds, items: Q.items, marked: Q.marked.slice(), qTimes: Q.qTimes.slice() };
         saveState();
       }
       function resumeMock() {
         var p = S.mockProgress;
         if (!p || !p.items || !p.items.length) return;
+        if (!p.seconds || p.seconds <= 0) { S.mockProgress = null; saveState(); alert("上次模考剩余时间已用完，进度已清除，请重新开始。"); renderExamIntro(); return; }
         currentTab = "exam";
-        startQuiz({ kind: "fullexam", id: p.id, title: p.title, items: p.items, mode: "exam", seconds: p.seconds, idx: p.idx, picked: p.picked });
+        startQuiz({ kind: "fullexam", id: p.id, title: p.title, items: p.items, mode: "exam", seconds: p.seconds, idx: p.idx, picked: p.picked, marked: p.marked, qTimes: p.qTimes });
       }
       function renderQuestion(keepScroll) {
         if (Q && Q.qTimes && !(Q.qClosed && Q.qClosed[Q.idx])) stampTime(); // v16：结算当前题已看的时间
         var q = Q.items[Q.idx];
+        if (Q.paused) { // v31：暂停遮题，不能边停表边答（对标粉笔）
+          $("playerBody").innerHTML =
+            '<div class="quiz-top"><div class="crumb"><button class="back" data-act="quit-quiz">← 退出</button><span class="where">' + Q.title + "</span></div>" +
+            '<div class="quiz-head"><div class="qprog"><div class="lab" style="font-size:13px;color:var(--muted);">已暂停 · 第 ' + (Q.idx + 1) + " / " + Q.items.length + ' 题</div></div>' +
+            '<span class="timer-chip" id="examClock">' + fmtClock(Q.seconds) + "</span></div></div>" +
+            '<div class="qcard result"><div class="verdict-t">考试已暂停</div><p>题目已遮住，倒计时和逐题用时都停了。点继续回到第 ' + (Q.idx + 1) + ' 题接着答。</p>' +
+            '<div class="acts"><button class="btn accent" data-act="mock-pause">▶ 继续考试</button></div></div>';
+          if (!keepScroll) window.scrollTo(0, 0);
+          return;
+        }
         var total = Q.items.length;
         var head =
           /* §34 v18：做题页顶栏包进 .quiz-top（sticky 钉顶，见样式段） */
           '<div class="quiz-top"><div class="crumb"><button class="back" data-act="quit-quiz">← 退出</button><span class="where">' + Q.title + "</span></div>" +
-          '<div class="quiz-head"><div class="qprog"><div class="lab" style="display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:6px;"><span>第 ' + (Q.idx + 1) + " / " + total + ' 题</span><span>' + (Q.mode === "exam" ? "先选答案，最后统一交卷" : Q.mode === "recite" ? "背题模式：直接看答案与解析" : "点选后立即判分") + '</span></div><div class="track"><i style="width:' + ((Q.idx) / total * 100) + '%"></i></div></div>' +
-          (Q.mode === "exam" ? '<span class="timer-chip" id="examClock">' + (Q.paused ? "已暂停" : fmtClock(Q.seconds)) + "</span>" + (Q.kind === "fullexam" ? '<button class="btn" data-act="mock-pause" style="padding:6px 10px;font-size:13px;white-space:nowrap;">' + (Q.paused ? "▶ 继续" : "⏸ 暂停") + "</button>" : "") : "") + "</div></div>";
+          '<div class="quiz-head"><div class="qprog"><div class="lab" style="display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:6px;"><span>第 ' + (Q.idx + 1) + " / " + total + ' 题</span><span>' + (Q.mode === "exam" ? "先选答案，最后统一交卷" : Q.mode === "recite" ? "背题模式：直接看答案与解析" : "点选后立即判分") + '</span></div><div class="track"><i style="width:' + ((Q.idx + 1) / total * 100) + '%"></i></div></div>' +
+          (Q.mode === "exam" ? '<span class="timer-chip' + (Q.seconds <= 300 ? " warn" : "") + '" id="examClock">' + fmtClock(Q.seconds) + "</span>" + (Q.kind === "fullexam" ? '<button class="btn" data-act="mock-pause" style="padding:6px 10px;font-size:13px;white-space:nowrap;">' + (Q.paused ? "▶ 继续" : "⏸ 暂停") + "</button>" : "") : "") + "</div></div>";
         var dataHtml = (q.d || Q.data) ? '<div class="qdata">' + (q.d || Q.data) + "</div>" : "";
         var opts = "";
         for (var i = 0; i < q.o.length; i++) {
@@ -7758,10 +7800,13 @@ function renderMaterials() {
           foot += '<span class="sp"></span>';
           if (Q.idx < total - 1) foot += '<button class="btn" data-act="q-next">下一题</button>';
           else foot += '<button class="btn accent" data-act="q-submit">结束背题</button>';
-        } else if (Q.revealed[Q.idx]) {
+        } else {
+          if (Q.idx > 0) foot += '<button class="btn ghost" data-act="q-prev">上一题</button>'; // v31：练习也能回看上一题解析
           foot += '<span class="sp"></span>';
-          if (Q.idx < total - 1) foot += '<button class="btn" data-act="q-next">下一题</button>';
-          else foot += '<button class="btn accent" data-act="q-submit">查看结果</button>';
+          if (Q.revealed[Q.idx]) {
+            if (Q.idx < total - 1) foot += '<button class="btn" data-act="q-next">下一题</button>';
+            else foot += '<button class="btn accent" data-act="q-submit">查看结果</button>';
+          }
         }
         foot += "</div>";
         var favEn = favFind(qKey(q));
@@ -7770,7 +7815,7 @@ function renderMaterials() {
           '<button class="btn ghost sm' + (favEn ? " faved" : "") + '" data-act="fav-toggle">' + (favEn ? "★ 已收藏" : "☆ 收藏") + "</button>" +
           '<button class="btn ghost sm" data-act="note-edit">记笔记</button>' +
           '<button class="btn ghost sm" data-act="q-mark">' + (Q.marked[Q.idx] ? "★ 已标记" : "标记") + "</button>" +
-          (total >= 20 ? '<button class="btn ghost sm" data-act="q-card">答题卡</button>' : "") +
+          (total > 1 ? '<button class="btn ghost sm" data-act="q-card">答题卡</button>' : "") +
           '<button class="btn ghost sm" data-act="report-q" data-kind="main">题目有误</button></div>';
         /* v17：解析后挂「相关讲解」（B 站 UP 主讲这个小类/课）；解析本身不动。
            只在解析可见时（背题 / 答后）才填；考试模式未交卷前不显示解析，也就没有相关讲解。 */
@@ -7779,7 +7824,7 @@ function renderMaterials() {
         $("playerBody").innerHTML = head + '<div class="qcard"><div class="qstem">' + realBadge(q) + stemHtml(q) + "</div>" + dataHtml + figsHtml(q) + '<div class="opts">' + opts + "</div>" + why + siyiluBox + relatedBox + noteHtml + foot + qReport + "</div>";
         if (why) { fillSiyiluBox(); fillRelatedBox(); }
         // §21：答完保持在原位看解析，不跳回顶部；换题/开题时才回顶部
-        if (Q && !(Q.qClosed && Q.qClosed[Q.idx])) Q.qStart = Date.now(); // v16：新一题重新计时
+        if (Q && !Q.paused && !(Q.qClosed && Q.qClosed[Q.idx])) Q.qStart = Date.now(); // v16：新一题重新计时
         if (!keepScroll) window.scrollTo(0, 0);
       }
       function fillRelatedBox() {
@@ -7801,10 +7846,10 @@ function renderMaterials() {
         });
       }
       function chooseOption(i) {
-        if (!Q) return;
+        if (!Q || Q.paused) return;
         if (Q.mode === "recite") return;
         stampTime(); // v16：记下这道题的作答用时
-        Q.qClosed[Q.idx] = true;
+        if (Q.mode === "instant") Q.qClosed[Q.idx] = true; // v31：考试模式改答案/回看继续累计用时，不在第一次点选就停表
         if (Q.mode === "instant") {
           if (Q.revealed[Q.idx]) return;
           Q.picked[Q.idx] = i;
@@ -7815,6 +7860,7 @@ function renderMaterials() {
         renderQuestion(true); // §21：答完保持在原位，不跳回顶部
       }
       /* ---------- 全卷解析（每题：题干 / 选项对错 / 你的答案 / 解析） ---------- */
+      function lazyImgs(html) { return String(html).replace(/<img(?![^>]*\bloading=)/g, '<img loading="lazy" decoding="async"'); } // v31：解析页图片懒加载，不一次拉全卷公式图
       function reviewItemHtml(q, idx, my, sharedData, time) {
         var right = my === q.a;
         var tag = my < 0
@@ -7831,12 +7877,12 @@ function renderMaterials() {
           else if (i === my && right) { otag = "你选的 · 正确答案"; }
           opts += '<div class="' + cls + '"><span class="ol">' + LETTERS[i] + '</span><span class="ot">' + q.o[i] + "</span>" + (otag ? '<span class="tag">' + otag + "</span>" : "") + "</div>";
         }
-        return '<div class="rev-item">' +
+        return lazyImgs('<div class="rev-item">' +
           '<div class="rev-head"><span class="rn">第 ' + (idx + 1) + " 题</span>" + tag + (time != null ? '<span class="rev-time">用时 ' + fmtSecs(time) + "</span>" : "") + "</div>" +
           '<div class="rev-q">' + realBadge(q) + stemHtml(q) + "</div>" + dataHtml + figsHtml(q) +
           '<div class="rev-opts">' + opts + "</div>" +
           '<div class="rev-ans">你的答案：<b class="' + (right ? "ok" : "bad") + '">' + (my >= 0 ? LETTERS[my] : "未作答") + '</b> · 正确答案：<b class="ok">' + LETTERS[q.a] + "</b></div>" +
-          '<div class="rev-why"><b>解析</b>' + q.w + "</div>" + siyiluHtml(q) + "</div>";
+          '<div class="rev-why"><b>解析</b>' + q.w + "</div>" + siyiluHtml(q) + "</div>");
       }
       function buildReviewHtml(items, picked, sharedData, times) {
         var correct = 0, un = 0;
@@ -7852,6 +7898,7 @@ function renderMaterials() {
       }
       function finishQuiz() {
         if (!Q) return;
+        closeSheet(); // v31：到时自动交卷时若答题卡/确认框开着，一并关掉，别盖在结果页上
         if (Q.timerId) { clearInterval(Q.timerId); Q.timerId = null; }
         /* v16：结算每题用时（未答的题计到交卷为止，没看过的计 0） */
         if (Q.qTimes) {
@@ -7880,7 +7927,7 @@ function renderMaterials() {
         }
         var total = Q.items.length;
         var isLesson = Q.kind === "lesson";
-        var passLine = Q.kind === "exam" ? EXAM.passLine : Q.kind === "fullexam" ? FULL_PASS : Q.kind === "wrongbook" ? total : isLesson ? Math.ceil(total * lessonPassRate({ id: Q.id })) : (total > PASS_LINE ? Math.ceil(total * 0.6) : PASS_LINE); // v11：随堂测按课的难度过关（基础 70%、进阶 80%；10 道→基础 7 分 / 进阶 8 分，5 道→4 分）
+        var passLine = Q.kind === "exam" ? EXAM.passLine : Q.kind === "fullexam" ? Math.ceil(total / 2) : Q.kind === "wrongbook" ? total : isLesson ? Math.ceil(total * lessonPassRate({ id: Q.id })) : (total > PASS_LINE ? Math.ceil(total * 0.6) : PASS_LINE); // v11：随堂测按课的难度过关（基础 70%、进阶 80%；10 道→基础 7 分 / 进阶 8 分，5 道→4 分）
         var passed = score >= passLine;
         /* ---- 错题本同步：答错收进来，答对移出去 ---- */
         var wbCleared = 0;
@@ -7964,7 +8011,7 @@ function renderMaterials() {
             var fq = Q.items[fi];
             fItems.push({ s: fq.s, o: fq.o, a: fq.a, w: fq.w, f: fq.f || null, d: fq.d || null, mod: fq.mod || "综合", real: fq.real === true, year: fq.year || null, region: fq.region || null }); // v17：模考回顾带真题标记
           }
-          S.fullExamReview = { picked: Q.picked.slice(), items: fItems, score: score, total: total, day: todayKey() };
+          S.fullExamReview = { id: Q.id, title: Q.title, picked: Q.picked.slice(), items: fItems, score: score, total: total, day: todayKey() }; // v31：存卷型 id，回看页「重新考试」才知道重开哪套
           /* v17（M-1）：模考成绩进历史（成绩趋势用）；清空本次模考进度（已交卷，不用续考） */
           if (!S.mockHistory) S.mockHistory = [];
           var perModH = {};
@@ -8070,12 +8117,10 @@ function renderMaterials() {
           // 完整模拟考：先给分模块成绩，再展示全卷逐题解析；已存入 S.fullExamReview 供回看
           wrongHtml += targetScoreHtml(Q.items, Q.picked, score, total) + modSummaryHtml(Q.items, Q.picked) + buildReviewHtml(Q.items, Q.picked, Q.data, Q.qTimes);
         } else if (wrongs.length) {
-          wrongHtml += '<div class="wrong-list"><h4>错题复盘（' + wrongs.length + " 道）</h4>";
+          /* v31：错题复盘与全卷解析同一呈现（选项对错+用时+材料/图），不再只有题干和一句话 */
+          wrongHtml += '<div class="review-list"><h4>错题复盘（' + wrongs.length + " 道）</h4>";
           for (var w = 0; w < wrongs.length; w++) {
-            var q = Q.items[wrongs[w]];
-            var my = Q.picked[wrongs[w]];
-            wrongHtml += '<div class="wrong-item"><div class="wq">' + (wrongs[w] + 1) + ". " + q.s + '</div>' +
-              '<div class="wa">你的答案：<b style="color:var(--bad);">' + (my >= 0 ? LETTERS[my] : "未作答") + '</b> · 正确答案：<b>' + LETTERS[q.a] + "</b><br />" + q.w + "</div></div>";
+            wrongHtml += reviewItemHtml(Q.items[wrongs[w]], wrongs[w], Q.picked[wrongs[w]], Q.data, Q.qTimes ? Q.qTimes[wrongs[w]] : null);
           }
           wrongHtml += "</div>";
         }
@@ -8092,7 +8137,7 @@ function renderMaterials() {
           acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
         } else if (Q.kind === "fullexam") {
           acts += '<button class="btn accent" data-act="open-essay" data-arg="EXAMESSAY">接着做申论部分</button>';
-          acts += '<button class="btn" data-act="start-bank-mock" data-arg="' + Q.id + '">再考一次</button>';
+          acts += mockRestartBtn(Q.id, "再考一次");
           acts += '<button class="btn ghost" data-act="tab" data-arg="eval">看学习评价</button>';
         } else if (Q.kind === "wrongbook") {
           if (S.wrong.length) acts += '<button class="btn accent" data-act="wrong-redo-all">再重做剩下的（' + S.wrong.length + ' 道）</button>';
@@ -8247,7 +8292,7 @@ function renderMaterials() {
         var fr = S.results["FULLEXAM"], frev = S.fullExamReview;
         var fLast;
         if (frev) {
-          fLast = '<p>上次行测成绩：<b>' + frev.score + " / " + frev.total + " 分</b>" + (frev.score >= FULL_PASS ? "（已过关）" : "（未过关）") + " · " + frev.day + " 交卷，全卷解析已保存，可直接回看。</p>";
+          fLast = '<p>上次行测成绩：<b>' + frev.score + " / " + frev.total + " 分</b>" + (frev.score >= Math.ceil(frev.total / 2) ? "（已过关）" : "（未过关）") + " · " + frev.day + " 交卷，全卷解析已保存，可直接回看。</p>";
         } else if (fr) {
           fLast = '<p>上次行测成绩：<b>' + fr.score + " / " + fr.total + " 分</b>。</p>";
         } else {
@@ -8697,7 +8742,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         var diff = score - t;
         var h = '<div class="card" style="margin-bottom:12px;"><h4>目标分对照（行测目标 ' + t + ' 分）</h4>' +
           '<p>本次 ' + score + ' / ' + total + '（' + pct + '%）' +
-          (diff >= 0 ? '，<b style="color:var(--good);">已超过目标 ' + diff + ' 分</b>' : '，<b style="color:var(--bad);">还差 ' + (-diff) + ' 分</b>') + '。</p>';
+          (diff >= 0 ? '，<b style="color:var(--ok);">已超过目标 ' + diff + ' 分</b>' : '，<b style="color:var(--bad);">还差 ' + (-diff) + ' 分</b>') + '。</p>';
         /* 分模块差几分：按各模块满分占比折算目标分 */
         var agg = {};
         for (var i = 0; i < items.length; i++) {
@@ -8722,21 +8767,21 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           if (picked[i] === items[i].a) agg[m].s++;
         }
         var h = '<div class="modsum">';
-        for (i = 0; i < order.length; i++) h += '<span class="ms">' + order[i] + " <b>" + agg[order[i]].s + " / " + agg[order[i]].t + "</b></span>";
+        for (i = 0; i < order.length; i++) h += '<span class="ms">' + order[i] + " <b>" + agg[order[i]].s + " / " + agg[order[i]].t + "</b>（" + Math.round(agg[order[i]].s / agg[order[i]].t * 100) + "%）</span>";
         return h + "</div>";
       }
       function showFullExamReview() {
         var rev = S.fullExamReview;
         if (!rev || !rev.items || !rev.items.length) { showView("exam"); return; }
         currentTab = "exam";
-        var passed = rev.score >= FULL_PASS;
+        var passed = rev.score >= Math.ceil(rev.total / 2); // v31：自定义卷按题量一半，120 题仍 60
         $("playerBody").innerHTML =
           '<div class="crumb"><button class="back" data-act="tab" data-arg="exam">← 模拟考试</button><span class="where">完整模拟考 · 行测 · 上次解析回看</span></div>' +
           '<div class="qcard result"><div class="score">' + rev.score + "<small> / " + rev.total + '</small></div>' +
           '<div class="verdict-t ' + (passed ? "pass" : "fail") + '">' + (passed ? "上次已过关" : "上次未过关") + "</div>" +
           "<p>" + rev.day + " 交卷 · 下面是那次考试的全部题目、你的作答和逐题解析，只是回看，不用重新作答。申论部分在「模拟考试」页单独进入。</p>" +
           modSummaryHtml(rev.items, rev.picked) +
-          '<div class="acts"><button class="btn accent" data-act="start-bank-mock" data-arg="' + rev.id + '">重新考试</button>' +
+          '<div class="acts">' + mockRestartBtn(rev.id, "重新考试") +
           '<button class="btn" data-act="open-essay" data-arg="EXAMESSAY">做申论部分</button>' +
           '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button></div>' +
           buildReviewHtml(rev.items, rev.picked, null) + "</div>";
@@ -8991,6 +9036,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "start-exam") startExam();
         else if (act === "view-exam-review") showExamReview();
         else if (act === "start-bank-mock") startBankMock(arg);
+        else if (act === "start-real-mock") startRealMock();
         else if (act === "view-fullexam-review") showFullExamReview();
         else if (act === "open-essay") openEssay(arg);
         else if (act === "essay-cat") { ESSAY_CAT = arg; renderEssayList(); }
@@ -9005,11 +9051,11 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "sheet-close") closeSheet();
         else if (act === "q-mark") { if (Q) { Q.marked[Q.idx] = !Q.marked[Q.idx]; renderQuestion(true); } }
         else if (act === "q-card") openCardSheet();
-        else if (act === "card-jump") { var ci = parseInt(arg, 10); closeSheet(); if (Q && !isNaN(ci) && ci >= 0 && ci < Q.items.length) { Q.idx = ci; renderQuestion(); } }
+        else if (act === "card-jump") { var ci = parseInt(arg, 10); closeSheet(); if (Q && !isNaN(ci) && ci >= 0 && ci < Q.items.length && ci !== Q.idx) { stampTime(); Q.idx = ci; renderQuestion(); } } // v31：先结算当前题用时再跳，不然这段时间记到目标题头上
         else if (act === "fav-toggle") favToggleCurrent();
         else if (act === "note-edit") openNoteEditor();
         else if (act === "note-save") saveNoteFromSheet();
-        else if (act === "fav-remove") { favRemove(arg); renderFav(); }
+        else if (act === "fav-remove") { var fen = favFind(arg); if (fen && fen.note && !confirm("这道题记了笔记，取消收藏会连笔记一起删，确定？")) return; favRemove(arg); renderFav(); }
         else if (act === "fav-note") openNoteEditor(arg);
         else if (act === "fav-redo-one") { var fe = favFind(arg); if (fe) startFavQuiz([fe]); }
         else if (act === "fav-toggle-detail") { var fd = $("favD-" + arg); if (fd) { var fon = fd.classList.toggle("show"); t.textContent = fon ? "收起解析" : "看解析"; } }
