@@ -29,7 +29,9 @@ done
 rm -rf "$DEST/Frameworks"
 cp -R "$TMP/Hamster/Frameworks" "$DEST/Frameworks"
 cp "$TMP/Hamster/Resources/SharedSupport/SharedSupport.zip" "$DEST/SharedSupport/"
-cp "$TMP/Hamster/Resources/SharedSupport/wanxiang-mini.zip" "$DEST/SharedSupport/"
+# 词库用最新版万象拼音 Pure v18.4.0(2026-12-12, amzxyz/rime-wanxiang),内置离线
+curl -fsSL -o "$DEST/SharedSupport/wanxiang-mini.zip" \
+  https://github.com/amzxyz/rime-wanxiang/releases/download/v18.4.0/rime-wanxiang-pure.zip
 
 python3 - "$DEST" <<'PYEOF'
 import pathlib, re, sys
