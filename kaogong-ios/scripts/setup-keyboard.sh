@@ -17,6 +17,14 @@ trap 'rm -rf "$TMP"' EXIT
 git clone --quiet https://github.com/imfuxiao/Hamster.git "$TMP/Hamster"
 git -C "$TMP/Hamster" checkout --quiet "$HAMSTER_COMMIT"
 
+# 默认手感对标苹果自带/ReRime:震动开(强度2)、按键音关、显示中英切换键
+python3 - "$TMP/Hamster/Resources/SharedSupport/hamster.yaml" <<'YEOF'
+import pathlib,sys
+p=pathlib.Path(sys.argv[1]); s=p.read_text()
+for a,b in [("enableHapticFeedback: false","enableHapticFeedback: true"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 2"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true")]:
+    assert a in s, a; s=s.replace(a,b)
+p.write_text(s)
+YEOF
 # 构建词库包(仅下载数据文件:OpenCC词典/基础配置/wanxiang-mini方案,非代码)
 (cd "$TMP/Hamster" && bash ./InputSchemaBuild.sh)
 

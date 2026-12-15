@@ -57,9 +57,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             var config = try HamsterConfigurationRepositories.shared
                 .loadFromYAML(FileManager.hamsterConfigFileOnSandboxSharedSupport)
             config.general?.enableAppleCloud = false
+            // 候选上限100->50:键盘扩展内存上限约50-60MB,降内存与翻页卡顿
+            config.rime?.maximumNumberOfCandidateWords = 50
             try HamsterConfigurationRepositories.shared.saveToUserDefaultsOnDefault(config)
             try HamsterConfigurationRepositories.shared.saveToUserDefaults(config)
             try RimeContext().deployment(configuration: &config)
+            // 部署校验:方案文件没落到App Group就不写标记,下次打开考公自动重试
+            let schemaFile = FileManager.appGroupUserDataDirectoryURL
+                .appendingPathComponent("default.custom.yaml")
+            guard FileManager.default.fileExists(atPath: schemaFile.path) else {
+                NSLog("keyboard deploy incomplete, will retry next launch"); return
+            }
             try FileManager.default.createDirectory(at: FileManager.shareURL, withIntermediateDirectories: true)
             FileManager.default.createFile(atPath: marker.path, contents: Data())
         } catch {
