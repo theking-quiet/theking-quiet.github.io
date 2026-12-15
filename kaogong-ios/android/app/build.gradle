@@ -7,8 +7,11 @@ android {
         applicationId "com.kaogong.app.ai"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // CI passes -PversionCode=<run_number> -PversionName=1.0.<run_number>
+        // so every APK is monotonically newer than the last (previously
+        // versionCode was stuck at 1). Local builds fall back to 1 / 1.0.
+        versionCode (project.findProperty('versionCode') ?: '1') as int
+        versionName project.findProperty('versionName') ?: '1.0'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -18,9 +21,21 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // 2026-12-15: CI now builds the release variant instead of debug.
+            // Non-debuggable => WebView remote debugging is off, so the
+            // DeepSeek key / progress in local storage can't be read over
+            // USB. R8 minify on; Capacitor/Capgo plugin classes are kept
+            // via consumer rules + proguard-rules.pro (OTA must keep working).
+            // shrinkResources stays off: the APK is almost all web assets,
+            // the saving would be tiny and not worth the risk.
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
 }
 

@@ -19,14 +19,21 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowTranslucentStatus">true</item>
         <item name="android:windowLightStatusBar">false</item>
+        <!-- 2026-12-15：导航栏与窗口底色对齐网页夜间底色（theme-color #0b0e13），
+             windowBackground 避免启动页到首帧之间的白闪。 -->
+        <item name="android:navigationBarColor">#0B0E13</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">#0B0E13</item>
     </style>
 
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
-        <!-- v14：启动页状态栏同样透明融合（见上）。 -->
+        <!-- v14：启动页状态栏同样透明融合（见上）。青底配浅色图标。 -->
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowTranslucentStatus">true</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#0D9488</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>

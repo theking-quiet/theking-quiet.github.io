@@ -6,6 +6,11 @@
     "androidScheme": "https",
     "allowNavigation": []
   },
+  "android": {
+    "backgroundColor": "#0D9488",
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
   "plugins": {
     "CapacitorUpdater": {
       "autoUpdate": false

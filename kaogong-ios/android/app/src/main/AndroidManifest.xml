@@ -1,20 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- 2026-12-15 原生层小修：
+         allowBackup=false：WebView 本地存储里有 DeepSeek key 与学习进度，
+           不允许 adb / 云备份整包抽走（进度走 Supabase 同步，换机重新填 key）。
+         usesCleartextTraffic=false：全站 https，显式禁止明文流量。
+         权限仍只有 INTERNET 一个，不加任何新权限。 -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <!-- configChanges 增加 density|fontScale：改系统字号/显示大小不再重建
+             Activity，刷题中途不会被打断重载。windowSoftInputMode=adjustResize：
+             申论写作时键盘顶起页面而不是盖住输入框。 -->
         <activity
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale"
             android:name=".MainActivity"
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true">
 
             <intent-filter>
