@@ -88,8 +88,39 @@ def fix_fm(s):
     s = s.replace("ToAppleCloud", "ToSandbox")
     assert "static func" not in s or "AppleCloud" not in s
     assert "iCloudSharedSupportURL" not in s and "iCloudUserDataURL" not in s
+    # 闪退修复:shareURL 强制解包 App Group 容器,免费签名改写/剥掉
+    # App Group 后 containerURL 返回 nil -> 启动即崩。取不到就退回沙盒目录,绝不崩。
+    s = s.replace(
+        """  static var shareURL: URL {
+    FileManager.default.containerURL(
+      forSecurityApplicationGroupIdentifier: HamsterConstants.appGroupName)!
+      .appendingPathComponent("InputSchema")
+  }""",
+        """  static var shareURL: URL {
+    if let group = FileManager.default.containerURL(
+      forSecurityApplicationGroupIdentifier: HamsterConstants.appGroupName) {
+      return group.appendingPathComponent("InputSchema")
+    }
+    return sandboxDirectory.appendingPathComponent("InputSchema", isDirectory: true)
+  }""")
+    assert "containerURL(\n      forSecurityApplicationGroupIdentifier: HamsterConstants.appGroupName)!" not in s
     return s
 patch("Packages/HamsterKit/Sources/Extensions/FileManager+.swift", fix_fm)
+
+# 同类强制解包一并容错:共享 UserDefaults 取不到退回 standard;CoreData 容器退回沙盒
+patch("Packages/HamsterKit/Sources/Extensions/UserDefaults+.swift", lambda s: s.replace(
+    "static let hamster = UserDefaults(suiteName: HamsterConstants.appGroupName)!",
+    "static let hamster = UserDefaults(suiteName: HamsterConstants.appGroupName) ?? .standard"))
+patch("Packages/HamsterKit/Sources/Persistent/PersistentController.swift", lambda s: s.replace(
+    """    let storeURL = FileManager.default.containerURL(
+      forSecurityApplicationGroupIdentifier: HamsterConstants.appGroupName)!
+      .appendingPathComponent("\\(name).sqlite")""",
+    """    let storeURL = (FileManager.default.containerURL(
+      forSecurityApplicationGroupIdentifier: HamsterConstants.appGroupName)
+      ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0])
+      .appendingPathComponent("\\(name).sqlite")""").replace(
+    'fatalError("Unresolved error \\(error), \\(error.userInfo)")',
+    'NSLog("PersistentController load failed: \\(error)")'))
 PYEOF
 
 # 零联网自检:键盘代码图内禁止网络 API 与统计/上报 SDK

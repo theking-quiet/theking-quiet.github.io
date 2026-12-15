@@ -50,6 +50,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     private static func deployKeyboardIfNeeded() {
+        // App Group 容器取不到(签名改写/剥掉)就跳过,绝不拖崩宿主
+        guard FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: "group.com.kaogong.app.ai") != nil else {
+            NSLog("keyboard deploy skipped: app group unavailable"); return
+        }
         let marker = FileManager.shareURL.appendingPathComponent(".taimei-ime-deployed")
         if FileManager.default.fileExists(atPath: marker.path) { return }
         do {
