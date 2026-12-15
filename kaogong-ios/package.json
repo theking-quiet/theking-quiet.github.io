@@ -6,7 +6,7 @@
   "type": "commonjs",
   "scripts": {
     "sync": "npx cap sync ios",
-    "prepare": "bash scripts/setup-keyboard.sh"
+    "postinstall": "bash scripts/setup-keyboard.sh"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.4",
