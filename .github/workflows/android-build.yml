@@ -1,8 +1,8 @@
-name: Build Android APK (debug)
+name: Build Android APK (release)
 
-# Builds a debug APK of the 100-day sprint space (kaogong-100) wrapped
+# Builds a release APK of the 100-day sprint space (kaogong-100) wrapped
 # in a Capacitor shell, on a GitHub-hosted Ubuntu runner. No Android
-# Studio needed: a debug APK installs directly by sideloading
+# Studio needed: a release APK installs directly by sideloading
 # (allow "Install unknown apps" once).
 #
 # Signing: the APK is signed with a FIXED release keystore (PKCS12,
@@ -11,8 +11,8 @@ name: Build Android APK (debug)
 # (app data — DeepSeek key, progress, settings — is preserved).
 # Secrets needed: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
 # ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. If the keystore secret is
-# missing the build falls back to the auto-generated debug signature
-# (and a new version then needs an uninstall again).
+# missing the build produces an unsigned release APK and the
+# fixed-certificate verification below fails the workflow.
 # NOTE: the first APK built with the fixed keystore still needs one
 # uninstall of the old auto-signed version (different signature);
 # after that, updates install in place.
@@ -106,21 +106,21 @@ jobs:
             echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > kaogong-release.p12
             echo "keystore restored (PKCS12, alias kaogong)"
           else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is empty; APK will fall back to the auto-generated debug signature and will need a reinstall to update"
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is empty; release APK will be unsigned and fixed-certificate verification will fail"
           fi
 
-      - name: Build debug APK
+      - name: Build release APK
         working-directory: kaogong-ios/android
         run: |
           if [ -f kaogong-release.p12 ]; then
             echo "signing with fixed release keystore"
-            gradle assembleDebug --console=plain \
+            gradle assembleRelease --console=plain -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }} \
               -Pandroid.injected.signing.store.file="$PWD/kaogong-release.p12" \
               -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
               -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
               -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
           else
-            gradle assembleDebug --console=plain
+            gradle assembleRelease --console=plain -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }}
           fi
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -133,13 +133,22 @@ jobs:
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           APKSIGNER=$(find "$SDK_DIR/build-tools" -maxdepth 2 -name apksigner -type f 2>/dev/null | sort | tail -n 1)
           if [ -z "$APKSIGNER" ]; then echo "apksigner not found"; exit 1; fi
-          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          EXPECTED_CERT_SHA256="8ace24f627f2d8ab2d377a3e4d3360bc2fd52dbde13aff01c5bed921deea7227"
+          ACTUAL_CERT_SHA256="$("$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+          echo "Expected certificate SHA-256: $EXPECTED_CERT_SHA256"
+          echo "Actual certificate SHA-256:   $ACTUAL_CERT_SHA256"
+          if [ "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::APK signing certificate does not match the fixed release certificate."
+          exit 1
+          fi
+          echo "Signing certificate matches the fixed release certificate."
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Kaogong100-debug
-          path: kaogong-ios/android/app/build/outputs/apk/debug/app-debug.apk
+          name: Kaogong100-release
+          path: kaogong-ios/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Remove keystore from runner
@@ -151,7 +160,7 @@ jobs:
         if: always()
         working-directory: kaogong-ios
         run: |
-          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          APK="android/app/build/outputs/apk/release/app-release.apk"
           if [ -f "$APK" ]; then
             SIZE=$(stat -c%s "$APK")
             SHA=$(sha256sum "$APK" | awk '{print $1}')
@@ -167,7 +176,7 @@ jobs:
             "run_id": "${{ github.run_id }}",
             "run_number": ${{ github.run_number }},
             "sha": "${{ github.sha }}",
-            "apk": "Kaogong100-debug.apk",
+            "apk": "Kaogong100-release.apk",
             "size_bytes": $SIZE,
             "sha256": "$SHA",
             "built_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
@@ -182,5 +191,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add kaogong-ios/build-status-android.json
-          git commit -m "build: Android debug APK #${{ github.run_number }} [skip ci]" || echo "nothing to commit"
+          git commit -m "build: Android release APK #${{ github.run_number }} [skip ci]" || echo "nothing to commit"
           git push origin HEAD:main || echo "push failed"
