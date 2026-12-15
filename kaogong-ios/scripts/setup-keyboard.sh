@@ -81,3 +81,10 @@ if grep -rnE "URLSession|URLRequest|Alamofire|NWConnection|CFSocket|dataTask|dow
   echo "ERROR: network/analytics API found in keyboard code" >&2; exit 1
 fi
 echo "keyboard setup OK: $(du -sh "$DEST" | cut -f1)"
+
+# 诊断:提前跑 cap sync,失败时把尾部日志发到 Actions annotation(便于无登录查错)
+if ! (cd "$ROOT" && npx cap sync ios) > /tmp/capsync.log 2>&1; then
+  tail -30 /tmp/capsync.log | while IFS= read -r line; do echo "::error::capsync: $line"; done
+else
+  echo "cap sync OK in postinstall"
+fi
