@@ -64,7 +64,7 @@ for rel in ["Packages/HamsterKit/Sources/Model/RemoteResourceItem.swift",
 
 # deployment():删 iCloud 分支;并改为 public 供宿主 App 首次启动部署词库
 def fix_rime(s):
-    s = re.sub(r"    // 如果开启 iCloud.*?    \}\n", "", s, flags=re.S, count=1)
+    s = re.sub(r"    // 如果开启 iCloud.*?\n    \}\n", "", s, flags=re.S, count=1)
     s = s.replace("func deployment(configuration:", "public func deployment(configuration:")
     return s
 patch("Packages/HamsterKeyboardKit/Sources/RimeContext/RimeContext.swift", fix_rime)
