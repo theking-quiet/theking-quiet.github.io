@@ -1,5 +1,5 @@
 /* 考公上岸 · 100天冲刺 — offline cache */
-var CACHE = 'kaogong100-v29';   /* v29: 2026-12-14 真坏题558道跳出练习池、填词空白补下划线；   /* v28: 2026-12-14 OTA 热更新（Capgo 手动模式）+ data 远程兜底；   /* v27: 2026-12-14 长列表 content-visibility+分片渲染、空闲预取申论、输入框16px、overscroll；   /* v26: 2026-12-14 图标改内嵌 data URI（不再依赖 Supabase 存储）、meta mobile-web-app-capable、密码框包 form；   /* v25: 2026-12-11 申论页签按题型分 24 类（题干关键词规则，index.html 内分类；data 文件未动）；v24: 2026-12-11 申论扩至 3,566 道（第二批 893 套已并入，范文全文改拆两文件 essay-fulltexts-1/2.json，须清旧缓存）；v23: 2026-12-11 申论写作扩至 181 道，data/essay-fulltexts.json 已更新（cache-first，须清旧缓存）；v22: 2026-12-05 课程页/解析回看/申论写作顶栏安全区（index.html §36：#view-player 裸 .crumb 加 env + html.android 兜底） — old v21 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
+var CACHE = 'kaogong100-v30';   /* v30: 2026-12-15 模考倒计时修复（showView 进答题页不清计时）、申论占位题加载失败停循环+提示、首屏延后预取；SW：申论索引改 SWR、导航成功回填缓存；   /* v29: 2026-12-14 真坏题558道跳出练习池、填词空白补下划线；   /* v28: 2026-12-14 OTA 热更新（Capgo 手动模式）+ data 远程兜底；   /* v27: 2026-12-14 长列表 content-visibility+分片渲染、空闲预取申论、输入框16px、overscroll；   /* v26: 2026-12-14 图标改内嵌 data URI（不再依赖 Supabase 存储）、meta mobile-web-app-capable、密码框包 form；   /* v25: 2026-12-11 申论页签按题型分 24 类（题干关键词规则，index.html 内分类；data 文件未动）；v24: 2026-12-11 申论扩至 3,566 道（第二批 893 套已并入，范文全文改拆两文件 essay-fulltexts-1/2.json，须清旧缓存）；v23: 2026-12-11 申论写作扩至 181 道，data/essay-fulltexts.json 已更新（cache-first，须清旧缓存）；v22: 2026-12-05 课程页/解析回看/申论写作顶栏安全区（index.html §36：#view-player 裸 .crumb 加 env + html.android 兜底） — old v21 cache is purged on activation; images load from the user's own Supabase on first view, then cached here for offline use */
 var PRECACHE = ['index.html', 'data/manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); }).catch(function () {}));
@@ -17,7 +17,8 @@ self.addEventListener('fetch', function (e) {
   var isData = url.indexOf('/data/') !== -1;
   var isImg = url.indexOf('supabase.co/storage/v1/object/public/kaogong-img/') !== -1;
   var isShizheng = url.indexOf('/data/shizheng.json') !== -1; /* 时政快照常更新：后台刷新，下次打开即新版，不用升缓存名 */
-  if (isShizheng) {
+  var isEssayIndex = url.indexOf('/data/essays-index.json') !== -1; /* v30：申论索引同理走 SWR，索引重生成不用等升缓存名，避免占位与全文对不上 */
+  if (isShizheng || isEssayIndex) {
     /* stale-while-revalidate：有缓存先给缓存，同时后台拉新版写进缓存；没缓存就等网络，断网回缓存 */
     e.respondWith(caches.match(e.request).then(function (hit) {
       var net = fetch(e.request).then(function (res) {
@@ -42,7 +43,14 @@ self.addEventListener('fetch', function (e) {
       }).catch(function () { return caches.match(e.request); });
     }));
   } else if (e.request.mode === 'navigate') {
-    e.respondWith(fetch(e.request).catch(function () { return caches.match('index.html'); }));
+    /* v30：导航拉到新版顺手回填缓存，断网打开的也是最近一版，不再是首次 precache 的旧版 */
+    e.respondWith(fetch(e.request).then(function (res) {
+      if (res && res.ok) {
+        var copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put('index.html', copy); }).catch(function () {});
+      }
+      return res;
+    }).catch(function () { return caches.match('index.html'); }));
   } else {
     e.respondWith(fetch(e.request).catch(function () { return caches.match(e.request); }));
   }
