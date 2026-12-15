@@ -10,7 +10,7 @@ android {
         // CI passes -PversionCode=<run_number> -PversionName=1.0.<run_number>
         // so every APK is monotonically newer than the last (previously
         // versionCode was stuck at 1). Local builds fall back to 1 / 1.0.
-        versionCode (project.findProperty('versionCode') ?: '1') as int
+        versionCode ((project.findProperty('versionCode') ?: '1') as int)
         versionName project.findProperty('versionName') ?: '1.0'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
