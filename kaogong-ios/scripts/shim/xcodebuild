@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# 新版 Xcode 不允许 -target + -derivedDataPath,转成 -scheme
+args=()
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-target" ] && [ "${2:-}" = "App" ]; then
+    args+=("-scheme" "App"); shift 2
+  else
+    args+=("$1"); shift
+  fi
+done
+exec /usr/bin/xcodebuild "${args[@]}"

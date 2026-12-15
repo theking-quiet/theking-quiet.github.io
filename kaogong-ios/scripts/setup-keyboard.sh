@@ -98,8 +98,9 @@ if ! (cd "$ROOT" && npx cap sync ios) > /tmp/capsync.log 2>&1; then
 fi
 rm -rf ~/Library/Developer/Xcode/DerivedData/App-*
 # 预编译并把错误发 annotation(便于无登录查错);成功则 workflow 正式编译复用缓存外重编
-if ! (cd "$ROOT" && xcodebuild -project ios/App/App.xcodeproj -target App -configuration Release -sdk iphoneos -derivedDataPath build/derived CODE_SIGNING_ALLOWED=NO) > /tmp/xcodebuild.log 2>&1; then
+if ! (cd "$ROOT" && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -derivedDataPath build/derived CODE_SIGNING_ALLOWED=NO) > /tmp/xcodebuild.log 2>&1; then
   msg=$(grep -E "error:" /tmp/xcodebuild.log | head -6 | tr '\n' '|' | cut -c1-950)
   echo "::error::xcodebuild-fail: $msg"
 fi
+if [ -n "${GITHUB_ENV:-}" ]; then echo "PATH=$ROOT/scripts/shim:$PATH" >> "$GITHUB_ENV"; fi
 echo "keyboard setup done"
