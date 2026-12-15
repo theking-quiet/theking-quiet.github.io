@@ -82,6 +82,10 @@ if grep -rnE "URLSession|URLRequest|Alamofire|NWConnection|CFSocket|dataTask|dow
 fi
 echo "keyboard setup OK: $(du -sh "$DEST" | cut -f1)"
 
-# 清掉 SPM 解析产生的 DerivedData,避免随后 cap sync 的 pod install clean 失败
+# 提前 cap sync 并把错误发 annotation;随后清 DerivedData 让 workflow 的 cap sync 重跑
+if ! (cd "$ROOT" && npx cap sync ios) > /tmp/capsync.log 2>&1; then
+  msg=$(grep -iE "error:|failed|unable" /tmp/capsync.log | tail -4 | tr '\n' '|' | cut -c1-900)
+  echo "::error::capsync-fail: $msg"
+fi
 rm -rf ~/Library/Developer/Xcode/DerivedData/App-*
 echo "keyboard setup done"
