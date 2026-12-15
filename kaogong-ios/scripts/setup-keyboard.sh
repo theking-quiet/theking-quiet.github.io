@@ -33,6 +33,13 @@ cp "$TMP/Hamster/Resources/SharedSupport/SharedSupport.zip" "$DEST/SharedSupport
 curl -fsSL -o "$DEST/SharedSupport/wanxiang-mini.zip" \
   https://github.com/amzxyz/rime-wanxiang/releases/download/v18.4.0/rime-wanxiang-pure.zip
 
+# Yams/ZIPFoundation 改本地包,避免 SPM checkout 的 build 目录导致 pod install clean 失败
+git clone --quiet --depth 1 --branch 5.4.0 https://github.com/jpsim/Yams.git "$DEST/Packages/Yams"
+git clone --quiet --depth 1 --branch 0.9.20 https://github.com/weichsel/ZIPFoundation.git "$DEST/Packages/ZIPFoundation"
+rm -rf "$DEST/Packages/Yams/.git" "$DEST/Packages/Yams/build" "$DEST/Packages/ZIPFoundation/.git"
+sed -i '' 's#\.package(url: "https://github.com/jpsim/Yams.git", from: "5.1.3")#.package(path: "../Yams")#' "$DEST/Packages/HamsterKeyboardKit/Package.swift" "$DEST/Packages/HamsterKit/Package.swift"
+sed -i '' 's#\.package(url: "https://github.com/weichsel/ZIPFoundation.git", exact: "0.9.20")#.package(path: "../ZIPFoundation")#' "$DEST/Packages/HamsterKit/Package.swift"
+
 python3 - "$DEST" <<'PYEOF'
 import pathlib, re, sys
 dest = pathlib.Path(sys.argv[1])
