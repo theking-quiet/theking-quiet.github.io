@@ -55,22 +55,35 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             forSecurityApplicationGroupIdentifier: "group.com.kaogong.app.ai") != nil else {
             NSLog("keyboard deploy skipped: app group unavailable"); return
         }
-        let marker = FileManager.shareURL.appendingPathComponent(".taimei-ime-deployed")
+        // 标记带版本:部署逻辑/默认配置升级时改版本号,老装机自动重部署一次
+        let marker = FileManager.shareURL.appendingPathComponent(".taimei-ime-deployed-v2")
         if FileManager.default.fileExists(atPath: marker.path) { return }
         do {
             try FileManager.initSandboxSharedSupportDirectory(override: true)
+            // 解压内置万象方案包到沙盒 userData;漏了这步 deployment 编译的是空目录,
+            // 键盘能打开但无方案无候选(上游宿主 App 首次启动正是先做这步)
+            try FileManager.initSandboxUserDataDirectory(override: true, unzip: true)
             var config = try HamsterConfigurationRepositories.shared
                 .loadFromYAML(FileManager.hamsterConfigFileOnSandboxSharedSupport)
             config.general?.enableAppleCloud = false
             // 候选上限100->50:键盘扩展内存上限约50-60MB,降内存与翻页卡顿
             config.rime?.maximumNumberOfCandidateWords = 50
+            // 重部署前先把 App Group 里已记的词(userdb/txt)拷回沙盒,别被新方案包覆盖掉
+            config.rime?.overrideDictFiles = false
             try HamsterConfigurationRepositories.shared.saveToUserDefaultsOnDefault(config)
             try HamsterConfigurationRepositories.shared.saveToUserDefaults(config)
-            try RimeContext().deployment(configuration: &config)
-            // 部署校验:方案文件没落到App Group就不写标记,下次打开考公自动重试
+            let rime = RimeContext()
+            try rime.deployment(configuration: &config)
+            // 默认方案锁定万象:deployment 只取排序首个方案,纯包里多方案时可能选错
+            if let wanxiang = rime.schemas.first(where: { $0.schemaId == "wanxiang" }) {
+                rime.selectSchemas = [wanxiang]
+                rime.currentSchema = wanxiang
+            }
+            // 部署校验:没编译出任何方案就不写标记,下次打开考公自动重试
             let schemaFile = FileManager.appGroupUserDataDirectoryURL
                 .appendingPathComponent("default.custom.yaml")
-            guard FileManager.default.fileExists(atPath: schemaFile.path) else {
+            guard !rime.schemas.isEmpty,
+                  FileManager.default.fileExists(atPath: schemaFile.path) else {
                 NSLog("keyboard deploy incomplete, will retry next launch"); return
             }
             try FileManager.default.createDirectory(at: FileManager.shareURL, withIntermediateDirectories: true)

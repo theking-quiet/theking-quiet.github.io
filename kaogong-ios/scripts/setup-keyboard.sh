@@ -17,11 +17,12 @@ trap 'rm -rf "$TMP"' EXIT
 git clone --quiet https://github.com/imfuxiao/Hamster.git "$TMP/Hamster"
 git -C "$TMP/Hamster" checkout --quiet "$HAMSTER_COMMIT"
 
-# 默认手感对标苹果自带/ReRime:震动开(强度2)、按键音关、显示中英切换键
+# 默认手感对标苹果自带/ReRime/搜狗:震动开(强度2)、按键音关、显示中英切换键、
+# 显示分类符号键(#+= 进符号键盘)、空格两侧标点键(，。经 RIME 转全角)
 python3 - "$TMP/Hamster/Resources/SharedSupport/hamster.yaml" <<'YEOF'
 import pathlib,sys
 p=pathlib.Path(sys.argv[1]); s=p.read_text()
-for a,b in [("enableHapticFeedback: false","enableHapticFeedback: true"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 2"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true")]:
+for a,b in [("enableHapticFeedback: false","enableHapticFeedback: true"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 2"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true"),("displayClassifySymbolButton: false","displayClassifySymbolButton: true"),("displaySpaceLeftButton: false","displaySpaceLeftButton: true"),("displaySpaceRightButton: false","displaySpaceRightButton: true")]:
     assert a in s, a; s=s.replace(a,b)
 p.write_text(s)
 YEOF
@@ -121,10 +122,69 @@ patch("Packages/HamsterKit/Sources/Persistent/PersistentController.swift", lambd
       .appendingPathComponent("\\(name).sqlite")""").replace(
     'fatalError("Unresolved error \\(error), \\(error.userInfo)")',
     'NSLog("PersistentController load failed: \\(error)")'))
+
+# 启动绝不崩续:沙盒目录 try! 退回临时目录;资源 bundle 找不到退回 main,不 fatalError
+patch("Packages/HamsterKit/Sources/Extensions/FileManager+.swift", lambda s: s.replace(
+    """  static var sandboxDirectory: URL {
+    try! FileManager.default
+      .url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+  }""",
+    """  static var sandboxDirectory: URL {
+    (try? FileManager.default
+      .url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+      ?? FileManager.default.temporaryDirectory
+  }"""))
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Bundle/Bundle+.swift", lambda s: s.replace(
+    'fatalError("Can\'t find custom bundle. See Bundle+KeyboardKit.swift")',
+    'return Bundle.main'))
+
+# 键盘启动容错:detached 任务 unowned self 在快速切键盘时可能访问已释放 VC -> weak;
+# hasFullAccess 传真实值(写死 true 时未开完全访问会往无权限的 App Group 写 userData)
+def fix_vc(s):
+    s = s.replace(
+        "    Task.detached { [unowned self] in",
+        "    let fullAccess = hasFullAccess\n"
+        "    Task.detached { [weak self] in\n"
+        "      guard let self else { return }")
+    s = s.replace("await rimeContext.start(hasFullAccess: true)",
+                  "await rimeContext.start(hasFullAccess: fullAccess)")
+    # 内存警告:只丢候选缓存保组合输入,别 shutdown/restart 引擎(慢且易丢记词),防 jetsam 杀键盘
+    s = s.replace(
+        """//  override open func didReceiveMemoryWarning() {
+//    shutdownRIME()
+//    setupRIME()
+//  }""",
+        """  override open func didReceiveMemoryWarning() {
+    super.didReceiveMemoryWarning()
+    rimeContext.suggestions.removeAll(keepingCapacity: false)
+  }""")
+    assert "[unowned self]" not in s and "hasFullAccess: fullAccess" in s
+    assert "didReceiveMemoryWarning" in s and "//  override open func didReceiveMemoryWarning" not in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/Controller/KeyboardInputViewController.swift", fix_vc)
+
+# 隐私:剪贴板读写全删(默认布局无复制/粘贴键;键盘零联网零统计也不碰剪贴板)
+def fix_clipboard(s):
+    s = s.replace("      UIPasteboard.general.string = selectText\n", "")
+    s = re.sub(r"  func pasteCommand\(\) \{.*?\n  \}\n",
+               "  func pasteCommand() {}\n", s, flags=re.S, count=1)
+    assert "UIPasteboard" not in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/Controller/KeyboardInputViewController+.swift", fix_clipboard)
+
+# 内存:候选上限默认值 100->50(配置缺失时也不冲键盘 50-60MB 上限)
+patch("Packages/HamsterKeyboardKit/Sources/RimeContext/RimeContext.swift", lambda s: s.replace(
+    "public private(set) lazy var maximumNumberOfCandidateWords: Int = 100",
+    "public private(set) lazy var maximumNumberOfCandidateWords: Int = 50"))
+
+# 手感:退格长按连删 0.1s/字 -> 0.08s/字,对标苹果加速连删
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Gestures/RepeatGestureTimer.swift",
+      lambda s: s.replace("public var timeInterval: TimeInterval = 0.1",
+                          "public var timeInterval: TimeInterval = 0.08"))
 PYEOF
 
 # 零联网自检:键盘代码图内禁止网络 API 与统计/上报 SDK
-if grep -rnE "URLSession|URLRequest|Alamofire|NWConnection|CFSocket|dataTask|downloadTask|Firebase|Sentry|Crashlytics|umeng|bugly" \
+if grep -rnE "URLSession|URLRequest|Alamofire|NWConnection|CFSocket|dataTask|downloadTask|Firebase|Sentry|Crashlytics|umeng|bugly|UIPasteboard" \
     "$DEST/Packages" "$DEST/HamsterKeyboard" --include=*.swift --include=*.m --include=*.mm; then
   echo "ERROR: network/analytics API found in keyboard code" >&2; exit 1
 fi
