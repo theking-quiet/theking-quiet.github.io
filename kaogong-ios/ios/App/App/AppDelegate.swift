@@ -1,5 +1,7 @@
 import UIKit
 import Capacitor
+import HamsterKeyboardKit
+import HamsterKit
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -7,7 +9,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // 首次启动在后台部署踏梅输入法词库到 App Group(纯本地,零联网)
+        DispatchQueue.global(qos: .utility).async { Self.deployKeyboardIfNeeded() }
         return true
     }
 
@@ -46,4 +49,21 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)
     }
 
+    private static func deployKeyboardIfNeeded() {
+        let marker = FileManager.shareURL.appendingPathComponent(".taimei-ime-deployed")
+        if FileManager.default.fileExists(atPath: marker.path) { return }
+        do {
+            try FileManager.initSandboxSharedSupportDirectory(override: true)
+            var config = try HamsterConfigurationRepositories.shared
+                .loadFromYAML(FileManager.hamsterConfigFileOnSandboxSharedSupport)
+            config.general?.enableAppleCloud = false
+            try HamsterConfigurationRepositories.shared.saveToUserDefaultsOnDefault(config)
+            try HamsterConfigurationRepositories.shared.saveToUserDefaults(config)
+            try RimeContext().deployment(configuration: &config)
+            try FileManager.default.createDirectory(at: FileManager.shareURL, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: marker.path, contents: Data())
+        } catch {
+            NSLog("keyboard deploy failed: \(error)")
+        }
+    }
 }

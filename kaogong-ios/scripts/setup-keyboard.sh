@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# 把开源仓输入法(Hamster)键盘扩展整合进考公 iOS 工程。
+# 隐私要求:键盘零联网。克隆锁定提交后打补丁:
+#  - App Group 改为考公自己的 group.com.kaogong.app.ai
+#  - 删除远程词库下载模型(RemoteResourceItem)与 iCloud 元数据下载(MetadataProvider)
+#  - 删除 iCloud 同步拷贝逻辑与 deployment 里的 iCloud 分支
+#  - 整合后 grep 自检:键盘代码图内不得出现 URLSession/URLRequest/socket 等网络 API
+set -euo pipefail
+if [ "$(uname)" != "Darwin" ]; then echo "skip keyboard setup (not macOS)"; exit 0; fi
+
+HAMSTER_COMMIT="6fdc80b2bec64dd2f15d29f60e44c78f2b27b571"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEST="$ROOT/ios/App/HamsterIME"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+git clone --quiet https://github.com/imfuxiao/Hamster.git "$TMP/Hamster"
+git -C "$TMP/Hamster" checkout --quiet "$HAMSTER_COMMIT"
+
+# 构建词库包(仅下载数据文件:OpenCC词典/基础配置/wanxiang-mini方案,非代码)
+(cd "$TMP/Hamster" && bash ./InputSchemaBuild.sh)
+
+mkdir -p "$DEST/Packages" "$DEST/SharedSupport"
+for p in HamsterKeyboardKit HamsterKit HamsterUIKit RimeKit; do
+  rm -rf "$DEST/Packages/$p"
+  cp -R "$TMP/Hamster/Packages/$p" "$DEST/Packages/$p"
+  rm -rf "$DEST/Packages/$p/Tests"
+done
+rm -rf "$DEST/Frameworks"
+cp -R "$TMP/Hamster/Frameworks" "$DEST/Frameworks"
+cp "$TMP/Hamster/Resources/SharedSupport/SharedSupport.zip" "$DEST/SharedSupport/"
+cp "$TMP/Hamster/Resources/SharedSupport/wanxiang-mini.zip" "$DEST/SharedSupport/"
+
+python3 - "$DEST" <<'PYEOF'
+import pathlib, re, sys
+dest = pathlib.Path(sys.argv[1])
+
+def patch(rel, fn):
+    p = dest / rel
+    s = p.read_text()
+    s2 = fn(s)
+    assert s2 != s, f"patch no-op: {rel}"
+    p.write_text(s2)
+
+# App Group / bundle id 改为考公自己的;iCloud ID 置空
+patch("Packages/HamsterKit/Sources/Constants/HamsterConstants.swift", lambda s: s
+    .replace("group.dev.fuxiao.app.Hamster", "group.com.kaogong.app.ai")
+    .replace("iCloud.dev.fuxiao.app.hamsterapp", "")
+    .replace("dev.fuxiao.app.Hamster.HamsterKeyboard", "com.kaogong.app.ai.keyboard"))
+
+# 删除远程词库下载模型与 iCloud 元数据下载器(键盘图内无引用)
+for rel in ["Packages/HamsterKit/Sources/Model/RemoteResourceItem.swift",
+            "Packages/HamsterKit/Sources/Utilities/MetadataProvider.swift"]:
+    (dest / rel).unlink()
+
+# deployment():删 iCloud 分支;并改为 public 供宿主 App 首次启动部署词库
+def fix_rime(s):
+    s = re.sub(r"    // 如果开启 iCloud.*?    \}\n", "", s, flags=re.S, count=1)
+    s = s.replace("func deployment(configuration:", "public func deployment(configuration:")
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/RimeContext/RimeContext.swift", fix_rime)
+
+# URL+:删 iCloud 地址扩展块(键盘图内无引用)
+patch("Packages/HamsterKit/Sources/Extensions/URL+.swift",
+      lambda s: re.sub(r"// MARK: iCloud 相关地址.*\Z", "", s, flags=re.S))
+
+# FileManager+:删 iCloud 拷贝函数组(从 copyAppleCloud 注释到文件内该组结束)
+def fix_fm(s):
+    # 删除所有 AppleCloud 拷贝函数(含其上方注释行)
+    s = re.sub(r"(  ///[^\n]*\n)?  static func \w*AppleCloud\w*\([^)]*\) throws \{.*?\n  \}\n", "", s, flags=re.S)
+    s = s.replace("ToAppleCloud", "ToSandbox")
+    assert "static func" not in s or "AppleCloud" not in s
+    assert "iCloudSharedSupportURL" not in s and "iCloudUserDataURL" not in s
+    return s
+patch("Packages/HamsterKit/Sources/Extensions/FileManager+.swift", fix_fm)
+PYEOF
+
+# 零联网自检:键盘代码图内禁止网络 API 与统计/上报 SDK
+if grep -rnE "URLSession|URLRequest|Alamofire|NWConnection|CFSocket|dataTask|downloadTask|Firebase|Sentry|Crashlytics|umeng|bugly" \
+    "$DEST/Packages" "$DEST/HamsterKeyboard" --include=*.swift --include=*.m --include=*.mm; then
+  echo "ERROR: network/analytics API found in keyboard code" >&2; exit 1
+fi
+echo "keyboard setup OK: $(du -sh "$DEST" | cut -f1)"
