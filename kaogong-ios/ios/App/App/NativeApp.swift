@@ -581,7 +581,7 @@ struct RichText: View {
             let t = clean(ns.substring(from: last))
             if !t.isEmpty { out.append(Seg(id: out.count, text: t, img: nil, imgW: 0)) }
         }
-        if out.isEmpty { out.append(Seg(text: clean(html), img: nil, imgW: 0)) }
+        if out.isEmpty { out.append(Seg(id: 0, text: clean(html), img: nil, imgW: 0)) }
         return out
     }
     func clean(_ raw: String) -> String {
@@ -1328,8 +1328,8 @@ struct LessonExample: Codable {
 struct LessonBuiltinQ: Codable {
     let s: String; let o: [String]; let a: Int; let w: String; let f: String?; let d: String?
     enum CodingKeys: String, CodingKey { case s, o, a, w, f, d }
-    init(from d: Decoder) throws {
-        let c = try d.container(keyedBy: CodingKeys.self)
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
         s = (try? c.decode(String.self, forKey: .s)) ?? ""
         o = (try? c.decode([String].self, forKey: .o)) ?? []
         a = (try? c.decode(Int.self, forKey: .a)) ?? 0
