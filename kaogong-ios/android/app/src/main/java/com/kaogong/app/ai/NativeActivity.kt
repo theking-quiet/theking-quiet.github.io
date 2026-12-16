@@ -2266,7 +2266,6 @@ fun InfoRow(label: String, value: String) {
     }
 }
 
-@Composable
 // 错题本三级：1级「我的」入口 -> 2级分类 -> 3级错题列表 -> 题目详情
 @Composable
 fun WrongCategoryView(store: Store, openCat: (String) -> Unit, onBack: () -> Unit) {
