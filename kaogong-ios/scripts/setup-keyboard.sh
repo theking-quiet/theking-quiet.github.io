@@ -939,13 +939,13 @@ echo "keyboard setup done"
   echo "simulator test $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   SIM_ID=$(xcrun simctl list devices available | grep -E "iPhone 1[567]" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
   echo "sim_id=$SIM_ID"
-  if [ -n "$SIM_ID" ] && (cd "$ROOT" && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination "id=$SIM_ID" -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO) > /tmp/simbuild.log 2>&1; then
+  if [ -n "$SIM_ID" ] && (cd "$ROOT" && perl -e 'alarm 600; exec @ARGV' xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination "id=$SIM_ID" -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO) > /tmp/simbuild.log 2>&1; then
     echo "sim_build=ok"
     APP=$(find "$ROOT/build/sim/Build/Products" -name "App.app" -maxdepth 3 | head -1)
     echo "app=$APP"
     ls "$APP/PlugIns" 2>/dev/null || echo "no PlugIns dir"
     xcrun simctl boot "$SIM_ID" 2>/dev/null || true
-    xcrun simctl bootstatus "$SIM_ID" -b || true
+    sleep 8
     xcrun simctl install "$SIM_ID" "$APP" && echo "sim_install=ok" || echo "sim_install=fail"
     BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist" 2>/dev/null)
     echo "bundle_id=$BID"

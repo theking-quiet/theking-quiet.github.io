@@ -245,6 +245,12 @@ class Store(ctx: Context) {
     private val dir = File(ctx.filesDir, "kaogong-native").apply { mkdirs() }
     val cacheDir = File(dir, "cache").apply { mkdirs() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    // 性能：小索引内存缓存 + 分类索引只解析一次 + 题库分片 LRU（最多3个分片）
+    private val memCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile private var fenbiCache: Map<String, Map<String, List<Int>>>? = null
+    private val chunkCache = object : LinkedHashMap<String, List<Question>>(8, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, List<Question>>) = size > 3
+    }
 
     var doneCount by mutableIntStateOf(prefs.getInt("done", 0))
     var rightCount by mutableIntStateOf(prefs.getInt("right", 0))
@@ -581,13 +587,59 @@ class Store(ctx: Context) {
         }
     }
 
+    // 分类索引只解析一次（39,276 个 id），之后刷题直接查内存
+    suspend fun fenbiIndex(): Map<String, Map<String, List<Int>>> {
+        fenbiCache?.let { return it }
+        return withContext(Dispatchers.Default) {
+            val index = JSONObject(fetchData("fenbi-categories.json")).getJSONObject("index")
+            val out = mutableMapOf<String, Map<String, List<Int>>>()
+            index.keys().forEach { key ->
+                val chunks = index.getJSONObject(key)
+                val m = mutableMapOf<String, List<Int>>()
+                chunks.keys().forEach { chunk ->
+                    val ids = chunks.getJSONArray(chunk)
+                    m[chunk] = (0 until ids.length()).map { ids.getInt(it) }
+                }
+                out[key] = m
+            }
+            fenbiCache = out
+            out
+        }
+    }
+
+    // 分片后台解析 + LRU 缓存；只构造需要的题，其余跳过
+    suspend fun chunkQuestions(file: String, want: Set<Int>): List<Question> {
+        synchronized(chunkCache) { chunkCache[file] }?.let { cached ->
+            return cached.filter { it.id in want }
+        }
+        val all = withContext(Dispatchers.Default) { parseQuestions(fetchData(file)) }
+        synchronized(chunkCache) { chunkCache[file] = all }
+        return all.filter { it.id in want }
+    }
+
+    // 启动后空闲预取小索引（合计约1MB），刷题/申论/时政打开即用；不预下大题库分片省流量
+    fun prefetch() {
+        scope.launch(Dispatchers.IO) {
+            delay(1500)
+            for (f in listOf("fenbi-categories.json", "essays-index.json",
+                             "shizheng.json", "essay-materials.json")) {
+                try { fetchData(f) } catch (e: Exception) { }
+            }
+            try { fenbiIndex() } catch (e: Exception) { }
+        }
+    }
+
     fun cached(file: String): Boolean = File(cacheDir, file).let { it.exists() && it.length() > 100 }
 
     suspend fun fetchData(file: String, forceFresh: Boolean = false): String = withContext(Dispatchers.IO) {
+        if (!forceFresh) memCache[file]?.let { return@withContext it }
         val local = File(cacheDir, file)
         if (!forceFresh && local.exists() && local.length() > 100) {
             val text = local.readText()
-            if (looksJson(text)) return@withContext text
+            if (looksJson(text)) {
+                if (text.length < 700_000) memCache[file] = text
+                return@withContext text
+            }
         }
         var lastErr: Exception? = null
         repeat(2) { attempt ->
@@ -595,6 +647,7 @@ class Store(ctx: Context) {
                 val text = httpGet(DATA_BASE + file, emptyMap(), 30000)
                 if (!looksJson(text)) throw Exception("数据下载失败，请检查网络后重试")
                 local.writeText(text)
+                if (text.length < 700_000) memCache[file] = text
                 return@withContext text
             } catch (e: Exception) {
                 lastErr = e
@@ -914,11 +967,12 @@ class Store(ctx: Context) {
     }
     fun syncNow() { scope.launch { cloudPull() } }
 }
-fun parseQuestions(text: String): List<Question> {
+fun parseQuestions(text: String, want: Set<Int>? = null): List<Question> {
     val arr = JSONArray(text)
     val out = ArrayList<Question>(arr.length())
     for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
+        if (want != null && o.optInt("id") !in want) continue
         val optsArr = o.optJSONArray("o") ?: continue
         val opts = (0 until optsArr.length()).map { optsArr.optString(it) }
         val q = Question(o.optInt("id"), o.optString("s"), opts, o.optInt("a", -1),
@@ -1101,7 +1155,11 @@ fun RootView() {
     fun push(sc: Screen) { stack = stack + sc }
 
     // 启动时拉一次云端进度（无 key/离线静默降级为本机进度）
-    LaunchedEffect(Unit) { store.cloudPull() }
+    LaunchedEffect(Unit) {
+        store.prefetch()
+        delay(1200)
+        store.cloudPull()
+    }
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
 
     Scaffold(
@@ -1423,16 +1481,12 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
         times = emptyList(); reportedFinish = false; startAt = System.currentTimeMillis()
         scope.launch {
             try {
-                val fenbi = JSONObject(store.fetchData("fenbi-categories.json"))
-                val index = fenbi.getJSONObject("index")
+                val index = store.fenbiIndex()
                 val byChunk = mutableMapOf<String, MutableSet<Int>>()
-                index.keys().forEach { key ->
+                for ((key, chunks) in index) {
                     if (catKey == "__daily__" || key == catKey || key.startsWith(catKey + "/")) {
-                        val chunks = index.getJSONObject(key)
-                        chunks.keys().forEach { chunk ->
-                            val ids = chunks.getJSONArray(chunk)
-                            val set = byChunk.getOrPut(chunk) { mutableSetOf() }
-                            for (i in 0 until ids.length()) set.add(ids.getInt(i))
+                        for ((chunk, ids) in chunks) {
+                            byChunk.getOrPut(chunk) { mutableSetOf() }.addAll(ids)
                         }
                     }
                 }
@@ -1449,7 +1503,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                     }
                     tried.add(chunk)
                     val want = byChunk[chunk] ?: emptySet()
-                    pool += parseQuestions(store.fetchData(chunk)).filter { it.id in want }
+                    pool += store.chunkQuestions(chunk, want)
                 }
                 val picked10 = pool.shuffled().take(count)
                 if (picked10.isEmpty()) throw Exception("该分类暂无可用题目，请重试")
