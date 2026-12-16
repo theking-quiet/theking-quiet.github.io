@@ -22,8 +22,10 @@ git -C "$TMP/Hamster" checkout --quiet "$HAMSTER_COMMIT"
 python3 - "$TMP/Hamster/Resources/SharedSupport/hamster.yaml" <<'YEOF'
 import pathlib,sys
 p=pathlib.Path(sys.argv[1]); s=p.read_text()
-for a,b in [("enableHapticFeedback: false","enableHapticFeedback: true"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 2"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true"),("displayClassifySymbolButton: false","displayClassifySymbolButton: true"),("displaySpaceLeftButton: false","displaySpaceLeftButton: true"),("displaySpaceRightButton: false","displaySpaceRightButton: true")]:
+for a,b in [("enableHapticFeedback: false","enableHapticFeedback: true"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 2"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true"),("displayClassifySymbolButton: false","displayClassifySymbolButton: true"),("displaySpaceLeftButton: false","displaySpaceLeftButton: true"),("displaySpaceRightButton: false","displaySpaceRightButton: true"),("heightOfToolbar: 50","heightOfToolbar: 56"),("heightOfCodingArea: 10","heightOfCodingArea: 15"),("codingAreaFontSize: 12","codingAreaFontSize: 13"),("candidateWordFontSize: 18","candidateWordFontSize: 19"),("displayKeyboardDismissButton: false","displayKeyboardDismissButton: true"),("enableColorSchema: false","enableColorSchema: true"),('useColorSchemaForLight: ""','useColorSchemaForLight: "hamster_light"'),('useColorSchemaForDark: ""','useColorSchemaForDark: "hamster_dark"'),("showUppercasedCharacterOnChineseKeyboard: true","showUppercasedCharacterOnChineseKeyboard: false"),("maximumNumberOfCandidateWords: 100","maximumNumberOfCandidateWords: 50")]:
     assert a in s, a; s=s.replace(a,b)
+assert s.count("corner_radius: 5") == 2
+s=s.replace("corner_radius: 5","corner_radius: 6")
 p.write_text(s)
 YEOF
 # 构建词库包(仅下载数据文件:OpenCC词典/基础配置/wanxiang-mini方案,非代码)
@@ -275,6 +277,35 @@ def fix_start(s):
     assert "ensureKeyboardData" in s and "wanxiang_pure" in s
     return s
 patch("Packages/HamsterKeyboardKit/Sources/RimeContext/RimeContext.swift", fix_start)
+
+# 配置兜底:AppGroup build/hamster.plist 读不到(签名改写/未开完全访问)时,
+# 从键盘自部署目录读 hamster.yaml,保证候选栏/深色/手感等 UI 默认生效
+def fix_config_load(s):
+    old = """      let data = try Data(contentsOf: FileManager.appGroupUserDataDirectoryURL.appendingPathComponent("/build/hamster.plist"))
+      self.hamsterConfiguration = try PropertyListDecoder().decode(HamsterConfiguration.self, from: data)
+    } catch {
+      Logger.statistics.error("load build/hamster.yaml error: \\(error.localizedDescription)")
+    }"""
+    new = """      let data = try Data(contentsOf: FileManager.appGroupUserDataDirectoryURL.appendingPathComponent("/build/hamster.plist"))
+      self.hamsterConfiguration = try PropertyListDecoder().decode(HamsterConfiguration.self, from: data)
+    } catch {
+      let yamlCandidates = [
+        FileManager.sandboxDirectory.appendingPathComponent("InputSchema/SharedSupport/hamster.yaml"),
+        FileManager.appGroupSharedSupportDirectoryURL.appendingPathComponent("hamster.yaml"),
+      ]
+      for yaml in yamlCandidates {
+        if let config = try? HamsterConfigurationRepositories.shared.loadFromYAML(yaml) {
+          self.hamsterConfiguration = config
+          break
+        }
+      }
+      if self.hamsterConfiguration == nil {
+        Logger.statistics.error("load hamster config failed: \\(error.localizedDescription)")
+      }
+    }"""
+    assert old in s
+    return s.replace(old, new)
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Keyboard/KeyboardContext.swift", fix_config_load)
 
 # 内存:候选上限默认值 100->50(配置缺失时也不冲键盘 50-60MB 上限)
 patch("Packages/HamsterKeyboardKit/Sources/RimeContext/RimeContext.swift", lambda s: s.replace(
