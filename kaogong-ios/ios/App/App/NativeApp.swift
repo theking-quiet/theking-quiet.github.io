@@ -730,6 +730,7 @@ struct PracticeView: View {
                         practiceLink("22课讲解 + 随堂测", "book", LessonListView().environmentObject(store))
                         practiceLink("模拟考试（120 题 120 分钟）", "timer", MockListView().environmentObject(store))
                         practiceLink("每月时政", "newspaper", ShizhengView().environmentObject(store))
+                        practiceLink("学习工具（每日一练/组卷/背题/资料库）", "wrench.and.screwdriver", ToolsView().environmentObject(store))
                     }
                     Text("行测分类").font(.headline).padding(.top, 6)
                     CategoryListView()
@@ -813,6 +814,11 @@ struct CategoryListView: View {
 struct QuizView: View {
     let catKey: String
     let title: String
+    var count: Int = 10
+    var onFinish: ((Int, Int) -> Void)? = nil
+    @State var startAt = Date()
+    @State var times: [Int] = []
+    @State var reportedFinish = false
     @EnvironmentObject var store: Store
     @State var questions: [Question] = []
     @State var idx = 0
@@ -837,6 +843,9 @@ struct QuizView: View {
                     VStack(spacing: 16) {
                         Text("本组完成").font(.title).bold()
                         Text("\(score) / \(questions.count)").font(.largeTitle).bold().foregroundColor(kTeal)
+                        Text("练后小报告：正确率 \(questions.isEmpty ? 0 : score * 100 / questions.count)% · 总用时 \(times.reduce(0, +)) 秒 · 平均 \(times.isEmpty ? 0 : times.reduce(0, +) / times.count) 秒/题 · 错题 \(questions.count - score) 道已进错题本")
+                            .font(.subheadline).foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
                         Button("再来一组") { Task { await load() } }
                             .padding().frame(maxWidth: .infinity)
                             .background(kTeal).foregroundColor(.white).cornerRadius(12)
@@ -844,7 +853,7 @@ struct QuizView: View {
                 } else if idx < questions.count {
                     let q = questions[idx]
                     HStack {
-                        Text("\(catKey) · \(idx + 1)/\(questions.count)")
+                        Text("\(catKey == "__daily__" ? "每日一练" : catKey) · \(idx + 1)/\(questions.count) · 本题 \(max(0, Int(Date().timeIntervalSince(startAt)))) 秒")
                             .font(.caption).foregroundColor(.secondary)
                         Spacer()
                         Text("已对 \(score)").font(.caption).foregroundColor(kTeal)
@@ -858,7 +867,7 @@ struct QuizView: View {
                         }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
                     }
                     RichText(html: q.s)
-                    FavNoteBar(q: QuizQ(question: q, module: catKey))
+                    FavNoteBar(q: QuizQ(question: q, module: catKey == "__daily__" ? "每日一练" : catKey))
                     ForEach(Array(q.o.enumerated()), id: \.offset) { i, opt in
                         Button(action: { pick(i) }) {
                             HStack(alignment: .top) {
@@ -874,6 +883,10 @@ struct QuizView: View {
                              .cornerRadius(12)
                              .foregroundColor(.primary)
                         }.disabled(picked != nil)
+                    }
+                    if picked == nil {
+                        Button("题目有误，标记并跳过") { reportBad(q) }
+                            .font(.caption).foregroundColor(.secondary)
                     }
                     if picked != nil {
                         if let w = q.w, !w.isEmpty {
@@ -907,19 +920,30 @@ struct QuizView: View {
         let ok = i == q.a
         UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
         if ok { score += 1 }
-        store.record(module: catKey, q: q, correct: ok)
+        times.append(max(1, Int(Date().timeIntervalSince(startAt))))
+        store.record(module: catKey == "__daily__" ? "每日一练" : catKey, q: q, correct: ok)
+    }
+    func reportBad(_ q: Question) {
+        var bad = UserDefaults.standard.array(forKey: "native.badQuestions") as? [Int] ?? []
+        if !bad.contains(q.id) { bad.append(q.id) }
+        UserDefaults.standard.set(bad, forKey: "native.badQuestions")
+        next()
     }
     func next() {
         picked = nil
-        if idx + 1 >= questions.count { finished = true } else { idx += 1 }
+        startAt = Date()
+        if idx + 1 >= questions.count {
+            finished = true
+            if !reportedFinish { reportedFinish = true; onFinish?(score, questions.count) }
+        } else { idx += 1 }
     }
     func load() async {
-        loading = true; error = nil; finished = false; idx = 0; score = 0; picked = nil
+        loading = true; error = nil; finished = false; idx = 0; score = 0; picked = nil; times = []; reportedFinish = false; startAt = Date()
         do {
             let data = try await store.fetchData("fenbi-categories.json")
             let fenbi = try JSONDecoder().decode(FenbiIndex.self, from: data)
             var byChunk: [String: Set<Int>] = [:]
-            for (key, chunks) in fenbi.index where key == catKey || key.hasPrefix(catKey + "/") {
+            for (key, chunks) in fenbi.index where catKey == "__daily__" || key == catKey || key.hasPrefix(catKey + "/") {
                 for (chunk, ids) in chunks { byChunk[chunk, default: []].formUnion(ids) }
             }
             guard !byChunk.isEmpty else {
@@ -927,7 +951,7 @@ struct QuizView: View {
             }
             var pool: [Question] = []
             var tried = Set<String>()
-            while pool.count < 10 && tried.count < min(byChunk.count, 4) {
+            while pool.count < count && tried.count < min(byChunk.count, max(4, count / 5)) {
                 // 按小类题量加权抽分片，避免小分片反复命中
                 let entries = byChunk.filter { !tried.contains($0.key) }
                 let totalW = entries.values.reduce(0) { $0 + $1.count }
@@ -940,7 +964,7 @@ struct QuizView: View {
                 let want = byChunk[chunk] ?? []
                 pool += all.filter { want.contains($0.id) && $0.o.count >= 2 && $0.a >= 0 && $0.a < $0.o.count && !$0.s.isEmpty }
             }
-            questions = Array(pool.shuffled().prefix(10))
+            questions = Array(pool.shuffled().prefix(count))
             if questions.isEmpty { throw NSError(domain: "kaogong", code: 2, userInfo: [NSLocalizedDescriptionKey: "该分类暂无可用题目，请重试"]) }
             loading = false
         } catch {
@@ -949,7 +973,372 @@ struct QuizView: View {
     }
 }
 
-struct EssayEntrystruct EssayEntry: Codable, Identifiable {
+// MARK: - 学习工具（补齐网页版：每日一练/自定义组卷/弱项/遗忘复习/背题/资料库/申论素材/成语/收藏重练）
+struct TargetExportView: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("native.targetXz") var targetXz = 65
+    @AppStorage("native.targetSl") var targetSl = 60
+    @State var hint = ""
+    var body: some View {
+        Stepper("行测目标分：\(targetXz)", value: $targetXz, in: 0...100)
+        Stepper("申论目标分：\(targetSl)", value: $targetSl, in: 0...100)
+        Button("导出进度摘要（复制）") {
+            let text = "考公100进度 已做\(store.doneCount)题 正确\(store.rightCount) 错题\(store.wrong.count) 收藏\(store.fav.count) 打卡\(store.checkins.count)天 过关\(store.lessonProg.values.filter { $0.passed }.count)/22 模考\(store.mockHistory.count)次 目标行测\(targetXz)/申论\(targetSl)"
+            UIPasteboard.general.string = text
+            hint = "已复制，可粘贴保存或分享。"
+        }.foregroundColor(kTeal)
+        if !hint.isEmpty { Text(hint).font(.caption).foregroundColor(.secondary) }
+    }
+}
+
+struct ToolsView: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("native.dailyDay") var dailyDay = ""
+    @AppStorage("native.dailyScore") var dailyScore = ""
+    @State var offlineHint = ""
+    var body: some View {
+        List {
+            Section(header: Text("练")) {
+                NavigationLink(destination: DailyView().environmentObject(store)) {
+                    Label(dailyDay == todayString() ? "每日一练（今日已做 \(dailyScore)）" : "每日一练（10 道混合）", systemImage: "sun.max")
+                }
+                NavigationLink(destination: CustomQuizView().environmentObject(store)) {
+                    Label("自定义组卷", systemImage: "slider.horizontal.3")
+                }
+                NavigationLink(destination: WeakView().environmentObject(store)) {
+                    Label("弱项诊断与练习", systemImage: "chart.line.downtrend.xyaxis")
+                }
+                NavigationLink(destination: InstantQuizView(
+                    title: "遗忘复习 · 错题重练",
+                    questions: store.wrong.prefix(20).map { QuizQ(wrong: $0) },
+                    onAnswer: { q, ok in
+                        if ok { store.wrong.removeAll { $0.qid == q.key }; store.saveAll() }
+                    }).environmentObject(store)) {
+                    Label("遗忘复习 · 错题重练（\(store.wrong.count) 道，答对移出）", systemImage: "arrow.counterclockwise")
+                }
+                NavigationLink(destination: ReciteView().environmentObject(store)) {
+                    Label("背题模式（错题+收藏）", systemImage: "eye")
+                }
+                NavigationLink(destination: InstantQuizView(
+                    title: "收藏重练",
+                    questions: store.fav.prefix(20).map { QuizQ(fav: $0) }).environmentObject(store)) {
+                    Label("收藏重练（\(store.fav.count) 道）", systemImage: "star")
+                }
+            }
+            Section(header: Text("资料")) {
+                NavigationLink(destination: ResourcesView().environmentObject(store)) {
+                    Label("资料库（40 条）", systemImage: "books.vertical")
+                }
+                NavigationLink(destination: MaterialsView().environmentObject(store)) {
+                    Label("申论素材库（40 条）", systemImage: "quote.bubble")
+                }
+                NavigationLink(destination: CiyuView().environmentObject(store)) {
+                    Label("成语词语手册", systemImage: "text.book.closed")
+                }
+            }
+            Section(header: Text("离线")) {
+                Button("下载离线索引（分类/资料/素材/成语）") {
+                    Task {
+                        var ok = 0
+                        for f in ["fenbi-categories.json", "ziliaoku.json", "essay-materials.json", "ciyu.json"] {
+                            if (try? await store.fetchData(f)) != nil { ok += 1 }
+                        }
+                        offlineHint = "已缓存 \(ok)/4 个索引，题库分片刷到哪下到哪，之后离线可用。"
+                    }
+                }.foregroundColor(kTeal)
+                if !offlineHint.isEmpty { Text(offlineHint).font(.caption).foregroundColor(.secondary) }
+            }
+        }.navigationTitle("学习工具")
+    }
+}
+
+struct DailyView: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("native.dailyDay") var dailyDay = ""
+    @AppStorage("native.dailyScore") var dailyScore = ""
+    var body: some View {
+        QuizView(catKey: "__daily__", title: "每日一练", count: 10, onFinish: { score, total in
+            dailyDay = todayString(); dailyScore = "\(score)/\(total)"
+            store.checkinToday()
+        }).environmentObject(store)
+    }
+}
+
+struct CustomQuizView: View {
+    @EnvironmentObject var store: Store
+    @State var cat = "政治理论"
+    @State var n = 20
+    var body: some View {
+        Form {
+            Section(header: Text("选大类")) {
+                ForEach(kFenbiCats) { c in
+                    Button(action: { cat = c.name }) {
+                        HStack {
+                            Text(c.name).foregroundColor(.primary)
+                            Spacer()
+                            if cat == c.name { Image(systemName: "checkmark").foregroundColor(kTeal) }
+                        }
+                    }
+                }
+            }
+            Section(header: Text("题量")) {
+                Picker("题量", selection: $n) {
+                    Text("10 题").tag(10); Text("20 题").tag(20); Text("30 题").tag(30)
+                }.pickerStyle(.segmented)
+            }
+            Section {
+                NavigationLink(destination: QuizView(catKey: cat, title: "自定义组卷 · \(cat)", count: n).environmentObject(store)) {
+                    Text("开始组卷（\(cat) · \(n) 题）").foregroundColor(kTeal).bold()
+                }
+            }
+        }.navigationTitle("自定义组卷")
+    }
+}
+
+struct WeakView: View {
+    @EnvironmentObject var store: Store
+    var rows: [(String, Int, Int)] {
+        kFenbiCats.map { c in
+            let wrong = store.wrong.filter { $0.module == c.name || $0.module.hasPrefix(c.name + "/") }.count
+            return (c.name, store.doneOfCat(c.name), wrong)
+        }.sorted { $0.2 > $1.2 }
+    }
+    var body: some View {
+        List {
+            Section(header: Text("按错题数排序，点大类直接练")) {
+                ForEach(rows, id: \.0) { r in
+                    NavigationLink(destination: QuizView(catKey: r.0, title: "弱项练习 · \(r.0)").environmentObject(store)) {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(r.0)
+                                Text("已做 \(r.1) 题").font(.caption).foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Text("错题 \(r.2)").foregroundColor(r.2 > 0 ? .red : .secondary)
+                        }
+                    }
+                }
+            }
+            if store.wrong.isEmpty {
+                Text("暂无错题数据，先去分类刷题，弱项会自动排出来。")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+        }.navigationTitle("弱项诊断")
+    }
+}
+
+struct ReciteView: View {
+    @EnvironmentObject var store: Store
+    @State var idx = 0
+    @State var revealed = false
+    var pool: [QuizQ] {
+        store.wrong.map { QuizQ(wrong: $0) } + store.fav.map { QuizQ(fav: $0) }
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if pool.isEmpty {
+                    Text("暂无错题或收藏，先刷题积累再来背。").foregroundColor(.secondary)
+                        .padding(.top, 60)
+                } else {
+                    let q = pool[min(idx, pool.count - 1)]
+                    Text("\(min(idx, pool.count - 1) + 1)/\(pool.count) · \(q.module)")
+                        .font(.caption).foregroundColor(.secondary)
+                    if let mat = q.material, !mat.isEmpty { RichText(html: mat, font: .subheadline) }
+                    RichText(html: q.stem)
+                    ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
+                        HStack(alignment: .top) {
+                            Text(["A","B","C","D","E","F","G","H"][min(i, 7)]).bold()
+                            RichText(html: opt)
+                            Spacer()
+                            if revealed && i == q.answer {
+                                Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
+                            }
+                        }.padding()
+                         .background(revealed && i == q.answer ? Color.green.opacity(0.18) : Color(.secondarySystemBackground))
+                         .cornerRadius(12)
+                    }
+                    if revealed && !q.explain.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("解析").font(.headline).foregroundColor(kTeal)
+                            RichText(html: q.explain, font: .subheadline)
+                        }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                    }
+                    Button(revealed ? "下一题" : "看答案") {
+                        if revealed { revealed = false; idx = (idx + 1) % pool.count }
+                        else { revealed = true }
+                    }.frame(maxWidth: .infinity).padding()
+                     .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                    Text("背题不计成绩、不进错题本，先想再看答案。")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }.padding()
+        }.navigationTitle("背题模式")
+    }
+}
+
+struct ResourceEntry: Codable, Identifiable {
+    let id: String; let title: String; let module: String?; let sub: String?; let body: String?
+    let sources: [Source]?
+    struct Source: Codable { let name: String?; let url: String? }
+}
+struct ResourceFile: Codable { let entries: [ResourceEntry] }
+struct ResourcesView: View {
+    @EnvironmentObject var store: Store
+    @State var entries: [ResourceEntry] = []
+    @State var failed = false
+    var body: some View {
+        List {
+            if entries.isEmpty {
+                Text(failed ? "加载失败，首次需联网" : "加载资料库…").foregroundColor(.secondary)
+                if failed { Button("重试") { Task { await load() } } }
+            }
+            ForEach(entries) { e in
+                NavigationLink(destination: ResourceDetailView(entry: e)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(e.title)
+                        Text(e.sub ?? e.module ?? "").font(.caption).foregroundColor(.secondary)
+                    }
+                }
+            }
+        }.navigationTitle("资料库")
+        .task { if entries.isEmpty { await load() } }
+    }
+    func load() async {
+        failed = false
+        do {
+            let d = try await store.fetchData("ziliaoku.json")
+            entries = try JSONDecoder().decode(ResourceFile.self, from: d).entries
+        } catch { failed = true }
+    }
+}
+struct ResourceDetailView: View {
+    let entry: ResourceEntry
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(entry.title).font(.title3).bold()
+                if let b = entry.body { RichText(html: b, font: .subheadline) }
+                ForEach(Array((entry.sources ?? []).enumerated()), id: \.offset) { _, src in
+                    if let u = src.url, let url = URL(string: u) {
+                        Link(src.name ?? u, destination: url).font(.caption)
+                    }
+                }
+            }.padding()
+        }.navigationTitle("资料")
+    }
+}
+
+struct MaterialItem: Codable, Identifiable {
+    let id: String; let theme: String?; let type: String?; let text: String; let source: String?
+}
+struct MaterialFile: Codable { let items: [MaterialItem] }
+struct MaterialsView: View {
+    @EnvironmentObject var store: Store
+    @State var items: [MaterialItem] = []
+    @State var failed = false
+    @State var theme = "全部"
+    var themes: [String] { ["全部"] + Array(Set(items.compactMap { $0.theme })).sorted() }
+    var shown: [MaterialItem] { theme == "全部" ? items : items.filter { $0.theme == theme } }
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(themes, id: \.self) { t in
+                        Button(t) { theme = t }
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(theme == t ? kTeal : Color(.secondarySystemBackground))
+                            .foregroundColor(theme == t ? .white : .primary)
+                            .cornerRadius(16)
+                    }
+                }.padding()
+            }
+            List(shown) { m in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(m.text)
+                    Text("\(m.theme ?? "") · \(m.type ?? "") · \(m.source ?? "")")
+                        .font(.caption).foregroundColor(.secondary)
+                }.padding(.vertical, 4)
+            }
+            if items.isEmpty {
+                Text(failed ? "加载失败，首次需联网" : "加载素材库…").foregroundColor(.secondary)
+                if failed { Button("重试") { Task { await load() } } }
+            }
+        }.navigationTitle("申论素材库")
+        .task { if items.isEmpty { await load() } }
+    }
+    func load() async {
+        failed = false
+        do {
+            let d = try await store.fetchData("essay-materials.json")
+            items = try JSONDecoder().decode(MaterialFile.self, from: d).items
+        } catch { failed = true }
+    }
+}
+
+struct CiyuWord: Codable, Identifiable {
+    var id: String { t }
+    let t: String; let py: String?; let type: String?; let freq: Int?; let theme: String?
+    let def: String?; let ex: String?; let diff: String?
+}
+struct CiyuFile: Codable { let words: [CiyuWord] }
+struct CiyuView: View {
+    @EnvironmentObject var store: Store
+    @State var words: [CiyuWord] = []
+    @State var failed = false
+    @State var query = ""
+    @State var openId = ""
+    var shown: [CiyuWord] {
+        let base = query.isEmpty ? words : words.filter {
+            $0.t.contains(query) || ($0.def ?? "").contains(query) || ($0.theme ?? "").contains(query)
+        }
+        return Array(base.prefix(120))
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("搜成语 / 释义 / 主题", text: $query)
+                .textFieldStyle(.roundedBorder).padding()
+            List {
+                if words.isEmpty {
+                    Text(failed ? "加载失败，首次需联网" : "加载成语手册…").foregroundColor(.secondary)
+                    if failed { Button("重试") { Task { await load() } } }
+                } else {
+                    Text("共 \(words.count) 条，显示 \(shown.count) 条，点开看释义例句")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                ForEach(shown) { w in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Button(action: { openId = openId == w.t ? "" : w.t }) {
+                            HStack {
+                                Text(w.t).bold().foregroundColor(.primary)
+                                Text(w.py ?? "").font(.caption).foregroundColor(.secondary)
+                                Spacer()
+                                Text("\(w.theme ?? "") ★\(w.freq ?? 0)").font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                        if openId == w.t {
+                            if let d = w.def { Text(d).font(.subheadline) }
+                            if let e = w.ex { Text("例：\(e)").font(.subheadline).foregroundColor(.secondary) }
+                            if let df = w.diff, !df.isEmpty {
+                                Text("辨析：\(df)").font(.caption).foregroundColor(kTeal)
+                            }
+                        }
+                    }.padding(.vertical, 2)
+                }
+            }
+        }.navigationTitle("成语词语手册")
+        .task { if words.isEmpty { await load() } }
+    }
+    func load() async {
+        failed = false
+        do {
+            let d = try await store.fetchData("ciyu.json")
+            words = try JSONDecoder().decode(CiyuFile.self, from: d).words
+        } catch { failed = true }
+    }
+}
+
+struct EssayEntry: Codable, Identifiable {
     let id: String
     let title: String
     let type: String?
@@ -1062,6 +1451,9 @@ struct MineView: View {
                     NavigationLink(destination: ShizhengView().environmentObject(store)) {
                         Label("每月时政", systemImage: "newspaper")
                     }
+                }
+                Section(header: Text("目标分与数据")) {
+                    TargetExportView()
                 }
                 Section {
                     DisclosureGroup("设置（云同步 / AI 批改 / 关于）", isExpanded: $showSettings) {

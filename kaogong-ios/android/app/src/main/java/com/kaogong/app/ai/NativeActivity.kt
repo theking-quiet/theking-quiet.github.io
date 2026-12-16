@@ -219,6 +219,10 @@ val PLAN: List<Pair<Int, String>> = listOf(
     100 to "考试日（预估，以官方公告为准）"
 )
 
+fun todayStr(): String {
+    val c = Calendar.getInstance()
+    return "%04d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+}
 fun dayNumber(): Int {
     val start = Calendar.getInstance().apply { set(2026, 11, 4, 0, 0, 0); set(Calendar.MILLISECOND, 0) }
     val today = Calendar.getInstance().apply {
@@ -369,6 +373,23 @@ class Store(ctx: Context) {
         prefs.edit().putInt("done", doneCount).putInt("right", rightCount)
             .putString("sync-donebymod", doneByModJson.toString()).apply()
         markDirty()
+    }
+    var dailyDay: String
+        get() = prefs.getString("daily-day", "") ?: ""
+        set(v) { prefs.edit().putString("daily-day", v).apply() }
+    var dailyScore: String
+        get() = prefs.getString("daily-score", "") ?: ""
+        set(v) { prefs.edit().putString("daily-score", v).apply() }
+    var targetXz: Int
+        get() = prefs.getInt("target-xz", 65)
+        set(v) { prefs.edit().putInt("target-xz", v).apply() }
+    var targetSl: Int
+        get() = prefs.getInt("target-sl", 60)
+        set(v) { prefs.edit().putInt("target-sl", v).apply() }
+    fun markBad(qid: Int) {
+        val cur = prefs.getStringSet("bad-questions", emptySet())?.toMutableSet() ?: mutableSetOf()
+        cur.add(qid.toString())
+        prefs.edit().putStringSet("bad-questions", cur).apply()
     }
     fun doneOf(key: String): Int { doneVersion; return doneByModJson.optInt(key) }
     fun doneOfCat(name: String): Int {
@@ -1038,8 +1059,18 @@ class NativeActivity : ComponentActivity() {
 }
 
 sealed class Screen {
-    data class Quiz(val catKey: String, val title: String) : Screen()
+    data class Quiz(val catKey: String, val title: String, val count: Int = 10) : Screen()
     object Cats : Screen()
+    object Tools : Screen()
+    object Daily : Screen()
+    object Custom : Screen()
+    object Weak : Screen()
+    object Recite : Screen()
+    object Resources : Screen()
+    data class ResourceDetail(val title: String, val body: String, val srcName: String, val srcUrl: String) : Screen()
+    object Materials : Screen()
+    object Ciyu : Screen()
+    data class Instant(val title: String, val questions: List<Question>, val removeWrong: Boolean) : Screen()
     data class EssayList(val cat: String, val entries: List<EssayEntry>) : Screen()
     data class EssayDetail(val entry: EssayEntry) : Screen()
     object WrongCats : Screen()
@@ -1090,7 +1121,27 @@ fun RootView() {
     ) { padding ->
         Box(Modifier.padding(padding)) {
             when (current) {
-                is Screen.Quiz -> QuizView(current.catKey, current.title, store) { pop() }
+                is Screen.Quiz -> QuizView(current.catKey, current.title, current.count, store) { pop() }
+                is Screen.Tools -> ToolsView(store, { push(it) }) { pop() }
+                is Screen.Daily -> QuizView("__daily__", "每日一练", 10, store,
+                    onFinish = { sc, t -> store.dailyDay = todayStr(); store.dailyScore = sc.toString() + "/" + t; store.checkinToday() }) { pop() }
+                is Screen.Custom -> CustomQuizView(store, { k, t, n -> push(Screen.Quiz(k, t, n)) }) { pop() }
+                is Screen.Weak -> WeakView(store, { k, t -> push(Screen.Quiz(k, t)) }) { pop() }
+                is Screen.Recite -> ReciteView(store) { pop() }
+                is Screen.Resources -> ResourcesView(store,
+                    { push(Screen.ResourceDetail(it.title, it.body, it.srcName, it.srcUrl)) }) { pop() }
+                is Screen.ResourceDetail -> ResourceDetailView(current.title, current.body,
+                    current.srcName, current.srcUrl) { pop() }
+                is Screen.Materials -> MaterialsView(store) { pop() }
+                is Screen.Ciyu -> CiyuView(store) { pop() }
+                is Screen.Instant -> InstantQuizView(current.title, current.questions, store,
+                    moduleOf = { it.mod.ifEmpty { current.title } }, src = current.title,
+                    recordMain = !current.removeWrong,
+                    onAnswer = { _, q, ok ->
+                        if (current.removeWrong && ok) {
+                            store.wrong.firstOrNull { it.qid == q.id }?.let { store.removeWrong(it) }
+                        }
+                    }) { pop() }
                 is Screen.Cats -> CategoryPageView(store, { k, t -> push(Screen.Quiz(k, t)) }) { pop() }
                 is Screen.EssayList -> EssayListView(current.cat, current.entries,
                     { push(Screen.EssayDetail(it)) }) { pop() }
@@ -1127,7 +1178,7 @@ fun RootView() {
                     1 -> PlanView()
                     2 -> PracticeView(store, { k, t -> push(Screen.Quiz(k, t)) },
                         { push(Screen.Lessons) }, { push(Screen.MockList) },
-                        { push(Screen.Shizheng) })
+                        { push(Screen.Shizheng) }, { push(Screen.Tools) })
                     3 -> EssayView(store) { cat, entries -> push(Screen.EssayList(cat, entries)) }
                     else -> MineView(store, { push(Screen.WrongCats) },
                         { push(Screen.FavList) })
@@ -1265,7 +1316,7 @@ fun PlanView() {
 
 @Composable
 fun PracticeView(store: Store, openQuiz: (String, String) -> Unit, openLessons: () -> Unit,
-                 openMock: () -> Unit, openShizheng: () -> Unit) {
+                 openMock: () -> Unit, openShizheng: () -> Unit, openTools: () -> Unit = {}) {
     Column(Modifier.fillMaxSize()) {
         TopBar("刷题")
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -1273,6 +1324,7 @@ fun PracticeView(store: Store, openQuiz: (String, String) -> Unit, openLessons: 
             EntryRow("课", "22 课讲解 + 随堂测", "已过关 ${store.lessonPassed.size}/22 课") { openLessons() }
             EntryRow("考", "模拟考试", "6 套完整卷 · 限时交卷 · 成绩趋势") { openMock() }
             EntryRow("政", "每月时政", "按月浏览 + 刷题") { openShizheng() }
+            EntryRow("具", "学习工具", "每日一练 / 组卷 / 背题 / 资料库 / 成语") { openTools() }
             Text("行测分类", fontWeight = FontWeight.Bold, fontSize = 17.sp,
                 modifier = Modifier.padding(top = 6.dp))
             CategoryListView(store, openQuiz)
@@ -1349,7 +1401,8 @@ fun SubCatRow(name: String, done: Int, count: Int, bold: Boolean, onClick: () ->
 }
 
 @Composable
-fun QuizView(catKey: String, title: String, store: Store, onBack: () -> Unit) {
+fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
+             onFinish: (Int, Int) -> Unit = { _, _ -> }, onBack: () -> Unit) {
     var questions by remember { mutableStateOf<List<Question>>(emptyList()) }
     var idx by remember { mutableIntStateOf(0) }
     var picked by remember { mutableStateOf<Int?>(null) }
@@ -1357,17 +1410,21 @@ fun QuizView(catKey: String, title: String, store: Store, onBack: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var finished by remember { mutableStateOf(false) }
+    var startAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var times by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var reportedFinish by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun load() {
         loading = true; error = null; finished = false; idx = 0; score = 0; picked = null
+        times = emptyList(); reportedFinish = false; startAt = System.currentTimeMillis()
         scope.launch {
             try {
                 val fenbi = JSONObject(store.fetchData("fenbi-categories.json"))
                 val index = fenbi.getJSONObject("index")
                 val byChunk = mutableMapOf<String, MutableSet<Int>>()
                 index.keys().forEach { key ->
-                    if (key == catKey || key.startsWith(catKey + "/")) {
+                    if (catKey == "__daily__" || key == catKey || key.startsWith(catKey + "/")) {
                         val chunks = index.getJSONObject(key)
                         chunks.keys().forEach { chunk ->
                             val ids = chunks.getJSONArray(chunk)
@@ -1379,7 +1436,7 @@ fun QuizView(catKey: String, title: String, store: Store, onBack: () -> Unit) {
                 if (byChunk.isEmpty()) throw Exception("分类索引为空，请重试")
                 val pool = mutableListOf<Question>()
                 val tried = mutableSetOf<String>()
-                while (pool.size < 10 && tried.size < minOf(byChunk.size, 4)) {
+                while (pool.size < count && tried.size < minOf(byChunk.size, maxOf(4, count / 5))) {
                     val entries = byChunk.filterKeys { it !in tried }
                     var r = (0 until entries.values.sumOf { it.size }).random()
                     var chunk = entries.keys.first()
@@ -1391,7 +1448,7 @@ fun QuizView(catKey: String, title: String, store: Store, onBack: () -> Unit) {
                     val want = byChunk[chunk] ?: emptySet()
                     pool += parseQuestions(store.fetchData(chunk)).filter { it.id in want }
                 }
-                val picked10 = pool.shuffled().take(10)
+                val picked10 = pool.shuffled().take(count)
                 if (picked10.isEmpty()) throw Exception("该分类暂无可用题目，请重试")
                 questions = picked10; loading = false
             } catch (e: Exception) {
@@ -1424,6 +1481,10 @@ fun QuizView(catKey: String, title: String, store: Store, onBack: () -> Unit) {
                     Text("本组完成", fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text("$score / ${questions.size}", fontSize = 36.sp,
                         fontWeight = FontWeight.Bold, color = Teal)
+                    Text("练后小报告：正确率 ${if (questions.isEmpty()) 0 else score * 100 / questions.size}% · " +
+                        "总用时 ${times.sum()} 秒 · 平均 ${if (times.isEmpty()) 0 else times.sum() / times.size} 秒/题 · " +
+                        "错题 ${questions.size - score} 道已进错题本",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = { load() }, Modifier.fillMaxWidth().height(52.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
@@ -1433,7 +1494,7 @@ fun QuizView(catKey: String, title: String, store: Store, onBack: () -> Unit) {
                 idx < questions.size -> {
                     val q = questions[idx]
                     Row(Modifier.fillMaxWidth()) {
-                        Text("$catKey · ${idx + 1}/${questions.size}", fontSize = 12.sp,
+                        Text("${if (catKey == "__daily__") "每日一练" else catKey} · ${idx + 1}/${questions.size}", fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f))
                         Text("已对 $score", fontSize = 12.sp, color = Teal)
@@ -1464,7 +1525,9 @@ fun QuizView(catKey: String, title: String, store: Store, onBack: () -> Unit) {
                                 picked = i
                                 val ok = i == q.a
                                 if (ok) score += 1
-                                store.record(catKey, q, ok, i, catKey + "练习")
+                                times = times + maxOf(1, ((System.currentTimeMillis() - startAt) / 1000).toInt())
+                                val modName = if (catKey == "__daily__") "每日一练" else catKey
+                                store.record(modName, q, ok, i, modName + "练习")
                             }.padding(16.dp)) {
                             Text("ABCDEFGH"[i.coerceAtMost(7)].toString(),
                                 fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
@@ -1477,6 +1540,17 @@ fun QuizView(catKey: String, title: String, store: Store, onBack: () -> Unit) {
                             }
                         }
                     }
+                    if (picked == null) {
+                        Text("题目有误，标记并跳过", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable {
+                                store.markBad(q.id)
+                                if (idx + 1 >= questions.size) {
+                                    finished = true
+                                    if (!reportedFinish) { reportedFinish = true; onFinish(score, questions.size) }
+                                } else { idx += 1; startAt = System.currentTimeMillis() }
+                            }.padding(6.dp))
+                    }
                     if (picked != null) {
                         if (q.w.isNotEmpty()) {
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -1486,10 +1560,14 @@ fun QuizView(catKey: String, title: String, store: Store, onBack: () -> Unit) {
                                 RichText(q.w, 15)
                             }
                         }
-                        FavNoteBar(store, catKey, q, catKey + "练习")
+                        FavNoteBar(store, if (catKey == "__daily__") "每日一练" else catKey, q, title + "练习")
                         Button(onClick = {
                             picked = null
-                            if (idx + 1 >= questions.size) finished = true else idx += 1
+                            startAt = System.currentTimeMillis()
+                            if (idx + 1 >= questions.size) {
+                                finished = true
+                                if (!reportedFinish) { reportedFinish = true; onFinish(score, questions.size) }
+                            } else idx += 1
                         }, Modifier.fillMaxWidth().height(52.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
@@ -1499,6 +1577,419 @@ fun QuizView(catKey: String, title: String, store: Store, onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+
+// ---- 学习工具（补齐网页版）----
+data class ResourceEntry(val title: String, val sub: String, val body: String,
+                         val srcName: String, val srcUrl: String)
+
+@Composable
+fun TargetExportRow(store: Store) {
+    val ctx = LocalContext.current
+    var xz by remember { mutableIntStateOf(store.targetXz) }
+    var sl by remember { mutableIntStateOf(store.targetSl) }
+    var hint by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("目标分与数据", fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("行测目标 $xz", modifier = Modifier.weight(1f))
+            Text("－", modifier = Modifier.clickable {
+                xz = (xz - 1).coerceAtLeast(0); store.targetXz = xz }.padding(8.dp))
+            Text("＋", modifier = Modifier.clickable {
+                xz = (xz + 1).coerceAtMost(100); store.targetXz = xz }.padding(8.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("申论目标 $sl", modifier = Modifier.weight(1f))
+            Text("－", modifier = Modifier.clickable {
+                sl = (sl - 1).coerceAtLeast(0); store.targetSl = sl }.padding(8.dp))
+            Text("＋", modifier = Modifier.clickable {
+                sl = (sl + 1).coerceAtMost(100); store.targetSl = sl }.padding(8.dp))
+        }
+        Text("导出进度摘要（复制）", color = Teal, modifier = Modifier.clickable {
+            val text = "考公100进度 已做${store.doneCount}题 正确${store.rightCount} " +
+                "错题${store.wrong.size} 收藏${store.favs.size} 打卡${store.checkins.size}天 " +
+                "过关${store.lessonPassed.size}/22 模考${store.mockHistory.size}次 目标行测$xz/申论$sl"
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE)
+                as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("kaogong", text))
+            hint = "已复制，可粘贴保存或分享。"
+        }.padding(vertical = 4.dp))
+        if (hint.isNotEmpty()) Text(hint, fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun ToolsView(store: Store, push: (Screen) -> Unit, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var offlineHint by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("学习工具", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("练", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            EntryRow("日", "每日一练",
+                if (store.dailyDay == todayStr()) "今日已做 ${store.dailyScore}"
+                else "10 道混合题，做完算打卡") { push(Screen.Daily) }
+            EntryRow("卷", "自定义组卷", "自选大类与题量成卷") { push(Screen.Custom) }
+            EntryRow("弱", "弱项诊断与练习", "按错题数排序，点大类直接练") { push(Screen.Weak) }
+            EntryRow("复", "遗忘复习 · 错题重练",
+                "${store.wrong.size} 道，答对移出错题本") {
+                push(Screen.Instant("遗忘复习 · 错题重练",
+                    store.wrong.take(20).map {
+                        Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module)
+                    }, true))
+            }
+            EntryRow("背", "背题模式", "错题+收藏，先想再看答案，不计成绩") { push(Screen.Recite) }
+            EntryRow("藏", "收藏重练", "${store.favs.size} 道") {
+                push(Screen.Instant("收藏重练",
+                    store.favs.take(20).map {
+                        Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module)
+                    }, false))
+            }
+            Text("资料", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            EntryRow("库", "资料库", "40 条方法资料") { push(Screen.Resources) }
+            EntryRow("素", "申论素材库", "40 条金句素材，按主题筛") { push(Screen.Materials) }
+            EntryRow("词", "成语词语手册", "高频成语实词，释义例句辨析") { push(Screen.Ciyu) }
+            Text("离线", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            EntryRow("下", "下载离线索引", "分类/资料/素材/成语，题库分片刷到哪下到哪") {
+                scope.launch {
+                    var ok = 0
+                    for (f in listOf("fenbi-categories.json", "ziliaoku.json",
+                                     "essay-materials.json", "ciyu.json")) {
+                        try { store.fetchData(f); ok += 1 } catch (e: Exception) { }
+                    }
+                    offlineHint = "已缓存 $ok/4 个索引，之后离线可用。"
+                }
+            }
+            if (offlineHint.isNotEmpty()) Text(offlineHint, fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun CustomQuizView(store: Store, openQuiz: (String, String, Int) -> Unit, onBack: () -> Unit) {
+    var cat by remember { mutableStateOf("政治理论") }
+    var n by remember { mutableIntStateOf(20) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("自定义组卷", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("选大类", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            FENBI_CATS.forEach { c ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { cat = c.name }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(c.name, modifier = Modifier.weight(1f))
+                    if (cat == c.name) Text("✓", color = Teal, fontWeight = FontWeight.Bold)
+                }
+            }
+            Text("题量", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(10, 20, 30).forEach { v ->
+                    Text("$v 题", color = if (n == v) Color.White else Teal,
+                        modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                            .background(if (n == v) Teal
+                                        else MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { n = v }.padding(horizontal = 16.dp, vertical = 8.dp))
+                }
+            }
+            Button(onClick = { openQuiz(cat, "自定义组卷 · $cat", n) },
+                Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                Text("开始组卷（$cat · $n 题）", fontSize = 16.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun WeakView(store: Store, openQuiz: (String, String) -> Unit, onBack: () -> Unit) {
+    val rows = FENBI_CATS.map { c ->
+        val wrong = store.wrong.count { it.module == c.name || it.module.startsWith(c.name + "/") }
+        Triple(c.name, store.doneOfCat(c.name), wrong)
+    }.sortedByDescending { it.third }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("弱项诊断", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("按错题数排序，点大类直接练", fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            rows.forEach { (name, done, wrong) ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { openQuiz(name, "弱项练习 · $name") }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(name, fontSize = 16.sp)
+                        Text("已做 $done 题", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("错题 $wrong", color = if (wrong > 0) Color(0xFFC62828)
+                        else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("  ›", fontSize = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (store.wrong.isEmpty()) Text("暂无错题数据，先去分类刷题，弱项会自动排出来。",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun ReciteView(store: Store, onBack: () -> Unit) {
+    val pool = remember {
+        store.wrong.map { Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module) } +
+        store.favs.map { Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module) }
+    }
+    var idx by remember { mutableIntStateOf(0) }
+    var revealed by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("背题模式", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (pool.isEmpty()) {
+                Text("暂无错题或收藏，先刷题积累再来背。",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 60.dp))
+            } else {
+                val q = pool[idx.coerceAtMost(pool.size - 1)]
+                Text("${idx.coerceAtMost(pool.size - 1) + 1}/${pool.size} · ${q.mod}",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (q.d.isNotEmpty()) RichText(q.d, 15)
+                RichText(q.s)
+                q.o.forEachIndexed { i, opt ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(if (revealed && i == q.a)
+                            Color(0xFF2E7D32).copy(alpha = 0.20f)
+                            else MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(14.dp)) {
+                        Text("ABCDEFGH"[i.coerceAtMost(7)].toString(),
+                            fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
+                        Box(Modifier.weight(1f)) { RichText(opt) }
+                        if (revealed && i == q.a) Text("✓", color = Color(0xFF2E7D32),
+                            fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    }
+                }
+                if (revealed && q.w.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("解析", fontWeight = FontWeight.Bold, color = Teal)
+                        RichText(q.w, 15)
+                    }
+                }
+                Button(onClick = {
+                    if (revealed) { revealed = false; idx = (idx + 1) % pool.size }
+                    else revealed = true
+                }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                    Text(if (revealed) "下一题" else "看答案", fontSize = 16.sp)
+                }
+                Text("背题不计成绩、不进错题本，先想再看答案。", fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+fun ResourcesView(store: Store, openDetail: (ResourceEntry) -> Unit, onBack: () -> Unit) {
+    var entries by remember { mutableStateOf<List<ResourceEntry>>(emptyList()) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun load() {
+        scope.launch {
+            try {
+                val arr = JSONObject(store.fetchData("ziliaoku.json")).getJSONArray("entries")
+                entries = (0 until arr.length()).map { i ->
+                    val o = arr.getJSONObject(i)
+                    val src = o.optJSONArray("sources")?.optJSONObject(0)
+                    ResourceEntry(o.optString("title"),
+                        o.optString("sub").ifEmpty { o.optString("module") },
+                        o.optString("body"), src?.optString("name") ?: "",
+                        src?.optString("url") ?: "")
+                }
+            } catch (e: Exception) { failed = true }
+        }
+    }
+    LaunchedEffect(Unit) { if (entries.isEmpty()) load() }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("资料库", onBack)
+        LazyColumn(Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (entries.isEmpty()) item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (failed) "加载失败，首次需联网" else "加载资料库…",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (failed) Button(onClick = { failed = false; load() },
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                        Text("重试")
+                    }
+                }
+            }
+            items(entries) { e ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { openDetail(e) }.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(e.title, fontSize = 16.sp)
+                    Text(e.sub, fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+fun ResourceDetailView(title: String, body: String, srcName: String, srcUrl: String,
+                       onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar("资料", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            RichText(body, 15)
+            if (srcUrl.isNotEmpty()) Text(srcName.ifEmpty { srcUrl } + "\n" + srcUrl,
+                fontSize = 12.sp, color = Teal)
+        }
+    }
+}
+
+@Composable
+fun MaterialsView(store: Store, onBack: () -> Unit) {
+    var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var failed by remember { mutableStateOf(false) }
+    var theme by remember { mutableStateOf("全部") }
+    val scope = rememberCoroutineScope()
+    fun load() {
+        scope.launch {
+            try {
+                val arr = JSONObject(store.fetchData("essay-materials.json")).getJSONArray("items")
+                items = (0 until arr.length()).map { arr.getJSONObject(it) }
+            } catch (e: Exception) { failed = true }
+        }
+    }
+    LaunchedEffect(Unit) { if (items.isEmpty()) load() }
+    val themes = listOf("全部") + items.map { it.optString("theme") }.distinct().sorted()
+    val shown = if (theme == "全部") items else items.filter { it.optString("theme") == theme }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("申论素材库", onBack)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            themes.forEach { t ->
+                Text(t, color = if (theme == t) Color.White else Teal,
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                        .background(if (theme == t) Teal
+                                    else MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { theme = t }
+                        .padding(horizontal = 12.dp, vertical = 6.dp))
+            }
+        }
+        LazyColumn(Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (items.isEmpty()) item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (failed) "加载失败，首次需联网" else "加载素材库…",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (failed) Button(onClick = { failed = false; load() },
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                        Text("重试")
+                    }
+                }
+            }
+            items(shown) { m ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(m.optString("text"), fontSize = 15.sp)
+                    Text(m.optString("theme") + " · " + m.optString("type") + " · " +
+                        m.optString("source"), fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+fun CiyuView(store: Store, onBack: () -> Unit) {
+    var words by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var failed by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var openId by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    fun load() {
+        scope.launch {
+            try {
+                val arr = JSONObject(store.fetchData("ciyu.json")).getJSONArray("words")
+                words = (0 until arr.length()).map { arr.getJSONObject(it) }
+            } catch (e: Exception) { failed = true }
+        }
+    }
+    LaunchedEffect(Unit) { if (words.isEmpty()) load() }
+    val shown = words.filter {
+        query.isEmpty() || it.optString("t").contains(query) ||
+            it.optString("def").contains(query) || it.optString("theme").contains(query)
+    }.take(120)
+    Column(Modifier.fillMaxSize()) {
+        TopBar("成语词语手册", onBack)
+        OutlinedTextField(query, { query = it },
+            label = { Text("搜成语 / 释义 / 主题") },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true)
+        LazyColumn(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (words.isEmpty()) item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (failed) "加载失败，首次需联网" else "加载成语手册…",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (failed) Button(onClick = { failed = false; load() },
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                        Text("重试")
+                    }
+                }
+            } else item {
+                Text("共 ${words.size} 条，显示 ${shown.size} 条，点开看释义例句",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(shown) { w ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable {
+                        openId = if (openId == w.optString("t")) "" else w.optString("t")
+                    }.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(w.optString("t"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(w.optString("py"), fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                        Text(w.optString("theme") + " ★" + w.optInt("freq"),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (openId == w.optString("t")) {
+                        Text(w.optString("def"), fontSize = 14.sp)
+                        if (w.optString("ex").isNotEmpty())
+                            Text("例：" + w.optString("ex"), fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (w.optString("diff").isNotEmpty())
+                            Text("辨析：" + w.optString("diff"), fontSize = 12.sp, color = Teal)
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
         }
     }
 }
@@ -1628,6 +2119,7 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
                     Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                 }
             }
+            item { TargetExportRow(store) }
             item {
                 Column(Modifier.padding(top = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
