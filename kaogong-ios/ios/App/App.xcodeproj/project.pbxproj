@@ -17,9 +17,6 @@
 		A084ECDBA7D38E1E42DFC39D /* Pods_App.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AF277DCFFFF123FFC6DF26C7 /* Pods_App.framework */; };
 		AA1000012B00000000000001 /* HamsterKeyboardInputViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1000052B00000000000005 /* HamsterKeyboardInputViewController.swift */; };
 		AA1000022B00000000000002 /* HamsterKeyboard.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AA1000082B00000000000008 /* HamsterKeyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		AA1000032B00000000000003 /* SharedSupport.zip in Copy Rime SharedSupport */ = {isa = PBXBuildFile; fileRef = AA1000092B00000000000009 /* SharedSupport.zip */; };
-		AA1000042B00000000000004 /* wanxiang-mini.zip in Copy Rime SharedSupport */ = {isa = PBXBuildFile; fileRef = AA10000102B000000000000010 /* wanxiang-mini.zip */; };
-		AA10000322B000000000000032 /* rime-prebuilt.zip in Copy Rime SharedSupport */ = {isa = PBXBuildFile; fileRef = AA10000312B000000000000031 /* rime-prebuilt.zip */; };
 		AA10000332B000000000000033 /* SharedSupport.zip in Copy Keyboard SharedSupport */ = {isa = PBXBuildFile; fileRef = AA1000092B00000000000009 /* SharedSupport.zip */; };
 		AA10000342B000000000000034 /* wanxiang-mini.zip in Copy Keyboard SharedSupport */ = {isa = PBXBuildFile; fileRef = AA10000102B000000000000010 /* wanxiang-mini.zip */; };
 		AA10000352B000000000000035 /* rime-prebuilt.zip in Copy Keyboard SharedSupport */ = {isa = PBXBuildFile; fileRef = AA10000312B000000000000031 /* rime-prebuilt.zip */; };
@@ -58,19 +55,6 @@
 				AA1000022B00000000000002 /* HamsterKeyboard.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		AA10000192B000000000000019 /* Copy Rime SharedSupport */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 12;
-			files = (
-				AA1000032B00000000000003 /* SharedSupport.zip in Copy Rime SharedSupport */,
-				AA1000042B00000000000004 /* wanxiang-mini.zip in Copy Rime SharedSupport */,
-				AA10000322B000000000000032 /* rime-prebuilt.zip in Copy Rime SharedSupport */,
-			);
-			name = "Copy Rime SharedSupport";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AA10000362B000000000000036 /* Copy Keyboard SharedSupport */ = {
@@ -184,7 +168,6 @@
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
 				9592DBEFFC6D2A0C8D5DEB22 /* [CP] Embed Pods Frameworks */,
-				AA10000192B000000000000019 /* Copy Rime SharedSupport */,
 				AA10000182B000000000000018 /* Embed Foundation Extensions */,
 			);
 			buildRules = (

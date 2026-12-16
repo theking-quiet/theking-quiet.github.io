@@ -22,7 +22,7 @@ git -C "$TMP/Hamster" checkout --quiet "$HAMSTER_COMMIT"
 python3 - "$TMP/Hamster/Resources/SharedSupport/hamster.yaml" <<'YEOF'
 import pathlib,sys
 p=pathlib.Path(sys.argv[1]); s=p.read_text()
-for a,b in [("enableHapticFeedback: false","enableHapticFeedback: true"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 2"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true"),("displayClassifySymbolButton: false","displayClassifySymbolButton: true"),("displaySpaceLeftButton: false","displaySpaceLeftButton: true"),("displaySpaceRightButton: false","displaySpaceRightButton: true"),("heightOfToolbar: 50","heightOfToolbar: 56"),("heightOfCodingArea: 10","heightOfCodingArea: 15"),("codingAreaFontSize: 12","codingAreaFontSize: 13"),("candidateWordFontSize: 18","candidateWordFontSize: 19"),("displayKeyboardDismissButton: false","displayKeyboardDismissButton: true"),("enableColorSchema: false","enableColorSchema: true"),('useColorSchemaForLight: ""','useColorSchemaForLight: "hamster_light"'),('useColorSchemaForDark: ""','useColorSchemaForDark: "hamster_dark"'),("showUppercasedCharacterOnChineseKeyboard: true","showUppercasedCharacterOnChineseKeyboard: false"),("maximumNumberOfCandidateWords: 100","maximumNumberOfCandidateWords: 50")]:
+for a,b in [("enableHapticFeedback: false","enableHapticFeedback: true"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 1"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true"),("displaySpaceLeftButton: false","displaySpaceLeftButton: true"),("displaySpaceRightButton: false","displaySpaceRightButton: true"),("heightOfToolbar: 50","heightOfToolbar: 56"),("heightOfCodingArea: 10","heightOfCodingArea: 15"),("codingAreaFontSize: 12","codingAreaFontSize: 13"),("candidateWordFontSize: 18","candidateWordFontSize: 19"),("displayKeyboardDismissButton: false","displayKeyboardDismissButton: true"),("enableColorSchema: false","enableColorSchema: true"),('useColorSchemaForLight: ""','useColorSchemaForLight: "hamster_light"'),('useColorSchemaForDark: ""','useColorSchemaForDark: "hamster_dark"'),("showUppercasedCharacterOnChineseKeyboard: true","showUppercasedCharacterOnChineseKeyboard: false"),("maximumNumberOfCandidateWords: 100","maximumNumberOfCandidateWords: 50"),("lockShiftState: true","lockShiftState: false"),('labelTextForSpaceButton: ""','labelTextForSpaceButton: "拼音"'),('loadingTextForSpaceButton: ""','loadingTextForSpaceButton: "加载中…"'),("distanceThreshold: 20","distanceThreshold: 18"),("tangentThreshold: 0.577","tangentThreshold: 0.4")]:
     assert a in s, a; s=s.replace(a,b)
 assert s.count("corner_radius: 5") == 2
 s=s.replace("corner_radius: 5","corner_radius: 6")
@@ -241,7 +241,7 @@ def fix_start(s):
         .appendingPathComponent("InputSchema", isDirectory: true)
     let shared = base.appendingPathComponent("SharedSupport", isDirectory: true)
     let user = base.appendingPathComponent("Rime", isDirectory: true)
-    let marker = base.appendingPathComponent(".taimei-ime-v3")
+    let marker = base.appendingPathComponent(".taimei-ime-v4")
     let tableBin = user.appendingPathComponent("build/wanxiang_pure.table.bin")
     if fm.fileExists(atPath: marker.path), fm.fileExists(atPath: tableBin.path) {
       return (shared, user)
@@ -250,10 +250,10 @@ def fix_start(s):
       let bundleShared = FileManager.appSharedSupportDirectory
       try fm.createDirectory(at: shared, withIntermediateDirectories: true)
       try fm.createDirectory(at: user, withIntermediateDirectories: true)
-      if !fm.fileExists(atPath: shared.appendingPathComponent("hamster.yaml").path) {
-        try await fm.unzip(
-          bundleShared.appendingPathComponent("SharedSupport.zip"), dst: shared)
-      }
+      // 配置送达:新包的 hamster.yaml 必须覆盖旧的,否则 UI/手感优化到不了已装用户
+      try? fm.removeItem(at: shared.appendingPathComponent("hamster.yaml"))
+      try await fm.unzip(
+        bundleShared.appendingPathComponent("SharedSupport.zip"), dst: shared)
       if !fm.fileExists(atPath: user.appendingPathComponent("wanxiang_pure.schema.yaml").path) {
         try await fm.unzip(
           bundleShared.appendingPathComponent("wanxiang-mini.zip"), dst: user)
@@ -306,6 +306,40 @@ def fix_config_load(s):
     assert old in s
     return s.replace(old, new)
 patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Keyboard/KeyboardContext.swift", fix_config_load)
+
+
+# 底行宽度:空格被挤到约12%是手感大伤,系统键收窄、，。单独小宽,空格回到约1/3
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Layout/Providers/iPhoneChineseKeyboardLayoutProvider.swift", lambda s: s.replace(
+    ".percentage(isPortrait(context) ? 0.123 : 0.095)",
+    ".percentage(isPortrait(context) ? 0.10 : 0.085)").replace(
+    "    case .character, .symbol: return isLastNumericInputRow(row, for: context) ? lastSymbolicInputWidth(for: context) : .input",
+    "    case .character, .symbol: return row == 3 ? .percentage(0.075) : (isLastNumericInputRow(row, for: context) ? lastSymbolicInputWidth(for: context) : .input)"))
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Layout/Providers/SystemKeyboardLayoutProvider.swift", lambda s: s.replace(
+    ".percentage(isPortrait(context) ? 0.19 : 0.135)",
+    ".percentage(isPortrait(context) ? 0.16 : 0.12)"))
+
+# 滑动吞键:该方向没配滑动动作就不生成 handle,回落原键;纯水平方向左右写反一并修
+def fix_swipe(s):
+    s = s.replace(
+        "          if let direction = SwipeDirection.direction(distanceX: distanceX, distanceY: distanceY, tangentThreshold: tangentThreshold) {",
+        "          if let direction = SwipeDirection.direction(distanceX: distanceX, distanceY: distanceY, tangentThreshold: tangentThreshold),\n             item.swipes.contains(where: { $0.direction == direction }) {")
+    s = s.replace("case (let x, let y) where x > 0 && y == 0: return .left",
+                  "case (let x, let y) where x > 0 && y == 0: return .right")
+    s = s.replace("case (let x, let y) where x < 0 && y == 0: return .right",
+                  "case (let x, let y) where x < 0 && y == 0: return .left")
+    assert "item.swipes.contains" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/View/KeyboardButton/KeyboardButton+Touch.swift", fix_swipe)
+
+# 根视图叠层:每次出现先清旧根视图,防反复切键盘涨内存被 jetsam 杀
+patch("Packages/HamsterKeyboardKit/Sources/Controller/KeyboardInputViewController.swift", lambda s: s.replace(
+    "  open func viewWillSetupKeyboard() {\n    let keyboardRootView = KeyboardRootView(",
+    "  open func viewWillSetupKeyboard() {\n    view.subviews.forEach { $0.removeFromSuperview() }\n    let keyboardRootView = KeyboardRootView("))
+
+# 退格连删启动延迟 0.5->0.35,对标苹果
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Gestures/GestureButtonDefaults.swift",
+      lambda s: s.replace("public static var repeatDelay = 0.5",
+                          "public static var repeatDelay = 0.35"))
 
 # 内存:候选上限默认值 100->50(配置缺失时也不冲键盘 50-60MB 上限)
 patch("Packages/HamsterKeyboardKit/Sources/RimeContext/RimeContext.swift", lambda s: s.replace(
