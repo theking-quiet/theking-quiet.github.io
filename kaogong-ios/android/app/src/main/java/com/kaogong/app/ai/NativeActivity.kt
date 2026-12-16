@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +42,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -58,7 +62,11 @@ import java.util.Locale
 // 进度：本地存储 + Supabase 同步（state 结构与网页版 snapshotState/applyState 一致，
 // 未知字段原样保留不丢弃）；DeepSeek/Supabase key 只存本机，不进同步。
 
-val Teal = Color(0xFF0D9488)
+// 三版界面（我的→目标分与数据切换）：A 清爽青（默认） B 粉笔蓝 C 专注墨；与 iOS 同步（安卓无输入法外一致）
+var Teal by mutableStateOf(Color(0xFF0D9488))
+fun applyUiVersion(v: Int) {
+    Teal = when (v) { 1 -> Color(0xFF2563EB); 2 -> Color(0xFFB45309); else -> Color(0xFF0D9488) }
+}
 const val DATA_BASE = "https://theking-quiet.github.io/kaogong-100/data/"
 const val SUPABASE_URL = "https://gnvvqutyssoornkscpiu.supabase.co"
 // anon/publishable key 由 CI 构建时从 GitHub 机密 SUPABASE_ANON_KEY 注入替换占位（与网页版/iOS 同款）；
@@ -248,6 +256,7 @@ class Store(ctx: Context) {
     // 性能：小索引内存缓存 + 分类索引只解析一次 + 题库分片 LRU（最多3个分片）
     private val memCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     @Volatile private var fenbiCache: Map<String, Map<String, List<Int>>>? = null
+    private val fenbiMutex = Mutex()
     private val chunkCache = object : LinkedHashMap<String, List<Question>>(8, 0.75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, List<Question>>) = size > 3
     }
@@ -590,76 +599,84 @@ class Store(ctx: Context) {
     // 分类索引只解析一次（39,276 个 id），之后刷题直接查内存
     suspend fun fenbiIndex(): Map<String, Map<String, List<Int>>> {
         fenbiCache?.let { return it }
-        return withContext(Dispatchers.Default) {
-            val index = JSONObject(fetchData("fenbi-categories.json")).getJSONObject("index")
-            val out = mutableMapOf<String, Map<String, List<Int>>>()
-            index.keys().forEach { key ->
-                val chunks = index.getJSONObject(key)
-                val m = mutableMapOf<String, List<Int>>()
-                chunks.keys().forEach { chunk ->
-                    val ids = chunks.getJSONArray(chunk)
-                    m[chunk] = (0 until ids.length()).map { ids.getInt(it) }
+        return fenbiMutex.withLock {
+            fenbiCache?.let { return@withLock it }
+            withContext(Dispatchers.Default) {
+                val index = JSONObject(fetchData("fenbi-categories.json")).getJSONObject("index")
+                val out = mutableMapOf<String, Map<String, List<Int>>>()
+                index.keys().forEach { key ->
+                    val chunks = index.getJSONObject(key)
+                    val m = mutableMapOf<String, List<Int>>()
+                    chunks.keys().forEach { chunk ->
+                        val ids = chunks.getJSONArray(chunk)
+                        m[chunk] = (0 until ids.length()).map { ids.getInt(it) }
+                    }
+                    out[key] = m
                 }
-                out[key] = m
+                fenbiCache = out
+                out
             }
-            fenbiCache = out
-            out
         }
     }
 
-    // 分片后台解析 + LRU 缓存；只构造需要的题，其余跳过
-    suspend fun chunkQuestions(file: String, want: Set<Int>): List<Question> {
+    // 分片后台解析 + LRU 缓存；只回抽样后的少量题，避免整片上千道进刷题池再洗牌
+    suspend fun chunkQuestions(file: String, want: Set<Int>,
+                               limit: Int = Int.MAX_VALUE): List<Question> {
         synchronized(chunkCache) { chunkCache[file] }?.let { cached ->
-            return cached.filter { it.id in want }
+            val hit = cached.filter { it.id in want }
+            return if (hit.size > limit) hit.shuffled().take(limit) else hit
         }
         val all = withContext(Dispatchers.Default) { parseQuestions(fetchData(file)) }
         synchronized(chunkCache) { chunkCache[file] = all }
-        return all.filter { it.id in want }
+        val hit = all.filter { it.id in want }
+        return if (hit.size > limit) hit.shuffled().take(limit) else hit
     }
 
     // 启动后空闲预取小索引（合计约1MB），刷题/申论/时政打开即用；不预下大题库分片省流量
     fun prefetch() {
         scope.launch(Dispatchers.IO) {
-            delay(1500)
-            for (f in listOf("fenbi-categories.json", "essays-index.json",
-                             "shizheng.json", "essay-materials.json")) {
+            // 刷题最先用分类索引：不等待、先下先解析，用户点进刷题时多半已就绪
+            try { fenbiIndex() } catch (e: Exception) { }
+            delay(1000)
+            for (f in listOf("essays-index.json", "shizheng.json", "essay-materials.json")) {
                 try { fetchData(f) } catch (e: Exception) { }
             }
-            try { fenbiIndex() } catch (e: Exception) { }
         }
     }
 
     fun cached(file: String): Boolean = File(cacheDir, file).let { it.exists() && it.length() > 100 }
 
-    suspend fun fetchData(file: String, forceFresh: Boolean = false): String = withContext(Dispatchers.IO) {
-        if (!forceFresh) memCache[file]?.let { return@withContext it }
-        val local = File(cacheDir, file)
-        if (!forceFresh && local.exists() && local.length() > 100) {
-            val text = local.readText()
-            if (looksJson(text)) {
-                if (text.length < 700_000) memCache[file] = text
-                return@withContext text
+    suspend fun fetchData(file: String, forceFresh: Boolean = false): String {
+        if (!forceFresh) memCache[file]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val local = File(cacheDir, file)
+            if (!forceFresh && local.exists() && local.length() > 100) {
+                val text = local.readText()
+                if (looksJson(text)) {
+                    if (text.length < 700_000) memCache[file] = text
+                    return@withContext text
+                }
             }
-        }
-        var lastErr: Exception? = null
-        repeat(2) { attempt ->
-            try {
-                val text = httpGet(DATA_BASE + file, emptyMap(), 30000)
-                if (!looksJson(text)) throw Exception("数据下载失败，请检查网络后重试")
-                local.writeText(text)
-                if (text.length < 700_000) memCache[file] = text
-                return@withContext text
-            } catch (e: Exception) {
-                lastErr = e
-                if (attempt == 0) delay(800)
+            var lastErr: Exception? = null
+            repeat(2) { attempt ->
+                try {
+                    val text = httpGet(DATA_BASE + file, emptyMap(), 30000)
+                    if (!looksJson(text)) throw Exception("数据下载失败，请检查网络后重试")
+                    local.writeText(text)
+                    if (text.length < 700_000) memCache[file] = text
+                    return@withContext text
+                } catch (e: Exception) {
+                    lastErr = e
+                    if (attempt == 0) delay(800)
+                }
             }
+            // 刷新失败时退回旧缓存，离线不崩
+            if (local.exists() && local.length() > 100) {
+                val text = local.readText()
+                if (looksJson(text)) return@withContext text
+            }
+            throw lastErr ?: Exception("数据下载失败，请检查网络后重试")
         }
-        // 刷新失败时退回旧缓存，离线不崩
-        if (local.exists() && local.length() > 100) {
-            val text = local.readText()
-            if (looksJson(text)) return@withContext text
-        }
-        throw lastErr ?: Exception("数据下载失败，请检查网络后重试")
     }
 
     private fun looksJson(t: String): Boolean {
@@ -969,7 +986,7 @@ class Store(ctx: Context) {
 }
 fun parseQuestions(text: String, want: Set<Int>? = null): List<Question> {
     val arr = JSONArray(text)
-    val out = ArrayList<Question>(arr.length())
+    val out = ArrayList<Question>(minOf(arr.length(), want?.size ?: arr.length()))
     for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
         if (want != null && o.optInt("id") !in want) continue
@@ -994,16 +1011,25 @@ fun parseEssays(text: String): List<EssayEntry> {
 // 富文本：去 HTML 标签、解实体、<img> 渲染图片（公式小图/图形大图），图片缓存本地
 sealed class Seg { data class Txt(val t: String) : Seg(); data class Img(val url: String, val w: Int) : Seg() }
 
+private val IMG_RE = Regex("""<img[^>]*src="([^"]+)"[^>]*>""", RegexOption.IGNORE_CASE)
+private val IMG_W_RE = Regex("""width="(\d+)""")
+private val U_RE = Regex("""<u>[^<]*</u>""")
+private val P_RE = Regex("""</p>\s*<p[^>]*>""")
+private val BR_RE = Regex("""<br\s*/?>""")
+private val TAG_RE = Regex("""<[^>]+>""")
+private val ENTITIES = listOf("&nbsp;" to " ", "&gt;" to ">", "&lt;" to "<", "&amp;" to "&",
+    "&quot;" to "\"", "&#39;" to "'")
+
 fun parseRich(html: String): List<Seg> {
     val out = mutableListOf<Seg>()
-    val re = Regex("""<img[^>]*src="([^"]+)"[^>]*>""", RegexOption.IGNORE_CASE)
+    val re = IMG_RE
     var last = 0
     for (m in re.findAll(html)) {
         if (m.range.first > last) {
             val t = cleanHtml(html.substring(last, m.range.first))
             if (t.isNotEmpty()) out.add(Seg.Txt(t))
         }
-        val wm = Regex("""width="(\d+)""").find(m.value)
+        val wm = IMG_W_RE.find(m.value)
         out.add(Seg.Img(m.groupValues[1], wm?.groupValues?.get(1)?.toIntOrNull() ?: 0))
         last = m.range.last + 1
     }
@@ -1017,12 +1043,11 @@ fun parseRich(html: String): List<Seg> {
 
 fun cleanHtml(raw: String): String {
     var t = raw
-    t = t.replace(Regex("""<u>[^<]*</u>"""), "＿＿＿＿")
-    t = t.replace(Regex("""</p>\s*<p[^>]*>"""), "\n")
-    t = t.replace(Regex("""<br\s*/?>"""), "\n")
-    t = t.replace(Regex("""<[^>]+>"""), "")
-    for ((e, v) in listOf("&nbsp;" to " ", "&gt;" to ">", "&lt;" to "<", "&amp;" to "&",
-        "&quot;" to "\"", "&#39;" to "'")) t = t.replace(e, v)
+    t = t.replace(U_RE, "＿＿＿＿")
+    t = t.replace(P_RE, "\n")
+    t = t.replace(BR_RE, "\n")
+    t = t.replace(TAG_RE, "")
+    for ((e, v) in ENTITIES) t = t.replace(e, v)
     return t.split("\n").map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
 }
 
@@ -1099,6 +1124,7 @@ fun NetImage(url: String, widthPx: Int) {
 class NativeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyUiVersion(getSharedPreferences("kaogong", Context.MODE_PRIVATE).getInt("uiVersion", 0))
         setContent {
             val dark = isSystemInDarkTheme()
             MaterialTheme(
@@ -1148,8 +1174,9 @@ sealed class Screen {
 fun RootView() {
     val ctx = LocalContext.current
     val store = remember { Store(ctx) }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     var stack by remember { mutableStateOf<List<Screen>>(emptyList()) }
+    var lastBackAt by remember { mutableLongStateOf(0L) }
     val current = stack.lastOrNull()
     fun pop() { stack = stack.dropLast(1) }
     fun push(sc: Screen) { stack = stack + sc }
@@ -1157,10 +1184,20 @@ fun RootView() {
     // 启动时拉一次云端进度（无 key/离线静默降级为本机进度）
     LaunchedEffect(Unit) {
         store.prefetch()
-        delay(1200)
+        delay(2000) // 先让首屏与分类索引跑完，云同步不抢启动带宽
         store.cloudPull()
     }
+    // 返回层级：子页逐级退 → 非首页页签先回首页 → 首页双击返回才退出（防误触）
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
+    BackHandler(enabled = stack.isEmpty() && tab != 0) { tab = 0 }
+    BackHandler(enabled = stack.isEmpty() && tab == 0) {
+        val now = System.currentTimeMillis()
+        if (now - lastBackAt < 2000) (ctx as? android.app.Activity)?.finish()
+        else {
+            lastBackAt = now
+            Toast.makeText(ctx, "再按一次返回退出", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     Scaffold(
         bottomBar = {
@@ -1265,15 +1302,18 @@ fun TopBar(title: String, onBack: (() -> Unit)? = null) {
 @Composable
 fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
              openMock: () -> Unit, openShizheng: () -> Unit) {
+    val day = remember { dayNumber() }
+    val left = remember { daysToExam() }
+    val todayPlan = remember(day) { PLAN.firstOrNull { it.first == day } }
     Column(Modifier.fillMaxSize()) {
         TopBar("考公100天冲刺")
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Day ${dayNumber()} / 100", fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                Text("距预计考试还有 ${daysToExam()} 天 · 每天 2 小时",
+                Text("Day $day / 100", fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                Text("距预计考试还有 $left 天 · 每天 2 小时",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                PLAN.firstOrNull { it.first == dayNumber() }?.let {
+                todayPlan?.let {
                     Text("今日：${it.second}", fontWeight = FontWeight.SemiBold, color = Teal)
                 }
             }
@@ -1350,12 +1390,13 @@ fun ModuleRow(m: ModuleInfo, store: Store, onClick: () -> Unit) {
 
 @Composable
 fun PlanView() {
+    val today = remember { dayNumber() }
     Column(Modifier.fillMaxSize()) {
         TopBar("100天计划")
         LazyColumn(Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(PLAN) { (day, title) ->
-                val isToday = day == dayNumber()
+                val isToday = day == today
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                     .background(if (isToday) Teal.copy(alpha = 0.12f)
                                 else MaterialTheme.colorScheme.surfaceVariant)
@@ -1382,9 +1423,6 @@ fun PracticeView(store: Store, openQuiz: (String, String) -> Unit, openLessons: 
         TopBar("刷题")
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            EntryRow("课", "22 课讲解 + 随堂测", "已过关 ${store.lessonPassed.size}/22 课") { openLessons() }
-            EntryRow("考", "模拟考试", "6 套完整卷 · 限时交卷 · 成绩趋势") { openMock() }
-            EntryRow("政", "每月时政", "按月浏览 + 刷题") { openShizheng() }
             EntryRow("具", "学习工具", "每日一练 / 组卷 / 背题 / 资料库 / 成语") { openTools() }
             Text("行测分类", fontWeight = FontWeight.Bold, fontSize = 17.sp,
                 modifier = Modifier.padding(top = 6.dp))
@@ -1406,33 +1444,39 @@ fun CategoryPageView(store: Store, openQuiz: (String, String) -> Unit, onBack: (
     }
 }
 
-// 粉笔式大类/小类：一次只展开一个大类，界面不乱
+// 粉笔式大类/小类：默认全收起、一次只展开一个大类，界面不乱；
+// 展开态用 rememberSaveable，刷完一组返回时还停在原来的大类
 @Composable
 fun CategoryListView(store: Store, openQuiz: (String, String) -> Unit) {
-    var openId by remember { mutableStateOf("politics") }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    var openId by rememberSaveable { mutableStateOf("") }
+    // 已做数一次算好，避免每次重组逐行扫 doneByMod
+    val doneByCat = remember(store.doneVersion) {
+        FENBI_CATS.associate { it.name to store.doneOfCat(it.name) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FENBI_CATS.forEach { cat ->
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)) {
                 Row(Modifier.fillMaxWidth()
                     .clickable { openId = if (openId == cat.id) "" else cat.id }
-                    .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     Text(cat.icon, color = Color.White, fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp, modifier = Modifier.size(36.dp)
-                            .clip(RoundedCornerShape(10.dp)).background(Teal)
-                            .padding(top = 7.dp),
+                        fontSize = 15.sp, modifier = Modifier.size(32.dp)
+                            .clip(RoundedCornerShape(9.dp)).background(Teal)
+                            .padding(top = 6.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(cat.name, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text("${store.doneOfCat(cat.name)}/${cat.count} 道", fontSize = 12.sp,
+                        Text("${doneByCat[cat.name] ?: 0}/${cat.count} 道", fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(if (openId == cat.id) "⌃" else "⌄",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                 }
                 if (openId == cat.id) {
-                    SubCatRow("全部", store.doneOfCat(cat.name), cat.count, true) {
+                    SubCatRow("全部", doneByCat[cat.name] ?: 0, cat.count, true) {
                         openQuiz(cat.name, cat.name)
                     }
                     cat.subs.forEach { sub ->
@@ -1451,7 +1495,7 @@ fun CategoryListView(store: Store, openQuiz: (String, String) -> Unit) {
 @Composable
 fun SubCatRow(name: String, done: Int, count: Int, bold: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { onClick() }
-        .padding(start = 62.dp, end = 14.dp, top = 11.dp, bottom = 11.dp),
+        .padding(start = 58.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(name, fontSize = 15.sp, modifier = Modifier.weight(1f),
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
@@ -1474,7 +1518,16 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
     var startAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var times by remember { mutableStateOf<List<Int>>(emptyList()) }
     var reportedFinish by remember { mutableStateOf(false) }
+    var showExitConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+    fun requestBack() {
+        if (!loading && !finished && questions.isNotEmpty() && (idx > 0 || picked != null))
+            showExitConfirm = true
+        else onBack()
+    }
+    BackHandler { requestBack() }
+    LaunchedEffect(idx) { scrollState.scrollTo(0) }
 
     fun load() {
         loading = true; error = null; finished = false; idx = 0; score = 0; picked = null
@@ -1491,19 +1544,20 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                     }
                 }
                 if (byChunk.isEmpty()) throw Exception("分类索引为空，请重试")
+                // 抽题顺序：已缓存分片优先（免下载、离线即刷，组内随机保多样性）；
+                // 未缓存的按该分类题密度排序（密度高的一片就够一组，少下载），
+                // 前三片内随机，避免永远下同一片
+                val cachedChunks = byChunk.keys.filter { store.cached(it) }.shuffled()
+                val freshSorted = byChunk.keys.filter { it !in cachedChunks }
+                    .sortedByDescending { byChunk[it]?.size ?: 0 }
+                val freshChunks = freshSorted.take(3).shuffled() + freshSorted.drop(3)
                 val pool = mutableListOf<Question>()
-                val tried = mutableSetOf<String>()
-                while (pool.size < count && tried.size < minOf(byChunk.size, maxOf(4, count / 5))) {
-                    val entries = byChunk.filterKeys { it !in tried }
-                    var r = (0 until entries.values.sumOf { it.size }).random()
-                    var chunk = entries.keys.first()
-                    for ((c, ids) in entries) {
-                        if (r < ids.size) { chunk = c; break }
-                        r -= ids.size
-                    }
-                    tried.add(chunk)
-                    val want = byChunk[chunk] ?: emptySet()
-                    pool += store.chunkQuestions(chunk, want)
+                var tried = 0
+                for (chunk in cachedChunks + freshChunks) {
+                    if (pool.size >= count || tried >= maxOf(4, count / 5)) break
+                    tried += 1
+                    pool += store.chunkQuestions(chunk, byChunk[chunk] ?: emptySet(),
+                        limit = count * 4)
                 }
                 val picked10 = pool.shuffled().take(count)
                 if (picked10.isEmpty()) throw Exception("该分类暂无可用题目，请重试")
@@ -1516,15 +1570,29 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
     LaunchedEffect(catKey) { if (questions.isEmpty()) load() }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar(title, onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        TopBar(title) { requestBack() }
+        if (showExitConfirm) {
+            AlertDialog(
+                onDismissRequest = { showExitConfirm = false },
+                title = { Text("退出本组？") },
+                text = { Text("已答 ${idx + if (picked != null) 1 else 0}/${questions.size} 题，退出后本组进度不保留（已答题的记录与错题已保存）。") },
+                confirmButton = {
+                    TextButton(onClick = { showExitConfirm = false; onBack() }) {
+                        Text("退出", color = Teal)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showExitConfirm = false }) { Text("继续答题") }
+                })
+        }
+        Column(Modifier.verticalScroll(scrollState).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             when {
                 loading -> Column(Modifier.fillMaxWidth().padding(top = 80.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator(color = Teal)
-                    Text("加载题库分片…首次需联网下载，之后离线",
+                    Text("正在抽题…首次需联网下载，之后离线",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 error != null -> {
@@ -1653,6 +1721,20 @@ fun TargetExportRow(store: Store) {
         .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("目标分与数据", fontWeight = FontWeight.Bold)
+        var uiV by remember { mutableIntStateOf(
+            ctx.getSharedPreferences("kaogong", Context.MODE_PRIVATE).getInt("uiVersion", 0)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("A 清爽青", "B 粉笔蓝", "C 专注墨").forEachIndexed { i, label ->
+                Text(label, fontSize = 13.sp,
+                    color = if (uiV == i) Color.White else Teal,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                        .background(if (uiV == i) Teal else Teal.copy(alpha = 0.12f))
+                        .clickable { uiV = i; applyUiVersion(i)
+                            ctx.getSharedPreferences("kaogong", Context.MODE_PRIVATE)
+                                .edit().putInt("uiVersion", i).apply() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp))
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("行测目标 $xz", modifier = Modifier.weight(1f))
             Text("－", modifier = Modifier.clickable {
@@ -2123,7 +2205,9 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit) {
         loading = true; failed = false
         scope.launch {
             try {
-                val list = parseEssays(store.fetchData("essays-index.json"))
+                val list = withContext(Dispatchers.Default) {
+                    parseEssays(store.fetchData("essays-index.json"))
+                }
                 if (list.isEmpty()) throw Exception("empty")
                 entries = list
             } catch (e: Exception) { failed = true }
@@ -2686,8 +2770,9 @@ suspend fun drawLessonQuiz(store: Store, lesson: Lesson): List<Question> {
         return pool.shuffled().take(10)
     }
     val mapText = store.fetchData("lesson-questions.json")
-    val map = JSONObject(mapText).optJSONObject(lesson.id)
-        ?: throw Exception("本课对口题索引缺失，请联网重试")
+    val map = withContext(Dispatchers.Default) {
+        JSONObject(mapText).optJSONObject(lesson.id)
+    } ?: throw Exception("本课对口题索引缺失，请联网重试")
     val pairs = mutableListOf<Pair<String, Int>>()
     map.keys().forEach { file ->
         val ids = map.optJSONArray(file) ?: return@forEach
@@ -2697,9 +2782,9 @@ suspend fun drawLessonQuiz(store: Store, lesson: Lesson): List<Question> {
     val byFile = take.groupBy({ it.first }, { it.second })
     val found = mutableMapOf<Int, Question>()
     for ((file, ids) in byFile) {
-        val want = ids.toSet()
-        parseQuestions(store.fetchData(file)).forEach { q ->
-            if (q.id in want) found[q.id] = q.copy(mod = lesson.mod)
+        // 走分片 LRU 缓存（与分类刷题共用），不再每课整片重解析
+        store.chunkQuestions(file, ids.toSet()).forEach { q ->
+            found[q.id] = q.copy(mod = lesson.mod)
         }
     }
     val matched = take.mapNotNull { found[it.second] }.distinctBy { it.id }
@@ -2941,7 +3026,7 @@ fun szToJson(d: SzData): String {
 // 快照保底 + Supabase 云端（shizheng_items/questions）；无 key/离线用缓存或快照
 suspend fun loadShizheng(store: Store): SzData {
     val snapText = store.fetchData("shizheng.json")
-    val snap = parseSz(snapText, "内置快照")
+    val snap = withContext(Dispatchers.Default) { parseSz(snapText, "内置快照") }
     if (store.supabaseKey.isEmpty()) return snap
     return try {
         val headers = mapOf("apikey" to store.supabaseKey,

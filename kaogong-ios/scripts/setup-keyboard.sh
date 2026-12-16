@@ -381,7 +381,7 @@ patch("Packages/HamsterKeyboardKit/Sources/View/KeyboardButton/KeyboardButton+To
 # 根视图叠层:每次出现先清旧根视图,防反复切键盘涨内存被 jetsam 杀
 patch("Packages/HamsterKeyboardKit/Sources/Controller/KeyboardInputViewController.swift", lambda s: s.replace(
     "  open func viewWillSetupKeyboard() {\n    let keyboardRootView = KeyboardRootView(",
-    "  open func viewWillSetupKeyboard() {\n    view.subviews.forEach { $0.removeFromSuperview() }\n    let keyboardRootView = KeyboardRootView("))
+    "  open func viewWillSetupKeyboard() {\n    view.subviews.forEach { $0.removeFromSuperview() }\n    view.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.17, green: 0.17, blue: 0.17, alpha: 1) : UIColor(red: 0.84, green: 0.84, blue: 0.87, alpha: 1) }\n    let keyboardRootView = KeyboardRootView("))
 
 # 退格连删启动延迟 0.5->0.35,对标苹果
 patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Gestures/GestureButtonDefaults.swift",
@@ -483,8 +483,10 @@ def fix_nine_view(s):
           h.priority = .defaultHigh
           dynamicHeightConstraints.append(h)
         }
-        staticConstraints.append(button.widthAnchor.constraint(
-          equalTo: widthAnchor, multiplier: isSpace ? 0.4 : 0.2))
+        let w = button.widthAnchor.constraint(
+          equalTo: widthAnchor, multiplier: isSpace ? 0.4 : 0.2)
+        w.priority = .defaultHigh
+        staticConstraints.append(w)
         if colIndex == 0 {
           staticConstraints.append(button.leadingAnchor.constraint(equalTo: leadingAnchor))
         } else {
@@ -510,7 +512,7 @@ def fix_nine_view(s):
                new_constraints + "  override public func layoutSubviews",
                s, flags=re.S, count=1)
     assert "addSubview(symbolsListContainerView)" not in s
-    assert "multiplier: isSpace ? 0.4 : 0.2" in s
+    assert "multiplier: isSpace ? 0.4 : 0.2" in s and "w.priority = .defaultHigh" in s
     assert "equalTo: heightAnchor, multiplier: 0.25" in s
     return s
 patch("Packages/HamsterKeyboardKit/Sources/View/StandarKeyboard/ChineseNineGridKeyboard.swift",
@@ -854,7 +856,7 @@ class EmojisKeyboard: KeyboardTouchView {
       default: b.frame = CGRect(x: w * 0.8 + 3, y: 5, width: w * 0.2 - 9, height: bottomH - 10)
       }
     }
-    gridScroll.frame = CGRect(x: 0, y: tabH, width: w, height: h - tabH - bottomH)
+    gridScroll.frame = CGRect(x: 0, y: tabH, width: w, height: max(h - tabH - bottomH, 0))
     let isKaomoji = categoryIndex == Self.categories.count - 1
     let cols: CGFloat = isKaomoji ? 4 : 8
     let cell = w / cols
@@ -912,6 +914,8 @@ def fix_root_switch(s):
       if primaryKeyboardView.superview == nil { addSubview(primaryKeyboardView) }""")
     assert "candidateViewState = .collapse" in s
     assert "deactivate(toolbarCollapseDynamicConstraints + toolbarExpandDynamicConstraints)" in s
+    assert "let kbH = primaryKeyboardView.bounds.height" in s
+    assert "if primaryKeyboardView.superview == nil" in s
     return s
 patch("Packages/HamsterKeyboardKit/Sources/View/KeyboardRootView.swift", fix_root_switch)
 

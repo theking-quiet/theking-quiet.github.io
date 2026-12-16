@@ -7,7 +7,23 @@ import Security
 // 数据:题库分片从用户自己的 GitHub Pages 按需下载,缓存本地,之后离线可用。
 // 进度:本地 JSON + Supabase 云同步(与网页版同一张表 kaogong_progress,合并保留未知字段)。
 
-let kTeal = Color(red: 0.051, green: 0.580, blue: 0.533) // #0D9488
+// 三版界面（我的→目标分与数据里切换，重启/重进页面生效）：
+// A 清爽青 #0D9488（iOS27 液态玻璃感、默认） B 粉笔蓝 #2563EB（对标粉笔） C 专注墨 #B45309（暖橙、护眼专注）
+var kTeal: Color {
+    switch UserDefaults.standard.integer(forKey: "uiVersion") {
+    case 1: return Color(red: 0.145, green: 0.388, blue: 0.922)
+    case 2: return Color(red: 0.706, green: 0.325, blue: 0.035)
+    default: return Color(red: 0.051, green: 0.580, blue: 0.533)
+    }
+}
+struct UiVersionPicker: View {
+    @AppStorage("uiVersion") var v = 0
+    var body: some View {
+        Picker("界面版本", selection: $v) {
+            Text("A 清爽青").tag(0); Text("B 粉笔蓝").tag(1); Text("C 专注墨").tag(2)
+        }.pickerStyle(.segmented)
+    }
+}
 let kDataBase = "https://theking-quiet.github.io/kaogong-100/data/"
 
 struct Question: Codable, Identifiable {
@@ -252,17 +268,22 @@ final class Store: ObservableObject {
     var applyingCloud = false
     private var syncTask: Task<Void, Never>? = nil
 
-    var dir: URL {
+    // 目录只解析/创建一次:saveAll 与每次下载都走这里,别反复 createDirectory
+    lazy var dir: URL = {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("kaogong-native", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
-    }
-    var cacheDir: URL {
+    }()
+    lazy var cacheDir: URL = {
         let d = dir.appendingPathComponent("cache", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
-    }
+    }()
+    // 已下载分片/索引的内存缓存:同组再来一组、切分类回来不再读盘解码前先命中
+    private var memCache: [String: Data] = [:]
+    private var memCacheBytes = 0
+    private let memCacheLock = NSLock()  // fetchData 可能并发(模考/时政),缓存读写加锁
     init() { load() }
     func load() {
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
@@ -429,8 +450,12 @@ final class Store: ObservableObject {
 
     // MARK: 数据下载（本地缓存优先；fresh=true 先联网、失败退缓存，如时政快照）
     func fetchData(_ file: String, fresh: Bool = false) async throws -> Data {
+        if !fresh { memCacheLock.lock(); let hit = memCache[file]; memCacheLock.unlock()
+                    if let hit { return hit } }
         let local = cacheDir.appendingPathComponent(file)
-        if !fresh, let d = try? Data(contentsOf: local), d.count > 100, Self.looksJSON(d) { return d }
+        if !fresh, let d = try? Data(contentsOf: local), d.count > 100, Self.looksJSON(d) {
+            remember(file, d); return d
+        }
         do {
             let url = URL(string: kDataBase + file)!
             var req = URLRequest(url: url); req.timeoutInterval = 30
@@ -440,11 +465,20 @@ final class Store: ObservableObject {
                               userInfo: [NSLocalizedDescriptionKey: "数据下载失败，请检查网络后重试"])
             }
             try? data.write(to: local, options: .atomic)
+            remember(file, data)
             return data
         } catch {
-            if fresh, let d = try? Data(contentsOf: local), d.count > 100, Self.looksJSON(d) { return d }
+            if fresh, let d = try? Data(contentsOf: local), d.count > 100, Self.looksJSON(d) {
+                remember(file, d); return d
+            }
             throw error
         }
+    }
+    private func remember(_ file: String, _ data: Data) {
+        memCacheLock.lock(); defer { memCacheLock.unlock() }
+        if let old = memCache[file] { memCacheBytes -= old.count }
+        memCache[file] = data; memCacheBytes += data.count
+        if memCacheBytes > 32 * 1024 * 1024 { memCache = [file: data]; memCacheBytes = data.count }
     }
     static func looksJSON(_ d: Data) -> Bool {
         guard let first = d.first(where: { $0 != 0x20 && $0 != 0x0A && $0 != 0x0D && $0 != 0x09 }) else { return false }
@@ -573,35 +607,39 @@ let kPlanTitles: [(Int, String)] = [
 
 // 题干/选项/解析富文本:去 HTML 标签、解实体、<img> 渲染图片(公式小图/图形大图)
 struct RichText: View {
-    let html: String
     var font: Font = .body
     struct Seg: Identifiable { let id: Int; let text: String?; let img: String?; let imgW: CGFloat }
-    var segs: [Seg] {
+    // 解析结果在 init 算一次存下:SwiftUI 重绘频繁,不能每次重编译正则重解析
+    let segs: [Seg]
+    private static let imgRe = try! NSRegularExpression(pattern: "<img[^>]*src=\\\"([^\\\"]+)\\\"[^>]*>", options: .caseInsensitive)
+    private static let widthRe = try! NSRegularExpression(pattern: "width=\\\"(\\d+)")
+    init(html: String, font: Font = .body) {
+        self.font = font
         var out: [Seg] = []
         let ns = html as NSString
-        let re = try! NSRegularExpression(pattern: "<img[^>]*src=\\\"([^\\\"]+)\\\"[^>]*>", options: .caseInsensitive)
+        let re = Self.imgRe
         var last = 0
         for m in re.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
             if m.range.location > last {
-                let t = clean(ns.substring(with: NSRange(location: last, length: m.range.location - last)))
+                let t = Self.clean(ns.substring(with: NSRange(location: last, length: m.range.location - last)))
                 if !t.isEmpty { out.append(Seg(id: out.count, text: t, img: nil, imgW: 0)) }
             }
             let tag = ns.substring(with: m.range)
             var w: CGFloat = 0
-            if let wm = try! NSRegularExpression(pattern: "width=\\\"(\\d+)").firstMatch(in: tag, range: NSRange(location: 0, length: (tag as NSString).length)) {
+            if let wm = Self.widthRe.firstMatch(in: tag, range: NSRange(location: 0, length: (tag as NSString).length)) {
                 w = CGFloat(Int((tag as NSString).substring(with: wm.range(at: 1))) ?? 0)
             }
             out.append(Seg(id: out.count, text: nil, img: ns.substring(with: m.range(at: 1)), imgW: w))
             last = m.range.location + m.range.length
         }
         if last < ns.length {
-            let t = clean(ns.substring(from: last))
+            let t = Self.clean(ns.substring(from: last))
             if !t.isEmpty { out.append(Seg(id: out.count, text: t, img: nil, imgW: 0)) }
         }
-        if out.isEmpty { out.append(Seg(id: 0, text: clean(html), img: nil, imgW: 0)) }
-        return out
+        if out.isEmpty { out.append(Seg(id: 0, text: Self.clean(html), img: nil, imgW: 0)) }
+        segs = out
     }
-    func clean(_ raw: String) -> String {
+    static func clean(_ raw: String) -> String {
         var t = raw
         t = t.replacingOccurrences(of: "<u>[^<]*</u>", with: "＿＿＿＿", options: .regularExpression)
         t = t.replacingOccurrences(of: "</p>\\s*<p[^>]*>", with: "\n", options: .regularExpression)
@@ -672,11 +710,10 @@ struct HomeView: View {
                         homeLink("22课讲解 + 随堂测", "book", LessonListView().environmentObject(store))
                         homeLink("模拟考试（120题）", "timer", MockListView().environmentObject(store))
                         homeLink("每月时政", "newspaper", ShizhengView().environmentObject(store))
-                        homeLink("收藏与笔记", "star", FavListView().environmentObject(store))
                     }
                     Text("行测刷题").font(.headline)
                     homeLink("行测分类刷题", "list.bullet.indent", CategoryPageView().environmentObject(store))
-                    Text("题库 39,276 道 · 申论 3,562 道 · 数据存本机并可云同步，首次按需下载分片后离线可用")
+                    Text("题库 39,276 道 · 申论 3,562 道 · 首次下载分片后离线可用")
                         .font(.caption).foregroundColor(.secondary)
                 }.padding()
             }
@@ -726,11 +763,11 @@ struct PracticeView: View {
         NavigationView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Group {
-                        practiceLink("22课讲解 + 随堂测", "book", LessonListView().environmentObject(store))
-                        practiceLink("模拟考试（120 题 120 分钟）", "timer", MockListView().environmentObject(store))
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+                        practiceLink("22课讲解", "book", LessonListView().environmentObject(store))
+                        practiceLink("模拟考试", "timer", MockListView().environmentObject(store))
                         practiceLink("每月时政", "newspaper", ShizhengView().environmentObject(store))
-                        practiceLink("学习工具（每日一练/组卷/背题/资料库）", "wrench.and.screwdriver", ToolsView().environmentObject(store))
+                        practiceLink("学习工具", "wrench.and.screwdriver", ToolsView().environmentObject(store))
                     }
                     Text("行测分类").font(.headline).padding(.top, 6)
                     CategoryListView()
@@ -742,12 +779,12 @@ struct PracticeView: View {
     }
     func practiceLink<D: View>(_ title: String, _ icon: String, _ dest: D) -> some View {
         NavigationLink(destination: dest) {
-            HStack {
-                Image(systemName: icon).foregroundColor(kTeal).frame(width: 28)
-                Text(title).foregroundColor(.primary)
+            HStack(spacing: 8) {
+                Image(systemName: icon).foregroundColor(kTeal)
+                Text(title).font(.subheadline).foregroundColor(.primary).lineLimit(1)
                 Spacer()
-                Image(systemName: "chevron.right").foregroundColor(.secondary)
-            }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+            }.padding(.vertical, 14).padding(.horizontal, 12)
+             .background(Color(.secondarySystemBackground)).cornerRadius(12)
         }
     }
 }
@@ -763,7 +800,7 @@ struct CategoryPageView: View {
 // 粉笔式大类/小类：一次只展开一个大类，界面不乱
 struct CategoryListView: View {
     @EnvironmentObject var store: Store
-    @State var openId: String = "politics"
+    @State var openId: String = ""  // 默认全收起,一屏看全大类;点开才展开小类
     var body: some View {
         VStack(spacing: 10) {
             ForEach(kFenbiCats) { cat in
@@ -773,10 +810,12 @@ struct CategoryListView: View {
                             Image(systemName: cat.icon).foregroundColor(.white)
                                 .frame(width: 36, height: 36)
                                 .background(kTeal).cornerRadius(10)
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(cat.name).font(.headline).foregroundColor(.primary)
                                 Text("\(store.doneOfCat(cat.name))/\(cat.count) 道")
                                     .font(.caption).foregroundColor(.secondary)
+                                ProgressView(value: Double(store.doneOfCat(cat.name)), total: Double(max(cat.count, 1)))
+                                    .accentColor(kTeal)
                             }
                             Spacer()
                             Image(systemName: openId == cat.id ? "chevron.up" : "chevron.down")
@@ -853,7 +892,7 @@ struct QuizView: View {
                 } else if idx < questions.count {
                     let q = questions[idx]
                     HStack {
-                        Text("\(catKey == "__daily__" ? "每日一练" : catKey) · \(idx + 1)/\(questions.count) · 本题 \(max(0, Int(Date().timeIntervalSince(startAt)))) 秒")
+                        Text("第 \(idx + 1)/\(questions.count) 题")
                             .font(.caption).foregroundColor(.secondary)
                         Spacer()
                         Text("已对 \(score)").font(.caption).foregroundColor(kTeal)
@@ -1506,6 +1545,7 @@ struct MineView: View {
                     }
                 }
                 Section(header: Text("目标分与数据")) {
+                    UiVersionPicker()
                     TargetExportView()
                 }
                 Section {
