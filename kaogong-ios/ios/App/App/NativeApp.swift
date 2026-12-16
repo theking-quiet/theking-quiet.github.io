@@ -950,14 +950,7 @@ struct MineView: View {
     @State private var sbKeyInput = ""
     @State private var dsKeyInput = ""
     @State private var keyHint = ""
-    @State private var wrongMod = "全部"
     @State private var showSettings = false
-    var wrongMods: [String] {
-        ["全部"] + Array(Set(store.wrong.map { $0.module })).sorted()
-    }
-    var shownWrong: [WrongItem] {
-        wrongMod == "全部" ? store.wrong : store.wrong.filter { $0.module == wrongMod }
-    }
     var body: some View {
         NavigationView {
             List {
@@ -965,31 +958,10 @@ struct MineView: View {
                     Text("已做 \(store.doneCount) · 正确率 \(store.doneCount == 0 ? "—" : "\(store.rightCount * 100 / max(store.doneCount,1))%") · 打卡 \(store.checkins.count) 天 · 过关 \(store.lessonProg.values.filter { $0.passed }.count)/22")
                         .font(.caption).foregroundColor(.secondary)
                 }
-                Section(header: Text("错题本（\(store.wrong.count)）")) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(wrongMods, id: \.self) { mod in
-                                Button(mod) { wrongMod = mod }
-                                    .font(.caption).padding(.horizontal, 10).padding(.vertical, 5)
-                                    .background(wrongMod == mod ? kTeal : Color(.secondarySystemBackground))
-                                    .foregroundColor(wrongMod == mod ? .white : .primary)
-                                    .cornerRadius(12)
-                            }
-                        }
-                    }
-                    if shownWrong.isEmpty {
-                        Text("暂无错题，刷题答错自动进这里").foregroundColor(.secondary)
-                    }
-                    ForEach(shownWrong) { w in
-                        NavigationLink(destination: WrongDetailView(item: w)) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(w.stem.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)).font(.subheadline).lineLimit(2)
-                                Text("\(w.module) · 错 \(w.wrongCount) 次")
-                                    .font(.caption).foregroundColor(.secondary)
-                            }
-                        }
-                    }.onDelete { idxs in
-                        for i in idxs { store.removeWrong(shownWrong[i]) }
+                Section {
+                    NavigationLink(destination: WrongCategoryView().environmentObject(store)) {
+                        HStack { Label("错题本", systemImage: "xmark.circle"); Spacer()
+                            Text("\(store.wrong.count) 道").foregroundColor(.secondary) }
                     }
                 }
                 Section(header: Text("我的收藏与模考")) {
@@ -1057,6 +1029,55 @@ struct MineView: View {
                 }
             }.navigationTitle("我的")
         }
+    }
+}
+
+// 错题本三级：1级「我的」入口 -> 2级分类 -> 3级错题列表 -> 题目详情
+struct WrongCategoryView: View {
+    @EnvironmentObject var store: Store
+    var cats: [(String, Int)] {
+        let grouped = Dictionary(grouping: store.wrong, by: { $0.module })
+        return [("全部错题", store.wrong.count)] +
+            grouped.keys.sorted().map { ($0, grouped[$0]?.count ?? 0) }
+    }
+    var body: some View {
+        List {
+            if store.wrong.isEmpty {
+                Text("暂无错题，刷题答错自动进这里").foregroundColor(.secondary)
+            }
+            ForEach(cats, id: \.0) { cat in
+                NavigationLink(destination: WrongListView(cat: cat.0).environmentObject(store)) {
+                    HStack { Text(cat.0); Spacer()
+                        Text("\(cat.1) 道").foregroundColor(.secondary) }
+                }
+            }
+        }.navigationTitle("错题本")
+    }
+}
+
+struct WrongListView: View {
+    @EnvironmentObject var store: Store
+    let cat: String
+    var shown: [WrongItem] {
+        cat == "全部错题" ? store.wrong : store.wrong.filter { $0.module == cat }
+    }
+    var body: some View {
+        List {
+            if shown.isEmpty {
+                Text("这一类暂无错题").foregroundColor(.secondary)
+            }
+            ForEach(shown) { w in
+                NavigationLink(destination: WrongDetailView(item: w)) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(w.stem.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)).font(.subheadline).lineLimit(2)
+                        Text("\(w.module) · 错 \(w.wrongCount) 次")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                }
+            }.onDelete { idxs in
+                for i in idxs { store.removeWrong(shown[i]) }
+            }
+        }.navigationTitle(cat)
     }
 }
 

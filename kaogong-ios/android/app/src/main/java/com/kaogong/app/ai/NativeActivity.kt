@@ -1018,6 +1018,8 @@ sealed class Screen {
     data class Quiz(val module: ModuleInfo) : Screen()
     data class EssayList(val cat: String, val entries: List<EssayEntry>) : Screen()
     data class EssayDetail(val entry: EssayEntry) : Screen()
+    object WrongCats : Screen()
+    data class WrongList(val cat: String) : Screen()
     data class WrongDetail(val item: WrongItem) : Screen()
     object Lessons : Screen()
     data class LessonDetail(val lesson: Lesson) : Screen()
@@ -1068,6 +1070,10 @@ fun RootView() {
                 is Screen.EssayList -> EssayListView(current.cat, current.entries,
                     { push(Screen.EssayDetail(it)) }) { pop() }
                 is Screen.EssayDetail -> EssayDetailView(current.entry, store) { pop() }
+                is Screen.WrongCats -> WrongCategoryView(store,
+                    { push(Screen.WrongList(it)) }) { pop() }
+                is Screen.WrongList -> WrongListView(current.cat, store,
+                    { push(Screen.WrongDetail(it)) }) { pop() }
                 is Screen.WrongDetail -> WrongDetailView(current.item, store) { pop() }
                 is Screen.Lessons -> LessonListView(store,
                     { push(Screen.LessonDetail(it)) }) { pop() }
@@ -1098,7 +1104,7 @@ fun RootView() {
                         { push(Screen.Lessons) }, { push(Screen.MockList) },
                         { push(Screen.Shizheng) })
                     3 -> EssayView(store) { cat, entries -> push(Screen.EssayList(cat, entries)) }
-                    else -> MineView(store, { push(Screen.WrongDetail(it)) },
+                    else -> MineView(store, { push(Screen.WrongCats) },
                         { push(Screen.FavList) })
                 }
             }
@@ -1470,11 +1476,8 @@ fun EssayListView(cat: String, entries: List<EssayEntry>, openEntry: (EssayEntry
 }
 
 @Composable
-fun MineView(store: Store, openWrong: (WrongItem) -> Unit, openFavs: () -> Unit) {
-    var wrongMod by remember { mutableStateOf("全部") }
+fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
     var showSettings by remember { mutableStateOf(false) }
-    val wrongMods = listOf("全部") + store.wrong.map { it.module }.distinct().sorted()
-    val shownWrong = if (wrongMod == "全部") store.wrong else store.wrong.filter { it.module == wrongMod }
     Column(Modifier.fillMaxSize()) {
         TopBar("我的")
         LazyColumn(Modifier.padding(horizontal = 16.dp),
@@ -1487,41 +1490,13 @@ fun MineView(store: Store, openWrong: (WrongItem) -> Unit, openFavs: () -> Unit)
                     modifier = Modifier.padding(vertical = 4.dp))
             }
             item {
-                Text("错题本（${store.wrong.size}）", fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
-            }
-            item {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    wrongMods.forEach { mod ->
-                        Text(mod, fontSize = 13.sp,
-                            color = if (wrongMod == mod) Color.White else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                                .background(if (wrongMod == mod) Teal else MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { wrongMod = mod }
-                                .padding(horizontal = 12.dp, vertical = 6.dp))
-                    }
-                }
-            }
-            if (shownWrong.isEmpty()) {
-                item {
-                    Text("暂无错题，刷题答错自动进这里",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            items(shownWrong) { w ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { openWrong(w) }.padding(14.dp),
+                    .clickable { openWrongCats() }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(cleanHtml(w.stem), fontSize = 15.sp, maxLines = 2,
-                            overflow = TextOverflow.Ellipsis)
-                        Text("${w.module} · 错 ${w.wrongCount} 次", fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text("删除", color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
-                        modifier = Modifier.clickable { store.removeWrong(w) }.padding(8.dp))
+                    Text("错题本", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                    Text("${store.wrong.size} 道", fontWeight = FontWeight.SemiBold)
+                    Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                 }
             }
             item {
@@ -1559,6 +1534,67 @@ fun InfoRow(label: String, value: String) {
         .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp)) {
         Text(label, modifier = Modifier.weight(1f))
         Text(value, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+// 错题本三级：1级「我的」入口 -> 2级分类 -> 3级错题列表 -> 题目详情
+@Composable
+fun WrongCategoryView(store: Store, openCat: (String) -> Unit, onBack: () -> Unit) {
+    val cats = listOf("全部错题" to store.wrong.size) +
+        store.wrong.groupBy { it.module }.entries.sortedBy { it.key }
+            .map { it.key to it.value.size }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("错题本", onBack)
+        LazyColumn(Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (store.wrong.isEmpty()) {
+                item { Text("暂无错题，刷题答错自动进这里",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            items(cats) { (cat, n) ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { openCat(cat) }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(cat, modifier = Modifier.weight(1f))
+                    Text("$n 道", fontWeight = FontWeight.SemiBold)
+                    Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+fun WrongListView(cat: String, store: Store, openWrong: (WrongItem) -> Unit, onBack: () -> Unit) {
+    val shown = if (cat == "全部错题") store.wrong else store.wrong.filter { it.module == cat }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(cat, onBack)
+        LazyColumn(Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (shown.isEmpty()) {
+                item { Text("这一类暂无错题",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            items(shown) { w ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { openWrong(w) }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(cleanHtml(w.stem), fontSize = 15.sp, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis)
+                        Text("${w.module} · 错 ${w.wrongCount} 次", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("删除", color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
+                        modifier = Modifier.clickable { store.removeWrong(w) }.padding(8.dp))
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
     }
 }
 
