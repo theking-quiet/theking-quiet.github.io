@@ -1,11 +1,11 @@
 {
   "status": "success",
-  "run_id": "49779498204",
-  "run_number": 110,
-  "sha": "93dbe8373862bc450978c9cde00c7973383eebbb",
+  "run_id": "49780331906",
+  "run_number": 111,
+  "sha": "14ce9fa6360a89e5534ae277030c163bc8ea01c5",
   "apk": "Kaogong100-release.apk",
-  "size_bytes": 34561557,
-  "sha256": "ea6468a33c074213fd3831abf86144cbc6515582c8a0f5d1c166a04de888f596",
-  "built_at": "2026-12-16T10:55:32Z",
-  "artifact_url": "https://github.com/theking-quiet/theking-quiet.github.io/actions/runs/49779498204"
+  "size_bytes": 34561561,
+  "sha256": "207caa0022805a1665c33c8e3dcd501faa712cd1933dfca9bf6acf80e8f6e8c3",
+  "built_at": "2026-12-16T11:00:32Z",
+  "artifact_url": "https://github.com/theking-quiet/theking-quiet.github.io/actions/runs/49780331906"
 }
