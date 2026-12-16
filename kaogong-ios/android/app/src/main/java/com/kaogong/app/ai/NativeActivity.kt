@@ -104,6 +104,18 @@ val MODULES = listOf(
     ModuleInfo("graphic", "图形推理", 1879, listOf("graphic-01.json"), "图")
 )
 
+// 粉笔式行测分类：大类下小类（题数与 data/fenbi-categories.json 一致，索引按需下载）
+data class FenbiSub(val name: String, val count: Int)
+data class FenbiCat(val id: String, val name: String, val icon: String, val count: Int, val subs: List<FenbiSub>)
+val FENBI_CATS = listOf(
+    FenbiCat("politics", "政治理论", "政", 852, listOf(FenbiSub("马克思主义", 102), FenbiSub("新思想", 365), FenbiSub("时事政治", 169), FenbiSub("毛中特", 47), FenbiSub("其他政治", 169))),
+    FenbiCat("common", "常识判断", "常", 2470, listOf(FenbiSub("法律常识", 750), FenbiSub("科技常识", 360), FenbiSub("人文常识", 582), FenbiSub("地理国情", 114), FenbiSub("经济常识", 150), FenbiSub("河南", 40), FenbiSub("其他", 474))),
+    FenbiCat("verbal", "言语理解与表达", "言", 11466, listOf(FenbiSub("逻辑填空", 4325), FenbiSub("片段阅读", 4976), FenbiSub("语句表达", 1462), FenbiSub("细节判断", 343), FenbiSub("其他", 360))),
+    FenbiCat("math", "数量关系", "数", 4041, listOf(FenbiSub("方程与经济利润", 632), FenbiSub("行程与工程", 301), FenbiSub("排列组合与概率", 226), FenbiSub("几何", 481), FenbiSub("数列", 354), FenbiSub("浓度与年龄", 201), FenbiSub("最值与统筹", 50), FenbiSub("其他", 1796))),
+    FenbiCat("logic", "判断推理", "判", 16774, listOf(FenbiSub("图形推理", 1893), FenbiSub("定义判断", 3978), FenbiSub("类比推理", 1519), FenbiSub("逻辑判断", 2251), FenbiSub("分析推理", 813), FenbiSub("真假推理", 79), FenbiSub("其他", 6241))),
+    FenbiCat("data", "资料分析", "资", 3673, listOf(FenbiSub("增长", 1267), FenbiSub("比重与平均数", 1820), FenbiSub("倍数", 135), FenbiSub("综合分析", 451))),
+)
+
 val PLAN: List<Pair<Int, String>> = listOf(
     1 to "言语开篇：逻辑填空 · 实词与成语",
     2 to "片段阅读：主旨与意图",
@@ -254,6 +266,7 @@ class Store(ctx: Context) {
     })
     var syncStatus by mutableStateOf(if (supabaseKey.isEmpty()) "未配置" else "未同步")
     var syncNote by mutableStateOf("")
+    var doneVersion by mutableIntStateOf(0)
     private var syncBusy = false
     private var lastSyncAt: String? = prefs.getString("sync-last-at", null)
     private var lastHash: String = prefs.getString("sync-last-hash", "") ?: ""
@@ -352,9 +365,19 @@ class Store(ctx: Context) {
         doneCount += 1
         if (correct) rightCount += 1 else recordWrong(module, q, picked, src)
         doneByModJson.put(module, doneByModJson.optInt(module) + 1)
+        doneVersion += 1
         prefs.edit().putInt("done", doneCount).putInt("right", rightCount)
             .putString("sync-donebymod", doneByModJson.toString()).apply()
         markDirty()
+    }
+    fun doneOf(key: String): Int { doneVersion; return doneByModJson.optInt(key) }
+    fun doneOfCat(name: String): Int {
+        doneVersion
+        var sum = 0
+        doneByModJson.keys().forEach { k ->
+            if (k == name || k.startsWith(name + "/")) sum += doneByModJson.optInt(k)
+        }
+        return sum
     }
     fun removeWrong(item: WrongItem) {
         wrong = wrong.filter { it.key != item.key }; saveWrong(); markDirty()
@@ -1015,7 +1038,8 @@ class NativeActivity : ComponentActivity() {
 }
 
 sealed class Screen {
-    data class Quiz(val module: ModuleInfo) : Screen()
+    data class Quiz(val catKey: String, val title: String) : Screen()
+    object Cats : Screen()
     data class EssayList(val cat: String, val entries: List<EssayEntry>) : Screen()
     data class EssayDetail(val entry: EssayEntry) : Screen()
     object WrongCats : Screen()
@@ -1066,7 +1090,8 @@ fun RootView() {
     ) { padding ->
         Box(Modifier.padding(padding)) {
             when (current) {
-                is Screen.Quiz -> QuizView(current.module, store) { pop() }
+                is Screen.Quiz -> QuizView(current.catKey, current.title, store) { pop() }
+                is Screen.Cats -> CategoryPageView(store, { k, t -> push(Screen.Quiz(k, t)) }) { pop() }
                 is Screen.EssayList -> EssayListView(current.cat, current.entries,
                     { push(Screen.EssayDetail(it)) }) { pop() }
                 is Screen.EssayDetail -> EssayDetailView(current.entry, store) { pop() }
@@ -1096,11 +1121,11 @@ fun RootView() {
                     { pop() }, { push(Screen.MockReview) })
                 is Screen.MockReview -> MockReviewView(store) { pop() }
                 else -> when (tab) {
-                    0 -> HomeView(store, { push(Screen.Quiz(it)) },
+                    0 -> HomeView(store, { push(Screen.Cats) },
                         { push(Screen.Lessons) }, { push(Screen.MockList) },
                         { push(Screen.Shizheng) })
                     1 -> PlanView()
-                    2 -> PracticeView(store, { push(Screen.Quiz(it)) },
+                    2 -> PracticeView(store, { k, t -> push(Screen.Quiz(k, t)) },
                         { push(Screen.Lessons) }, { push(Screen.MockList) },
                         { push(Screen.Shizheng) })
                     3 -> EssayView(store) { cat, entries -> push(Screen.EssayList(cat, entries)) }
@@ -1126,7 +1151,7 @@ fun TopBar(title: String, onBack: (() -> Unit)? = null) {
 }
 
 @Composable
-fun HomeView(store: Store, openQuiz: (ModuleInfo) -> Unit, openLessons: () -> Unit,
+fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
              openMock: () -> Unit, openShizheng: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("考公100天冲刺")
@@ -1159,8 +1184,8 @@ fun HomeView(store: Store, openQuiz: (ModuleInfo) -> Unit, openLessons: () -> Un
             EntryRow("考", "模拟考试", "6 套完整卷 · 120 题 120 分钟" +
                 (store.mockHistory.lastOrNull()?.let { " · 最近 ${it.score} 分" } ?: "")) { openMock() }
             EntryRow("政", "每月时政", "2026 年条目 + 刷题 · 云端更新") { openShizheng() }
-            Text("模块刷题", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            MODULES.forEach { m -> ModuleRow(m, store) { openQuiz(m) } }
+            Text("行测刷题", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            EntryRow("类", "行测分类刷题", "政治理论 / 常识 / 言语 / 数量 / 判断 / 资料 · 大类下小类") { openCats() }
             Text("题库 39,276 道 · 申论 3,562 道 · 同步状态：${store.syncStatus} · 数据首次按需下载后离线可用",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -1239,7 +1264,7 @@ fun PlanView() {
 }
 
 @Composable
-fun PracticeView(store: Store, openQuiz: (ModuleInfo) -> Unit, openLessons: () -> Unit,
+fun PracticeView(store: Store, openQuiz: (String, String) -> Unit, openLessons: () -> Unit,
                  openMock: () -> Unit, openShizheng: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("刷题")
@@ -1248,15 +1273,83 @@ fun PracticeView(store: Store, openQuiz: (ModuleInfo) -> Unit, openLessons: () -
             EntryRow("课", "22 课讲解 + 随堂测", "已过关 ${store.lessonPassed.size}/22 课") { openLessons() }
             EntryRow("考", "模拟考试", "6 套完整卷 · 限时交卷 · 成绩趋势") { openMock() }
             EntryRow("政", "每月时政", "按月浏览 + 刷题") { openShizheng() }
-            MODULES.forEach { m -> ModuleRow(m, store) { openQuiz(m) } }
-            Text("每组随机 10 题，答错自动进错题本", fontSize = 12.sp,
+            Text("行测分类", fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                modifier = Modifier.padding(top = 6.dp))
+            CategoryListView(store, openQuiz)
+            Text("点大类展开小类，每组 10 题，答错自动进错题本", fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-fun QuizView(module: ModuleInfo, store: Store, onBack: () -> Unit) {
+fun CategoryPageView(store: Store, openQuiz: (String, String) -> Unit, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar("行测分类", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            CategoryListView(store, openQuiz)
+        }
+    }
+}
+
+// 粉笔式大类/小类：一次只展开一个大类，界面不乱
+@Composable
+fun CategoryListView(store: Store, openQuiz: (String, String) -> Unit) {
+    var openId by remember { mutableStateOf("politics") }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        FENBI_CATS.forEach { cat ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)) {
+                Row(Modifier.fillMaxWidth()
+                    .clickable { openId = if (openId == cat.id) "" else cat.id }
+                    .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(cat.icon, color = Color.White, fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp, modifier = Modifier.size(36.dp)
+                            .clip(RoundedCornerShape(10.dp)).background(Teal)
+                            .padding(top = 7.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(cat.name, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("${store.doneOfCat(cat.name)}/${cat.count} 道", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(if (openId == cat.id) "⌃" else "⌄",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+                }
+                if (openId == cat.id) {
+                    SubCatRow("全部", store.doneOfCat(cat.name), cat.count, true) {
+                        openQuiz(cat.name, cat.name)
+                    }
+                    cat.subs.forEach { sub ->
+                        SubCatRow(sub.name, store.doneOf(cat.name + "/" + sub.name),
+                            sub.count, false) {
+                            openQuiz(cat.name + "/" + sub.name, sub.name)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SubCatRow(name: String, done: Int, count: Int, bold: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onClick() }
+        .padding(start = 62.dp, end = 14.dp, top = 11.dp, bottom = 11.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(name, fontSize = 15.sp, modifier = Modifier.weight(1f),
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
+        Text("$done/$count", fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
+    }
+}
+
+@Composable
+fun QuizView(catKey: String, title: String, store: Store, onBack: () -> Unit) {
     var questions by remember { mutableStateOf<List<Question>>(emptyList()) }
     var idx by remember { mutableIntStateOf(0) }
     var picked by remember { mutableStateOf<Int?>(null) }
@@ -1270,20 +1363,46 @@ fun QuizView(module: ModuleInfo, store: Store, onBack: () -> Unit) {
         loading = true; error = null; finished = false; idx = 0; score = 0; picked = null
         scope.launch {
             try {
-                val chunk = module.chunks.random()
-                val all = parseQuestions(store.fetchData(chunk))
-                val picked10 = all.shuffled().take(10)
-                if (picked10.isEmpty()) throw Exception("题库分片为空，请重试")
+                val fenbi = JSONObject(store.fetchData("fenbi-categories.json"))
+                val index = fenbi.getJSONObject("index")
+                val byChunk = mutableMapOf<String, MutableSet<Int>>()
+                index.keys().forEach { key ->
+                    if (key == catKey || key.startsWith(catKey + "/")) {
+                        val chunks = index.getJSONObject(key)
+                        chunks.keys().forEach { chunk ->
+                            val ids = chunks.getJSONArray(chunk)
+                            val set = byChunk.getOrPut(chunk) { mutableSetOf() }
+                            for (i in 0 until ids.length()) set.add(ids.getInt(i))
+                        }
+                    }
+                }
+                if (byChunk.isEmpty()) throw Exception("分类索引为空，请重试")
+                val pool = mutableListOf<Question>()
+                val tried = mutableSetOf<String>()
+                while (pool.size < 10 && tried.size < minOf(byChunk.size, 4)) {
+                    val entries = byChunk.filterKeys { it !in tried }
+                    var r = (0 until entries.values.sumOf { it.size }).random()
+                    var chunk = entries.keys.first()
+                    for ((c, ids) in entries) {
+                        if (r < ids.size) { chunk = c; break }
+                        r -= ids.size
+                    }
+                    tried.add(chunk)
+                    val want = byChunk[chunk] ?: emptySet()
+                    pool += parseQuestions(store.fetchData(chunk)).filter { it.id in want }
+                }
+                val picked10 = pool.shuffled().take(10)
+                if (picked10.isEmpty()) throw Exception("该分类暂无可用题目，请重试")
                 questions = picked10; loading = false
             } catch (e: Exception) {
                 error = e.message ?: "加载失败"; loading = false
             }
         }
     }
-    LaunchedEffect(module.id) { if (questions.isEmpty()) load() }
+    LaunchedEffect(catKey) { if (questions.isEmpty()) load() }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar(module.name, onBack)
+        TopBar(title, onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             when {
@@ -1314,7 +1433,7 @@ fun QuizView(module: ModuleInfo, store: Store, onBack: () -> Unit) {
                 idx < questions.size -> {
                     val q = questions[idx]
                     Row(Modifier.fillMaxWidth()) {
-                        Text("${module.name} · ${idx + 1}/${questions.size}", fontSize = 12.sp,
+                        Text("$catKey · ${idx + 1}/${questions.size}", fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f))
                         Text("已对 $score", fontSize = 12.sp, color = Teal)
@@ -1345,7 +1464,7 @@ fun QuizView(module: ModuleInfo, store: Store, onBack: () -> Unit) {
                                 picked = i
                                 val ok = i == q.a
                                 if (ok) score += 1
-                                store.record(module.name, q, ok, i, module.name + "练习")
+                                store.record(catKey, q, ok, i, catKey + "练习")
                             }.padding(16.dp)) {
                             Text("ABCDEFGH"[i.coerceAtMost(7)].toString(),
                                 fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
@@ -1367,7 +1486,7 @@ fun QuizView(module: ModuleInfo, store: Store, onBack: () -> Unit) {
                                 RichText(q.w, 15)
                             }
                         }
-                        FavNoteBar(store, module.name, q, module.name + "练习")
+                        FavNoteBar(store, catKey, q, catKey + "练习")
                         Button(onClick = {
                             picked = null
                             if (idx + 1 >= questions.size) finished = true else idx += 1

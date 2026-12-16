@@ -37,6 +37,19 @@ let kModules: [ModuleInfo] = [
     .init(id: "graphic", name: "图形推理", count: 1879, chunks: ["graphic-01.json"], icon: "square.grid.3x3"),
 ]
 
+// 粉笔式行测分类：大类下小类（题数与 data/fenbi-categories.json 一致，索引按需下载）
+struct FenbiSub: Identifiable { var id: String { name }; let name: String; let count: Int }
+struct FenbiCat: Identifiable { let id: String; let name: String; let icon: String; let count: Int; let subs: [FenbiSub] }
+let kFenbiCats: [FenbiCat] = [
+    .init(id: "politics", name: "政治理论", icon: "flag", count: 852, subs: [.init(name: "马克思主义", count: 102), .init(name: "新思想", count: 365), .init(name: "时事政治", count: 169), .init(name: "毛中特", count: 47), .init(name: "其他政治", count: 169)]),
+    .init(id: "common", name: "常识判断", icon: "globe.asia.australia", count: 2470, subs: [.init(name: "法律常识", count: 750), .init(name: "科技常识", count: 360), .init(name: "人文常识", count: 582), .init(name: "地理国情", count: 114), .init(name: "经济常识", count: 150), .init(name: "河南", count: 40), .init(name: "其他", count: 474)]),
+    .init(id: "verbal", name: "言语理解与表达", icon: "text.book.closed", count: 11466, subs: [.init(name: "逻辑填空", count: 4325), .init(name: "片段阅读", count: 4976), .init(name: "语句表达", count: 1462), .init(name: "细节判断", count: 343), .init(name: "其他", count: 360)]),
+    .init(id: "math", name: "数量关系", icon: "function", count: 4041, subs: [.init(name: "方程与经济利润", count: 632), .init(name: "行程与工程", count: 301), .init(name: "排列组合与概率", count: 226), .init(name: "几何", count: 481), .init(name: "数列", count: 354), .init(name: "浓度与年龄", count: 201), .init(name: "最值与统筹", count: 50), .init(name: "其他", count: 1796)]),
+    .init(id: "logic", name: "判断推理", icon: "puzzlepiece", count: 16774, subs: [.init(name: "图形推理", count: 1893), .init(name: "定义判断", count: 3978), .init(name: "类比推理", count: 1519), .init(name: "逻辑判断", count: 2251), .init(name: "分析推理", count: 813), .init(name: "真假推理", count: 79), .init(name: "其他", count: 6241)]),
+    .init(id: "data", name: "资料分析", icon: "chart.bar", count: 3673, subs: [.init(name: "增长", count: 1267), .init(name: "比重与平均数", count: 1820), .init(name: "倍数", count: 135), .init(name: "综合分析", count: 451)]),
+]
+struct FenbiIndex: Codable { let index: [String: [String: [Int]]] }
+
 struct WrongItem: Codable, Identifiable {
     var id: Int { qid }
     let qid: Int
@@ -233,7 +246,7 @@ final class Store: ObservableObject {
     @Published var deepseekSaved: Bool = false
 
     var essayDraftUpdated: [String: Double] = [:]
-    var doneByMod: [String: Int] = [:]
+    @Published var doneByMod: [String: Int] = [:]
     var log: [LogEntry] = []
     var syncBusy = false
     var applyingCloud = false
@@ -291,6 +304,10 @@ final class Store: ObservableObject {
         scheduleSync()
     }
     func saveWrong() { saveAll() }
+    func doneOf(_ key: String) -> Int { doneByMod[key] ?? 0 }
+    func doneOfCat(_ name: String) -> Int {
+        doneByMod.reduce(0) { $0 + ($1.key == name || $1.key.hasPrefix(name + "/") ? $1.value : 0) }
+    }
     func scheduleSync() {
         guard syncEnabled, !syncKey.isEmpty, !applyingCloud else { return }
         syncTask?.cancel()
@@ -657,20 +674,8 @@ struct HomeView: View {
                         homeLink("每月时政", "newspaper", ShizhengView().environmentObject(store))
                         homeLink("收藏与笔记", "star", FavListView().environmentObject(store))
                     }
-                    Text("模块刷题").font(.headline)
-                    ForEach(kModules) { m in
-                        NavigationLink(destination: QuizView(module: m)) {
-                            HStack {
-                                Image(systemName: m.icon).foregroundColor(kTeal).frame(width: 28)
-                                VStack(alignment: .leading) {
-                                    Text(m.name).foregroundColor(.primary)
-                                    Text("\(m.count) 道").font(.caption).foregroundColor(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").foregroundColor(.secondary)
-                            }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
-                        }
-                    }
+                    Text("行测刷题").font(.headline)
+                    homeLink("行测分类刷题", "list.bullet.indent", CategoryPageView().environmentObject(store))
                     Text("题库 39,276 道 · 申论 3,562 道 · 数据存本机并可云同步，首次按需下载分片后离线可用")
                         .font(.caption).foregroundColor(.secondary)
                 }.padding()
@@ -719,38 +724,95 @@ struct PracticeView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         NavigationView {
-            List {
-                Section(header: Text("课程与考试")) {
-                    NavigationLink(destination: LessonListView().environmentObject(store)) {
-                        Label("22课讲解 + 随堂测", systemImage: "book")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Group {
+                        practiceLink("22课讲解 + 随堂测", "book", LessonListView().environmentObject(store))
+                        practiceLink("模拟考试（120 题 120 分钟）", "timer", MockListView().environmentObject(store))
+                        practiceLink("每月时政", "newspaper", ShizhengView().environmentObject(store))
                     }
-                    NavigationLink(destination: MockListView().environmentObject(store)) {
-                        Label("模拟考试（120 题 120 分钟）", systemImage: "timer")
-                    }
-                    NavigationLink(destination: ShizhengView().environmentObject(store)) {
-                        Label("每月时政", systemImage: "newspaper")
-                    }
-                }
-                Section(header: Text("模块刷题（每组 10 题）")) {
-                    ForEach(kModules) { m in
-                        NavigationLink(destination: QuizView(module: m)) {
-                            HStack {
-                                Image(systemName: m.icon).foregroundColor(kTeal)
-                                VStack(alignment: .leading) {
-                                    Text(m.name)
-                                    Text("\(m.count) 道\(m.chunks.contains(where: { store.cached($0) }) ? " · 已下载可离线" : "")").font(.caption).foregroundColor(.secondary)
-                                }
-                            }
-                        }
-                    }
-                }
+                    Text("行测分类").font(.headline).padding(.top, 6)
+                    CategoryListView()
+                    Text("点大类展开小类，每组 10 题，答错自动进错题本")
+                        .font(.caption).foregroundColor(.secondary)
+                }.padding()
             }.navigationTitle("刷题")
+        }
+    }
+    func practiceLink<D: View>(_ title: String, _ icon: String, _ dest: D) -> some View {
+        NavigationLink(destination: dest) {
+            HStack {
+                Image(systemName: icon).foregroundColor(kTeal).frame(width: 28)
+                Text(title).foregroundColor(.primary)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(.secondary)
+            }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
         }
     }
 }
 
+struct CategoryPageView: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) { CategoryListView() }.padding()
+        }.navigationTitle("行测分类")
+    }
+}
+
+// 粉笔式大类/小类：一次只展开一个大类，界面不乱
+struct CategoryListView: View {
+    @EnvironmentObject var store: Store
+    @State var openId: String = "politics"
+    var body: some View {
+        VStack(spacing: 10) {
+            ForEach(kFenbiCats) { cat in
+                VStack(spacing: 0) {
+                    Button(action: { withAnimation { openId = openId == cat.id ? "" : cat.id } }) {
+                        HStack(spacing: 12) {
+                            Image(systemName: cat.icon).foregroundColor(.white)
+                                .frame(width: 36, height: 36)
+                                .background(kTeal).cornerRadius(10)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(cat.name).font(.headline).foregroundColor(.primary)
+                                Text("\(store.doneOfCat(cat.name))/\(cat.count) 道")
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: openId == cat.id ? "chevron.up" : "chevron.down")
+                                .foregroundColor(.secondary)
+                        }.padding(14)
+                    }
+                    if openId == cat.id {
+                        Divider().padding(.leading, 62)
+                        NavigationLink(destination: QuizView(catKey: cat.name, title: cat.name)) {
+                            subRow("全部", done: store.doneOfCat(cat.name), count: cat.count, bold: true)
+                        }
+                        ForEach(cat.subs) { sub in
+                            Divider().padding(.leading, 62)
+                            NavigationLink(destination: QuizView(catKey: cat.name + "/" + sub.name, title: sub.name)) {
+                                subRow(sub.name, done: store.doneOf(cat.name + "/" + sub.name), count: sub.count, bold: false)
+                            }
+                        }
+                    }
+                }
+                .background(Color(.secondarySystemBackground)).cornerRadius(14)
+            }
+        }
+    }
+    func subRow(_ name: String, done: Int, count: Int, bold: Bool) -> some View {
+        HStack {
+            Text(name).foregroundColor(.primary)
+                .font(bold ? .subheadline.bold() : .subheadline)
+            Spacer()
+            Text("\(done)/\(count)").font(.caption).foregroundColor(.secondary)
+            Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
+        }.padding(.leading, 62).padding(.trailing, 14).padding(.vertical, 12)
+    }
+}
+
 struct QuizView: View {
-    let module: ModuleInfo
+    let catKey: String
+    let title: String
     @EnvironmentObject var store: Store
     @State var questions: [Question] = []
     @State var idx = 0
@@ -782,7 +844,7 @@ struct QuizView: View {
                 } else if idx < questions.count {
                     let q = questions[idx]
                     HStack {
-                        Text("\(module.name) · \(idx + 1)/\(questions.count)")
+                        Text("\(catKey) · \(idx + 1)/\(questions.count)")
                             .font(.caption).foregroundColor(.secondary)
                         Spacer()
                         Text("已对 \(score)").font(.caption).foregroundColor(kTeal)
@@ -796,7 +858,7 @@ struct QuizView: View {
                         }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
                     }
                     RichText(html: q.s)
-                    FavNoteBar(q: QuizQ(question: q, module: module.name))
+                    FavNoteBar(q: QuizQ(question: q, module: catKey))
                     ForEach(Array(q.o.enumerated()), id: \.offset) { i, opt in
                         Button(action: { pick(i) }) {
                             HStack(alignment: .top) {
@@ -829,7 +891,7 @@ struct QuizView: View {
                 }
             }.padding()
         }
-        .navigationTitle(module.name)
+        .navigationTitle(title)
         .task { if questions.isEmpty { await load() } }
     }
     func bg(_ i: Int, _ q: Question) -> Color {
@@ -845,7 +907,7 @@ struct QuizView: View {
         let ok = i == q.a
         UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
         if ok { score += 1 }
-        store.record(module: module.name, q: q, correct: ok)
+        store.record(module: catKey, q: q, correct: ok)
     }
     func next() {
         picked = nil
@@ -854,12 +916,32 @@ struct QuizView: View {
     func load() async {
         loading = true; error = nil; finished = false; idx = 0; score = 0; picked = nil
         do {
-            let chunk = module.chunks.randomElement()!
-            let data = try await store.fetchData(chunk)
-            let all = try JSONDecoder().decode([Question].self, from: data)
-            let valid = all.filter { $0.o.count >= 2 && $0.a >= 0 && $0.a < $0.o.count && !$0.s.isEmpty }
-            questions = Array(valid.shuffled().prefix(10))
-            if questions.isEmpty { throw NSError(domain: "kaogong", code: 2, userInfo: [NSLocalizedDescriptionKey: "题库分片为空，请重试"]) }
+            let data = try await store.fetchData("fenbi-categories.json")
+            let fenbi = try JSONDecoder().decode(FenbiIndex.self, from: data)
+            var byChunk: [String: Set<Int>] = [:]
+            for (key, chunks) in fenbi.index where key == catKey || key.hasPrefix(catKey + "/") {
+                for (chunk, ids) in chunks { byChunk[chunk, default: []].formUnion(ids) }
+            }
+            guard !byChunk.isEmpty else {
+                throw NSError(domain: "kaogong", code: 3, userInfo: [NSLocalizedDescriptionKey: "分类索引为空，请重试"])
+            }
+            var pool: [Question] = []
+            var tried = Set<String>()
+            while pool.count < 10 && tried.count < min(byChunk.count, 4) {
+                // 按小类题量加权抽分片，避免小分片反复命中
+                let entries = byChunk.filter { !tried.contains($0.key) }
+                let totalW = entries.values.reduce(0) { $0 + $1.count }
+                var r = Int.random(in: 0..<max(totalW, 1))
+                var chunk = entries.keys.first!
+                for (c, ids) in entries { if r < ids.count { chunk = c; break }; r -= ids.count }
+                tried.insert(chunk)
+                let chunkData = try await store.fetchData(chunk)
+                let all = try JSONDecoder().decode([Question].self, from: chunkData)
+                let want = byChunk[chunk] ?? []
+                pool += all.filter { want.contains($0.id) && $0.o.count >= 2 && $0.a >= 0 && $0.a < $0.o.count && !$0.s.isEmpty }
+            }
+            questions = Array(pool.shuffled().prefix(10))
+            if questions.isEmpty { throw NSError(domain: "kaogong", code: 2, userInfo: [NSLocalizedDescriptionKey: "该分类暂无可用题目，请重试"]) }
             loading = false
         } catch {
             self.error = error.localizedDescription; loading = false
@@ -867,7 +949,7 @@ struct QuizView: View {
     }
 }
 
-struct EssayEntry: Codable, Identifiable {
+struct EssayEntrystruct EssayEntry: Codable, Identifiable {
     let id: String
     let title: String
     let type: String?
