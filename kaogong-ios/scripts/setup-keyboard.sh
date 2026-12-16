@@ -17,15 +17,17 @@ trap 'rm -rf "$TMP"' EXIT
 git clone --quiet https://github.com/imfuxiao/Hamster.git "$TMP/Hamster"
 git -C "$TMP/Hamster" checkout --quiet "$HAMSTER_COMMIT"
 
-# 默认手感对标苹果自带/ReRime/搜狗:震动开(强度2)、按键音关、显示中英切换键、
-# 显示分类符号键(#+= 进符号键盘)、空格两侧标点键(，。经 RIME 转全角)
+# 默认九宫格拼音(只保留九键,无全拼26键入口),手感/外观照 iOS 原生九键:
+# 震动开(轻震)、按键音关、候选栏56高/候选字20、空格键面空白(原生式)。
+# 不启用仓配色方案:外观走系统原生色(浅:白键+深灰功能键+灰底;
+# 深:深灰键+更深功能键),与苹果自带一致且自动跟随深色模式。
 python3 - "$TMP/Hamster/Resources/SharedSupport/hamster.yaml" <<'YEOF'
 import pathlib,sys
 p=pathlib.Path(sys.argv[1]); s=p.read_text()
-for a,b in [("enableHapticFeedback: false","enableHapticFeedback: true"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 1"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true"),("displaySpaceLeftButton: false","displaySpaceLeftButton: true"),("displaySpaceRightButton: false","displaySpaceRightButton: true"),("heightOfToolbar: 50","heightOfToolbar: 56"),("heightOfCodingArea: 10","heightOfCodingArea: 15"),("codingAreaFontSize: 12","codingAreaFontSize: 13"),("candidateWordFontSize: 18","candidateWordFontSize: 19"),("displayKeyboardDismissButton: false","displayKeyboardDismissButton: true"),("enableColorSchema: false","enableColorSchema: true"),('useColorSchemaForLight: ""','useColorSchemaForLight: "hamster_light"'),('useColorSchemaForDark: ""','useColorSchemaForDark: "hamster_dark"'),("showUppercasedCharacterOnChineseKeyboard: true","showUppercasedCharacterOnChineseKeyboard: false"),("maximumNumberOfCandidateWords: 100","maximumNumberOfCandidateWords: 50"),("lockShiftState: true","lockShiftState: false"),('labelTextForSpaceButton: ""','labelTextForSpaceButton: "拼音"'),('loadingTextForSpaceButton: ""','loadingTextForSpaceButton: "加载中…"'),("distanceThreshold: 20","distanceThreshold: 18"),("tangentThreshold: 0.577","tangentThreshold: 0.4")]:
+for a,b in [("useKeyboardType: chinese\n","useKeyboardType: chineseNineGrid\n"),("enableHapticFeedback: false","enableHapticFeedback: true"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 1"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true"),("heightOfToolbar: 50","heightOfToolbar: 56"),("heightOfCodingArea: 10","heightOfCodingArea: 15"),("codingAreaFontSize: 12","codingAreaFontSize: 13"),("candidateWordFontSize: 18","candidateWordFontSize: 20"),("displayKeyboardDismissButton: false","displayKeyboardDismissButton: true"),("maximumNumberOfCandidateWords: 100","maximumNumberOfCandidateWords: 50"),("lockShiftState: true","lockShiftState: false"),('loadingTextForSpaceButton: ""','loadingTextForSpaceButton: "加载中…"'),("distanceThreshold: 20","distanceThreshold: 18"),("tangentThreshold: 0.577","tangentThreshold: 0.4")]:
     assert a in s, a; s=s.replace(a,b)
-assert s.count("corner_radius: 5") == 2
-s=s.replace("corner_radius: 5","corner_radius: 6")
+assert "useKeyboardType: chineseNineGrid" in s
+assert "enableColorSchema: false" in s
 p.write_text(s)
 YEOF
 # 构建词库包(仅下载数据文件:OpenCC词典/基础配置/wanxiang-mini方案,非代码)
@@ -54,10 +56,32 @@ mkdir -p "$PRE/shared" "$PRE/user"
 unzip -q "$DEST/SharedSupport/SharedSupport.zip" -d "$PRE/shared"
 unzip -q "$DEST/SharedSupport/wanxiang-mini.zip" -d "$PRE/user"
 printf 'patch:\n  schema_list:\n    - schema: wanxiang_pure\n' > "$PRE/user/default.custom.yaml"
+# 九宫格 T9:九键发送数字2-9,万象原 alphabet 不含2-6会被 selector 当选字键。
+# custom patch 把数字纳入编码并派生 T9 拼写(derive 字母类->数字),
+# 字母拼写保留(选拼音替换为字母仍可查)。预编译时一并编入 prism。
+cat > "$PRE/user/wanxiang_pure.custom.yaml" <<'T9EOF'
+patch:
+  speller/alphabet: "zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA234567890;"
+  speller/initials: "zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA23456789"
+  speller/algebra:
+    __patch:
+      - wanxiang_algebra:/pro/全拼
+      - wanxiang_algebra:/pro/间接辅助
+      - __append:
+          - derive/[abc]/2/
+          - derive/[def]/3/
+          - derive/[ghi]/4/
+          - derive/[jkl]/5/
+          - derive/[mno]/6/
+          - derive/[pqrs]/7/
+          - derive/[tuv]/8/
+          - derive/[wxyz]/9/
+T9EOF
 rime_deployer --build "$PRE/user" "$PRE/shared"
 test -f "$PRE/user/build/wanxiang_pure.table.bin"
 test -f "$PRE/user/build/wanxiang_pure.prism.bin"
-(cd "$PRE/user" && zip -qr "$DEST/SharedSupport/rime-prebuilt.zip" build default.custom.yaml)
+grep -q "234567890" "$PRE/user/build/wanxiang_pure.schema.yaml"
+(cd "$PRE/user" && zip -qr "$DEST/SharedSupport/rime-prebuilt.zip" build default.custom.yaml wanxiang_pure.custom.yaml)
 rm -rf "$PRE"
 echo "rime prebuilt OK: $(du -h "$DEST/SharedSupport/rime-prebuilt.zip" | cut -f1)"
 
@@ -241,7 +265,7 @@ def fix_start(s):
         .appendingPathComponent("InputSchema", isDirectory: true)
     let shared = base.appendingPathComponent("SharedSupport", isDirectory: true)
     let user = base.appendingPathComponent("Rime", isDirectory: true)
-    let marker = base.appendingPathComponent(".taimei-ime-v4")
+    let marker = base.appendingPathComponent(".taimei-ime-v5")
     let tableBin = user.appendingPathComponent("build/wanxiang_pure.table.bin")
     if fm.fileExists(atPath: marker.path), fm.fileExists(atPath: tableBin.path) {
       return (shared, user)
@@ -258,10 +282,10 @@ def fix_start(s):
         try await fm.unzip(
           bundleShared.appendingPathComponent("wanxiang-mini.zip"), dst: user)
       }
-      if !fm.fileExists(atPath: tableBin.path) {
-        try await fm.unzip(
-          bundleShared.appendingPathComponent("rime-prebuilt.zip"), dst: user)
-      }
+      // marker 升版即强制刷新预编译产物(T9 prism/custom 配置送达已装用户);
+      // 只覆盖 build/ 与 custom yaml,用户词库 userdb 不在包内、记词不丢
+      try await fm.unzip(
+        bundleShared.appendingPathComponent("rime-prebuilt.zip"), dst: user)
       if fm.fileExists(atPath: tableBin.path) {
         fm.createFile(atPath: marker.path, contents: Data())
       }
@@ -350,6 +374,226 @@ patch("Packages/HamsterKeyboardKit/Sources/RimeContext/RimeContext.swift", lambd
 patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Gestures/RepeatGestureTimer.swift",
       lambda s: s.replace("public var timeInterval: TimeInterval = 0.1",
                           "public var timeInterval: TimeInterval = 0.08"))
+
+# 原生外观(不启用仓配色):键盘底色用系统原生灰(浅#D5D6DD/深#2C2C2C,
+# asset catalog 内置色),按键白/深灰功能键由 standard 色自动区分、跟随深色;
+# 圆角 5->6(九键大键照原生),九键键面字号 23->20(原生 ABC 约20pt)
+def fix_native_look(s):
+    s = s.replace(
+        "    style.backgroundColor = UIColor.white.withAlphaComponent(0.001)",
+        "    style.backgroundColor = hamsterUIColor.standardKeyboardBackground")
+    s = s.replace(
+        "    return hamsterUIColor.clearInteractable",
+        "    return hamsterUIColor.standardKeyboardBackground")
+    s = s.replace(
+        "      // cornerRadius: buttonCornerRadius(for: action),\n      cornerRadius: 5,",
+        "      cornerRadius: 6,")
+    s = s.replace(
+        "    if action == .returnLastKeyboard || action == .cleanSpellingArea {",
+        "    if case .chineseNineGrid = action { return 20 }\n"
+        "    if action == .returnLastKeyboard || action == .cleanSpellingArea {")
+    assert "standardKeyboardBackground" in s and "cornerRadius: 6" in s
+    assert "case .chineseNineGrid = action { return 20 }" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Appearance/StandardKeyboardAppearance.swift",
+      fix_native_look)
+
+# ---- 苹果原生九键布局(4行5列,照用户截图还原,自有代码实现) ----
+# 行1: 123 | ,。?! | ABC | DEF | 退格
+# 行2: #@¥ | GHI | JKL | MNO | ^^_
+# 行3: ABC(中英) | PQRS | TUV | WXYZ | 回车(灰,跨行3-4,↑)
+# 行4: 表情 | 选拼音 | 空格(宽,占2列)
+def fix_nine_layout(s):
+    s = re.sub(r"  static let actionRows: KeyboardActionRows = \[.*?\n  \]\n",
+        """  static let actionRows: KeyboardActionRows = [
+    [.keyboardType(.numericNineGrid), .symbol(Symbol(char: "，")), .chineseNineGrid(Symbol(char: "ABC")), .chineseNineGrid(Symbol(char: "DEF")), .backspace],
+    [.keyboardType(.classifySymbolic), .chineseNineGrid(Symbol(char: "GHI")), .chineseNineGrid(Symbol(char: "JKL")), .chineseNineGrid(Symbol(char: "MNO")), .symbol(Symbol(char: "^^_"))],
+    [.keyboardType(.alphabetic(.lowercased)), .chineseNineGrid(Symbol(char: "PQRS")), .chineseNineGrid(Symbol(char: "TUV")), .chineseNineGrid(Symbol(char: "WXYZ")), .primary(.return)],
+    [.shortCommand(.emojiKeyboard), .shortCommand(.selectPinyin), .space],
+  ]
+""", s, flags=re.S, count=1)
+    s = re.sub(r"  open func actions\(context: KeyboardContext\) -> KeyboardActionRows \{.*?\n  \}\n",
+        """  open func actions(context: KeyboardContext) -> KeyboardActionRows {
+    var result = Self.actionRows
+    result[2][4] = keyboardReturnAction(for: context)
+    return result
+  }
+""", s, flags=re.S, count=1)
+    assert "selectPinyin" in s and "numericNineGrid), .symbol" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Layout/Providers/ChineseNineGridLayoutProvider.swift",
+      fix_nine_layout)
+
+# 九键视图:去掉左侧符号/拼音列表(选拼音改底行按键循环选择),
+# 约束改5列均分、空格占2列、回车跨行3-4
+def fix_nine_view(s):
+    s = s.replace("    // 添加右侧符号划动列表\n    addSubview(symbolsListContainerView)\n", "")
+    s = re.sub(r"    // 屏蔽左侧候选拼音功能.*?\.store\(in: &subscriptions\)\n",
+               "", s, flags=re.S, count=1)
+    new_constraints = '''  override public func activateViewConstraints() {
+    let layoutConfig = layoutConfig
+    for (rowIndex, row) in keyboardRows.enumerated() {
+      for (colIndex, button) in row.enumerated() {
+        let isReturn = rowIndex == 2 && colIndex == row.endIndex - 1
+        let isSpace = rowIndex == 3 && colIndex == row.endIndex - 1
+        if !isReturn {
+          let h = button.heightAnchor.constraint(equalToConstant: layoutConfig.rowHeight)
+          h.identifier = "\\(rowIndex)-\\(colIndex)-button-height"
+          h.priority = .defaultHigh
+          dynamicHeightConstraints.append(h)
+        }
+        staticConstraints.append(button.widthAnchor.constraint(
+          equalTo: widthAnchor, multiplier: isSpace ? 0.4 : 0.2))
+        if colIndex == 0 {
+          staticConstraints.append(button.leadingAnchor.constraint(equalTo: leadingAnchor))
+        } else {
+          staticConstraints.append(button.leadingAnchor.constraint(
+            equalTo: row[colIndex - 1].trailingAnchor))
+        }
+        if rowIndex == 0 {
+          staticConstraints.append(button.topAnchor.constraint(equalTo: topAnchor))
+        } else {
+          staticConstraints.append(button.topAnchor.constraint(
+            equalTo: keyboardRows[rowIndex - 1][0].bottomAnchor))
+        }
+        if rowIndex == keyboardRows.endIndex - 1 || isReturn {
+          staticConstraints.append(button.bottomAnchor.constraint(equalTo: bottomAnchor))
+        }
+      }
+    }
+    NSLayoutConstraint.activate(staticConstraints + dynamicHeightConstraints)
+  }
+
+'''
+    s = re.sub(r"  override public func activateViewConstraints\(\) \{.*?\n  \}\n\n  override public func layoutSubviews",
+               new_constraints + "  override public func layoutSubviews",
+               s, flags=re.S, count=1)
+    assert "addSubview(symbolsListContainerView)" not in s
+    assert "multiplier: isSpace ? 0.4 : 0.2" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/View/StandarKeyboard/ChineseNineGridKeyboard.swift",
+      fix_nine_view)
+
+# 新增选拼音快捷指令(循环选择歧义拼音)+ 表情键走系统表情键盘切换
+def fix_shortcut(s):
+    s = s.replace("  case dismissKeyboard\n",
+                  "  case dismissKeyboard\n  case selectPinyin\n", 1)
+    s = s.replace('    case "#关闭键盘":\n      self = .dismissKeyboard\n',
+                  '    case "#关闭键盘":\n      self = .dismissKeyboard\n    case "#选拼音":\n      self = .selectPinyin\n')
+    s = s.replace('    case .dismissKeyboard: return "#关闭键盘"\n',
+                  '    case .dismissKeyboard: return "#关闭键盘"\n    case .selectPinyin: return "#选拼音"\n')
+    s = s.replace('    case .selectSecondary:\n      return "次"\n',
+                  '    case .selectSecondary:\n      return "次"\n    case .selectPinyin:\n      return "选拼音"\n    case .emojiKeyboard:\n      return "😀"\n')
+    assert "case selectPinyin" in s and '"选拼音"' in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Actions/ShortcutCommand.swift",
+      fix_shortcut)
+
+def fix_shortcut_handler(s):
+    s = s.replace("""    case .dismissKeyboard:
+      self.dismissKeyboard()""",
+        """    case .dismissKeyboard:
+      self.dismissKeyboard()
+    case .emojiKeyboard:
+      self.advanceToNextInputMode()
+    case .selectPinyin:
+      self.selectPinyinCandidate()""")
+    helper = '''
+  /// 选拼音:循环选择当前歧义拼音音节(照苹果九键选拼音,点按轮换)
+  func selectPinyinCandidate() {
+    var seen = Set<String>()
+    let list = rimeContext.getPinyinCandidates().filter {
+      $0.allSatisfy { $0.isLowercase } && seen.insert($0).inserted
+    }
+    guard !list.isEmpty else { return }
+    let current = rimeContext.selectCandidatePinyin?.0
+    let next: String
+    if let current, let idx = list.firstIndex(of: current) {
+      next = list[(idx + 1) % list.count]
+    } else {
+      next = list[0]
+    }
+    var startPos = 0
+    var inputKeys = rimeContext.getInputKeys()
+    let inputKeysCount = inputKeys.utf8.count
+    if let t9 = pinyinToT9Mapping[next] {
+      while !inputKeys.isEmpty {
+        if inputKeys.hasPrefix(t9) { break }
+        startPos += inputKeys.first?.utf8.count ?? 0
+        inputKeys = String(inputKeys.dropFirst())
+      }
+    }
+    if inputKeys.isEmpty, startPos == inputKeysCount,
+       let sel = rimeContext.selectCandidatePinyin {
+      startPos = sel.1
+    }
+    _ = rimeContext.tryHandleReplaceInputTexts(next, startPos: startPos, count: next.utf8.count)
+  }
+'''
+    s = s.rstrip()
+    assert s.endswith("}")
+    s = s[:s.rfind("}")] + helper + "}\n"
+    assert "selectPinyinCandidate" in s and "advanceToNextInputMode" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/Controller/KeyboardInputViewController+.swift",
+      fix_shortcut_handler)
+
+# 地球键真正切换系统键盘(含表情键盘)
+patch("Packages/HamsterKeyboardKit/Sources/Controller/KeyboardInputViewController.swift",
+      lambda s: s.replace("    // advanceToNextInputMode()",
+                          "    advanceToNextInputMode()"))
+
+# 键面标签:选拼音/表情文字、,。?! 合键、回车↑(九键)
+def fix_button_text(s):
+    s = s.replace('    case .cleanSpellingArea: return "重输"',
+        '    case .cleanSpellingArea: return "重输"\n'
+        '    case .shortCommand(let command): return command.text')
+    s = s.replace('    case .symbol(let symbol), .symbolOfDark(let symbol): return symbol.char',
+        '    case .symbol(let symbol), .symbolOfDark(let symbol):\n'
+        '      if symbol.char == "，", context.keyboardType.isChineseNineGrid { return ",。?!" }\n'
+        '      return symbol.char')
+    s = s.replace('    case .primary(let type): return type.standardButtonText()',
+        '    case .primary(let type):\n'
+        '      if context.keyboardType.isChineseNineGrid, type == .return { return "↑" }\n'
+        '      return type.standardButtonText()')
+    assert '",。?!"' in s and '"↑"' in s and "command.text" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Actions/KeyboardAction+Button.swift",
+      fix_button_text)
+
+# ABC键面文字(不用中/英状态图)、#@¥标签(九键符号键)
+def fix_type_button(s):
+    s = s.replace("    case .alphabetic: return HamsterUIImage.shared.keyboardStateChinese\n", "")
+    s = s.replace('    case .classifySymbolic, .classifySymbolicOfLight: return "#+="',
+        '    case .classifySymbolic, .classifySymbolicOfLight:\n'
+        '      return context.keyboardType.isChineseNineGrid ? "#@¥" : "#+="')
+    assert '"#@¥"' in s and "case .alphabetic: return HamsterUIImage" not in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Keyboard/KeyboardType+Button.swift",
+      fix_type_button)
+
+# 字号与回车灰底:表情22/选拼音15/,。?!与^^_ 15;九键回车灰色(非蓝)
+def fix_appearance2(s):
+    s = s.replace("""    if action.isShortCommand {
+      return 16
+    }""",
+        """    if case .shortCommand(.emojiKeyboard) = action { return 22 }
+    if case .shortCommand(.selectPinyin) = action { return 15 }
+    if case .symbol(let symbol) = action, symbol.char.count > 1 { return 15 }
+    if action.isShortCommand {
+      return 16
+    }""")
+    s = s.replace("    if isPrimaryAction { return UIColor.systemBlue }",
+        "    if isPrimaryAction {\n"
+        "      return context.keyboardType.isChineseNineGrid\n"
+        "        ? HamsterUIColor.shared.standardDarkButtonBackground(for: context)\n"
+        "        : UIColor.systemBlue\n"
+        "    }")
+    assert "emojiKeyboard) = action { return 22 }" in s
+    assert "isChineseNineGrid\n        ? HamsterUIColor" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Appearance/StandardKeyboardAppearance.swift",
+      fix_appearance2)
 PYEOF
 
 # 零联网自检:键盘代码图内禁止网络 API 与统计/上报 SDK
