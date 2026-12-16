@@ -282,16 +282,21 @@ def fix_start(s):
         .appendingPathComponent("InputSchema", isDirectory: true)
     let shared = base.appendingPathComponent("SharedSupport", isDirectory: true)
     let user = base.appendingPathComponent("Rime", isDirectory: true)
-    let marker = base.appendingPathComponent(".taimei-ime-v6")
+    let marker = base.appendingPathComponent(".taimei-ime-v7")
     let tableBin = user.appendingPathComponent("build/wanxiang_pure.table.bin")
-    if fm.fileExists(atPath: marker.path), fm.fileExists(atPath: tableBin.path) {
+    let prismBin = user.appendingPathComponent("build/wanxiang_pure.prism.bin")
+    let hasPrebuilt = fm.fileExists(atPath: tableBin.path)
+      && fm.fileExists(atPath: prismBin.path)
+    if fm.fileExists(atPath: marker.path), hasPrebuilt {
       return (shared, user)
     }
     do {
       let bundleShared = FileManager.appSharedSupportDirectory
       try fm.createDirectory(at: shared, withIntermediateDirectories: true)
       try fm.createDirectory(at: user, withIntermediateDirectories: true)
-      // 配置送达:新包的 hamster.yaml 必须覆盖旧的,否则 UI/手感优化到不了已装用户
+      // 配置送达:新包的 hamster.yaml 必须覆盖旧的,否则 UI/手感优化到不了已装用户。
+      // 只刷小配置包(约几百KB),绝不在键盘进程里重解压41MB预编译词库:
+      // 键盘扩展内存上限约50-60MB,更新后首次打开重解压易被jetsam杀=闪退。
       try? fm.removeItem(at: shared.appendingPathComponent("hamster.yaml"))
       try await fm.unzip(
         bundleShared.appendingPathComponent("SharedSupport.zip"), dst: shared)
@@ -299,10 +304,11 @@ def fix_start(s):
         try await fm.unzip(
           bundleShared.appendingPathComponent("wanxiang-mini.zip"), dst: user)
       }
-      // marker 升版即强制刷新预编译产物(T9 prism/custom 配置送达已装用户);
-      // 只覆盖 build/ 与 custom yaml,用户词库 userdb 不在包内、记词不丢
-      try await fm.unzip(
-        bundleShared.appendingPathComponent("rime-prebuilt.zip"), dst: user)
+      // 预编译产物仅缺失时才解压(全新安装);已装用户更新只刷配置,记词不丢不崩
+      if !hasPrebuilt {
+        try await fm.unzip(
+          bundleShared.appendingPathComponent("rime-prebuilt.zip"), dst: user)
+      }
       if fm.fileExists(atPath: tableBin.path) {
         fm.createFile(atPath: marker.path, contents: Data())
       }
@@ -444,10 +450,26 @@ patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Layout/Providers/ChineseN
 # 九键视图:去掉左侧符号/拼音列表(选拼音改底行按键循环选择),
 # 约束改5列均分、空格占2列、回车跨行3-4
 def fix_nine_view(s):
+    # 防闪退:根视图每次出现重建,旧九键视图释放后 Combine 回调若仍触发,
+    # unowned self 访问已释放对象即崩;全改 weak 并守卫
+    s = s.replace("dataBuilder: { [unowned self] in",
+                  "dataBuilder: { [weak self] in\n        guard let self else { return }")
+    # collectionDelegateBuilder 返回非可选 delegate 且只在 lazy 初始化期调用,保留 unowned
+    s = s.replace(".sink { [unowned self] in",
+                  ".sink { [weak self] in\n        guard let self else { return }")
+    assert ".sink { [unowned self]" not in s and "dataBuilder: { [unowned self]" not in s
+    # layoutSubviews 会把 dynamicHeightConstraints.constant 改成 rowHeight,
+    # 乘数约束下等于每行多加一截高度与底边冲突;改为恒清零
+    s = s.replace("      $0.constant = layoutConfig.rowHeight",
+                  "      $0.constant = 0")
     s = s.replace("    // 添加右侧符号划动列表\n    addSubview(symbolsListContainerView)\n", "")
     s = re.sub(r"    // 屏蔽左侧候选拼音功能.*?\.store\(in: &subscriptions\)\n",
                "", s, flags=re.S, count=1)
     new_constraints = '''  override public func activateViewConstraints() {
+    // 防重复激活累积约束(反复切键盘/旋转时 activate 可能再入)
+    NSLayoutConstraint.deactivate(staticConstraints + dynamicHeightConstraints)
+    staticConstraints = []
+    dynamicHeightConstraints = []
     let layoutConfig = layoutConfig
     for (rowIndex, row) in keyboardRows.enumerated() {
       for (colIndex, button) in row.enumerated() {
@@ -457,6 +479,8 @@ def fix_nine_view(s):
           // 行高按键盘视图高度四等分填满,贴底无留白(对标苹果原生;写死行高会在宿主高度更大时底部留大空)
           let h = button.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.25)
           h.identifier = "\\(rowIndex)-\\(colIndex)-button-height"
+          // 降优先级:与系统给键盘根视图的高度约束冲突时让步,宁可差几pt不崩不抖
+          h.priority = .defaultHigh
           dynamicHeightConstraints.append(h)
         }
         staticConstraints.append(button.widthAnchor.constraint(
@@ -663,9 +687,21 @@ class EmojisKeyboard: KeyboardTouchView {
   }
 
   private func currentEmojis() -> [String] {
-    if categoryIndex == 0 { return recentEmojis() }
+    guard Self.categories.indices.contains(categoryIndex), categoryIndex != 0 else {
+      return recentEmojis()
+    }
     return Self.categories[categoryIndex].1.split(separator: " ").map(String.init)
   }
+
+  override func willMove(toWindow newWindow: UIWindow?) {
+    super.willMove(toWindow: newWindow)
+    if newWindow == nil {
+      deleteTimer?.invalidate()
+      deleteTimer = nil
+    }
+  }
+
+  deinit { deleteTimer?.invalidate() }
 
   private func buildTabs() {
     tabBar = UIScrollView()

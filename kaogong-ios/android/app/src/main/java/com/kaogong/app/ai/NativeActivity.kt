@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -1470,42 +1471,45 @@ fun EssayListView(cat: String, entries: List<EssayEntry>, openEntry: (EssayEntry
 
 @Composable
 fun MineView(store: Store, openWrong: (WrongItem) -> Unit, openFavs: () -> Unit) {
+    var wrongMod by remember { mutableStateOf("全部") }
+    var showSettings by remember { mutableStateOf(false) }
+    val wrongMods = listOf("全部") + store.wrong.map { it.module }.distinct().sorted()
+    val shownWrong = if (wrongMod == "全部") store.wrong else store.wrong.filter { it.module == wrongMod }
     Column(Modifier.fillMaxSize()) {
         TopBar("我的")
         LazyColumn(Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                Text("学习数据（存本机）", fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(vertical = 6.dp))
-            }
-            item { InfoRow("已做题", "${store.doneCount}") }
-            item { InfoRow("正确率",
-                if (store.doneCount == 0) "—" else "${store.rightCount * 100 / store.doneCount}%") }
-            item { InfoRow("打卡天数", "${store.checkins.size}") }
-            item { InfoRow("课程过关", "${store.lessonPassed.size} / 22 课") }
-            item { InfoRow("模考次数", "${store.mockHistory.size}") }
-            item { InfoRow("同步状态", store.syncStatus) }
-            item {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { openFavs() }.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("收藏夹", modifier = Modifier.weight(1f))
-                    Text("${store.favs.size} 道", fontWeight = FontWeight.SemiBold)
-                    Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
-                }
+                Text("已做 ${store.doneCount} · 正确率 " +
+                    (if (store.doneCount == 0) "—" else "${store.rightCount * 100 / store.doneCount}%") +
+                    " · 打卡 ${store.checkins.size} 天 · 过关 ${store.lessonPassed.size}/22 · 模考 ${store.mockHistory.size} 次",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 4.dp))
             }
             item {
                 Text("错题本（${store.wrong.size}）", fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
             }
-            if (store.wrong.isEmpty()) {
+            item {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    wrongMods.forEach { mod ->
+                        Text(mod, fontSize = 13.sp,
+                            color = if (wrongMod == mod) Color.White else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                                .background(if (wrongMod == mod) Teal else MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { wrongMod = mod }
+                                .padding(horizontal = 12.dp, vertical = 6.dp))
+                    }
+                }
+            }
+            if (shownWrong.isEmpty()) {
                 item {
                     Text("暂无错题，刷题答错自动进这里",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            items(store.wrong) { w ->
+            items(shownWrong) { w ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { openWrong(w) }.padding(14.dp),
@@ -1521,13 +1525,27 @@ fun MineView(store: Store, openWrong: (WrongItem) -> Unit, openFavs: () -> Unit)
                 }
             }
             item {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { openFavs() }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("收藏夹", modifier = Modifier.weight(1f))
+                    Text("${store.favs.size} 道", fontWeight = FontWeight.SemiBold)
+                    Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+                }
+            }
+            item {
                 Column(Modifier.padding(top = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("关于", fontWeight = FontWeight.Bold)
+                    Text(if (showSettings) "设置（云同步 / AI 批改 / 关于）▾" else "设置（云同步 / AI 批改 / 关于）▸",
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { showSettings = !showSettings }.padding(vertical = 6.dp))
+                    if (showSettings) {
                     Text("安卓原生版：22课讲解+随堂测/刷题/收藏笔记/时政/模考/申论全文写作+AI批改/错题本/Supabase同步，与网页版共用进度。",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
                     SettingsSection(store)
+                    }
                     Spacer(Modifier.height(24.dp))
                 }
             }
@@ -1773,6 +1791,9 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 6.dp))
             }
+            if (LESSONS.isEmpty()) {
+                item { Text("课程数据加载失败，请更新到最新版。", color = MaterialTheme.colorScheme.error) }
+            }
             items(LESSONS) { l ->
                 val passed = l.id in store.lessonPassed
                 val best = store.lessonBest[l.id]
@@ -1842,6 +1863,9 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit, onBack
                 (if (lesson.id in store.lessonPassed) " · 已过关 ✓" else ""),
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("先讲清", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
+            if (lesson.intro.isEmpty() && lesson.method.isEmpty()) {
+                Text("本课讲解数据缺失，请更新到最新版。", color = MaterialTheme.colorScheme.error)
+            }
             lesson.intro.forEach { Text(it, fontSize = 16.sp, lineHeight = 25.sp) }
             if (lesson.data.isNotEmpty()) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))

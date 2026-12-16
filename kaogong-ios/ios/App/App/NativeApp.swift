@@ -558,7 +558,7 @@ let kPlanTitles: [(Int, String)] = [
 struct RichText: View {
     let html: String
     var font: Font = .body
-    struct Seg: Identifiable { let id = UUID(); let text: String?; let img: String?; let imgW: CGFloat }
+    struct Seg: Identifiable { let id: Int; let text: String?; let img: String?; let imgW: CGFloat }
     var segs: [Seg] {
         var out: [Seg] = []
         let ns = html as NSString
@@ -567,19 +567,19 @@ struct RichText: View {
         for m in re.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
             if m.range.location > last {
                 let t = clean(ns.substring(with: NSRange(location: last, length: m.range.location - last)))
-                if !t.isEmpty { out.append(Seg(text: t, img: nil, imgW: 0)) }
+                if !t.isEmpty { out.append(Seg(id: out.count, text: t, img: nil, imgW: 0)) }
             }
             let tag = ns.substring(with: m.range)
             var w: CGFloat = 0
             if let wm = try! NSRegularExpression(pattern: "width=\\\"(\\d+)").firstMatch(in: tag, range: NSRange(location: 0, length: (tag as NSString).length)) {
                 w = CGFloat(Int((tag as NSString).substring(with: wm.range(at: 1))) ?? 0)
             }
-            out.append(Seg(text: nil, img: ns.substring(with: m.range(at: 1)), imgW: w))
+            out.append(Seg(id: out.count, text: nil, img: ns.substring(with: m.range(at: 1)), imgW: w))
             last = m.range.location + m.range.length
         }
         if last < ns.length {
             let t = clean(ns.substring(from: last))
-            if !t.isEmpty { out.append(Seg(text: t, img: nil, imgW: 0)) }
+            if !t.isEmpty { out.append(Seg(id: out.count, text: t, img: nil, imgW: 0)) }
         }
         if out.isEmpty { out.append(Seg(text: clean(html), img: nil, imgW: 0)) }
         return out
@@ -950,16 +950,47 @@ struct MineView: View {
     @State private var sbKeyInput = ""
     @State private var dsKeyInput = ""
     @State private var keyHint = ""
+    @State private var wrongMod = "全部"
+    @State private var showSettings = false
+    var wrongMods: [String] {
+        ["全部"] + Array(Set(store.wrong.map { $0.module })).sorted()
+    }
+    var shownWrong: [WrongItem] {
+        wrongMod == "全部" ? store.wrong : store.wrong.filter { $0.module == wrongMod }
+    }
     var body: some View {
         NavigationView {
             List {
-                Section(header: Text("学习数据（存本机，可云同步）")) {
-                    HStack { Text("已做题"); Spacer(); Text("\(store.doneCount)") }
-                    HStack { Text("正确率"); Spacer()
-                        Text(store.doneCount == 0 ? "—" : "\(store.rightCount * 100 / max(store.doneCount,1))%") }
-                    HStack { Text("打卡天数"); Spacer(); Text("\(store.checkins.count)") }
-                    HStack { Text("课程过关"); Spacer()
-                        Text("\(store.lessonProg.values.filter { $0.passed }.count)/22") }
+                Section {
+                    Text("已做 \(store.doneCount) · 正确率 \(store.doneCount == 0 ? "—" : "\(store.rightCount * 100 / max(store.doneCount,1))%") · 打卡 \(store.checkins.count) 天 · 过关 \(store.lessonProg.values.filter { $0.passed }.count)/22")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                Section(header: Text("错题本（\(store.wrong.count)）")) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(wrongMods, id: \.self) { mod in
+                                Button(mod) { wrongMod = mod }
+                                    .font(.caption).padding(.horizontal, 10).padding(.vertical, 5)
+                                    .background(wrongMod == mod ? kTeal : Color(.secondarySystemBackground))
+                                    .foregroundColor(wrongMod == mod ? .white : .primary)
+                                    .cornerRadius(12)
+                            }
+                        }
+                    }
+                    if shownWrong.isEmpty {
+                        Text("暂无错题，刷题答错自动进这里").foregroundColor(.secondary)
+                    }
+                    ForEach(shownWrong) { w in
+                        NavigationLink(destination: WrongDetailView(item: w)) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(w.stem.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)).font(.subheadline).lineLimit(2)
+                                Text("\(w.module) · 错 \(w.wrongCount) 次")
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                    }.onDelete { idxs in
+                        for i in idxs { store.removeWrong(shownWrong[i]) }
+                    }
                 }
                 Section(header: Text("我的收藏与模考")) {
                     NavigationLink(destination: FavListView().environmentObject(store)) {
@@ -978,24 +1009,9 @@ struct MineView: View {
                         Label("每月时政", systemImage: "newspaper")
                     }
                 }
-                Section(header: Text("错题本（\(store.wrong.count)）")) {
-                    if store.wrong.isEmpty {
-                        Text("暂无错题，刷题答错自动进这里").foregroundColor(.secondary)
-                    }
-                    ForEach(store.wrong) { w in
-                        NavigationLink(destination: WrongDetailView(item: w)) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(w.stem.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)).font(.subheadline).lineLimit(2)
-                                Text("\(w.module) · 错 \(w.wrongCount) 次")
-                                    .font(.caption).foregroundColor(.secondary)
-                            }
-                        }
-                    }.onDelete { idxs in
-                        for i in idxs { store.removeWrong(store.wrong[i]) }
-                    }
-                }
-                Section(header: Text("进度云同步（Supabase）"),
-                        footer: Text("与网页版同一张表 kaogong_progress：拉取后与本机合并（错题/收藏/打卡取并集、课程与模考取最高分），再推送，不覆盖云端其他字段。anon key 只存本机。")) {
+                Section {
+                    DisclosureGroup("设置（云同步 / AI 批改 / 关于）", isExpanded: $showSettings) {
+                    Text("进度云同步（Supabase）").font(.subheadline).bold()
                     Toggle("云同步", isOn: Binding(
                         get: { store.syncEnabled },
                         set: { store.syncEnabled = $0; store.saveAll()
@@ -1013,9 +1029,7 @@ struct MineView: View {
                         }
                         Button("立即同步") { Task { await store.syncNow() } }
                     }.foregroundColor(kTeal)
-                }
-                Section(header: Text("AI 批改（DeepSeek）"),
-                        footer: Text("Key 只存在这台设备的 Keychain 里，不进代码、不进进度同步。申论页点「AI 批改」使用 deepseek-v4-flash。")) {
+                    Text("AI 批改（DeepSeek）").font(.subheadline).bold()
                     HStack { Text("状态"); Spacer()
                         Text(store.deepseekSaved ? "已保存 Key（本机）" : "未填写").foregroundColor(.secondary) }
                     SecureField("粘贴 DeepSeek API Key（sk-…）", text: $dsKeyInput)
@@ -1034,12 +1048,12 @@ struct MineView: View {
                     if !keyHint.isEmpty {
                         Text(keyHint).font(.caption).foregroundColor(.secondary)
                     }
-                }
-                Section(header: Text("关于")) {
+                    Text("关于").font(.subheadline).bold()
                     Text("原生版：22课讲解+随堂测、模块刷题、模考、时政、申论全文写作+AI批改、收藏笔记、错题本、云同步。数据首次按需下载缓存，之后离线可用。")
                         .font(.caption).foregroundColor(.secondary)
                     Text("踏梅输入法九键随包内置，设置→通用→键盘添加。")
                         .font(.caption).foregroundColor(.secondary)
+                    }
                 }
             }.navigationTitle("我的")
         }
@@ -1299,14 +1313,58 @@ struct InstantQuizView: View {
 }
 
 // MARK: - 22 课讲解 + 随堂测
-struct LessonExample: Codable { let s: String; let o: [String]; let a: Int; let w: String }
-struct LessonBuiltinQ: Codable { let s: String; let o: [String]; let a: Int; let w: String; let f: String?; let d: String? }
+struct LessonExample: Codable {
+    let s: String; let o: [String]; let a: Int; let w: String
+    enum CodingKeys: String, CodingKey { case s, o, a, w }
+    init(s: String, o: [String], a: Int, w: String) { self.s = s; self.o = o; self.a = a; self.w = w }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        s = (try? c.decode(String.self, forKey: .s)) ?? ""
+        o = (try? c.decode([String].self, forKey: .o)) ?? []
+        a = (try? c.decode(Int.self, forKey: .a)) ?? 0
+        w = (try? c.decode(String.self, forKey: .w)) ?? ""
+    }
+}
+struct LessonBuiltinQ: Codable {
+    let s: String; let o: [String]; let a: Int; let w: String; let f: String?; let d: String?
+    enum CodingKeys: String, CodingKey { case s, o, a, w, f, d }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        s = (try? c.decode(String.self, forKey: .s)) ?? ""
+        o = (try? c.decode([String].self, forKey: .o)) ?? []
+        a = (try? c.decode(Int.self, forKey: .a)) ?? 0
+        w = (try? c.decode(String.self, forKey: .w)) ?? ""
+        f = try? c.decode(String.self, forKey: .f)
+        d = try? c.decode(String.self, forKey: .d)
+    }
+}
 struct Lesson: Codable, Identifiable {
     let id: String; let mod: String; let title: String; let mins: Int; let real: Bool?
     let intro: [String]; let method: [String]
     let ex: LessonExample; let ex2: LessonExample?
     let traps: [String]; let sum: String?; let data: String?
     let quiz: [LessonBuiltinQ]
+    enum CodingKeys: String, CodingKey {
+        case id, mod, title, mins, real, intro, method, ex, ex2, traps, sum, data, quiz
+    }
+    // 容错解码:任一字段缺失/类型不符只降级该字段,绝不让整表22课变空白
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? ""
+        mod = (try? c.decode(String.self, forKey: .mod)) ?? ""
+        title = (try? c.decode(String.self, forKey: .title)) ?? "课程"
+        mins = (try? c.decode(Int.self, forKey: .mins)) ?? 0
+        real = try? c.decode(Bool.self, forKey: .real)
+        intro = (try? c.decode([String].self, forKey: .intro)) ?? []
+        method = (try? c.decode([String].self, forKey: .method)) ?? []
+        ex = (try? c.decode(LessonExample.self, forKey: .ex))
+            ?? LessonExample(s: "", o: [], a: 0, w: "")
+        ex2 = try? c.decode(LessonExample.self, forKey: .ex2)
+        traps = (try? c.decode([String].self, forKey: .traps)) ?? []
+        sum = try? c.decode(String.self, forKey: .sum)
+        data = try? c.decode(String.self, forKey: .data)
+        quiz = (try? c.decode([LessonBuiltinQ].self, forKey: .quiz)) ?? []
+    }
 }
 let kAdvLessons: Set<String> = ["L6","L8","L10","L14","L15","L16","L17","L18","L19","L21","L22"]
 let kLessons: [Lesson] = {
@@ -1331,6 +1389,10 @@ struct LessonListView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         List {
+            if kLessons.isEmpty {
+                Text("课程数据加载失败，请重装最新版或联系我修复。")
+                    .foregroundColor(.red)
+            }
             Section(header: Text("22 课 · 先教后测（基础课 7 分、进阶课 8 分过关，申论课按题数折算）")) {
                 ForEach(Array(kLessons.enumerated()), id: \.offset) { i, l in
                     NavigationLink(destination: LessonDetailView(lesson: l)) {
@@ -1379,6 +1441,9 @@ struct LessonDetailView: View {
                     }
                 }
                 section("概念与方法") {
+                    if lesson.intro.isEmpty && lesson.method.isEmpty {
+                        Text("本课讲解数据缺失，请更新到最新版。").foregroundColor(.red)
+                    }
                     ForEach(Array(lesson.intro.enumerated()), id: \.offset) { _, p in
                         RichText(html: p)
                     }
