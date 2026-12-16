@@ -2926,6 +2926,7 @@ var showPoints by remember { mutableStateOf(false)}
 var showModel by remember { mutableStateOf(false)}
 var grading by remember { mutableStateOf(false)}
 var gradeHint by remember { mutableStateOf<String?>(null)}
+val scope = rememberCoroutineScope()
 
 fun load() {
 error = null

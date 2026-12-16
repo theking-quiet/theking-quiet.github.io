@@ -26,10 +26,9 @@ android {
             // 2026-12-15: CI now builds the release variant instead of debug.
             // Non-debuggable => WebView remote debugging is off, so the
             // DeepSeek key / progress in local storage can't be read over
-            // USB. R8 minify on; Capacitor/Capgo plugin classes are kept
-            // via consumer rules + proguard-rules.pro (OTA must keep working).
-            // shrinkResources stays off: the APK is almost all web assets,
-            // the saving would be tiny and not worth the risk.
+            // USB. R8 minify on (2026-12-16 native rewrite: Capacitor/Capgo
+            // removed, only NativeActivity is kept in proguard-rules.pro).
+            // shrinkResources stays off to avoid resource-stripping surprises.
             minifyEnabled true
             shrinkResources false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

@@ -297,7 +297,7 @@ final class Store: ObservableObject {
         syncTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             if Task.isCancelled { return }
-            await self?.syncNow()
+            if let strongSelf = self { await strongSelf.syncNow() }
         }
     }
 
@@ -651,10 +651,12 @@ struct HomeView: View {
                             .foregroundColor(.white).cornerRadius(12)
                     }.disabled(store.checkedToday)
                     Text("课程与考试").font(.headline)
-                    homeLink("22课讲解 + 随堂测", "book", LessonListView().environmentObject(store))
-                    homeLink("模拟考试（120题）", "timer", MockListView().environmentObject(store))
-                    homeLink("每月时政", "newspaper", ShizhengView().environmentObject(store))
-                    homeLink("收藏与笔记", "star", FavListView().environmentObject(store))
+                    Group {
+                        homeLink("22课讲解 + 随堂测", "book", LessonListView().environmentObject(store))
+                        homeLink("模拟考试（120题）", "timer", MockListView().environmentObject(store))
+                        homeLink("每月时政", "newspaper", ShizhengView().environmentObject(store))
+                        homeLink("收藏与笔记", "star", FavListView().environmentObject(store))
+                    }
                     Text("模块刷题").font(.headline)
                     ForEach(kModules) { m in
                         NavigationLink(destination: QuizView(module: m)) {
@@ -2194,7 +2196,7 @@ struct EssayFullFile: Codable { let version: String?; let items: [String: EssayF
 // 申论 id 前缀 -> 数据文件（实测：38 个文件与索引 3562 条一一对应；GK 分两个文件）
 func essayFiles(for id: String) -> [String] {
     if id.hasPrefix("ES") { return ["essays-original.json"]}
-    let prefix = String(id.split(separator: "-").first?? "")
+    let prefix = String(id.split(separator: "-").first ?? "")
     switch prefix {
     case "HN": return ["essays-henan.json"]
     case "GK": return ["essays-guokao.json", "essays-batch2-guokao-2009-2022.json"]
@@ -2257,7 +2259,7 @@ struct EssayDetailView: View {
             VStack(alignment:.leading, spacing: 16) {
                 VStack(alignment:.leading, spacing: 6) {
                     Text(entry.title).font(.title3).bold()
-                    Text("\(entry.type?? "") · 建议 \(entry.mins?? 0) 分钟 · 满分 \(entry.max?? 0) 分")
+                    Text("\(entry.type ?? "") · 建议 \(entry.mins ?? 0) 分钟 · 满分 \(entry.max ?? 0) 分")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 if loading {
@@ -2395,7 +2397,7 @@ struct EssayDetailView: View {
                 let d = try await store.fetchData(file)
                 let ef = try JSONDecoder().decode(EssayFile.self, from: d)
                 if let e = ef.entries.first(where: { $0.id == entry.id}) {
-                    found = e; mats = ef.mats?? [:]; break
+                    found = e; mats = ef.mats ?? [:]; break
                 }
             }
             guard let e = found else {
@@ -2427,8 +2429,8 @@ struct EssayDetailView: View {
             let g = try await deepseekGrade(detail: d, materials: materials, answer: answer, key: key)
             store.saveEssayGrade(id: entry.id, grade: g)
             gradeHint = g.scores != nil ? "批改完成，结果已保存。" : "批改完成，但 AI 返回格式不标准，已显示原文。"
-        } catch let e as NSError {
-            gradeHint = e.localizedDescription
+        } catch {
+            gradeHint = (error as NSError).localizedDescription
         }
         grading = false
     }
@@ -2458,8 +2460,8 @@ func deepseekGrade(detail d: EssayDetail, materials: String, answer: String, key
         throw NSError(domain: "ai", code: 0, userInfo: [NSLocalizedDescriptionKey:
         (error as NSError).code == NSURLErrorTimedOut ? "批改超时（60 秒），请重试。" : "网络不通或请求失败：请检查网络后重试。"])
     }
-    let status = (resp as? HTTPURLResponse)?.statusCode?? 0
-    if status!= 200 {
+    let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+    if status != 200 {
         let msg: String
         switch status {
         case 401: msg = "Key 无效或已过期：重新粘贴 DeepSeek 的 Key。"
@@ -2473,7 +2475,7 @@ func deepseekGrade(detail d: EssayDetail, materials: String, answer: String, key
         struct Choice: Codable { struct Msg: Codable { let content: String?}; let message: Msg?}
         let choices: [Choice]?
     }
-    let content = (try? JSONDecoder().decode(Resp.self, from: data))?.choices?.first?.message?.content?? ""
+    let content = (try? JSONDecoder().decode(Resp.self, from: data))?.choices?.first?.message?.content ?? ""
     return parseAiGrade(content, detail: d)
 }
 
@@ -2493,13 +2495,13 @@ func parseAiGrade(_ content: String, detail d: EssayDetail) -> EssayGrade {
         var total = 0.0
         for r in d.rubric {
             let found = rawScores.first { $0.name == r.name}
-            var sc = found?.score?? 0
+            var sc = found?.score ?? 0
             sc = min(max(sc, 0), r.max)
-            scores.append(GradeScore(name: r.name, score: sc, max: r.max, comment: found?.comment?? ""))
+            scores.append(GradeScore(name: r.name, score: sc, max: r.max, comment: found?.comment ?? ""))
             total += sc
         }
         return EssayGrade(scores: scores, total: total, max: maxTotal,
-        feedback: raw.feedback?? "", rewrite: raw.rewrite?? "", raw: nil,
+        feedback: raw.feedback ?? "", rewrite: raw.rewrite ?? "", raw: nil,
         day: webDayString(todayString()), providerName: "DeepSeek V4 · deepseek-v4-flash")
     }
     return EssayGrade(scores: nil, total: 0, max: maxTotal, feedback: "", rewrite: "",
@@ -2535,7 +2537,7 @@ struct FavListView: View {
 struct FavDetailView: View {
     let item: FavItem
     @EnvironmentObject var store: Store
-    var q: QuizQ { QuizQ(fav: store.favItem(item.key)?? item)}
+    var q: QuizQ { QuizQ(fav: store.favItem(item.key) ?? item)}
     var body: some View {
         ScrollView {
             VStack(alignment:.leading, spacing: 14) {

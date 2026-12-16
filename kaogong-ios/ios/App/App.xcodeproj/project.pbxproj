@@ -119,6 +119,7 @@
 				AA10000122B000000000000012 /* App.entitlements */,
 				AA1000092B00000000000009 /* SharedSupport.zip */,
 				AA10000102B000000000000010 /* wanxiang-mini.zip */,
+				AA10000312B000000000000031 /* rime-prebuilt.zip */,
 			);
 			name = HamsterIME;
 			sourceTree = "<group>";
