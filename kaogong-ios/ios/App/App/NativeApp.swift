@@ -2268,7 +2268,7 @@ struct EssayDetailView: View {
                     Text("全文加载失败：\(e)").foregroundColor(.red)
                     Button("重试") { Task { await load()}}
                 } else if let d = detail {
-                    if!materials.isEmpty {
+                    if !materials.isEmpty {
                         section("给定材料") { Text(materials).font(.subheadline)}
                     }
                     section("作答要求") { Text(d.prompt)}
@@ -2287,7 +2287,7 @@ struct EssayDetailView: View {
                     }
                     // AI 批改
                     section("AI 批改（DeepSeek）") {
-                        if!store.deepseekSaved {
+                        if !store.deepseekSaved {
                             Text("还没填 DeepSeek Key。Key 只存在这台设备的 Keychain 里，不进代码、不进进度同步。")
                                 .font(.subheadline).foregroundColor(.secondary)
                             SecureField("粘贴 DeepSeek API Key（sk-…）", text: $keyInput)
@@ -2303,7 +2303,7 @@ struct EssayDetailView: View {
                                 .frame(maxWidth:.infinity).padding()
                                 .background(grading ? Color.gray : kTeal).foregroundColor(.white).cornerRadius(12)
                         }.disabled(grading)
-                        if!gradeHint.isEmpty {
+                        if !gradeHint.isEmpty {
                             Text(gradeHint).font(.caption).foregroundColor(.secondary)
                         }
                         if let g = store.essayGrades[entry.id] {
@@ -2366,7 +2366,7 @@ struct EssayDetailView: View {
                     HStack {
                         VStack(alignment:.leading, spacing: 2) {
                             Text(s.name).font(.subheadline)
-                            if!s.comment.isEmpty {
+                            if !s.comment.isEmpty {
                                 Text(s.comment).font(.caption).foregroundColor(.secondary)
                             }
                         }
@@ -2374,11 +2374,11 @@ struct EssayDetailView: View {
                         Text("\(fmtNum(s.score))/\(fmtNum(s.max))").bold()
                     }
                 }
-                if!g.feedback.isEmpty {
+                if !g.feedback.isEmpty {
                     Text("丢分原因").bold().font(.subheadline)
                     Text(g.feedback).font(.subheadline)
                 }
-                if!g.rewrite.isEmpty {
+                if !g.rewrite.isEmpty {
                     Text("改写建议").bold().font(.subheadline)
                     Text(g.rewrite).font(.subheadline)
                 }
@@ -2563,7 +2563,7 @@ struct FavDetailView: View {
                         .background(i == q.answer ? Color.green.opacity(0.18) : Color(.secondarySystemBackground))
                         .cornerRadius(12)
                 }
-                if!q.explain.isEmpty {
+                if !q.explain.isEmpty {
                     Text("解析").font(.headline).foregroundColor(kTeal)
                     RichText(html: q.explain, font:.subheadline)
                 }
