@@ -19,6 +19,10 @@
 		AA1000022B00000000000002 /* HamsterKeyboard.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AA1000082B00000000000008 /* HamsterKeyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		AA1000032B00000000000003 /* SharedSupport.zip in Copy Rime SharedSupport */ = {isa = PBXBuildFile; fileRef = AA1000092B00000000000009 /* SharedSupport.zip */; };
 		AA1000042B00000000000004 /* wanxiang-mini.zip in Copy Rime SharedSupport */ = {isa = PBXBuildFile; fileRef = AA10000102B000000000000010 /* wanxiang-mini.zip */; };
+		AA10000322B000000000000032 /* rime-prebuilt.zip in Copy Rime SharedSupport */ = {isa = PBXBuildFile; fileRef = AA10000312B000000000000031 /* rime-prebuilt.zip */; };
+		AA10000332B000000000000033 /* SharedSupport.zip in Copy Keyboard SharedSupport */ = {isa = PBXBuildFile; fileRef = AA1000092B00000000000009 /* SharedSupport.zip */; };
+		AA10000342B000000000000034 /* wanxiang-mini.zip in Copy Keyboard SharedSupport */ = {isa = PBXBuildFile; fileRef = AA10000102B000000000000010 /* wanxiang-mini.zip */; };
+		AA10000352B000000000000035 /* rime-prebuilt.zip in Copy Keyboard SharedSupport */ = {isa = PBXBuildFile; fileRef = AA10000312B000000000000031 /* rime-prebuilt.zip */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -41,6 +45,7 @@
 		AA1000082B00000000000008 /* HamsterKeyboard.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HamsterKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA1000092B00000000000009 /* SharedSupport.zip */ = {isa = PBXFileReference; lastKnownFileType = archive.zip; name = SharedSupport.zip; path = HamsterIME/SharedSupport/SharedSupport.zip; sourceTree = "<group>"; };
 		AA10000102B000000000000010 /* wanxiang-mini.zip */ = {isa = PBXFileReference; lastKnownFileType = archive.zip; name = wanxiang-mini.zip; path = HamsterIME/SharedSupport/wanxiang-mini.zip; sourceTree = "<group>"; };
+		AA10000312B000000000000031 /* rime-prebuilt.zip */ = {isa = PBXFileReference; lastKnownFileType = archive.zip; name = rime-prebuilt.zip; path = HamsterIME/SharedSupport/rime-prebuilt.zip; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -63,8 +68,22 @@
 			files = (
 				AA1000032B00000000000003 /* SharedSupport.zip in Copy Rime SharedSupport */,
 				AA1000042B00000000000004 /* wanxiang-mini.zip in Copy Rime SharedSupport */,
+				AA10000322B000000000000032 /* rime-prebuilt.zip in Copy Rime SharedSupport */,
 			);
 			name = "Copy Rime SharedSupport";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA10000362B000000000000036 /* Copy Keyboard SharedSupport */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 12;
+			files = (
+				AA10000332B000000000000033 /* SharedSupport.zip in Copy Keyboard SharedSupport */,
+				AA10000342B000000000000034 /* wanxiang-mini.zip in Copy Keyboard SharedSupport */,
+				AA10000352B000000000000035 /* rime-prebuilt.zip in Copy Keyboard SharedSupport */,
+			);
+			name = "Copy Keyboard SharedSupport";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -188,6 +207,7 @@
 				AA10000152B000000000000015 /* Sources */,
 				AA10000162B000000000000016 /* Frameworks */,
 				AA10000172B000000000000017 /* Resources */,
+				AA10000362B000000000000036 /* Copy Keyboard SharedSupport */,
 			);
 			buildRules = (
 			);

@@ -42,6 +42,23 @@ cp "$TMP/Hamster/Resources/SharedSupport/SharedSupport.zip" "$DEST/SharedSupport
 curl -fsSL -o "$DEST/SharedSupport/wanxiang-mini.zip" \
   https://github.com/amzxyz/rime-wanxiang/releases/download/v18.4.0/rime-wanxiang-pure.zip
 
+# CI 预编译词库:键盘扩展内存上限约50-60MB,现场编译72MB词典易被系统杀;
+# 宿主后台编译又可能被挂起/签名改写AppGroup导致键盘读不到。预编译产物
+# (build/*.table.bin等)随包内置,键盘首次启动解压即用,不依赖宿主与AppGroup。
+# brew librime 与 Hamster 内置 librime 同为 1.18.0,产物格式一致。
+if ! command -v rime_deployer >/dev/null 2>&1; then brew install librime; fi
+PRE="$(mktemp -d)"
+mkdir -p "$PRE/shared" "$PRE/user"
+unzip -q "$DEST/SharedSupport/SharedSupport.zip" -d "$PRE/shared"
+unzip -q "$DEST/SharedSupport/wanxiang-mini.zip" -d "$PRE/user"
+printf 'patch:\n  schema_list:\n    - schema: wanxiang_pure\n' > "$PRE/user/default.custom.yaml"
+rime_deployer --build "$PRE/user" "$PRE/shared"
+test -f "$PRE/user/build/wanxiang_pure.table.bin"
+test -f "$PRE/user/build/wanxiang_pure.prism.bin"
+(cd "$PRE/user" && zip -qr "$DEST/SharedSupport/rime-prebuilt.zip" build default.custom.yaml)
+rm -rf "$PRE"
+echo "rime prebuilt OK: $(du -h "$DEST/SharedSupport/rime-prebuilt.zip" | cut -f1)"
+
 # Yams/ZIPFoundation 改本地包,避免 SPM checkout 的 build 目录导致 pod install clean 失败
 git clone --quiet --depth 1 --branch 5.4.0 https://github.com/jpsim/Yams.git "$DEST/Packages/Yams"
 git clone --quiet --depth 1 --branch 0.9.20 https://github.com/weichsel/ZIPFoundation.git "$DEST/Packages/ZIPFoundation"
@@ -171,6 +188,93 @@ def fix_clipboard(s):
     assert "UIPasteboard" not in s
     return s
 patch("Packages/HamsterKeyboardKit/Sources/Controller/KeyboardInputViewController+.swift", fix_clipboard)
+
+# 键盘自部署(根治只出拼音):词库zip+预编译产物已嵌进appex包内,
+# 键盘首次启动自己解压到可写目录,不依赖宿主部署/AppGroup/完全访问:
+#  - 完全访问且容器可用 -> AppGroup(记词与宿主共享)
+#  - 否则 -> 键盘自己沙盒(签名改写AppGroup或未开完全访问也能打字)
+# 方案列表兜底:UserDefaults(AppGroup suite)读不到时直接用内置万象,
+# 否则 selectSchemas 为空、引擎无方案、按键原样上屏成拼音。
+def fix_start(s):
+    old = """  func start(hasFullAccess: Bool) async {
+    Rime.shared.setNotificationDelegate(self)
+
+    // 启动
+    Rime.shared.start(Rime.createTraits(
+      sharedSupportDir: FileManager.appGroupSharedSupportDirectoryURL.path,
+      userDataDir: hasFullAccess ? FileManager.appGroupUserDataDirectoryURL.path : FileManager.sandboxUserDataDirectory.path
+    ))
+
+    // 设置初始输入方案
+    setupRimeInputSchema()"""
+    new = """  func start(hasFullAccess: Bool) async {
+    Rime.shared.setNotificationDelegate(self)
+
+    let dirs = await Self.ensureKeyboardData(hasFullAccess: hasFullAccess)
+    Rime.shared.start(Rime.createTraits(
+      sharedSupportDir: dirs.shared.path,
+      userDataDir: dirs.user.path
+    ))
+
+    if selectSchemas.isEmpty {
+      let schema = RimeSchema(schemaId: "wanxiang_pure", schemaName: "万象拼音Pure")
+      schemas = [schema]
+      selectSchemas = [schema]
+      currentSchema = schema
+    }
+
+    // 设置初始输入方案
+    setupRimeInputSchema()"""
+    assert old in s
+    s = s.replace(old, new)
+    helper = '''
+  /// 键盘自部署:解压 appex 内嵌词库包到可写目录(见 start 注释)
+  private static func ensureKeyboardData(hasFullAccess: Bool) async -> (shared: URL, user: URL) {
+    let fm = FileManager.default
+    let group = fm.containerURL(
+      forSecurityApplicationGroupIdentifier: HamsterConstants.appGroupName)
+    let base = (hasFullAccess ? group : nil)?
+      .appendingPathComponent("InputSchema", isDirectory: true)
+      ?? FileManager.sandboxDirectory
+        .appendingPathComponent("InputSchema", isDirectory: true)
+    let shared = base.appendingPathComponent("SharedSupport", isDirectory: true)
+    let user = base.appendingPathComponent("Rime", isDirectory: true)
+    let marker = base.appendingPathComponent(".taimei-ime-v3")
+    let tableBin = user.appendingPathComponent("build/wanxiang_pure.table.bin")
+    if fm.fileExists(atPath: marker.path), fm.fileExists(atPath: tableBin.path) {
+      return (shared, user)
+    }
+    do {
+      let bundleShared = FileManager.appSharedSupportDirectory
+      try fm.createDirectory(at: shared, withIntermediateDirectories: true)
+      try fm.createDirectory(at: user, withIntermediateDirectories: true)
+      if !fm.fileExists(atPath: shared.appendingPathComponent("hamster.yaml").path) {
+        try await fm.unzip(
+          bundleShared.appendingPathComponent("SharedSupport.zip"), dst: shared)
+      }
+      if !fm.fileExists(atPath: user.appendingPathComponent("wanxiang_pure.schema.yaml").path) {
+        try await fm.unzip(
+          bundleShared.appendingPathComponent("wanxiang-mini.zip"), dst: user)
+      }
+      if !fm.fileExists(atPath: tableBin.path) {
+        try await fm.unzip(
+          bundleShared.appendingPathComponent("rime-prebuilt.zip"), dst: user)
+      }
+      if fm.fileExists(atPath: tableBin.path) {
+        fm.createFile(atPath: marker.path, contents: Data())
+      }
+    } catch {
+      NSLog("keyboard self-deploy failed: \\(error)")
+    }
+    return (shared, user)
+  }
+'''
+    anchor = "  /// RIME 关闭"
+    assert anchor in s
+    s = s.replace(anchor, helper + "\n" + anchor, 1)
+    assert "ensureKeyboardData" in s and "wanxiang_pure" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/RimeContext/RimeContext.swift", fix_start)
 
 # 内存:候选上限默认值 100->50(配置缺失时也不冲键盘 50-60MB 上限)
 patch("Packages/HamsterKeyboardKit/Sources/RimeContext/RimeContext.swift", lambda s: s.replace(

@@ -56,8 +56,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             NSLog("keyboard deploy skipped: app group unavailable"); return
         }
         // 标记带版本:部署逻辑/默认配置升级时改版本号,老装机自动重部署一次
-        let marker = FileManager.shareURL.appendingPathComponent(".taimei-ime-deployed-v2")
+        let marker = FileManager.shareURL.appendingPathComponent(".taimei-ime-deployed-v3")
         if FileManager.default.fileExists(atPath: marker.path) { return }
+        // 键盘已自部署(预编译词库在 AppGroup)就别再编译/同步覆盖,免得冲掉已记词
+        let tableBin = FileManager.appGroupUserDataDirectoryURL
+            .appendingPathComponent("build/wanxiang_pure.table.bin")
+        if FileManager.default.fileExists(atPath: tableBin.path) {
+            try? FileManager.default.createDirectory(at: FileManager.shareURL, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: marker.path, contents: Data())
+            return
+        }
         do {
             try FileManager.initSandboxSharedSupportDirectory(override: true)
             // 解压内置万象方案包到沙盒 userData;漏了这步 deployment 编译的是空目录,
@@ -75,7 +83,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             let rime = RimeContext()
             try rime.deployment(configuration: &config)
             // 默认方案锁定万象:deployment 只取排序首个方案,纯包里多方案时可能选错
-            if let wanxiang = rime.schemas.first(where: { $0.schemaId == "wanxiang" }) {
+            if let wanxiang = rime.schemas.first(where: { $0.schemaId == "wanxiang_pure" }) {
                 rime.selectSchemas = [wanxiang]
                 rime.currentSchema = wanxiang
             }
