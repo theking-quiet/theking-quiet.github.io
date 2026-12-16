@@ -91,8 +91,11 @@ echo "rime prebuilt OK: $(du -h "$DEST/SharedSupport/rime-prebuilt.zip" | cut -f
 # custom_phrase 等运行时小文件保留。
 zip -q -d "$DEST/SharedSupport/wanxiang-mini.zip" \
   "dicts/*.pro.dict.yaml" "custom/*.jpg" "README.md" "AGENTS.md" "weasel.yaml"
-unzip -l "$DEST/SharedSupport/wanxiang-mini.zip" | grep -q "wanxiang_pure.schema.yaml"
-if unzip -l "$DEST/SharedSupport/wanxiang-mini.zip" | grep -q "pro.dict.yaml"; then
+# 注意:不能写 unzip -l | grep -q。grep -q 命中即退出,unzip 继续写管道吃
+# SIGPIPE(141),pipefail+set -e 会误杀脚本(#91 即死于此)。先落变量再匹配。
+WANXIANG_LIST=$(unzip -l "$DEST/SharedSupport/wanxiang-mini.zip")
+grep -q "wanxiang_pure.schema.yaml" <<<"$WANXIANG_LIST"
+if grep -q "pro.dict.yaml" <<<"$WANXIANG_LIST"; then
   echo "wanxiang strip failed"; exit 1
 fi
 echo "wanxiang stripped OK: $(du -h "$DEST/SharedSupport/wanxiang-mini.zip" | cut -f1)"
@@ -623,7 +626,7 @@ fi
 rm -rf ~/Library/Developer/Xcode/DerivedData/App-*
 # 预编译并把错误发 annotation(便于无登录查错);成功则 workflow 正式编译复用缓存外重编
 if ! (cd "$ROOT" && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -derivedDataPath build/derived CODE_SIGNING_ALLOWED=NO) > /tmp/xcodebuild.log 2>&1; then
-  msg=$(grep -E "error:" /tmp/xcodebuild.log | head -6 | tr '\n' '|' | cut -c1-950)
+  msg=$(grep -E "error:" /tmp/xcodebuild.log | sed -n '1,6p' | tr '\n' '|' | cut -c1-950)
   echo "::error::xcodebuild-fail: $msg"
 fi
 if [ -n "${GITHUB_ENV:-}" ]; then echo "PATH=$ROOT/scripts/shim:$PATH" >> "$GITHUB_ENV"; fi
