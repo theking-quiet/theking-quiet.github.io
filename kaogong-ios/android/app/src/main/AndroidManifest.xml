@@ -20,7 +20,7 @@
              申论写作时键盘顶起页面而不是盖住输入框。 -->
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale"
-            android:name=".MainActivity"
+            android:name=".NativeActivity"
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"

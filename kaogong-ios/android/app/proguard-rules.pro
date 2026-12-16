@@ -4,6 +4,7 @@
 # two things that must never break: the activity entry point and the Capgo
 # OTA updater (loaded by class name from capacitor.plugins.json).
 -keep class com.kaogong.app.ai.MainActivity { *; }
+-keep class com.kaogong.app.ai.NativeActivity { *; }
 -keep class com.getcapacitor.** { *; }
 -keep class ee.forgr.** { *; }
 
