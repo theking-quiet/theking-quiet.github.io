@@ -5,7 +5,6 @@
 # OTA updater (loaded by class name from capacitor.plugins.json).
 -keep class com.kaogong.app.ai.MainActivity { *; }
 -keep class com.kaogong.app.ai.NativeActivity { *; }
--keep class com.getcapacitor.** { *; }
 -keep class ee.forgr.** { *; }
 
 # Keep line numbers so any future crash report stays readable.

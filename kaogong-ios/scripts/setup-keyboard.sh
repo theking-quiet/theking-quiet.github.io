@@ -618,11 +618,7 @@ if grep -rnE "URLSession|URLRequest|Alamofire|NWConnection|CFSocket|dataTask|dow
 fi
 echo "keyboard setup OK: $(du -sh "$DEST" | cut -f1)"
 
-# 提前 cap sync 并把错误发 annotation;随后清 DerivedData 让 workflow 的 cap sync 重跑
-if ! (cd "$ROOT" && npx cap sync ios) > /tmp/capsync.log 2>&1; then
-  msg=$(grep -iE "error:|failed|unable" /tmp/capsync.log | tail -4 | tr '\n' '|' | cut -c1-900)
-  echo "::error::capsync-fail: $msg"
-fi
+# Capacitor 已移除:不再 cap sync
 rm -rf ~/Library/Developer/Xcode/DerivedData/App-*
 # 预编译并把错误发 annotation(便于无登录查错);成功则 workflow 正式编译复用缓存外重编
 if ! (cd "$ROOT" && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -derivedDataPath build/derived CODE_SIGNING_ALLOWED=NO) > /tmp/xcodebuild.log 2>&1; then

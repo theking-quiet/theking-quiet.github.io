@@ -14,6 +14,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -30,12 +34,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -43,17 +51,44 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-// 考公100 安卓原生版 第一阶段（对齐 iOS 原生）：首页/计划/刷题闭环/错题本/申论索引
+// 考公100 安卓原生版（对齐 iOS 原生）：首页/计划/22课讲解+随堂测/6模块刷题/收藏笔记/
+// 时政/模考/申论全文+写作+DeepSeek批改/错题本/Supabase同步（兼容网页版 kaogong_progress）。
 // 数据：题库分片从用户自己的 GitHub Pages 按需下载，缓存本地，之后离线可用。
-// 进度：本地存储；Supabase 同步兼容层后续阶段。网页版保留为完整版。
+// 进度：本地存储 + Supabase 同步（state 结构与网页版 snapshotState/applyState 一致，
+// 未知字段原样保留不丢弃）；DeepSeek/Supabase key 只存本机，不进同步。
 
 val Teal = Color(0xFF0D9488)
 const val DATA_BASE = "https://theking-quiet.github.io/kaogong-100/data/"
+const val SUPABASE_URL = "https://gnvvqutyssoornkscpiu.supabase.co"
 
-data class Question(val id: Int, val s: String, val o: List<String>, val a: Int, val w: String, val d: String)
+data class Question(val id: Int, val s: String, val o: List<String>, val a: Int, val w: String, val d: String, val mod: String = "")
 data class ModuleInfo(val id: String, val name: String, val count: Int, val chunks: List<String>, val icon: String)
 data class WrongItem(val qid: Int, val module: String, val stem: String, val options: List<String>,
-                     val answer: Int, val explain: String, val material: String, var wrongCount: Int)
+                     val answer: Int, val explain: String, val material: String, var wrongCount: Int,
+                     val key: String = "", val src: String = "", val lastPicked: Int = -1)
+data class FavItem(val key: String, val qid: Int, val module: String, val stem: String,
+                   val options: List<String>, val answer: Int, val explain: String,
+                   val material: String, val src: String, val note: String, val day: String)
+data class Lesson(val id: String, val mod: String, val title: String, val mins: Int,
+                  val intro: List<String>, val method: List<String>, val ex: Question?,
+                  val ex2: Question?, val traps: List<String>, val sum: String,
+                  val quiz: List<Question>, val data: String)
+data class MockHist(val day: String, val id: String, val title: String, val score: Int,
+                    val total: Int, val perMod: Map<String, Pair<Int, Int>>)
+
+// 与网页版 qKey 一致：题干+选项+答案的 djb2 指纹（base36），跨端同一道题同一 key
+fun qKeyOf(s: String, o: List<String>, a: Int): String {
+    val str = s + "\u0001" + o.joinToString("\u0001") + "\u0001" + a
+    var h = 5381
+    for (c in str) h = ((h shl 5) + h + c.code)
+    return "q" + (h.toLong() and 0xFFFFFFFFL).toString(36)
+}
+fun qKeyOf(q: Question): String = qKeyOf(q.s, q.o, q.a)
+// 网页版 todayKey 格式：2026-12-4（月日不补零），同步字段 day/checkins 用它
+fun webDay(d: Date = Date()): String {
+    val c = Calendar.getInstance().apply { time = d }
+    return "${c.get(Calendar.YEAR)}-${c.get(Calendar.MONTH) + 1}-${c.get(Calendar.DAY_OF_MONTH)}"
+}
 data class EssayEntry(val id: String, val title: String, val type: String, val cat: String, val mins: Int, val max: Int)
 
 val MODULES = listOf(
@@ -189,56 +224,301 @@ class Store(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("kaogong-native", Context.MODE_PRIVATE)
     private val dir = File(ctx.filesDir, "kaogong-native").apply { mkdirs() }
     val cacheDir = File(dir, "cache").apply { mkdirs() }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     var doneCount by mutableIntStateOf(prefs.getInt("done", 0))
     var rightCount by mutableIntStateOf(prefs.getInt("right", 0))
     var checkins by mutableStateOf(prefs.getStringSet("checkins", emptySet())?.toSet() ?: emptySet())
     var wrong by mutableStateOf(loadWrong())
+    var favs by mutableStateOf(loadFavs())
+    // 课程：passed=已过关集合，lessonBest=id->(最高分,总题数)
+    var lessonPassed by mutableStateOf(loadStringSet("lessonPassed"))
+    var lessonBest by mutableStateOf(loadBest())
+    // 申论草稿/批改：id->文本 / id->批改JSON字符串
+    var essayDrafts by mutableStateOf(loadStringMap("essay-drafts.json"))
+    var aiGrades by mutableStateOf(loadStringMap("ai-grades.json"))
+    var mockHistory by mutableStateOf(loadMockHistory())
+    var mockProgressJson by mutableStateOf(readFileOrNull("mock-progress.json"))
+    var fullReviewJson by mutableStateOf(readFileOrNull("full-review.json"))
+    // 时政刷题：history=[{day,score,total,mode}]，wrongs=[题目下标]
+    var szHistory by mutableStateOf(loadSzHistory())
+    var szWrongs by mutableStateOf(loadIntList("sz-wrongs"))
+    // key 只存本机（不进同步 state）
+    var deepseekKey by mutableStateOf(prefs.getString("deepseek-key", "") ?: "")
+    var supabaseKey by mutableStateOf(prefs.getString("supabase-anon-key", "") ?: "")
+    var syncStatus by mutableStateOf(if (supabaseKey.isEmpty()) "未配置" else "未同步")
+    var syncNote by mutableStateOf("")
+    private var syncBusy = false
+    private var lastSyncAt: String? = prefs.getString("sync-last-at", null)
+    private var lastHash: String = prefs.getString("sync-last-hash", "") ?: ""
+    // 云端 state 里本端不认识的字段原样保留，推送时带回去，绝不丢网页版进度
+    private var cloudBase: JSONObject = try {
+        JSONObject(readFileOrNull("cloud-base.json") ?: "{}")
+    } catch (e: Exception) { JSONObject() }
+    // 通用同步字段（results/log/doneByMod）以 JSON 形式保存
+    private var resultsJson: JSONObject = try {
+        JSONObject(prefs.getString("sync-results", "{}") ?: "{}")
+    } catch (e: Exception) { JSONObject() }
+    private var logJson: JSONArray = try {
+        JSONArray(prefs.getString("sync-log", "[]") ?: "[]")
+    } catch (e: Exception) { JSONArray() }
+    private var doneByModJson: JSONObject = try {
+        JSONObject(prefs.getString("sync-donebymod", "{}") ?: "{}")
+    } catch (e: Exception) { JSONObject() }
 
-    private fun loadWrong(): List<WrongItem> {
-        val f = File(dir, "wrong.json")
-        if (!f.exists()) return emptyList()
+    private fun readFileOrNull(name: String): String? {
+        val f = File(dir, name)
+        return if (f.exists() && f.length() > 2) try { f.readText() } catch (e: Exception) { null } else null
+    }
+    private fun writeFile(name: String, text: String) {
+        try { File(dir, name).writeText(text) } catch (e: Exception) { }
+    }
+    private fun loadStringSet(k: String): Set<String> =
+        prefs.getStringSet(k, emptySet())?.toSet() ?: emptySet()
+    private fun loadBest(): Map<String, Pair<Int, Int>> {
         return try {
-            val arr = JSONArray(f.readText())
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                val opts = o.getJSONArray("options")
-                WrongItem(o.getInt("qid"), o.optString("module"), o.optString("stem"),
-                    (0 until opts.length()).map { opts.getString(it) },
-                    o.optInt("answer"), o.optString("explain"), o.optString("material"),
-                    o.optInt("wrongCount", 1))
+            val o = JSONObject(prefs.getString("lessonBest", "{}") ?: "{}")
+            o.keys().asSequence().associateWith { k ->
+                val v = o.optJSONObject(k); (v?.optInt("score") ?: 0) to (v?.optInt("total") ?: 0)
+            }
+        } catch (e: Exception) { emptyMap() }
+    }
+    private fun loadStringMap(file: String): Map<String, String> {
+        val raw = readFileOrNull(file) ?: return emptyMap()
+        return try {
+            val o = JSONObject(raw)
+            o.keys().asSequence().associateWith { o.optString(it) }
+        } catch (e: Exception) { emptyMap() }
+    }
+    private fun saveStringMap(file: String, m: Map<String, String>) {
+        writeFile(file, JSONObject(m).toString())
+    }
+    private fun loadIntList(k: String): List<Int> = try {
+        val a = JSONArray(prefs.getString(k, "[]") ?: "[]")
+        (0 until a.length()).map { a.optInt(it) }
+    } catch (e: Exception) { emptyList() }
+
+    // ---- 错题本（兼容旧原生格式与网页版格式 {key,s,o,a,w,d,mod,src,wrongCount,lastPicked}）----
+    private fun loadWrong(): List<WrongItem> {
+        val raw = readFileOrNull("wrong.json") ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val optsArr = o.optJSONArray("o") ?: o.optJSONArray("options") ?: return@mapNotNull null
+                val opts = (0 until optsArr.length()).map { optsArr.optString(it) }
+                val stem = o.optString("s").ifEmpty { o.optString("stem") }
+                val ans = if (o.has("a")) o.optInt("a") else o.optInt("answer")
+                WrongItem(o.optInt("qid"), o.optString("mod").ifEmpty { o.optString("module") },
+                    stem, opts, ans,
+                    o.optString("w").ifEmpty { o.optString("explain") },
+                    o.optString("d").ifEmpty { o.optString("material") },
+                    o.optInt("wrongCount", 1),
+                    o.optString("key").ifEmpty { qKeyOf(stem, opts, ans) },
+                    o.optString("src"), o.optInt("lastPicked", -1))
             }
         } catch (e: Exception) { emptyList() }
     }
-
+    private fun wrongToJson(w: WrongItem): JSONObject = JSONObject().apply {
+        put("key", w.key.ifEmpty { qKeyOf(w.stem, w.options, w.answer) })
+        put("s", w.stem); put("o", JSONArray(w.options)); put("a", w.answer)
+        put("w", w.explain); put("d", if (w.material.isEmpty()) JSONObject.NULL else w.material)
+        put("f", JSONObject.NULL); put("mod", w.module); put("src", w.src)
+        put("wrongCount", w.wrongCount); put("lastPicked", w.lastPicked)
+        put("lastDay", webDay()); put("qid", if (w.qid == 0) JSONObject.NULL else w.qid)
+    }
     private fun saveWrong() {
-        val arr = JSONArray()
-        wrong.forEach { w ->
-            arr.put(JSONObject().apply {
-                put("qid", w.qid); put("module", w.module); put("stem", w.stem)
-                put("options", JSONArray(w.options)); put("answer", w.answer)
-                put("explain", w.explain); put("material", w.material); put("wrongCount", w.wrongCount)
-            })
-        }
-        File(dir, "wrong.json").writeText(arr.toString())
+        val arr = JSONArray(); wrong.forEach { arr.put(wrongToJson(it)) }
+        writeFile("wrong.json", arr.toString())
     }
-
-    fun record(module: String, q: Question, correct: Boolean) {
+    fun recordWrong(module: String, q: Question, picked: Int, src: String) {
+        val key = qKeyOf(q)
+        val existing = wrong.firstOrNull { it.key == key }
+        wrong = if (existing != null) {
+            wrong.map { if (it.key == key) it.copy(wrongCount = it.wrongCount + 1,
+                lastPicked = picked, src = src) else it }
+        } else {
+            listOf(WrongItem(q.id, module, q.s, q.o, q.a, q.w, q.d, 1, key, src, picked)) + wrong
+        }
+        saveWrong()
+    }
+    fun record(module: String, q: Question, correct: Boolean, picked: Int = -1, src: String = "") {
         doneCount += 1
-        if (correct) rightCount += 1 else {
-            val existing = wrong.firstOrNull { it.qid == q.id }
-            wrong = if (existing != null) {
-                wrong.map { if (it.qid == q.id) it.copy(wrongCount = it.wrongCount + 1) else it }
-            } else {
-                listOf(WrongItem(q.id, module, q.s, q.o, q.a, q.w, q.d, 1)) + wrong
-            }
-            saveWrong()
-        }
-        prefs.edit().putInt("done", doneCount).putInt("right", rightCount).apply()
+        if (correct) rightCount += 1 else recordWrong(module, q, picked, src)
+        doneByModJson.put(module, doneByModJson.optInt(module) + 1)
+        prefs.edit().putInt("done", doneCount).putInt("right", rightCount)
+            .putString("sync-donebymod", doneByModJson.toString()).apply()
+        markDirty()
+    }
+    fun removeWrong(item: WrongItem) {
+        wrong = wrong.filter { it.key != item.key }; saveWrong(); markDirty()
     }
 
-    fun removeWrong(item: WrongItem) {
-        wrong = wrong.filter { it.qid != item.qid }; saveWrong()
+    // ---- 收藏 + 笔记（字段与网页版 fav 一致）----
+    private fun loadFavs(): List<FavItem> {
+        val raw = readFileOrNull("fav.json") ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val optsArr = o.optJSONArray("o") ?: return@mapNotNull null
+                val opts = (0 until optsArr.length()).map { optsArr.optString(it) }
+                val stem = o.optString("s"); val ans = o.optInt("a")
+                FavItem(o.optString("key").ifEmpty { qKeyOf(stem, opts, ans) },
+                    o.optInt("qid"), o.optString("mod"), stem, opts, ans,
+                    o.optString("w"), o.optString("d"), o.optString("src"),
+                    o.optString("note"), o.optString("day"))
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+    private fun favToJson(f: FavItem): JSONObject = JSONObject().apply {
+        put("key", f.key); put("s", f.stem); put("o", JSONArray(f.options)); put("a", f.answer)
+        put("w", f.explain); put("f", JSONObject.NULL)
+        put("d", if (f.material.isEmpty()) JSONObject.NULL else f.material)
+        put("mod", f.module); put("src", f.src); put("note", f.note); put("day", f.day)
+        put("qid", if (f.qid == 0) JSONObject.NULL else f.qid)
+    }
+    private fun saveFavs() {
+        val arr = JSONArray(); favs.forEach { arr.put(favToJson(it)) }
+        writeFile("fav.json", arr.toString())
+    }
+    fun isFav(q: Question): Boolean = favs.any { it.key == qKeyOf(q) }
+    fun favOf(q: Question): FavItem? = favs.firstOrNull { it.key == qKeyOf(q) }
+    fun toggleFav(module: String, q: Question, src: String) {
+        val key = qKeyOf(q)
+        favs = if (favs.any { it.key == key }) favs.filter { it.key != key }
+        else listOf(FavItem(key, q.id, module, q.s, q.o, q.a, q.w, q.d, src, "", webDay())) + favs
+        saveFavs(); markDirty()
+    }
+    fun saveNote(module: String, q: Question, src: String, note: String) {
+        val key = qKeyOf(q)
+        favs = if (favs.any { it.key == key }) {
+            favs.map { if (it.key == key) it.copy(note = note) else it }
+        } else {
+            listOf(FavItem(key, q.id, module, q.s, q.o, q.a, q.w, q.d, src, note, webDay())) + favs
+        }
+        saveFavs(); markDirty()
+    }
+    fun updateFavNote(key: String, note: String) {
+        favs = favs.map { if (it.key == key) it.copy(note = note) else it }
+        saveFavs(); markDirty()
+    }
+    fun removeFav(key: String) {
+        favs = favs.filter { it.key != key }; saveFavs(); markDirty()
+    }
+
+    // ---- 课程成绩 ----
+    fun recordLesson(lesson: Lesson, score: Int, total: Int, passLine: Int) {
+        val best = lessonBest[lesson.id]
+        if (best == null || score > best.first) {
+            lessonBest = lessonBest + (lesson.id to (score to total))
+            val o = JSONObject()
+            lessonBest.forEach { (k, v) -> o.put(k, JSONObject().put("score", v.first).put("total", v.second)) }
+            prefs.edit().putString("lessonBest", o.toString()).apply()
+        }
+        if (score >= passLine && lesson.id !in lessonPassed) {
+            lessonPassed = lessonPassed + lesson.id
+            prefs.edit().putStringSet("lessonPassed", lessonPassed).apply()
+        }
+        resultsJson.put(lesson.id, JSONObject().put("score", score).put("total", total)
+            .put("mod", lesson.mod).put("name", lesson.title + " · 随堂测"))
+        addLog(lesson.title + " · 随堂测", score, total)
+        prefs.edit().putString("sync-results", resultsJson.toString()).apply()
+        markDirty()
+    }
+    fun addLog(name: String, score: Int, total: Int) {
+        val entry = JSONObject().put("name", name).put("score", score)
+            .put("total", total).put("day", webDay())
+        val arr = JSONArray(); arr.put(entry)
+        for (i in 0 until minOf(logJson.length(), 199)) arr.put(logJson.get(i))
+        logJson = arr
+        prefs.edit().putString("sync-log", logJson.toString()).apply()
+    }
+
+    // ---- 申论草稿 / AI 批改 ----
+    fun saveEssayDraft(id: String, text: String) {
+        if (essayDrafts[id] == text) return
+        essayDrafts = essayDrafts + (id to text)
+        saveStringMap("essay-drafts.json", essayDrafts); markDirty()
+    }
+    fun saveAiGrade(id: String, gradeJson: String) {
+        aiGrades = aiGrades + (id to gradeJson)
+        saveStringMap("ai-grades.json", aiGrades); markDirty()
+    }
+    fun saveDeepseekKey(k: String) {
+        deepseekKey = k.trim()
+        prefs.edit().putString("deepseek-key", deepseekKey).apply()
+    }
+    fun saveSupabaseKey(k: String) {
+        supabaseKey = k.trim()
+        prefs.edit().putString("supabase-anon-key", supabaseKey).apply()
+        syncStatus = if (supabaseKey.isEmpty()) "未配置" else "未同步"
+    }
+
+    // ---- 模考 ----
+    private fun loadMockHistory(): List<MockHist> {
+        val raw = readFileOrNull("mock-history.json") ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val pm = o.optJSONObject("perMod") ?: JSONObject()
+                val map = pm.keys().asSequence().associateWith { k ->
+                    val v = pm.optJSONObject(k); (v?.optInt("s") ?: 0) to (v?.optInt("t") ?: 0)
+                }
+                MockHist(o.optString("day"), o.optString("id"), o.optString("title"),
+                    o.optInt("score"), o.optInt("total"), map)
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+    private fun mockHistToJson(h: MockHist): JSONObject {
+        val pm = JSONObject()
+        h.perMod.forEach { (k, v) -> pm.put(k, JSONObject().put("s", v.first).put("t", v.second)) }
+        return JSONObject().put("day", h.day).put("id", h.id).put("title", h.title)
+            .put("score", h.score).put("total", h.total).put("perMod", pm)
+    }
+    fun addMockHistory(h: MockHist) {
+        mockHistory = (mockHistory + h).takeLast(50)
+        val arr = JSONArray(); mockHistory.forEach { arr.put(mockHistToJson(it)) }
+        writeFile("mock-history.json", arr.toString())
+        resultsJson.put(h.id.uppercase(), JSONObject().put("score", h.score)
+            .put("total", h.total).put("mod", "综合").put("name", h.title))
+        prefs.edit().putString("sync-results", resultsJson.toString()).apply()
+        addLog(h.title, h.score, h.total)
+        markDirty()
+    }
+    fun saveMockProgress(json: String?) {
+        mockProgressJson = json
+        if (json == null) { try { File(dir, "mock-progress.json").delete() } catch (e: Exception) { } }
+        else writeFile("mock-progress.json", json)
+    }
+    fun saveFullReview(json: String) {
+        fullReviewJson = json; writeFile("full-review.json", json); markDirty()
+    }
+
+    // ---- 时政 ----
+    private fun loadSzHistory(): List<Triple<String, Int, Int>> {
+        val raw = prefs.getString("sz-history", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                Triple(o.optString("day"), o.optInt("score"), o.optInt("total"))
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+    fun recordSz(score: Int, total: Int, wrongIds: List<Int>, redo: Boolean) {
+        szHistory = szHistory + Triple(webDay(), score, total)
+        val arr = JSONArray()
+        szHistory.forEach { arr.put(JSONObject().put("day", it.first)
+            .put("score", it.second).put("total", it.third)) }
+        szWrongs = if (redo) wrongIds else (szWrongs + wrongIds).distinct()
+        prefs.edit().putString("sz-history", arr.toString())
+            .putString("sz-wrongs", JSONArray(szWrongs).toString()).apply()
+    }
+    fun clearSzWrongs() {
+        szWrongs = emptyList()
+        prefs.edit().putString("sz-wrongs", "[]").apply()
     }
 
     private fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -247,35 +527,343 @@ class Store(ctx: Context) {
         if (!checkedToday) {
             checkins = checkins + today()
             prefs.edit().putStringSet("checkins", checkins).apply()
+            markDirty()
         }
     }
 
     fun cached(file: String): Boolean = File(cacheDir, file).let { it.exists() && it.length() > 100 }
 
-    suspend fun fetchData(file: String): String = withContext(Dispatchers.IO) {
+    suspend fun fetchData(file: String, forceFresh: Boolean = false): String = withContext(Dispatchers.IO) {
         val local = File(cacheDir, file)
+        if (!forceFresh && local.exists() && local.length() > 100) {
+            val text = local.readText()
+            if (looksJson(text)) return@withContext text
+        }
+        var lastErr: Exception? = null
+        repeat(2) { attempt ->
+            try {
+                val text = httpGet(DATA_BASE + file, emptyMap(), 30000)
+                if (!looksJson(text)) throw Exception("数据下载失败，请检查网络后重试")
+                local.writeText(text)
+                return@withContext text
+            } catch (e: Exception) {
+                lastErr = e
+                if (attempt == 0) delay(800)
+            }
+        }
+        // 刷新失败时退回旧缓存，离线不崩
         if (local.exists() && local.length() > 100) {
             val text = local.readText()
             if (looksJson(text)) return@withContext text
         }
-        val conn = URL(DATA_BASE + file).openConnection() as HttpURLConnection
-        conn.connectTimeout = 15000; conn.readTimeout = 30000
-        conn.setRequestProperty("User-Agent", "KaogongNative/1.0")
-        try {
-            if (conn.responseCode != 200) throw Exception("数据下载失败（${conn.responseCode}），请检查网络后重试")
-            val text = conn.inputStream.bufferedReader().readText()
-            if (!looksJson(text)) throw Exception("数据下载失败，请检查网络后重试")
-            local.writeText(text)
-            text
-        } finally { conn.disconnect() }
+        throw lastErr ?: Exception("数据下载失败，请检查网络后重试")
     }
 
     private fun looksJson(t: String): Boolean {
         val c = t.firstOrNull { !it.isWhitespace() } ?: return false
         return c == '[' || c == '{'
     }
-}
 
+    // ---- HTTP 基础（Supabase / DeepSeek / 时政云端共用）----
+    fun httpGet(url: String, headers: Map<String, String>, timeoutMs: Int): String {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 15000; conn.readTimeout = timeoutMs
+        conn.setRequestProperty("User-Agent", "KaogongNative/1.0")
+        headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+        try {
+            val code = conn.responseCode
+            if (code != 200) throw HttpError(code)
+            return conn.inputStream.bufferedReader().readText()
+        } finally { conn.disconnect() }
+    }
+    fun httpPostJson(url: String, headers: Map<String, String>, body: String, timeoutMs: Int): String {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.connectTimeout = 15000; conn.readTimeout = timeoutMs
+        conn.doOutput = true
+        conn.setRequestProperty("User-Agent", "KaogongNative/1.0")
+        conn.setRequestProperty("Content-Type", "application/json")
+        headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+        try {
+            OutputStreamWriter(conn.outputStream, "UTF-8").use { it.write(body) }
+            val code = conn.responseCode
+            val text = try {
+                (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.readText() ?: ""
+            } catch (e: Exception) { "" }
+            if (code !in 200..299) throw HttpError(code, text)
+            return text
+        } finally { conn.disconnect() }
+    }
+    class HttpError(val code: Int, val body: String = "") :
+        Exception("HTTP $code")
+
+    // ---- Supabase 同步：兼容网页版 kaogong_progress id=main 的 state 结构 ----
+    private fun snapshotState(): JSONObject {
+        val s = try { JSONObject(cloudBase.toString()) } catch (e: Exception) { JSONObject() }
+        val passed = JSONObject(); lessonPassed.forEach { passed.put(it, true) }
+        // 合并云端已有 passed（本端没学过的课不抹掉）
+        cloudBase.optJSONObject("passed")?.let { cp ->
+            cp.keys().forEach { k -> if (cp.optBoolean(k)) passed.put(k, true) }
+        }
+        s.put("passed", passed)
+        val results = try { JSONObject(cloudBase.optJSONObject("results")?.toString() ?: "{}") }
+            catch (e: Exception) { JSONObject() }
+        resultsJson.keys().forEach { k -> results.put(k, resultsJson.opt(k)) }
+        s.put("results", results)
+        val cloudLog = cloudBase.optJSONArray("log")
+        s.put("log", if (cloudLog != null && cloudLog.length() > logJson.length()) cloudLog else logJson)
+        val wrongArr = JSONArray(); wrong.forEach { wrongArr.put(wrongToJson(it)) }
+        s.put("wrong", wrongArr)
+        val favArr = JSONArray(); favs.forEach { favArr.put(favToJson(it)) }
+        s.put("fav", favArr)
+        val essays = try { JSONObject(cloudBase.optJSONObject("essays")?.toString() ?: "{}") }
+            catch (e: Exception) { JSONObject() }
+        essayDrafts.forEach { (id, text) ->
+            val prev = essays.optJSONObject(id) ?: JSONObject()
+            prev.put("text", text); prev.put("day", webDay())
+            if (!prev.has("scores")) prev.put("scores", JSONObject.NULL)
+            if (!prev.has("total")) prev.put("total", 0)
+            if (!prev.has("max")) prev.put("max", 0)
+            essays.put(id, prev)
+        }
+        s.put("essays", essays)
+        val grades = try { JSONObject(cloudBase.optJSONObject("aiGrades")?.toString() ?: "{}") }
+            catch (e: Exception) { JSONObject() }
+        aiGrades.forEach { (id, g) ->
+            try { grades.put(id, JSONObject(g)) } catch (e: Exception) { }
+        }
+        s.put("aiGrades", grades)
+        val doneByMod = try { JSONObject(cloudBase.optJSONObject("doneByMod")?.toString() ?: "{}") }
+            catch (e: Exception) { JSONObject() }
+        doneByModJson.keys().forEach { k ->
+            doneByMod.put(k, maxOf(doneByMod.optInt(k), doneByModJson.optInt(k)))
+        }
+        s.put("doneByMod", doneByMod)
+        if (!s.has("doneBySubcat")) s.put("doneBySubcat", JSONObject())
+        if (!s.has("topicMaster")) s.put("topicMaster", JSONObject())
+        if (!s.has("flags")) s.put("flags", JSONObject()
+            .put("learned", false).put("quizzed", false).put("reviewed", false).put("accum", false))
+        val mh = JSONArray(); mockHistory.forEach { mh.put(mockHistToJson(it)) }
+        if (mh.length() > 0 || !s.has("mockHistory")) s.put("mockHistory", mh)
+        s.put("mockProgress", mockProgressJson?.let {
+            try { JSONObject(it) } catch (e: Exception) { JSONObject.NULL }
+        } ?: JSONObject.NULL)
+        fullReviewJson?.let {
+            try { s.put("fullExamReview", JSONObject(it)) } catch (e: Exception) { }
+        }
+        val checkinObj = try { JSONObject(cloudBase.optJSONObject("checkins")?.toString() ?: "{}") }
+            catch (e: Exception) { JSONObject() }
+        checkins.forEach { d ->
+            val parts = d.split("-")
+            val web = if (parts.size == 3)
+                "${parts[0]}-${parts[1].toIntOrNull() ?: 1}-${parts[2].toIntOrNull() ?: 1}" else d
+            checkinObj.put(web, true)
+        }
+        s.put("checkins", checkinObj)
+        s.put("checkedIn", checkedToday)
+        s.put("day", webDay())
+        return s
+    }
+    private fun stateHash(): String {
+        val str = snapshotState().toString()
+        var h = 5381
+        for (c in str) h = ((h shl 5) + h + c.code)
+        return "h" + (h.toLong() and 0xFFFFFFFFL).toString(36) + ":" + str.length
+    }
+    private fun localEmpty(): Boolean =
+        lessonPassed.isEmpty() && wrong.isEmpty() && favs.isEmpty() &&
+            essayDrafts.isEmpty() && doneCount == 0 && mockHistory.isEmpty()
+
+    private fun applyCloudState(state: JSONObject) {
+        cloudBase = state
+        writeFile("cloud-base.json", state.toString())
+        state.optJSONObject("passed")?.let { p ->
+            val add = p.keys().asSequence().filter { p.optBoolean(it) }.toSet()
+            if (add.isNotEmpty()) {
+                lessonPassed = lessonPassed + add
+                prefs.edit().putStringSet("lessonPassed", lessonPassed).apply()
+            }
+        }
+        state.optJSONObject("results")?.let { r ->
+            r.keys().forEach { k ->
+                if (!resultsJson.has(k)) resultsJson.put(k, r.opt(k))
+                val v = r.optJSONObject(k)
+                if (v != null && k.startsWith("L")) {
+                    val cur = lessonBest[k]
+                    if (cur == null || v.optInt("score") > cur.first) {
+                        lessonBest = lessonBest + (k to (v.optInt("score") to v.optInt("total")))
+                    }
+                }
+            }
+            prefs.edit().putString("sync-results", resultsJson.toString()).apply()
+            val o = JSONObject()
+            lessonBest.forEach { (k, v) -> o.put(k, JSONObject().put("score", v.first).put("total", v.second)) }
+            prefs.edit().putString("lessonBest", o.toString()).apply()
+        }
+        state.optJSONArray("log")?.let { if (it.length() > logJson.length()) {
+            logJson = it; prefs.edit().putString("sync-log", it.toString()).apply()
+        } }
+        state.optJSONArray("wrong")?.let { arr ->
+            if (arr.length() > 0) {
+                val byKey = wrong.associateBy { it.key }.toMutableMap()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val optsArr = o.optJSONArray("o") ?: continue
+                    val opts = (0 until optsArr.length()).map { optsArr.optString(it) }
+                    val stem = o.optString("s"); val ans = o.optInt("a")
+                    val key = o.optString("key").ifEmpty { qKeyOf(stem, opts, ans) }
+                    val item = WrongItem(o.optInt("qid"), o.optString("mod"), stem, opts, ans,
+                        o.optString("w"), o.optString("d"), o.optInt("wrongCount", 1),
+                        key, o.optString("src"), o.optInt("lastPicked", -1))
+                    val cur = byKey[key]
+                    if (cur == null || item.wrongCount > cur.wrongCount) byKey[key] = item
+                }
+                wrong = byKey.values.toList(); saveWrong()
+            }
+        }
+        state.optJSONArray("fav")?.let { arr ->
+            if (arr.length() > 0) {
+                val byKey = favs.associateBy { it.key }.toMutableMap()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val optsArr = o.optJSONArray("o") ?: continue
+                    val opts = (0 until optsArr.length()).map { optsArr.optString(it) }
+                    val stem = o.optString("s"); val ans = o.optInt("a")
+                    val key = o.optString("key").ifEmpty { qKeyOf(stem, opts, ans) }
+                    val item = FavItem(key, o.optInt("qid"), o.optString("mod"), stem, opts, ans,
+                        o.optString("w"), o.optString("d"), o.optString("src"),
+                        o.optString("note"), o.optString("day"))
+                    val cur = byKey[key]
+                    if (cur == null || item.note.length > cur.note.length) byKey[key] = item
+                }
+                favs = byKey.values.toList(); saveFavs()
+            }
+        }
+        state.optJSONObject("essays")?.let { e ->
+            var changed = false
+            e.keys().forEach { id ->
+                val text = e.optJSONObject(id)?.optString("text") ?: ""
+                if (text.length > (essayDrafts[id]?.length ?: 0)) {
+                    essayDrafts = essayDrafts + (id to text); changed = true
+                }
+            }
+            if (changed) saveStringMap("essay-drafts.json", essayDrafts)
+        }
+        state.optJSONObject("aiGrades")?.let { g ->
+            var changed = false
+            g.keys().forEach { id ->
+                if (id !in aiGrades) {
+                    aiGrades = aiGrades + (id to (g.optJSONObject(id)?.toString() ?: "")); changed = true
+                }
+            }
+            if (changed) saveStringMap("ai-grades.json", aiGrades)
+        }
+        state.optJSONObject("checkins")?.let { c ->
+            val add = c.keys().asSequence().filter { c.optBoolean(it) }.map { d ->
+                val p = d.split("-")
+                if (p.size == 3) "%s-%02d-%02d".format(p[0], p[1].toIntOrNull() ?: 1, p[2].toIntOrNull() ?: 1) else d
+            }.toSet()
+            if (add.isNotEmpty()) {
+                checkins = checkins + add
+                prefs.edit().putStringSet("checkins", checkins).apply()
+            }
+        }
+        state.optJSONArray("mockHistory")?.let { arr ->
+            if (arr.length() > mockHistory.size) {
+                writeFile("mock-history.json", arr.toString())
+                mockHistory = loadMockHistory()
+            }
+        }
+        if (mockProgressJson == null) {
+            state.optJSONObject("mockProgress")?.let { saveMockProgress(it.toString()) }
+        }
+        if (fullReviewJson == null) {
+            state.optJSONObject("fullExamReview")?.let {
+                fullReviewJson = it.toString(); writeFile("full-review.json", it.toString())
+            }
+        }
+    }
+
+    private fun sbHeaders(): Map<String, String> = mapOf(
+        "apikey" to supabaseKey, "Authorization" to "Bearer $supabaseKey",
+        "Accept" to "application/json")
+
+    suspend fun cloudPull() {
+        if (supabaseKey.isEmpty()) { syncStatus = "未配置"; syncNote = "在「我的」里粘贴 Supabase anon key 后自动同步"; return }
+        if (syncBusy) return
+        syncBusy = true; syncStatus = "同步中…"
+        try {
+            val text = withContext(Dispatchers.IO) {
+                httpGet("$SUPABASE_URL/rest/v1/kaogong_progress?id=eq.main&select=state,updated_at",
+                    sbHeaders(), 20000)
+            }
+            val rows = JSONArray(text)
+            if (rows.length() == 0) { syncBusy = false; cloudPush(force = true); return }
+            val row = rows.getJSONObject(0)
+            val cloudAt = row.optString("updated_at")
+            val localClean = (lastHash.isNotEmpty() && stateHash() == lastHash) ||
+                (lastSyncAt == null && localEmpty())
+            if (!localClean) {
+                // 本机有未同步进度：先把云端合并进来（错题/收藏/草稿取并集、
+                // 未知字段保留），再推送，避免覆盖网页版的新进度
+                row.optJSONObject("state")?.let { applyCloudState(it) }
+                syncBusy = false; cloudPush(force = true); return
+            }
+            if (cloudAt.isNotEmpty() && lastSyncAt != null && cloudAt <= lastSyncAt!!) {
+                syncStatus = "已同步"; syncNote = "云端与本机一致"; syncBusy = false; return
+            }
+            row.optJSONObject("state")?.let { applyCloudState(it) }
+            lastSyncAt = cloudAt; lastHash = stateHash()
+            prefs.edit().putString("sync-last-at", lastSyncAt)
+                .putString("sync-last-hash", lastHash).apply()
+            syncStatus = "已同步"; syncNote = "已拉取云端进度"
+        } catch (e: HttpError) {
+            syncStatus = if (e.code == 404) "云端表未建" else "同步失败"
+            syncNote = "本机进度不受影响，联网后点「立即同步」重试（${e.code}）"
+        } catch (e: Exception) {
+            syncStatus = "离线 · 仅本机进度"; syncNote = "联网后会自动同步"
+        } finally { syncBusy = false }
+    }
+
+    suspend fun cloudPush(force: Boolean = false) {
+        if (supabaseKey.isEmpty()) { syncStatus = "未配置"; return }
+        if (syncBusy) return
+        val h = stateHash()
+        if (!force && h == lastHash && lastSyncAt != null) { syncStatus = "已同步"; return }
+        syncBusy = true; syncStatus = "同步中…"
+        try {
+            val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+                .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(Date())
+            val body = JSONObject().put("id", "main").put("state", snapshotState())
+                .put("updated_at", now).toString()
+            withContext(Dispatchers.IO) {
+                httpPostJson("$SUPABASE_URL/rest/v1/kaogong_progress?on_conflict=id",
+                    sbHeaders() + ("Prefer" to "resolution=merge-duplicates,return=minimal"),
+                    body, 30000)
+            }
+            cloudBase = snapshotState()
+            writeFile("cloud-base.json", cloudBase.toString())
+            lastSyncAt = now; lastHash = stateHash()
+            prefs.edit().putString("sync-last-at", lastSyncAt)
+                .putString("sync-last-hash", lastHash).apply()
+            syncStatus = "已同步"; syncNote = "云端与本机一致"
+        } catch (e: HttpError) {
+            syncStatus = if (e.code == 404) "云端表未建" else "同步失败"
+            syncNote = "本机进度不受影响（${e.code}）"
+        } catch (e: Exception) {
+            syncStatus = "离线 · 仅本机进度"; syncNote = "联网后会自动同步"
+        } finally { syncBusy = false }
+    }
+
+    private var dirtyJob: kotlinx.coroutines.Job? = null
+    fun markDirty() {
+        if (supabaseKey.isEmpty()) return
+        dirtyJob?.cancel()
+        dirtyJob = scope.launch { delay(3000); cloudPush() }
+    }
+    fun syncNow() { scope.launch { cloudPull() } }
+}
 fun parseQuestions(text: String): List<Question> {
     val arr = JSONArray(text)
     val out = ArrayList<Question>(arr.length())
@@ -284,7 +872,7 @@ fun parseQuestions(text: String): List<Question> {
         val optsArr = o.optJSONArray("o") ?: continue
         val opts = (0 until optsArr.length()).map { optsArr.optString(it) }
         val q = Question(o.optInt("id"), o.optString("s"), opts, o.optInt("a", -1),
-            o.optString("w"), o.optString("d"))
+            o.optString("w"), o.optString("d"), o.optString("mod"))
         if (q.o.size >= 2 && q.a in q.o.indices && q.s.isNotEmpty()) out.add(q)
     }
     return out
@@ -352,23 +940,33 @@ fun NetImage(url: String, widthPx: Int) {
     val ctx = LocalContext.current
     var bmp by remember(url) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(url) { mutableStateOf(false) }
-    LaunchedEffect(url) {
+    var attempt by remember(url) { mutableIntStateOf(0) }
+    LaunchedEffect(url, attempt) {
+        failed = false
         withContext(Dispatchers.IO) {
-            try {
-                val cache = File(File(ctx.filesDir, "kaogong-native/cache").apply { mkdirs() },
-                    "img-" + url.hashCode().toString() + ".bin")
-                val bytes = if (cache.exists() && cache.length() > 100) cache.readBytes() else {
-                    val conn = URL(url).openConnection() as HttpURLConnection
-                    conn.connectTimeout = 15000; conn.readTimeout = 30000
-                    try {
-                        if (conn.responseCode != 200) throw Exception("http ${conn.responseCode}")
-                        conn.inputStream.readBytes().also { cache.writeBytes(it) }
-                    } finally { conn.disconnect() }
+            val cache = File(File(ctx.filesDir, "kaogong-native/cache").apply { mkdirs() },
+                "img-" + url.hashCode().toString() + ".bin")
+            var decoded: Bitmap? = null
+            // 先读缓存；缓存坏了删掉重下；下载失败自动重试一次
+            for (tryNo in 0..1) {
+                try {
+                    val bytes = if (cache.exists() && cache.length() > 100) cache.readBytes() else {
+                        val conn = URL(url).openConnection() as HttpURLConnection
+                        conn.connectTimeout = 15000; conn.readTimeout = 30000
+                        try {
+                            if (conn.responseCode != 200) throw Exception("http ${conn.responseCode}")
+                            conn.inputStream.readBytes().also { cache.writeBytes(it) }
+                        } finally { conn.disconnect() }
+                    }
+                    decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (decoded != null) break
+                    cache.delete() // 解不出图=缓存损坏，删掉走重试下载
+                } catch (e: Exception) {
+                    if (tryNo == 0) delay(600)
                 }
-                val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                withContext(Dispatchers.Main) { if (decoded != null) bmp = decoded else failed = true }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) { failed = true }
+            }
+            withContext(Dispatchers.Main) {
+                if (decoded != null) bmp = decoded else failed = true
             }
         }
     }
@@ -382,8 +980,12 @@ fun NetImage(url: String, widthPx: Int) {
                     .then(if (small) Modifier.height(24.dp) else Modifier.fillMaxWidth()),
                 contentScale = ContentScale.Fit)
         }
-        failed -> Text("[图片加载失败，联网后重进本题]", fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        failed -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("[图片加载失败]", fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("重试", fontSize = 13.sp, color = Teal, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { attempt += 1 }.padding(horizontal = 8.dp, vertical = 4.dp))
+        }
         else -> Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(20.dp), color = Teal)
         }
@@ -407,10 +1009,21 @@ class NativeActivity : ComponentActivity() {
 }
 
 sealed class Screen {
-    data class Tab(val index: Int) : Screen()
     data class Quiz(val module: ModuleInfo) : Screen()
     data class EssayList(val cat: String, val entries: List<EssayEntry>) : Screen()
+    data class EssayDetail(val entry: EssayEntry) : Screen()
     data class WrongDetail(val item: WrongItem) : Screen()
+    object Lessons : Screen()
+    data class LessonDetail(val lesson: Lesson) : Screen()
+    data class LessonQuiz(val lesson: Lesson) : Screen()
+    object FavList : Screen()
+    data class FavDetail(val item: FavItem) : Screen()
+    object Shizheng : Screen()
+    data class SzMonthDetail(val month: SzMonth) : Screen()
+    data class SzQuiz(val questions: List<Question>, val redo: Boolean) : Screen()
+    object MockList : Screen()
+    data class MockExam(val mock: MockInfo?, val resume: Boolean) : Screen()
+    object MockReview : Screen()
 }
 
 @Composable
@@ -420,8 +1033,12 @@ fun RootView() {
     var tab by remember { mutableIntStateOf(0) }
     var stack by remember { mutableStateOf<List<Screen>>(emptyList()) }
     val current = stack.lastOrNull()
+    fun pop() { stack = stack.dropLast(1) }
+    fun push(sc: Screen) { stack = stack + sc }
 
-    BackHandler(enabled = stack.isNotEmpty()) { stack = stack.dropLast(1) }
+    // 启动时拉一次云端进度（无 key/离线静默降级为本机进度）
+    LaunchedEffect(Unit) { store.cloudPull() }
+    BackHandler(enabled = stack.isNotEmpty()) { pop() }
 
     Scaffold(
         bottomBar = {
@@ -441,15 +1058,42 @@ fun RootView() {
     ) { padding ->
         Box(Modifier.padding(padding)) {
             when (current) {
-                is Screen.Quiz -> QuizView(current.module, store) { stack = stack.dropLast(1) }
-                is Screen.EssayList -> EssayListView(current.cat, current.entries) { stack = stack.dropLast(1) }
-                is Screen.WrongDetail -> WrongDetailView(current.item) { stack = stack.dropLast(1) }
+                is Screen.Quiz -> QuizView(current.module, store) { pop() }
+                is Screen.EssayList -> EssayListView(current.cat, current.entries,
+                    { push(Screen.EssayDetail(it)) }) { pop() }
+                is Screen.EssayDetail -> EssayDetailView(current.entry, store) { pop() }
+                is Screen.WrongDetail -> WrongDetailView(current.item, store) { pop() }
+                is Screen.Lessons -> LessonListView(store,
+                    { push(Screen.LessonDetail(it)) }) { pop() }
+                is Screen.LessonDetail -> LessonDetailView(current.lesson, store,
+                    { push(Screen.LessonQuiz(current.lesson)) }) { pop() }
+                is Screen.LessonQuiz -> LessonQuizView(current.lesson, store) { pop() }
+                is Screen.FavList -> FavListView(store,
+                    { push(Screen.FavDetail(it)) }) { pop() }
+                is Screen.FavDetail -> FavDetailView(current.item, store) { pop() }
+                is Screen.Shizheng -> ShizhengView(store,
+                    { push(Screen.SzMonthDetail(it)) },
+                    { qs, redo -> push(Screen.SzQuiz(qs, redo)) }) { pop() }
+                is Screen.SzMonthDetail -> SzMonthView(current.month) { pop() }
+                is Screen.SzQuiz -> SzQuizView(current.questions, current.redo, store) { pop() }
+                is Screen.MockList -> MockListView(store,
+                    { push(Screen.MockExam(it, false)) },
+                    { push(Screen.MockExam(null, true)) },
+                    { push(Screen.MockReview) }) { pop() }
+                is Screen.MockExam -> MockExamView(current.mock, current.resume, store,
+                    { pop() }, { push(Screen.MockReview) })
+                is Screen.MockReview -> MockReviewView(store) { pop() }
                 else -> when (tab) {
-                    0 -> HomeView(store) { stack = stack + Screen.Quiz(it) }
+                    0 -> HomeView(store, { push(Screen.Quiz(it)) },
+                        { push(Screen.Lessons) }, { push(Screen.MockList) },
+                        { push(Screen.Shizheng) })
                     1 -> PlanView()
-                    2 -> PracticeView(store) { stack = stack + Screen.Quiz(it) }
-                    3 -> EssayView(store) { cat, entries -> stack = stack + Screen.EssayList(cat, entries) }
-                    else -> MineView(store) { stack = stack + Screen.WrongDetail(it) }
+                    2 -> PracticeView(store, { push(Screen.Quiz(it)) },
+                        { push(Screen.Lessons) }, { push(Screen.MockList) },
+                        { push(Screen.Shizheng) })
+                    3 -> EssayView(store) { cat, entries -> push(Screen.EssayList(cat, entries)) }
+                    else -> MineView(store, { push(Screen.WrongDetail(it)) },
+                        { push(Screen.FavList) })
                 }
             }
         }
@@ -470,7 +1114,8 @@ fun TopBar(title: String, onBack: (() -> Unit)? = null) {
 }
 
 @Composable
-fun HomeView(store: Store, openQuiz: (ModuleInfo) -> Unit) {
+fun HomeView(store: Store, openQuiz: (ModuleInfo) -> Unit, openLessons: () -> Unit,
+             openMock: () -> Unit, openShizheng: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("考公100天冲刺")
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -496,11 +1141,33 @@ fun HomeView(store: Store, openQuiz: (ModuleInfo) -> Unit) {
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text(if (store.checkedToday) "今日已打卡 ✓" else "今日打卡", fontSize = 16.sp)
             }
+            Text("学习入口", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            EntryRow("课", "22 课讲解 + 随堂测",
+                "已过关 ${store.lessonPassed.size}/22 课 · 先教再考") { openLessons() }
+            EntryRow("考", "模拟考试", "6 套完整卷 · 120 题 120 分钟" +
+                (store.mockHistory.lastOrNull()?.let { " · 最近 ${it.score} 分" } ?: "")) { openMock() }
+            EntryRow("政", "每月时政", "2026 年条目 + 刷题 · 云端更新") { openShizheng() }
             Text("模块刷题", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             MODULES.forEach { m -> ModuleRow(m, store) { openQuiz(m) } }
-            Text("题库 39,276 道 · 申论 3,500+ 道 · 数据存本机，首次刷题按模块下载分片后离线可用",
+            Text("题库 39,276 道 · 申论 3,562 道 · 同步状态：${store.syncStatus} · 数据首次按需下载后离线可用",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+@Composable
+fun EntryRow(icon: String, title: String, sub: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant)
+        .clickable { onClick() }.padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+            modifier = Modifier.width(32.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 16.sp)
+            Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
     }
 }
 
@@ -560,10 +1227,15 @@ fun PlanView() {
 }
 
 @Composable
-fun PracticeView(store: Store, openQuiz: (ModuleInfo) -> Unit) {
+fun PracticeView(store: Store, openQuiz: (ModuleInfo) -> Unit, openLessons: () -> Unit,
+                 openMock: () -> Unit, openShizheng: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("刷题")
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            EntryRow("课", "22 课讲解 + 随堂测", "已过关 ${store.lessonPassed.size}/22 课") { openLessons() }
+            EntryRow("考", "模拟考试", "6 套完整卷 · 限时交卷 · 成绩趋势") { openMock() }
+            EntryRow("政", "每月时政", "按月浏览 + 刷题") { openShizheng() }
             MODULES.forEach { m -> ModuleRow(m, store) { openQuiz(m) } }
             Text("每组随机 10 题，答错自动进错题本", fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -661,7 +1333,7 @@ fun QuizView(module: ModuleInfo, store: Store, onBack: () -> Unit) {
                                 picked = i
                                 val ok = i == q.a
                                 if (ok) score += 1
-                                store.record(module.name, q, ok)
+                                store.record(module.name, q, ok, i, module.name + "练习")
                             }.padding(16.dp)) {
                             Text("ABCDEFGH"[i.coerceAtMost(7)].toString(),
                                 fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
@@ -683,6 +1355,7 @@ fun QuizView(module: ModuleInfo, store: Store, onBack: () -> Unit) {
                                 RichText(q.w, 15)
                             }
                         }
+                        FavNoteBar(store, module.name, q, module.name + "练习")
                         Button(onClick = {
                             picked = null
                             if (idx + 1 >= questions.size) finished = true else idx += 1
@@ -765,7 +1438,7 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit) {
 }
 
 @Composable
-fun EssayListView(cat: String, entries: List<EssayEntry>, onBack: () -> Unit) {
+fun EssayListView(cat: String, entries: List<EssayEntry>, openEntry: (EssayEntry) -> Unit, onBack: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val shown = if (query.isEmpty()) entries else entries.filter { it.title.contains(query) }
     Column(Modifier.fillMaxSize()) {
@@ -777,11 +1450,12 @@ fun EssayListView(cat: String, entries: List<EssayEntry>, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(shown) { e ->
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { openEntry(e) }.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(e.title, fontSize = 15.sp)
-                    Text("${e.type} · ${e.mins} 分钟 · ${e.max} 分", fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${e.type} · ${e.mins} 分钟 · ${e.max} 分 · 点开看全文写作",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             item { Spacer(Modifier.height(16.dp)) }
@@ -790,7 +1464,7 @@ fun EssayListView(cat: String, entries: List<EssayEntry>, onBack: () -> Unit) {
 }
 
 @Composable
-fun MineView(store: Store, openWrong: (WrongItem) -> Unit) {
+fun MineView(store: Store, openWrong: (WrongItem) -> Unit, openFavs: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("我的")
         LazyColumn(Modifier.padding(horizontal = 16.dp),
@@ -803,6 +1477,19 @@ fun MineView(store: Store, openWrong: (WrongItem) -> Unit) {
             item { InfoRow("正确率",
                 if (store.doneCount == 0) "—" else "${store.rightCount * 100 / store.doneCount}%") }
             item { InfoRow("打卡天数", "${store.checkins.size}") }
+            item { InfoRow("课程过关", "${store.lessonPassed.size} / 22 课") }
+            item { InfoRow("模考次数", "${store.mockHistory.size}") }
+            item { InfoRow("同步状态", store.syncStatus) }
+            item {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { openFavs() }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("收藏夹", modifier = Modifier.weight(1f))
+                    Text("${store.favs.size} 道", fontWeight = FontWeight.SemiBold)
+                    Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+                }
+            }
             item {
                 Text("错题本（${store.wrong.size}）", fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
@@ -832,8 +1519,10 @@ fun MineView(store: Store, openWrong: (WrongItem) -> Unit) {
                 Column(Modifier.padding(top = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("关于", fontWeight = FontWeight.Bold)
-                    Text("安卓原生版第一阶段：首页/计划/刷题/错题本/申论索引。模考、时政、AI批改、云同步在后续阶段接入，网页版功能不受影响。",
+                    Text("安卓原生版：22课讲解+随堂测/刷题/收藏笔记/时政/模考/申论全文写作+AI批改/错题本/Supabase同步，与网页版共用进度。",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    SettingsSection(store)
                     Spacer(Modifier.height(24.dp))
                 }
             }
@@ -851,7 +1540,7 @@ fun InfoRow(label: String, value: String) {
 }
 
 @Composable
-fun WrongDetailView(item: WrongItem, onBack: () -> Unit) {
+fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("错题", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -877,7 +1566,1646 @@ fun WrongDetailView(item: WrongItem, onBack: () -> Unit) {
                 Text("解析", fontWeight = FontWeight.Bold, color = Teal)
                 RichText(item.explain, 15)
             }
+            FavNoteBar(store, item.module,
+                Question(item.qid, item.stem, item.options, item.answer,
+                    item.explain, item.material, item.module), item.src)
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+// ================= 22 课讲解 + 随堂测 =================
+val ADV_LESSONS = setOf("L6", "L8", "L10", "L14", "L15", "L16", "L17", "L18", "L19", "L21", "L22")
+fun lessonPassLine(lesson: Lesson, total: Int): Int =
+    kotlin.math.ceil(total * if (lesson.id in ADV_LESSONS) 0.8 else 0.7).toInt()
+
+fun parseLessons(): List<Lesson> {
+    fun qOf(o: JSONObject?, mod: String): Question? {
+        if (o == null) return null
+        val optsArr = o.optJSONArray("o") ?: return null
+        val opts = (0 until optsArr.length()).map { optsArr.optString(it) }
+        return Question(0, o.optString("s"), opts, o.optInt("a", -1), o.optString("w"), "", mod)
+    }
+    fun strList(o: JSONObject, k: String): List<String> {
+        val a = o.optJSONArray(k) ?: return emptyList()
+        return (0 until a.length()).map { a.optString(it) }
+    }
+    val arr = JSONArray(LESSONS_JSON)
+    return (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        val mod = o.optString("mod")
+        val quizArr = o.optJSONArray("quiz") ?: JSONArray()
+        Lesson(o.optString("id"), mod, o.optString("title"), o.optInt("mins"),
+            strList(o, "intro"), strList(o, "method"),
+            qOf(o.optJSONObject("ex"), mod), qOf(o.optJSONObject("ex2"), mod),
+            strList(o, "traps"), o.optString("sum"),
+            (0 until quizArr.length()).mapNotNull { qOf(quizArr.optJSONObject(it), mod) },
+            o.optString("data"))
+    }
+}
+val LESSONS: List<Lesson> by lazy { parseLessons() }
+
+// 收藏 + 笔记条（刷题/随堂测/错题详情共用）
+@Composable
+fun FavNoteBar(store: Store, module: String, q: Question, src: String) {
+    var showNote by remember(qKeyOf(q)) { mutableStateOf(false) }
+    val fav = store.favOf(q)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (fav != null) "★ 已收藏" else "☆ 收藏",
+            color = if (fav != null) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 14.sp,
+            modifier = Modifier.clickable { store.toggleFav(module, q, src) }.padding(8.dp))
+        Text(if (fav?.note?.isNotEmpty() == true) "笔记（已记）" else "记笔记",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
+            modifier = Modifier.clickable { showNote = true }.padding(8.dp))
+    }
+    if (fav?.note?.isNotEmpty() == true) {
+        Text("我的笔记：${fav.note}", fontSize = 14.sp,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp))
+    }
+    if (showNote) {
+        var text by remember(qKeyOf(q)) { mutableStateOf(fav?.note ?: "") }
+        AlertDialog(
+            onDismissRequest = { showNote = false },
+            title = { Text("记笔记") },
+            text = {
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().height(140.dp),
+                    placeholder = { Text("把这道题的要点、易错处或自己的理解记下来…") })
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.saveNote(module, q, src, text.trim()); showNote = false
+                }) { Text("保存", color = Teal) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNote = false }) { Text("取消") }
+            })
+    }
+}
+
+// 通用即时判分答题（模块刷题之外的随堂测/时政共用）：一屏一题，选完给解析
+@Composable
+fun InstantQuizView(
+    title: String,
+    questions: List<Question>,
+    store: Store,
+    moduleOf: (Question) -> String,
+    src: String,
+    recordMain: Boolean = true,
+    finishTitle: (Int, Int) -> String = { s, t -> "本组完成 · $s / $t" },
+    onFinish: (Int, Int) -> Unit = { _, _ -> },
+    onAnswer: (Int, Question, Boolean) -> Unit = { _, _, _ -> },
+    onBack: () -> Unit
+) {
+    var idx by remember { mutableIntStateOf(0) }
+    var picked by remember { mutableStateOf<Int?>(null) }
+    var score by remember { mutableIntStateOf(0) }
+    var finished by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(title, onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            when {
+                questions.isEmpty() -> Text("没有题目", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                finished -> Column(Modifier.fillMaxWidth().padding(top = 60.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(finishTitle(score, questions.size), fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold)
+                    Text("$score / ${questions.size}", fontSize = 36.sp,
+                        fontWeight = FontWeight.Bold, color = Teal)
+                    Button(onClick = onBack, Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                        Text("返回", fontSize = 16.sp)
+                    }
+                }
+                idx < questions.size -> {
+                    val q = questions[idx]
+                    Row(Modifier.fillMaxWidth()) {
+                        Text("${idx + 1}/${questions.size}", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                        Text("已对 $score", fontSize = 12.sp, color = Teal)
+                    }
+                    LinearProgressIndicator(
+                        progress = { (idx + if (picked == null) 0 else 1).toFloat() / questions.size },
+                        modifier = Modifier.fillMaxWidth(), color = Teal)
+                    if (q.d.isNotEmpty()) {
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("材料", fontWeight = FontWeight.Bold, color = Teal)
+                            RichText(q.d, 15)
+                        }
+                    }
+                    RichText(q.s)
+                    q.o.forEachIndexed { i, opt ->
+                        val p = picked
+                        val bg = when {
+                            p == null -> MaterialTheme.colorScheme.surfaceVariant
+                            i == q.a -> Color(0xFF2E7D32).copy(alpha = 0.20f)
+                            i == p -> Color(0xFFC62828).copy(alpha = 0.20f)
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        }
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(bg)
+                            .clickable(enabled = p == null) {
+                                picked = i
+                                val ok = i == q.a
+                                if (ok) score += 1
+                                if (recordMain) store.record(moduleOf(q), q, ok, i, src)
+                                onAnswer(idx, q, ok)
+                            }.padding(16.dp)) {
+                            Text("ABCDEFGH"[i.coerceAtMost(7)].toString(),
+                                fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
+                            Box(Modifier.weight(1f)) { RichText(opt) }
+                            if (p != null) {
+                                if (i == q.a) Text("✓", color = Color(0xFF2E7D32),
+                                    fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                else if (i == p) Text("✕", color = Color(0xFFC62828),
+                                    fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                            }
+                        }
+                    }
+                    if (picked != null) {
+                        if (q.w.isNotEmpty()) {
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("解析", fontWeight = FontWeight.Bold, color = Teal)
+                                RichText(q.w, 15)
+                            }
+                        }
+                        if (recordMain) FavNoteBar(store, moduleOf(q), q, src)
+                        Button(onClick = {
+                            picked = null
+                            if (idx + 1 >= questions.size) {
+                                finished = true; onFinish(score, questions.size)
+                            } else idx += 1
+                        }, Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                            Text(if (idx + 1 >= questions.size) "看结果" else "下一题", fontSize = 16.sp)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar("22 课讲解", onBack)
+        LazyColumn(Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Text("先教再考：学完一课做随堂测，基础课 ≥7/10、进阶课 ≥8/10 过关（申论课 L13 为 5 题，≥4 过关）",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 6.dp))
+            }
+            items(LESSONS) { l ->
+                val passed = l.id in store.lessonPassed
+                val best = store.lessonBest[l.id]
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { openLesson(l) }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
+                        modifier = Modifier.width(40.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(l.title, fontSize = 15.sp)
+                        Text("${l.mod} · ${l.mins} 分钟 · " +
+                            (if (l.id in ADV_LESSONS) "进阶" else "基础") +
+                            (if (best != null) " · 最高 ${best.first}/${best.second}" else ""),
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(if (passed) "已过关 ✓" else "›",
+                        color = if (passed) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = if (passed) 13.sp else 20.sp)
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+fun LessonExample(q: Question, label: String) {
+    var show by remember(q.s) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, fontWeight = FontWeight.Bold, color = Teal)
+        RichText(q.s, 15)
+        q.o.forEachIndexed { i, opt ->
+            Row {
+                Text("ABCDEFGH"[i.coerceAtMost(7)].toString(), fontWeight = FontWeight.Bold,
+                    color = if (show && i == q.a) Color(0xFF2E7D32)
+                            else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.width(26.dp))
+                Box(Modifier.weight(1f)) { RichText(opt, 15) }
+                if (show && i == q.a) Text("✓", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
+            }
+        }
+        if (show) {
+            if (q.w.isNotEmpty()) RichText(q.w, 14)
+        } else {
+            Text("看答案与解析", color = Teal, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { show = true }.padding(vertical = 4.dp))
+        }
+    }
+}
+
+@Composable
+fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit, onBack: () -> Unit) {
+    val total = if (lesson.mod == "申论") {
+        val idx = LESSONS.indexOfFirst { it.id == lesson.id }
+        minOf(10, LESSONS.take(idx + 1).filter { it.mod == "申论" }.sumOf { it.quiz.size })
+    } else 10
+    val pass = lessonPassLine(lesson, total)
+    Column(Modifier.fillMaxSize()) {
+        TopBar("${lesson.id} · ${lesson.title}", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("${lesson.mod} · 约 ${lesson.mins} 分钟 · ${if (lesson.id in ADV_LESSONS) "进阶课" else "基础课"}" +
+                (store.lessonBest[lesson.id]?.let { " · 最高 ${it.first}/${it.second}" } ?: "") +
+                (if (lesson.id in store.lessonPassed) " · 已过关 ✓" else ""),
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("先讲清", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
+            lesson.intro.forEach { Text(it, fontSize = 16.sp, lineHeight = 25.sp) }
+            if (lesson.data.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp)) {
+                    RichText(lesson.data, 15)
+                }
+            }
+            Text("方法步骤", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
+            lesson.method.forEachIndexed { i, m ->
+                Row {
+                    Text("${i + 1}.", fontWeight = FontWeight.Bold, color = Teal,
+                        modifier = Modifier.width(28.dp))
+                    Text(m, fontSize = 16.sp, lineHeight = 25.sp, modifier = Modifier.weight(1f))
+                }
+            }
+            lesson.ex?.let { LessonExample(it, "例题精讲") }
+            lesson.ex2?.let { LessonExample(it, "例题精讲二") }
+            Text("易错点", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
+            lesson.traps.forEach { Text("· $it", fontSize = 15.sp, lineHeight = 24.sp) }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .background(Teal.copy(alpha = 0.10f)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("本课小结", fontWeight = FontWeight.Bold, color = Teal)
+                Text(lesson.sum, fontSize = 15.sp, lineHeight = 24.sp)
+            }
+            Button(onClick = startQuiz, Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                Text("开始随堂测（$total 道 · ≥$pass 分过关）", fontSize = 16.sp)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+// 随堂测抽题：非申论课按 lesson-questions.json 对口映射抽 10（多取 30 候选，
+// 只加载涉及的分片）；申论课用本课及之前申论课的累计内置题（L13 只有 5 道）
+suspend fun drawLessonQuiz(store: Store, lesson: Lesson): List<Question> {
+    if (lesson.mod == "申论") {
+        val idx = LESSONS.indexOfFirst { it.id == lesson.id }
+        val pool = LESSONS.take(idx + 1).filter { it.mod == "申论" }.flatMap { it.quiz }
+        return pool.shuffled().take(10)
+    }
+    val mapText = store.fetchData("lesson-questions.json")
+    val map = JSONObject(mapText).optJSONObject(lesson.id)
+        ?: throw Exception("本课对口题索引缺失，请联网重试")
+    val pairs = mutableListOf<Pair<String, Int>>()
+    map.keys().forEach { file ->
+        val ids = map.optJSONArray(file) ?: return@forEach
+        for (i in 0 until ids.length()) pairs.add(file to ids.optInt(i))
+    }
+    val take = pairs.shuffled().take(30)
+    val byFile = take.groupBy({ it.first }, { it.second })
+    val found = mutableMapOf<Int, Question>()
+    for ((file, ids) in byFile) {
+        val want = ids.toSet()
+        parseQuestions(store.fetchData(file)).forEach { q ->
+            if (q.id in want) found[q.id] = q.copy(mod = lesson.mod)
+        }
+    }
+    val matched = take.mapNotNull { found[it.second] }.distinctBy { it.id }
+    if (matched.size >= 10) return matched.take(10)
+    // 对口题不足时用本课内置题补位（与网页版 fallback 一致）
+    val extra = lesson.quiz.shuffled()
+    return (matched + extra).distinctBy { it.s }.take(10)
+}
+
+@Composable
+fun LessonQuizView(lesson: Lesson, store: Store, onBack: () -> Unit) {
+    var questions by remember { mutableStateOf<List<Question>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun load() {
+        loading = true; error = null
+        scope.launch {
+            try {
+                val qs = drawLessonQuiz(store, lesson)
+                if (qs.isEmpty()) throw Exception("抽题失败，请联网后重试")
+                questions = qs
+            } catch (e: Exception) { error = e.message ?: "抽题失败" }
+            loading = false
+        }
+    }
+    LaunchedEffect(lesson.id) { if (questions.isEmpty()) load() }
+    when {
+        loading -> Column(Modifier.fillMaxSize()) {
+            TopBar("${lesson.title} · 随堂测", onBack)
+            Column(Modifier.fillMaxWidth().padding(top = 80.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(color = Teal)
+                Text("正在抽对口题…首次需联网下载分片，之后离线",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        error != null -> Column(Modifier.fillMaxSize()) {
+            TopBar("${lesson.title} · 随堂测", onBack)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("抽题失败：$error", color = MaterialTheme.colorScheme.error)
+                Button(onClick = { load() },
+                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("重试") }
+            }
+        }
+        else -> InstantQuizView(
+            title = "${lesson.title} · 随堂测",
+            questions = questions,
+            store = store,
+            moduleOf = { lesson.mod },
+            src = lesson.title + " · 随堂测",
+            finishTitle = { s, t ->
+                if (s >= lessonPassLine(lesson, t)) "过关！这一课掌握了"
+                else "还差一点，未过关（需 ≥${lessonPassLine(lesson, t)} 分）"
+            },
+            onFinish = { s, t -> store.recordLesson(lesson, s, t, lessonPassLine(lesson, t)) },
+            onBack = onBack
+        )
+    }
+}
+
+// ================= 收藏夹 =================
+@Composable
+fun FavListView(store: Store, openFav: (FavItem) -> Unit, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar("收藏夹（${store.favs.size}）", onBack)
+        if (store.favs.isEmpty()) {
+            Text("收藏夹是空的。做题时点「☆ 收藏」就能把好题留下来，点「记笔记」可以把想法记在题上。",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp))
+        }
+        LazyColumn(Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(store.favs) { f ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { openFav(f) }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(cleanHtml(f.stem), fontSize = 15.sp, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis)
+                        Text("${f.module}" + (if (f.note.isNotEmpty()) " · 有笔记" else "") +
+                            (if (f.day.isNotEmpty()) " · ${f.day}" else ""),
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (f.note.isNotEmpty()) Text("笔记：${f.note}", fontSize = 13.sp,
+                            color = Teal, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text("删除", color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
+                        modifier = Modifier.clickable { store.removeFav(f.key) }.padding(8.dp))
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+fun FavDetailView(item: FavItem, store: Store, onBack: () -> Unit) {
+    val current = store.favs.firstOrNull { it.key == item.key } ?: item
+    var noteText by remember(item.key) { mutableStateOf(current.note) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("收藏题目", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (current.material.isNotEmpty()) {
+                Text("材料", fontWeight = FontWeight.Bold, color = Teal)
+                RichText(current.material, 15)
+            }
+            RichText(current.stem)
+            current.options.forEachIndexed { i, opt ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(if (i == current.answer) Color(0xFF2E7D32).copy(alpha = 0.20f)
+                                else MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(16.dp)) {
+                    Text("ABCDEFGH"[i.coerceAtMost(7)].toString(), fontWeight = FontWeight.Bold,
+                        modifier = Modifier.width(28.dp))
+                    Box(Modifier.weight(1f)) { RichText(opt) }
+                    if (i == current.answer) Text("✓", color = Color(0xFF2E7D32),
+                        fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                }
+            }
+            if (current.explain.isNotEmpty()) {
+                Text("解析", fontWeight = FontWeight.Bold, color = Teal)
+                RichText(current.explain, 15)
+            }
+            Text("我的笔记", fontWeight = FontWeight.Bold, color = Teal)
+            OutlinedTextField(noteText, { noteText = it },
+                Modifier.fillMaxWidth().height(120.dp),
+                placeholder = { Text("把要点、易错处或自己的理解记下来…") })
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { store.updateFavNote(item.key, noteText.trim()) },
+                    Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                    Text("保存笔记")
+                }
+                OutlinedButton(onClick = { store.removeFav(item.key); onBack() },
+                    Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(12.dp)) {
+                    Text("取消收藏", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+// ================= 每月时政 =================
+data class SzItem(val d: String, val t: String, val star: Boolean, val s: String,
+                  val p: String, val src: String, val url: String, val c: String)
+data class SzMonth(val key: String, val label: String, val items: List<SzItem>)
+data class SzData(val months: List<SzMonth>, val questions: List<Question>, val source: String)
+
+fun parseSz(text: String, source: String): SzData {
+    val root = JSONObject(text)
+    val monthsArr = root.optJSONArray("months") ?: JSONArray()
+    val months = (0 until monthsArr.length()).mapNotNull { i ->
+        val m = monthsArr.optJSONObject(i) ?: return@mapNotNull null
+        val itemsArr = m.optJSONArray("items") ?: JSONArray()
+        SzMonth(m.optString("key"), m.optString("label"),
+            (0 until itemsArr.length()).mapNotNull { j ->
+                val o = itemsArr.optJSONObject(j) ?: return@mapNotNull null
+                SzItem(o.optString("d"), o.optString("t"), o.optBoolean("star"),
+                    o.optString("s"), o.optString("p"), o.optString("src"),
+                    o.optString("url"), o.optString("c"))
+            })
+    }
+    val qArr = root.optJSONArray("questions") ?: JSONArray()
+    val questions = (0 until qArr.length()).mapNotNull { i ->
+        val o = qArr.optJSONObject(i) ?: return@mapNotNull null
+        val optsArr = o.optJSONArray("opts") ?: return@mapNotNull null
+        Question(i, o.optString("q"),
+            (0 until optsArr.length()).map { optsArr.optString(it) },
+            o.optInt("a", -1), o.optString("e"), "", "时政")
+    }.filter { it.o.size >= 2 && it.a in it.o.indices }
+    return SzData(months, questions, source)
+}
+
+// 与网页版 szMergeCloud 一致：云端行按 id 覆盖快照，新行追加；题目按下标覆盖/追加，跳号丢弃
+fun mergeSzCloud(snap: SzData, itemRows: JSONArray, qRows: JSONArray): SzData {
+    val monthKeys = listOf("JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC")
+    val months = (0 until 12).map { m ->
+        val mo = snap.months.getOrNull(m) ?: SzMonth(monthKeys[m], "${m + 1} 月", emptyList())
+        val items = mo.items.mapIndexed { j, it ->
+            ("2026-%02d-%03d".format(m + 1, j)) to it
+        }.toMutableList()
+        mo to items
+    }
+    for (i in 0 until itemRows.length()) {
+        val r = itemRows.optJSONObject(i) ?: continue
+        val mi = r.optInt("month") - 1
+        val id = r.optString("id")
+        if (mi !in 0..11 || id.isEmpty()) continue
+        val item = SzItem(r.optString("d"), r.optString("t"), r.optBoolean("star"),
+            r.optString("s"), r.optString("p"), r.optString("src"),
+            r.optString("url"), r.optString("c"))
+        val list = months[mi].second
+        val found = list.indexOfFirst { it.first == id }
+        if (found >= 0) list[found] = id to item else list.add(id to item)
+    }
+    val mergedMonths = months.map { (mo, items) ->
+        SzMonth(mo.key, mo.label, items.sortedBy { it.first }.map { it.second })
+    }
+    val qs = snap.questions.toMutableList()
+    val rows = (0 until qRows.length()).mapNotNull { qRows.optJSONObject(it) }
+        .sortedBy { it.optInt("id") }
+    for (q in rows) {
+        val optsArr = q.optJSONArray("opts") ?: continue
+        val qq = Question(q.optInt("id"), q.optString("q"),
+            (0 until optsArr.length()).map { optsArr.optString(it) },
+            q.optInt("a", -1), q.optString("e"), "", "时政")
+        when {
+            qq.id in qs.indices -> qs[qq.id] = qq
+            qq.id == qs.size -> qs.add(qq)
+            // 云端 id 跳号直接丢弃，绝不让下标错位
+        }
+    }
+    return SzData(mergedMonths, qs, "云端最新")
+}
+
+fun szToJson(d: SzData): String {
+    val months = JSONArray()
+    d.months.forEach { m ->
+        val items = JSONArray()
+        m.items.forEach { it ->
+            items.put(JSONObject().put("d", it.d).put("t", it.t).put("star", it.star)
+                .put("s", it.s).put("p", it.p).put("src", it.src).put("url", it.url)
+                .apply { if (it.c.isNotEmpty()) put("c", it.c) })
+        }
+        months.put(JSONObject().put("key", m.key).put("label", m.label).put("items", items))
+    }
+    val qs = JSONArray()
+    d.questions.forEach { q ->
+        qs.put(JSONObject().put("q", q.s).put("opts", JSONArray(q.o))
+            .put("a", q.a).put("e", q.w))
+    }
+    return JSONObject().put("months", months).put("questions", qs).toString()
+}
+
+// 快照保底 + Supabase 云端（shizheng_items/questions）；无 key/离线用缓存或快照
+suspend fun loadShizheng(store: Store): SzData {
+    val snapText = store.fetchData("shizheng.json")
+    val snap = parseSz(snapText, "内置快照")
+    if (store.supabaseKey.isEmpty()) return snap
+    return try {
+        val headers = mapOf("apikey" to store.supabaseKey,
+            "Authorization" to "Bearer ${store.supabaseKey}", "Accept" to "application/json")
+        val merged = withContext(Dispatchers.IO) {
+            val items = JSONArray(store.httpGet(
+                "$SUPABASE_URL/rest/v1/shizheng_items?select=*&order=month.asc,idx.asc", headers, 6000))
+            val qs = JSONArray(store.httpGet(
+                "$SUPABASE_URL/rest/v1/shizheng_questions?select=*&order=id.asc", headers, 6000))
+            mergeSzCloud(snap, items, qs)
+        }
+        // 合并版缓存本地，离线也能看最新
+        try { File(store.cacheDir, "shizheng-cloud.json").writeText(szToJson(merged)) }
+        catch (e: Exception) { }
+        merged
+    } catch (e: Exception) {
+        val cache = File(store.cacheDir, "shizheng-cloud.json")
+        if (cache.exists() && cache.length() > 100) {
+            try { return parseSz(cache.readText(), "本机缓存") } catch (e2: Exception) { }
+        }
+        snap
+    }
+}
+
+@Composable
+fun ShizhengView(store: Store, openMonth: (SzMonth) -> Unit,
+                 startQuiz: (List<Question>, Boolean) -> Unit, onBack: () -> Unit) {
+    var data by remember { mutableStateOf<SzData?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun load() {
+        error = null
+        scope.launch {
+            try { data = loadShizheng(store) }
+            catch (e: Exception) { error = e.message ?: "加载失败" }
+        }
+    }
+    LaunchedEffect(Unit) { if (data == null) load() }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("每月时政", onBack)
+        val d = data
+        when {
+            error != null -> Column(Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("时政数据加载失败（首次需联网）：$error",
+                    color = MaterialTheme.colorScheme.error)
+                Button(onClick = { load() },
+                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("重试") }
+            }
+            d == null -> Column(Modifier.fillMaxWidth().padding(top = 80.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(color = Teal)
+                Text("加载时政…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            else -> LazyColumn(Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(vertical = 6.dp)) {
+                        Text("2026 年时政 · ${d.months.sumOf { it.items.size }} 条 · 刷题 ${d.questions.size} 道",
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("数据来源：${d.source}" +
+                            if (store.supabaseKey.isEmpty() && d.source != "云端最新")
+                                "（未配置云端 key，显示的可能不是最新；去「我的」粘贴 key 即可自动更新）" else "",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            StatCard("累计组数", "${store.szHistory.size}", Modifier.weight(1f))
+                            StatCard("最近成绩",
+                                store.szHistory.lastOrNull()?.let { "${it.second}/${it.third}" } ?: "—",
+                                Modifier.weight(1f))
+                            StatCard("时政错题", "${store.szWrongs.size} 道", Modifier.weight(1f))
+                        }
+                        Button(onClick = {
+                            startQuiz(d.questions.shuffled().take(10), false)
+                        }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                            Text("开始刷题（10 道）", fontSize = 16.sp)
+                        }
+                        if (store.szWrongs.isNotEmpty()) {
+                            OutlinedButton(onClick = {
+                                startQuiz(d.questions.filter { it.id in store.szWrongs }, true)
+                            }, Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp)) {
+                                Text("错题重做（${store.szWrongs.size} 道）", color = Teal)
+                            }
+                            Text("清空时政错题", fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.clickable { store.clearSzWrongs() }.padding(4.dp))
+                        }
+                    }
+                }
+                items(d.months.filter { it.items.isNotEmpty() }.reversed()) { m ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { openMonth(m) }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("2026 年 ${m.label}", fontSize = 16.sp, modifier = Modifier.weight(1f))
+                        Text("${m.items.size} 条", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+                    }
+                }
+                item { Spacer(Modifier.height(16.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+fun SzMonthView(month: SzMonth, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar("2026 年 ${month.label}时政", onBack)
+        LazyColumn(Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(month.items) { it ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${month.label} ${it.d} 日", fontSize = 12.sp, color = Teal,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        if (it.star) Text("★ 本月最重要", fontSize = 12.sp,
+                            color = Color(0xFFB7791F), fontWeight = FontWeight.Bold)
+                    }
+                    Text(it.t, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
+                    if (it.s.isNotEmpty()) Text(it.s, fontSize = 14.sp, lineHeight = 22.sp)
+                    if (it.p.isNotEmpty()) Text("考点：${it.p}", fontSize = 13.sp,
+                        color = Teal, lineHeight = 20.sp)
+                    if (it.c.isNotEmpty()) Text("⚠ ${it.c}", fontSize = 12.sp,
+                        color = Color(0xFFB7791F))
+                    if (it.src.isNotEmpty()) Text("来源：${it.src}", fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+fun SzQuizView(questions: List<Question>, redo: Boolean, store: Store, onBack: () -> Unit) {
+    val wrongIds = remember { mutableStateListOf<Int>() }
+    InstantQuizView(
+        title = if (redo) "时政错题重做" else "时政刷题",
+        questions = questions,
+        store = store,
+        moduleOf = { "时政" },
+        src = "每月时政",
+        recordMain = false,
+        onAnswer = { _, q, ok -> if (!ok) wrongIds.add(q.id) },
+        onFinish = { s, t -> store.recordSz(s, t, wrongIds.toList(), redo) },
+        onBack = onBack
+    )
+}
+
+// ================= 模考 =================
+data class MockInfo(val id: String, val file: String, val date: String, val title: String)
+val MOCKS = listOf(
+    MockInfo("mock-01", "mock-01.json", "2027-02-06", "完整模拟考 1"),
+    MockInfo("mock-02", "mock-02.json", "2027-02-13", "完整模拟考 2"),
+    MockInfo("mock-03", "mock-03.json", "2027-02-20", "完整模拟考 3"),
+    MockInfo("mock-04", "mock-04.json", "2027-02-27", "完整模拟考 4"),
+    MockInfo("mock-05", "mock-05.json", "2027-03-06", "完整模拟考 5"),
+    MockInfo("mock-06", "mock-06.json", "2027-03-10", "完整模拟考 6")
+)
+
+fun fmtClock(sec: Int): String {
+    val s = maxOf(0, sec)
+    return "%02d:%02d".format(s / 60, s % 60)
+}
+
+@Composable
+fun MockListView(store: Store, startMock: (MockInfo) -> Unit, resumeMock: () -> Unit,
+                 openReview: () -> Unit, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar("模拟考试", onBack)
+        LazyColumn(Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Text("行测 120 题 · 120 分钟 · 60 分过关（常识 20 / 言语 35 / 数量 15 / 判断 20 / 图形 10 / 资料 20）。暂停会遮题停表；进度自动保存，杀进程后可续考。",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 6.dp))
+            }
+            if (store.mockProgressJson != null) {
+                item {
+                    val p = try { JSONObject(store.mockProgressJson!!) } catch (e: Exception) { null }
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(Teal.copy(alpha = 0.12f)).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("有未交卷的模考：${p?.optString("title") ?: ""}",
+                            fontWeight = FontWeight.Bold)
+                        Text("已答 ${p?.optJSONArray("picked")?.let { a ->
+                            (0 until a.length()).count { a.optInt(it) >= 0 } } ?: 0} 题 · " +
+                            "剩余 ${fmtClock(p?.optInt("seconds") ?: 0)}",
+                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(onClick = resumeMock, Modifier.weight(1f).height(48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                                Text("继续考试")
+                            }
+                            OutlinedButton(onClick = { store.saveMockProgress(null) },
+                                Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(12.dp)) {
+                                Text("放弃这次", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+            items(MOCKS) { m ->
+                val best = store.mockHistory.filter { it.id == m.id }.maxOfOrNull { it.score }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { startMock(m) }.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("${m.title} · ${m.date}", fontSize = 16.sp)
+                        Text("120 题 · 120 分钟" +
+                            (if (store.cached(m.file)) " · 已下载可离线" else " · 首次需联网下载") +
+                            (best?.let { " · 最高 $it 分" } ?: ""),
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
+                }
+            }
+            if (store.mockHistory.isNotEmpty()) {
+                item {
+                    Text("成绩趋势", fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                }
+                items(store.mockHistory.reversed()) { h ->
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row {
+                            Text("${h.title} · ${h.day}", fontSize = 14.sp,
+                                modifier = Modifier.weight(1f))
+                            Text("${h.score} / ${h.total}", fontWeight = FontWeight.Bold,
+                                color = if (h.score >= h.total / 2) Teal
+                                        else MaterialTheme.colorScheme.error)
+                        }
+                        LinearProgressIndicator(
+                            progress = { if (h.total == 0) 0f else h.score.toFloat() / h.total },
+                            modifier = Modifier.fillMaxWidth(), color = Teal)
+                        if (h.perMod.isNotEmpty()) {
+                            Text(h.perMod.entries.joinToString(" · ") {
+                                "${it.key} ${it.value.first}/${it.value.second}"
+                            }, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            if (store.fullReviewJson != null) {
+                item {
+                    Button(onClick = openReview, Modifier.fillMaxWidth().height(52.dp)
+                        .padding(top = 8.dp), shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                        Text("复盘最近一次模考（逐题解析）", fontSize = 15.sp)
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+fun mockProgressToJson(id: String, title: String, items: List<Question>, idx: Int,
+                       picked: List<Int>, seconds: Int, marked: List<Boolean>): String {
+    val arr = JSONArray()
+    items.forEach { q ->
+        arr.put(JSONObject().put("s", q.s).put("o", JSONArray(q.o)).put("a", q.a)
+            .put("w", q.w).put("mod", q.mod)
+            .apply { if (q.d.isNotEmpty()) put("d", q.d) })
+    }
+    return JSONObject().put("id", id).put("title", title).put("idx", idx)
+        .put("picked", JSONArray(picked)).put("seconds", seconds)
+        .put("items", arr).put("marked", JSONArray(marked)).toString()
+}
+
+@Composable
+fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> Unit,
+                 openReview: () -> Unit) {
+    var items by remember { mutableStateOf<List<Question>>(emptyList()) }
+    var title by remember { mutableStateOf(mock?.title ?: "模拟考试") }
+    var mockId by remember { mutableStateOf(mock?.id ?: "") }
+    var idx by remember { mutableIntStateOf(0) }
+    val picked = remember { mutableStateListOf<Int>() }
+    val marked = remember { mutableStateListOf<Boolean>() }
+    var remaining by remember { mutableIntStateOf(120 * 60) }
+    var deadline by remember { mutableLongStateOf(0L) }
+    var paused by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var submitted by remember { mutableStateOf(false) }
+    var finalScore by remember { mutableIntStateOf(0) }
+    var showCard by remember { mutableStateOf(false) }
+    var confirmSubmit by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun saveProgress() {
+        if (items.isEmpty() || submitted) return
+        val answered = picked.count { it >= 0 }
+        if (answered == 0 && marked.none { it } && idx == 0) return
+        val sec = if (paused) remaining
+            else maxOf(0, kotlin.math.ceil((deadline - System.currentTimeMillis()) / 1000.0).toInt())
+        store.saveMockProgress(mockProgressToJson(mockId, title, items, idx,
+            picked.toList(), sec, marked.toList()))
+    }
+    fun submit() {
+        if (submitted || items.isEmpty()) return
+        submitted = true; showCard = false; confirmSubmit = false
+        var score = 0
+        val perMod = mutableMapOf<String, Pair<Int, Int>>()
+        items.forEachIndexed { i, q ->
+            val ok = picked.getOrNull(i) == q.a
+            if (ok) score += 1 else store.recordWrong(q.mod.ifEmpty { "综合" }, q,
+                picked.getOrNull(i) ?: -1, title)
+            val cur = perMod[q.mod.ifEmpty { "综合" }] ?: (0 to 0)
+            perMod[q.mod.ifEmpty { "综合" }] = (cur.first + if (ok) 1 else 0) to (cur.second + 1)
+        }
+        finalScore = score
+        store.addMockHistory(MockHist(webDay(), mockId, title, score, items.size, perMod))
+        // 全卷复盘存档（与网页版 fullExamReview 同结构）
+        val arr = JSONArray()
+        items.forEach { q ->
+            arr.put(JSONObject().put("s", q.s).put("o", JSONArray(q.o)).put("a", q.a)
+                .put("w", q.w).put("mod", q.mod)
+                .apply { if (q.d.isNotEmpty()) put("d", q.d) })
+        }
+        store.saveFullReview(JSONObject().put("id", mockId.uppercase()).put("title", title)
+            .put("picked", JSONArray(picked.toList())).put("items", arr)
+            .put("score", score).put("total", items.size).put("day", webDay()).toString())
+        store.saveMockProgress(null)
+    }
+
+    LaunchedEffect(Unit) {
+        try {
+            if (resume && store.mockProgressJson != null) {
+                val p = JSONObject(store.mockProgressJson!!)
+                mockId = p.optString("id"); title = p.optString("title")
+                val arr = p.optJSONArray("items") ?: JSONArray()
+                items = (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val optsArr = o.optJSONArray("o") ?: return@mapNotNull null
+                    Question(0, o.optString("s"),
+                        (0 until optsArr.length()).map { optsArr.optString(it) },
+                        o.optInt("a", -1), o.optString("w"), o.optString("d"), o.optString("mod"))
+                }
+                idx = p.optInt("idx").coerceIn(0, maxOf(0, items.size - 1))
+                val pk = p.optJSONArray("picked") ?: JSONArray()
+                picked.clear(); repeat(items.size) { picked.add(pk.optInt(it, -1)) }
+                val mk = p.optJSONArray("marked") ?: JSONArray()
+                marked.clear(); repeat(items.size) { marked.add(mk.optBoolean(it)) }
+                remaining = p.optInt("seconds", 120 * 60)
+                if (remaining <= 0) {
+                    store.saveMockProgress(null)
+                    error = "上次模考剩余时间已用完，进度已清除，请重新开始"
+                    loading = false; return@LaunchedEffect
+                }
+            } else if (mock != null) {
+                val root = JSONObject(store.fetchData(mock.file))
+                title = root.optString("title").ifEmpty { mock.title }
+                mockId = root.optString("id").ifEmpty { mock.id }
+                val arr = root.optJSONArray("items") ?: JSONArray()
+                items = (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val optsArr = o.optJSONArray("o") ?: return@mapNotNull null
+                    Question(0, o.optString("s"),
+                        (0 until optsArr.length()).map { optsArr.optString(it) },
+                        o.optInt("a", -1), o.optString("w"), o.optString("d"), o.optString("mod"))
+                }.filter { it.o.size >= 2 && it.a in it.o.indices }
+                picked.clear(); repeat(items.size) { picked.add(-1) }
+                marked.clear(); repeat(items.size) { marked.add(false) }
+                remaining = 120 * 60
+            }
+            if (items.isEmpty()) throw Exception("试卷为空，请重试")
+            deadline = System.currentTimeMillis() + remaining * 1000L
+            loading = false
+        } catch (e: Exception) {
+            error = e.message ?: "试卷加载失败"; loading = false
+        }
+    }
+    // 截止时刻计时：剩余 = deadline - now，息屏/切后台回来也准；到时自动交卷
+    LaunchedEffect(loading, paused, submitted) {
+        if (loading || paused || submitted || items.isEmpty()) return@LaunchedEffect
+        var tick = 0
+        while (true) {
+            remaining = maxOf(0,
+                kotlin.math.ceil((deadline - System.currentTimeMillis()) / 1000.0).toInt())
+            if (remaining <= 0) { submit(); break }
+            tick += 1
+            if (tick % 20 == 0) saveProgress() // 每 10 秒自动保存，防杀进程
+            delay(500)
+        }
+    }
+    DisposableEffect(Unit) { onDispose { saveProgress() } }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar(title, onBack)
+        when {
+            loading -> Column(Modifier.fillMaxWidth().padding(top = 80.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(color = Teal)
+                Text("加载试卷…首次需联网下载，之后离线",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            error != null -> Column(Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(error!!, color = MaterialTheme.colorScheme.error)
+                Button(onClick = onBack,
+                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("返回") }
+            }
+            submitted -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(40.dp))
+                Text(if (finalScore >= items.size / 2) "达到过关线" else "还需巩固",
+                    fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text("$finalScore / ${items.size}", fontSize = 40.sp,
+                    fontWeight = FontWeight.Bold, color = Teal)
+                Text("错题已进错题本；先看分模块成绩，再逐题复盘解析。",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                store.mockHistory.lastOrNull()?.perMod?.forEach { (mod, st) ->
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(mod, modifier = Modifier.weight(1f))
+                        Text("${st.first} / ${st.second}", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Button(onClick = openReview, Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                    Text("逐题复盘解析", fontSize = 16.sp)
+                }
+                OutlinedButton(onClick = onBack, Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(12.dp)) { Text("回模考列表", color = Teal) }
+            }
+            paused -> Column(Modifier.fillMaxWidth().padding(16.dp).padding(top = 60.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("考试已暂停", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text("题目已遮住，倒计时停了。剩余 ${fmtClock(remaining)}，点继续回到第 ${idx + 1} 题接着答。",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = {
+                    deadline = System.currentTimeMillis() + remaining * 1000L
+                    paused = false
+                }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                    Text("▶ 继续考试", fontSize = 16.sp)
+                }
+            }
+            idx < items.size -> {
+                val q = items[idx]
+                val unanswered = picked.count { it < 0 }
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${q.mod} · ${idx + 1}/${items.size}", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                        Text(fmtClock(remaining), fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                            color = if (remaining <= 300) Color(0xFFC62828) else Teal)
+                        Text("⏸ 暂停", fontSize = 13.sp, color = Teal,
+                            modifier = Modifier.clickable {
+                                remaining = maxOf(0, kotlin.math.ceil(
+                                    (deadline - System.currentTimeMillis()) / 1000.0).toInt())
+                                paused = true; saveProgress()
+                            }.padding(horizontal = 8.dp, vertical = 6.dp))
+                    }
+                    if (remaining <= 300) {
+                        Text("还剩 5 分钟，注意答题节奏", fontSize = 13.sp,
+                            color = Color(0xFFC62828), fontWeight = FontWeight.Bold)
+                    }
+                    LinearProgressIndicator(
+                        progress = { (idx + 1).toFloat() / items.size },
+                        modifier = Modifier.fillMaxWidth(), color = Teal)
+                    if (q.d.isNotEmpty()) {
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("材料", fontWeight = FontWeight.Bold, color = Teal)
+                            RichText(q.d, 15)
+                        }
+                    }
+                    RichText(q.s)
+                    q.o.forEachIndexed { i, opt ->
+                        val sel = picked.getOrNull(idx) == i
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(if (sel) Teal.copy(alpha = 0.18f)
+                                        else MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable {
+                                picked[idx] = i; saveProgress()
+                            }.padding(16.dp)) {
+                            Text("ABCDEFGH"[i.coerceAtMost(7)].toString(),
+                                fontWeight = FontWeight.Bold,
+                                color = if (sel) Teal else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.width(28.dp))
+                            Box(Modifier.weight(1f)) { RichText(opt) }
+                            if (sel) Text("●", color = Teal, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            if (idx > 0) { idx -= 1; saveProgress() }
+                        }, enabled = idx > 0, shape = RoundedCornerShape(10.dp)) {
+                            Text("上一题", color = Teal)
+                        }
+                        OutlinedButton(onClick = {
+                            marked[idx] = !marked[idx]; saveProgress()
+                        }, shape = RoundedCornerShape(10.dp)) {
+                            Text(if (marked.getOrNull(idx) == true) "★ 已标记" else "☆ 标记",
+                                color = Teal)
+                        }
+                        OutlinedButton(onClick = { showCard = true },
+                            shape = RoundedCornerShape(10.dp)) {
+                            Text("答题卡（未答 $unanswered）", color = Teal)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            val next = (idx + 1 until items.size)
+                                .firstOrNull { picked[it] < 0 }
+                                ?: (0 until idx).firstOrNull { picked[it] < 0 }
+                            if (next != null) { idx = next; saveProgress() }
+                        }, enabled = unanswered > 0, shape = RoundedCornerShape(10.dp)) {
+                            Text("跳到未答", color = Teal)
+                        }
+                        if (idx < items.size - 1) {
+                            Button(onClick = { idx += 1; saveProgress() },
+                                Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                                Text("下一题")
+                            }
+                        }
+                        Button(onClick = {
+                            if (unanswered > 0) confirmSubmit = true else submit()
+                        }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                            Text("交卷")
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+        }
+    }
+    if (showCard) {
+        AlertDialog(
+            onDismissRequest = { showCard = false },
+            title = { Text("答题卡 · 未答 ${picked.count { it < 0 }} 题") },
+            text = {
+                LazyVerticalGrid(columns = GridCells.Fixed(6),
+                    modifier = Modifier.height(360.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    gridItems(items.indices.toList()) { i ->
+                        val done = picked.getOrNull(i)?.let { it >= 0 } == true
+                        Box(Modifier.clip(RoundedCornerShape(8.dp))
+                            .background(when {
+                                i == idx -> Teal
+                                marked.getOrNull(i) == true -> Color(0xFFB7791F).copy(alpha = 0.35f)
+                                done -> Teal.copy(alpha = 0.18f)
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            })
+                            .clickable { idx = i; showCard = false; saveProgress() }
+                            .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text("${i + 1}", fontSize = 13.sp,
+                                color = if (i == idx) Color.White
+                                        else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCard = false }) { Text("关闭", color = Teal) }
+            })
+    }
+    if (confirmSubmit) {
+        val un = picked.indices.filter { picked[it] < 0 }
+        AlertDialog(
+            onDismissRequest = { confirmSubmit = false },
+            title = { Text("确认交卷？") },
+            text = {
+                Text("还有 ${un.size} 道题没答（第 ${un.take(12).joinToString("、") { (it + 1).toString() }}" +
+                    (if (un.size > 12) " 等" else "") + " 题）。交卷后未答题按错题计，可在结果页回看解析。")
+            },
+            confirmButton = {
+                TextButton(onClick = { submit() }) { Text("仍交卷", color = Teal) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSubmit = false }) { Text("继续答题") }
+            })
+    }
+}
+
+@Composable
+fun MockReviewView(store: Store, onBack: () -> Unit) {
+    val review = remember(store.fullReviewJson) {
+        try { store.fullReviewJson?.let { JSONObject(it) } } catch (e: Exception) { null }
+    }
+    var onlyWrong by remember { mutableStateOf(true) }
+    var expanded by remember { mutableIntStateOf(-1) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("模考复盘", onBack)
+        if (review == null) {
+            Text("还没有模考记录，交卷后这里能逐题看解析。",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp))
+            return@Column
+        }
+        val itemsArr = review.optJSONArray("items") ?: JSONArray()
+        val pickedArr = review.optJSONArray("picked") ?: JSONArray()
+        val rows = (0 until itemsArr.length()).mapNotNull { i ->
+            val o = itemsArr.optJSONObject(i) ?: return@mapNotNull null
+            val optsArr = o.optJSONArray("o") ?: return@mapNotNull null
+            val q = Question(0, o.optString("s"),
+                (0 until optsArr.length()).map { optsArr.optString(it) },
+                o.optInt("a", -1), o.optString("w"), o.optString("d"), o.optString("mod"))
+            Triple(i, q, pickedArr.optInt(i, -1))
+        }
+        val shown = if (onlyWrong) rows.filter { it.third != it.second.a } else rows
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("${review.optString("title")} · ${review.optInt("score")}/${review.optInt("total")}",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f))
+            Text(if (onlyWrong) "只看错题（${shown.size}）" else "全部（${shown.size}）",
+                color = Teal, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { onlyWrong = !onlyWrong }.padding(8.dp))
+        }
+        LazyColumn(Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(shown) { (i, q, my) ->
+                val ok = my == q.a
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { expanded = if (expanded == i) -1 else i }.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row {
+                        Text("第 ${i + 1} 题 · ${q.mod}", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                        Text(if (ok) "✓ 答对" else if (my < 0) "未作答" else "✕ 答错",
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            color = if (ok) Color(0xFF2E7D32) else Color(0xFFC62828))
+                    }
+                    Text(cleanHtml(q.s), fontSize = 15.sp,
+                        maxLines = if (expanded == i) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis)
+                    Text("你的答案：${if (my >= 0) "ABCDEFGH"[my.coerceAtMost(7)].toString() else "未作答"}" +
+                        " · 正确答案：${"ABCDEFGH"[q.a.coerceAtMost(7)]}",
+                        fontSize = 13.sp, color = Teal)
+                    if (expanded == i) {
+                        if (q.d.isNotEmpty()) RichText(q.d, 14)
+                        q.o.forEachIndexed { oi, opt ->
+                            Row {
+                                Text("ABCDEFGH"[oi.coerceAtMost(7)].toString(),
+                                    fontWeight = FontWeight.Bold,
+                                    color = when {
+                                        oi == q.a -> Color(0xFF2E7D32)
+                                        oi == my -> Color(0xFFC62828)
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }, modifier = Modifier.width(26.dp))
+                                Box(Modifier.weight(1f)) { RichText(opt, 14) }
+                            }
+                        }
+                        if (q.w.isNotEmpty()) {
+                            Text("解析", fontWeight = FontWeight.Bold, color = Teal)
+                            RichText(q.w, 14)
+                        }
+                        FavNoteBar(store, q.mod.ifEmpty { "综合" }, q, review.optString("title"))
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+// ================= 申论全文 + 写作 + DeepSeek 批改 =================
+data class Rubric(val name: String, val max: Int, val desc: String)
+data class EssayFull(val id: String, val title: String, val type: String, val mins: Int,
+val materials: String, val prompt: String, val points: List<String>,
+val model: String, val rubric: List<Rubric>)
+
+// id 前缀 -> 批次文件（实测 36 个文件每文件单一前缀；GK 分布在两个文件）
+val ESSAY_FILE_BY_PREFIX = mapOf(
+"HN" to listOf("essays-henan.json"),
+"GK" to listOf("essays-guokao.json", "essays-batch2-guokao-2009-2022.json"),
+"AH" to listOf("essays-batch2-anhui-2008-2026.json"),
+"BJ" to listOf("essays-batch2-beijing-2008-2026.json"),
+"CQ" to listOf("essays-batch2-chongqing-2014-2026.json"),
+"FJ" to listOf("essays-batch2-fujian-2012-2026.json"),
+"GS" to listOf("essays-batch2-gansu-2012-2024.json"),
+"GJ" to listOf("essays-batch2-gongan-2016-2024.json"),
+"GD" to listOf("essays-batch2-guangdong-2008-2026.json"),
+"GX" to listOf("essays-batch2-guangxi-2013-2025.json"),
+"GZ" to listOf("essays-batch2-guangzhou-2012-2018.json"),
+"GZH" to listOf("essays-batch2-guizhou-2014-2026.json"),
+"HAI" to listOf("essays-batch2-hainan-2014-2026.json"),
+"HEB" to listOf("essays-batch2-hebei-2008-2026.json"),
+"HLJ" to listOf("essays-batch2-heilongjiang-2014-2025.json"),
+"HUB" to listOf("essays-batch2-hubei-2012-2025.json"),
+"HUN" to listOf("essays-batch2-hunan-2012-2026.json"),
+"JS" to listOf("essays-batch2-jiangsu-2008-2026.json"),
+"JX" to listOf("essays-batch2-jiangxi-2012-2026.json"),
+"JL" to listOf("essays-batch2-jilin-2010-2025.json"),
+"LN" to listOf("essays-batch2-liaoning-2013-2026.json"),
+"NM" to listOf("essays-batch2-neimenggu-2012-2024.json"),
+"NX" to listOf("essays-batch2-ningxia-2013-2024.json"),
+"QH" to listOf("essays-batch2-qinghai-2014-2025.json"),
+"SAX" to listOf("essays-batch2-shaanxi-2012-2025.json"),
+"SD" to listOf("essays-batch2-shandong-2009-2026.json"),
+"SH" to listOf("essays-batch2-shanghai-2008-2026.json"),
+"SX" to listOf("essays-batch2-shanxi-2015-2026.json"),
+"SZ" to listOf("essays-batch2-shenzhen-2014-2025.json"),
+"SC" to listOf("essays-batch2-sichuan-2012-2026.json"),
+"TJ" to listOf("essays-batch2-tianjin-2012-2026.json"),
+"XJ" to listOf("essays-batch2-xinjiang-2015-2025.json"),
+"XB" to listOf("essays-batch2-xinjiang-bingtuan-2015-2025.json"),
+"XZ" to listOf("essays-batch2-xizang-2019.json"),
+"YN" to listOf("essays-batch2-yunnan-2013-2025.json"),
+"ZJ" to listOf("essays-batch2-zhejiang-2008-2026.json")
+)
+
+// 按需下载所在批次文件（缓存后离线），不全量拉 36 个文件
+suspend fun loadEssayFull(store: Store, entry: EssayEntry): EssayFull {
+val prefix = entry.id.substringBefore("-")
+val files = ESSAY_FILE_BY_PREFIX[prefix]?: listOf("essays-original.json")
+for (file in files) {
+val root = JSONObject(store.fetchData(file))
+val mats = root.optJSONObject("mats")?: JSONObject()
+val entries = root.optJSONArray("entries")?: JSONArray()
+for (i in 0 until entries.length()) {
+val e = entries.optJSONObject(i)?: continue
+if (e.optString("id")!= entry.id) continue
+val pointsArr = e.optJSONArray("points")?: JSONArray()
+val rubricArr = e.optJSONArray("rubric")?: JSONArray()
+return EssayFull(
+e.optString("id"), e.optString("title"), e.optString("type"),
+e.optInt("mins"),
+e.optString("materials").ifEmpty { mats.optString(e.optString("mat"))},
+e.optString("prompt"),
+(0 until pointsArr.length()).map { pointsArr.optString(it)},
+e.optString("model"),
+(0 until rubricArr.length()).mapNotNull { j ->
+val r = rubricArr.optJSONObject(j)?: return@mapNotNull null
+Rubric(r.optString("name"), r.optInt("max"), r.optString("desc"))
+})
+}
+}
+throw Exception("这道题的全文还没加载到，请联网后重新点一次")
+}
+
+// 范文全文：essay-fulltexts-1/2 按需下载缓存（先查已缓存的，再逐个下）
+suspend fun loadEssayModelText(store: Store, id: String): String? {
+for (file in listOf("essay-fulltexts-1.json", "essay-fulltexts-2.json")) {
+if (!store.cached(file)) continue
+val items = JSONObject(store.fetchData(file)).optJSONObject("items")?: continue
+items.optJSONObject(id)?.let { return modelTextOf(it)}
+}
+for (file in listOf("essay-fulltexts-1.json", "essay-fulltexts-2.json")) {
+if (store.cached(file)) continue
+try {
+val items = JSONObject(store.fetchData(file)).optJSONObject("items")?: continue
+items.optJSONObject(id)?.let { return modelTextOf(it)}
+} catch (e: Exception) { /* 单个文件失败不阻断写作 */}
+}
+return null
+}
+fun modelTextOf(o: JSONObject): String {
+val full = o.optString("full")
+if (full.isNotEmpty()) return full
+val q1 = o.optString("q1"); val q2 = o.optString("q2")
+return listOf(q1, q2).filter { it.isNotEmpty()}.joinToString("\n\n")
+}
+fun essayWordCount(text: String): Int =
+text.count { it in '\u4e00'..'\u9fa5' || it.isLetterOrDigit() && it.code < 128}
+
+@Composable
+fun EssayDetailView(entry: EssayEntry, store: Store, onBack: () -> Unit) {
+var full by remember { mutableStateOf<EssayFull?>(null)}
+var modelText by remember { mutableStateOf<String?>(null)}
+var error by remember { mutableStateOf<String?>(null)}
+var draft by remember(entry.id) { mutableStateOf(store.essayDrafts[entry.id]?: "")}
+var showPoints by remember { mutableStateOf(false)}
+var showModel by remember { mutableStateOf(false)}
+var grading by remember { mutableStateOf(false)}
+var gradeHint by remember { mutableStateOf<String?>(null)}
+
+fun load() {
+error = null
+scope.launch {
+try {
+full = loadEssayFull(store, entry)
+modelText = loadEssayModelText(store, entry.id)
+} catch (e: Exception) { error = e.message?: "全文加载失败"}
+}
+}
+LaunchedEffect(entry.id) { if (full == null) load()}
+// 草稿自动保存（停顿 800ms 落盘）
+LaunchedEffect(draft) {
+delay(800)
+store.saveEssayDraft(entry.id, draft)
+}
+
+Column(Modifier.fillMaxSize()) {
+TopBar(entry.type.ifEmpty { "申论写作"}, onBack)
+val f = full
+when {
+error!= null -> Column(Modifier.padding(16.dp),
+verticalArrangement = Arrangement.spacedBy(12.dp)) {
+Text(error!!, color = MaterialTheme.colorScheme.error)
+Button(onClick = { load()},
+colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("重试")}
+}
+f == null -> Column(Modifier.fillMaxWidth().padding(top = 80.dp),
+horizontalAlignment = Alignment.CenterHorizontally,
+verticalArrangement = Arrangement.spacedBy(12.dp)) {
+CircularProgressIndicator(color = Teal)
+Text("加载全文…首次需联网下载本卷，之后离线",
+color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+else -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+verticalArrangement = Arrangement.spacedBy(14.dp)) {
+Text(f.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
+Text("${f.type} · 建议 ${f.mins} 分钟 · 满分 ${f.rubric.sumOf { it.max}} 分",
+fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+if (f.materials.isNotEmpty()) {
+Text("给定材料", fontWeight = FontWeight.Bold, color = Teal, fontSize = 16.sp)
+Text(f.materials, fontSize = 15.sp, lineHeight = 24.sp)
+}
+Text("作答要求", fontWeight = FontWeight.Bold, color = Teal, fontSize = 16.sp)
+Text(f.prompt, fontSize = 15.sp, lineHeight = 24.sp)
+Row(verticalAlignment = Alignment.CenterVertically) {
+Text("我的作答", fontWeight = FontWeight.Bold, color = Teal,
+fontSize = 16.sp, modifier = Modifier.weight(1f))
+Text("${essayWordCount(draft)} 字（汉字+数字）· 草稿自动保存",
+fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+OutlinedTextField(draft, { draft = it},
+Modifier.fillMaxWidth().height(260.dp),
+placeholder = { Text("在这里写作…")})
+Button(onClick = {
+if (draft.trim().length < 10) {
+gradeHint = "先写一点答案再批改（至少 10 个字）"
+return@Button
+}
+if (store.deepseekKey.isEmpty()) {
+gradeHint = "还没填 DeepSeek Key：去「我的」→「AI 批改」里粘贴你的 Key"
+return@Button
+}
+grading = true; gradeHint = "正在批改，请稍等（约 10–30 秒）…"
+store.saveEssayDraft(entry.id, draft)
+scope.launch {
+try {
+val grade = aiGradeEssay(store, f, draft)
+store.saveAiGrade(entry.id, grade)
+gradeHint = "批改完成，结果已保存"
+} catch (e: Store.HttpError) {
+gradeHint = when (e.code) {
+401 -> "Key 无效或已过期：去「我的」→「AI 批改」重新粘贴 Key"
+402 -> "DeepSeek 余额不足：去开放平台充值后再试"
+429 -> "请求太频繁，稍等一分钟再试"
+else -> "DeepSeek 返回错误（${e.code}），请稍后重试"
+}
+} catch (e: Exception) {
+gradeHint = "网络不通或请求失败：请检查网络后重试"
+}
+grading = false
+}
+}, enabled =!grading, modifier = Modifier.fillMaxWidth().height(52.dp),
+shape = RoundedCornerShape(12.dp),
+colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+Text(if (grading) "批改中…" else "AI 批改（DeepSeek）", fontSize = 16.sp)
+}
+gradeHint?.let {
+Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+store.aiGrades[entry.id]?.let { g -> AiGradeBox(g)}
+Text(if (showPoints) "收起参考要点与评分标准" else "看参考要点与评分标准（写完再看）",
+color = Teal, fontWeight = FontWeight.Bold,
+modifier = Modifier.clickable { showPoints =!showPoints}.padding(vertical = 4.dp))
+if (showPoints) {
+f.points.forEachIndexed { i, p ->
+Text("${i + 1}. $p", fontSize = 14.sp, lineHeight = 22.sp)
+}
+f.rubric.forEach { r ->
+Row(Modifier.fillMaxWidth()) {
+Column(Modifier.weight(1f)) {
+Text(r.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+if (r.desc.isNotEmpty()) Text(r.desc, fontSize = 12.sp,
+color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+Text("${r.max} 分", fontWeight = FontWeight.Bold, color = Teal)
+}
+}
+}
+if (f.model.isNotEmpty() || modelText!= null) {
+Text(if (showModel) "收起范文思路与全文" else "看范文思路与全文（写完再看）",
+color = Teal, fontWeight = FontWeight.Bold,
+modifier = Modifier.clickable { showModel =!showModel}.padding(vertical = 4.dp))
+if (showModel) {
+if (f.model.isNotEmpty()) Text(f.model, fontSize = 14.sp, lineHeight = 22.sp)
+modelText?.let { mt ->
+Text("范文全文", fontWeight = FontWeight.Bold, color = Teal)
+Text(mt, fontSize = 14.sp, lineHeight = 22.sp)
+Text("全文约 ${essayWordCount(mt)} 字（汉字+数字，不含标点）。范文仅供参考结构与表达，不可照搬。",
+fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+}
+}
+Spacer(Modifier.height(24.dp))
+}
+}
+}
+}
+
+@Composable
+fun AiGradeBox(gradeJson: String) {
+val g = remember(gradeJson) {
+try { JSONObject(gradeJson)} catch (e: Exception) { null}
+}?: return
+Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+.background(Teal.copy(alpha = 0.08f)).padding(16.dp),
+verticalArrangement = Arrangement.spacedBy(8.dp)) {
+Text("AI 批改 · ${g.optString("providerName")} · ${g.optString("day")}",
+fontWeight = FontWeight.Bold, color = Teal)
+val scores = g.optJSONArray("scores")
+if (scores!= null && scores.length() > 0) {
+Text("总分 ${g.optDouble("total")} / ${g.optInt("max")} 分",
+fontSize = 17.sp, fontWeight = FontWeight.Bold)
+for (i in 0 until scores.length()) {
+val s = scores.optJSONObject(i)?: continue
+Row(Modifier.fillMaxWidth()) {
+Text(s.optString("name"), modifier = Modifier.weight(1f), fontSize = 14.sp)
+Text("${s.optDouble("score")} / ${s.optInt("max")} 分",
+fontWeight = FontWeight.Bold)
+}
+if (s.optString("comment").isNotEmpty()) {
+Text(s.optString("comment"), fontSize = 13.sp,
+color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+}
+if (g.optString("feedback").isNotEmpty()) {
+Text("丢分原因", fontWeight = FontWeight.Bold)
+Text(g.optString("feedback"), fontSize = 14.sp, lineHeight = 22.sp)
+}
+if (g.optString("rewrite").isNotEmpty()) {
+Text("改写建议", fontWeight = FontWeight.Bold)
+Text(g.optString("rewrite"), fontSize = 14.sp, lineHeight = 22.sp)
+}
+} else if (g.optString("raw").isNotEmpty()) {
+Text("AI 没按标准格式返回，以下是原文（分数请自己对照打分表）：",
+fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+Text(g.optString("raw"), fontSize = 14.sp, lineHeight = 22.sp)
+}
+}
+}
+
+// 与网页版 aiGradeEssay 同 prompt / 同模型 / 同解析；结果存 aiGrades 兼容结构
+suspend fun aiGradeEssay(store: Store, es: EssayFull, answer: String): String {
+val rubricText = es.rubric.joinToString("\n") { "${it.name}（${it.max} 分）：${it.desc}"}
+val pointsText = es.points.mapIndexed { i, p -> "${i + 1}. $p"}.joinToString("\n")
+val body = JSONObject()
+.put("model", "deepseek-v4-flash").put("temperature", 0.3).put("max_tokens", 1600)
+.put("messages", JSONArray()
+.put(JSONObject().put("role", "system").put("content",
+"你是一位公务员考试申论阅卷老师。按给定的参考要点和评分标准批改考生作答。只输出 JSON，不要任何解释，不要 markdown 代码块。JSON 结构：{\"scores\":[{\"name\":\"评分项名称\",\"score\":数字,\"max\":数字,\"comment\":\"一句话点评\"}],\"total\":数字,\"feedback\":\"总体点评：主要丢分原因\",\"rewrite\":\"改写建议：给一段可直接用的改进表述或开头\"}。scores 里的 name 必须和评分标准里的名称一字不差，score 不超过 max。"))
+.put(JSONObject().put("role", "user").put("content",
+"${es.title}（${es.type}）\n\n${es.materials}\n\n${es.prompt}\n\n$pointsText\n\n$rubricText\n\n$answer")))
+.toString()
+val resp = withContext(Dispatchers.IO) {
+store.httpPostJson("https://api.deepseek.com/v1/chat/completions",
+mapOf("Authorization" to "Bearer ${store.deepseekKey}"), body, 60000)
+}
+val content = JSONObject(resp).optJSONArray("choices")
+?.optJSONObject(0)?.optJSONObject("message")?.optString("content")?: ""
+// 解析（与网页版 parseAiGrade 一致：按 rubric 名称对齐，分数钳制到 max）
+val grade = JSONObject()
+var parsed: JSONObject? = null
+try {
+val d = JSONObject(content.replace("```json", "").replace("```", "").trim())
+if (d.optJSONArray("scores")!= null) parsed = d
+} catch (e: Exception) {}
+if (parsed!= null) {
+val arr = parsed.optJSONArray("scores")!!
+val scores = JSONArray(); var total = 0.0
+es.rubric.forEach { r ->
+var found: JSONObject? = null
+for (j in 0 until arr.length()) {
+val s = arr.optJSONObject(j)
+if (s!= null && s.optString("name") == r.name) { found = s; break}
+}
+val sc = (found?.optDouble("score")?: 0.0).coerceIn(0.0, r.max.toDouble())
+total += sc
+scores.put(JSONObject().put("name", r.name).put("score", sc).put("max", r.max)
+.put("comment", found?.optString("comment")?: ""))
+}
+grade.put("scores", scores).put("total", total)
+.put("max", es.rubric.sumOf { it.max})
+.put("feedback", parsed.optString("feedback"))
+.put("rewrite", parsed.optString("rewrite"))
+} else {
+grade.put("scores", JSONObject.NULL).put("total", 0)
+.put("max", es.rubric.sumOf { it.max})
+.put("feedback", "").put("rewrite", "").put("raw", content)
+}
+grade.put("day", webDay()).put("provider", "deepseek")
+.put("providerName", "DeepSeek V4 · deepseek-v4-flash")
+return grade.toString()
+}
+
+// 「我的」页设置区：DeepSeek key / Supabase key / 同步状态
+@Composable
+fun SettingsSection(store: Store) {
+var dsInput by remember { mutableStateOf(store.deepseekKey)}
+var sbInput by remember { mutableStateOf(store.supabaseKey)}
+var dsHint by remember { mutableStateOf<String?>(null)}
+var sbHint by remember { mutableStateOf<String?>(null)}
+Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+Text("AI 批改（DeepSeek）", fontWeight = FontWeight.Bold)
+Text(if (store.deepseekKey.isEmpty()) "未填写。没有 Key 时 AI 批改不可用。"
+else "已保存 Key（只存在这台设备上，不进进度同步）。",
+fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+OutlinedTextField(dsInput, { dsInput = it}, Modifier.fillMaxWidth(),
+placeholder = { Text("粘贴 DeepSeek API Key（sk- 开头）")}, singleLine = true)
+Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+Button(onClick = {
+val v = dsInput.trim()
+when {
+v.isEmpty() -> dsHint = "Key 是空的，没保存。"
+!v.startsWith("sk-") -> dsHint = "这个 Key 看起来不对：DeepSeek Key 以 sk- 开头"
+else -> { store.saveDeepseekKey(v); dsHint = "已保存"}
+}
+}, shape = RoundedCornerShape(10.dp),
+colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("保存 Key")}
+if (store.deepseekKey.isNotEmpty()) {
+OutlinedButton(onClick = {
+store.saveDeepseekKey(""); dsInput = ""; dsHint = "已清除"
+}, shape = RoundedCornerShape(10.dp)) {
+Text("清除", color = MaterialTheme.colorScheme.error)
+}
+}
+}
+dsHint?.let { Text(it, fontSize = 12.sp, color = Teal)}
+Text("进度云同步（Supabase）", fontWeight = FontWeight.Bold,
+modifier = Modifier.padding(top = 8.dp))
+Text("状态：${store.syncStatus}" +
+(if (store.syncNote.isNotEmpty()) " · ${store.syncNote}" else ""),
+fontSize = 13.sp, color = Teal)
+Text("与网页版共用 kaogong_progress（id=main），换设备自动拉取较新进度。anon key 只存在这台设备上。",
+fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+OutlinedTextField(sbInput, { sbInput = it}, Modifier.fillMaxWidth(),
+placeholder = { Text("粘贴 Supabase anon key（eyJ 开头）")}, singleLine = true)
+Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+Button(onClick = {
+val v = sbInput.trim()
+when {
+v.isEmpty() -> sbHint = "anon key 是空的，没保存。"
+!v.startsWith("eyJ") -> sbHint = "这个 key 看起来不对：Supabase anon key 以 eyJ 开头"
+else -> { store.saveSupabaseKey(v); sbHint = "已保存，正在同步…"; store.syncNow()}
+}
+}, shape = RoundedCornerShape(10.dp),
+colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("保存并同步")}
+OutlinedButton(onClick = { store.syncNow()}, shape = RoundedCornerShape(10.dp)) {
+Text("立即同步", color = Teal)
+}
+}
+sbHint?.let { Text(it, fontSize = 12.sp, color = Teal)}
+}
 }
