@@ -1070,6 +1070,7 @@ sealed class Screen {
     data class ResourceDetail(val title: String, val body: String, val srcName: String, val srcUrl: String) : Screen()
     object Materials : Screen()
     object Ciyu : Screen()
+    object Siyilu : Screen()
     data class Instant(val title: String, val questions: List<Question>, val removeWrong: Boolean) : Screen()
     data class EssayList(val cat: String, val entries: List<EssayEntry>) : Screen()
     data class EssayDetail(val entry: EssayEntry) : Screen()
@@ -1134,6 +1135,7 @@ fun RootView() {
                     current.srcName, current.srcUrl) { pop() }
                 is Screen.Materials -> MaterialsView(store) { pop() }
                 is Screen.Ciyu -> CiyuView(store) { pop() }
+                is Screen.Siyilu -> SiyiluView(store) { pop() }
                 is Screen.Instant -> InstantQuizView(current.title, current.questions, store,
                     moduleOf = { it.mod.ifEmpty { current.title } }, src = current.title,
                     recordMain = !current.removeWrong,
@@ -1150,7 +1152,8 @@ fun RootView() {
                     { push(Screen.WrongList(it)) }) { pop() }
                 is Screen.WrongList -> WrongListView(current.cat, store,
                     { push(Screen.WrongDetail(it)) }) { pop() }
-                is Screen.WrongDetail -> WrongDetailView(current.item, store) { pop() }
+                is Screen.WrongDetail -> WrongDetailView(current.item, store, { pop() },
+                    { k, t -> push(Screen.Quiz(k, t)) })
                 is Screen.Lessons -> LessonListView(store,
                     { push(Screen.LessonDetail(it)) }) { pop() }
                 is Screen.LessonDetail -> LessonDetailView(current.lesson, store,
@@ -1656,6 +1659,7 @@ fun ToolsView(store: Store, push: (Screen) -> Unit, onBack: () -> Unit) {
             EntryRow("库", "资料库", "40 条方法资料") { push(Screen.Resources) }
             EntryRow("素", "申论素材库", "40 条金句素材，按主题筛") { push(Screen.Materials) }
             EntryRow("词", "成语词语手册", "高频成语实词，释义例句辨析") { push(Screen.Ciyu) }
+            EntryRow("思", "解题思路库", "200 条精华思路与易错点") { push(Screen.Siyilu) }
             Text("离线", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             EntryRow("下", "下载离线索引", "分类/资料/素材/成语，题库分片刷到哪下到哪") {
                 scope.launch {
@@ -1994,6 +1998,66 @@ fun CiyuView(store: Store, onBack: () -> Unit) {
     }
 }
 
+
+@Composable
+fun SiyiluView(store: Store, onBack: () -> Unit) {
+    var entries by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var failed by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    fun load() {
+        scope.launch {
+            try {
+                val obj = JSONObject(store.fetchData("siyilu.json")).getJSONObject("entries")
+                entries = obj.keys().asSequence().map { obj.getJSONObject(it) }
+                    .sortedBy { it.optString("key") }.toList()
+            } catch (e: Exception) { failed = true }
+        }
+    }
+    LaunchedEffect(Unit) { if (entries.isEmpty()) load() }
+    val shown = entries.filter {
+        query.isEmpty() || it.optString("key").contains(query) ||
+            it.optString("method").contains(query) || it.optString("subcat").contains(query)
+    }.take(80)
+    Column(Modifier.fillMaxSize()) {
+        TopBar("解题思路库", onBack)
+        OutlinedTextField(query, { query = it }, label = { Text("搜题型 / 方法") },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true)
+        LazyColumn(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (entries.isEmpty()) item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (failed) "加载失败，首次需联网" else "加载思路库…",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (failed) Button(onClick = { failed = false; load() },
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                        Text("重试")
+                    }
+                }
+            } else item {
+                Text("共 ${entries.size} 条精华思路，显示 ${shown.size} 条", fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(shown) { e ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(e.optString("key"), fontSize = 14.sp, maxLines = 3,
+                        overflow = TextOverflow.Ellipsis)
+                    if (e.optString("method").isNotEmpty())
+                        Text("思路：" + e.optString("method"), fontSize = 12.sp, color = Teal)
+                    if (e.optString("trap").isNotEmpty())
+                        Text("易错：" + e.optString("trap"), fontSize = 12.sp,
+                            color = Color(0xFFEF6C00))
+                    Text(e.optString("subcat") + " " + e.optString("lesson"), fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
 @Composable
 fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit) {
     var entries by remember { mutableStateOf<List<EssayEntry>>(emptyList()) }
@@ -2210,7 +2274,8 @@ fun WrongListView(cat: String, store: Store, openWrong: (WrongItem) -> Unit, onB
 }
 
 @Composable
-fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit) {
+fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
+                    openQuiz: (String, String) -> Unit = { _, _ -> }) {
     Column(Modifier.fillMaxSize()) {
         TopBar("错题", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -2239,6 +2304,17 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit) {
             FavNoteBar(store, item.module,
                 Question(item.qid, item.stem, item.options, item.answer,
                     item.explain, item.material, item.module), item.src)
+            val head = item.module.substringBefore("/")
+            val similarCat = FENBI_CATS.firstOrNull {
+                it.name == head || it.name.startsWith(head) || head.startsWith(it.name)
+            }?.name
+            if (similarCat != null) {
+                Button(onClick = { openQuiz(similarCat, "相似题 · $similarCat") },
+                    Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                    Text("练相似题（$similarCat）", fontSize = 16.sp)
+                }
+            }
             Spacer(Modifier.height(24.dp))
         }
     }

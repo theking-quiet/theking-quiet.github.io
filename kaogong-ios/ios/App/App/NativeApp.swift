@@ -1035,6 +1035,9 @@ struct ToolsView: View {
                 NavigationLink(destination: CiyuView().environmentObject(store)) {
                     Label("成语词语手册", systemImage: "text.book.closed")
                 }
+                NavigationLink(destination: SiyiluView().environmentObject(store)) {
+                    Label("解题思路库（200 条）", systemImage: "lightbulb")
+                }
             }
             Section(header: Text("离线")) {
                 Button("下载离线索引（分类/资料/素材/成语）") {
@@ -1338,6 +1341,56 @@ struct CiyuView: View {
     }
 }
 
+
+struct SiyiluEntry: Codable, Identifiable {
+    var id: String { key }
+    let key: String; let method: String?; let trap: String?; let subcat: String?; let lesson: String?
+}
+struct SiyiluFile: Codable { let entries: [String: SiyiluEntry] }
+struct SiyiluView: View {
+    @EnvironmentObject var store: Store
+    @State var entries: [SiyiluEntry] = []
+    @State var failed = false
+    @State var query = ""
+    var shown: [SiyiluEntry] {
+        let base = query.isEmpty ? entries : entries.filter {
+            $0.key.contains(query) || ($0.method ?? "").contains(query) || ($0.subcat ?? "").contains(query)
+        }
+        return Array(base.prefix(80))
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("搜题型 / 方法", text: $query).textFieldStyle(.roundedBorder).padding()
+            List {
+                if entries.isEmpty {
+                    Text(failed ? "加载失败，首次需联网" : "加载思路库…").foregroundColor(.secondary)
+                    if failed { Button("重试") { Task { await load() } } }
+                } else {
+                    Text("共 \(entries.count) 条精华思路，显示 \(shown.count) 条")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                ForEach(shown) { e in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(e.key).font(.subheadline).lineLimit(3)
+                        if let m = e.method { Text("思路：\(m)").font(.caption).foregroundColor(kTeal) }
+                        if let t = e.trap { Text("易错：\(t)").font(.caption).foregroundColor(.orange) }
+                        Text("\(e.subcat ?? "") \(e.lesson ?? "")").font(.caption2).foregroundColor(.secondary)
+                    }.padding(.vertical, 2)
+                }
+            }
+        }.navigationTitle("解题思路库")
+        .task { if entries.isEmpty { await load() } }
+    }
+    func load() async {
+        failed = false
+        do {
+            let d = try await store.fetchData("siyilu.json")
+            entries = try JSONDecoder().decode(SiyiluFile.self, from: d).entries.values
+                .sorted { $0.key < $1.key }
+        } catch { failed = true }
+    }
+}
+
 struct EssayEntry: Codable, Identifiable {
     let id: String
     let title: String
@@ -1557,6 +1610,11 @@ struct WrongListView: View {
 
 struct WrongDetailView: View {
     let item: WrongItem
+    @EnvironmentObject var store: Store
+    var similarCat: String? {
+        let head = item.module.split(separator: "/").first.map(String.init) ?? item.module
+        return kFenbiCats.first { $0.name == head || $0.name.hasPrefix(head) || head.hasPrefix($0.name) }?.name
+    }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -1579,6 +1637,13 @@ struct WrongDetailView: View {
                 if !item.explain.isEmpty {
                     Text("解析").font(.headline).foregroundColor(kTeal)
                     RichText(html: item.explain, font: .subheadline)
+                }
+                if let cat = similarCat {
+                    NavigationLink(destination: QuizView(catKey: cat, title: "相似题 · \(cat)").environmentObject(store)) {
+                        Text("练相似题（\(cat)）")
+                            .frame(maxWidth: .infinity).padding()
+                            .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                    }
                 }
             }.padding()
         }.navigationTitle("错题")
