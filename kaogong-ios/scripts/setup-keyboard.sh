@@ -84,6 +84,18 @@ grep -q "234567890" "$PRE/user/build/wanxiang_pure.schema.yaml"
 (cd "$PRE/user" && zip -qr "$DEST/SharedSupport/rime-prebuilt.zip" build default.custom.yaml wanxiang_pure.custom.yaml)
 rm -rf "$PRE"
 echo "rime prebuilt OK: $(du -h "$DEST/SharedSupport/rime-prebuilt.zip" | cut -f1)"
+# 瘦身:源词典 dicts/*.pro.dict.yaml 只在上面 CI 预编译时用,运行时引擎只读
+# build/*.table.bin/prism.bin(键盘 start 不跑 maintenance、不重新编译,
+# deployment() 只在 Hamster 宿主包里、考公宿主不调用)。随包再带一份源词典
+# 白占约27MB,剥掉后 wanxiang-mini.zip 约0.6MB;schema/algebra/symbols/opencc/
+# custom_phrase 等运行时小文件保留。
+zip -q -d "$DEST/SharedSupport/wanxiang-mini.zip" \
+  "dicts/*.pro.dict.yaml" "custom/*.jpg" "README.md" "AGENTS.md" "weasel.yaml"
+unzip -l "$DEST/SharedSupport/wanxiang-mini.zip" | grep -q "wanxiang_pure.schema.yaml"
+if unzip -l "$DEST/SharedSupport/wanxiang-mini.zip" | grep -q "pro.dict.yaml"; then
+  echo "wanxiang strip failed"; exit 1
+fi
+echo "wanxiang stripped OK: $(du -h "$DEST/SharedSupport/wanxiang-mini.zip" | cut -f1)"
 
 # Yams/ZIPFoundation 改本地包,避免 SPM checkout 的 build 目录导致 pod install clean 失败
 git clone --quiet --depth 1 --branch 5.4.0 https://github.com/jpsim/Yams.git "$DEST/Packages/Yams"
