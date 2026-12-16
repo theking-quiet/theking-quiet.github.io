@@ -18,16 +18,18 @@ git clone --quiet https://github.com/imfuxiao/Hamster.git "$TMP/Hamster"
 git -C "$TMP/Hamster" checkout --quiet "$HAMSTER_COMMIT"
 
 # 默认九宫格拼音(只保留九键,无全拼26键入口),手感/外观照 iOS 原生九键:
-# 震动开(轻震)、按键音关、候选栏56高/候选字20、空格键面空白(原生式)。
+# 震动关(用户要求)、按键音关、候选栏56高/候选字20、空格键面空白(原生式)。
 # 不启用仓配色方案:外观走系统原生色(浅:白键+深灰功能键+灰底;
 # 深:深灰键+更深功能键),与苹果自带一致且自动跟随深色模式。
 python3 - "$TMP/Hamster/Resources/SharedSupport/hamster.yaml" <<'YEOF'
 import pathlib,sys
 p=pathlib.Path(sys.argv[1]); s=p.read_text()
-for a,b in [("useKeyboardType: chinese\n","useKeyboardType: chineseNineGrid\n"),("enableHapticFeedback: false","enableHapticFeedback: true"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 1"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true"),("heightOfToolbar: 50","heightOfToolbar: 56"),("heightOfCodingArea: 10","heightOfCodingArea: 15"),("codingAreaFontSize: 12","codingAreaFontSize: 13"),("candidateWordFontSize: 18","candidateWordFontSize: 20"),("displayKeyboardDismissButton: false","displayKeyboardDismissButton: true"),("maximumNumberOfCandidateWords: 100","maximumNumberOfCandidateWords: 50"),("lockShiftState: true","lockShiftState: false"),('loadingTextForSpaceButton: ""','loadingTextForSpaceButton: "加载中…"'),("distanceThreshold: 20","distanceThreshold: 18"),("tangentThreshold: 0.577","tangentThreshold: 0.4")]:
+for a,b in [("useKeyboardType: chinese\n","useKeyboardType: chineseNineGrid\n"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 1"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true"),("heightOfToolbar: 50","heightOfToolbar: 56"),("heightOfCodingArea: 10","heightOfCodingArea: 15"),("codingAreaFontSize: 12","codingAreaFontSize: 13"),("candidateWordFontSize: 18","candidateWordFontSize: 20"),("displayKeyboardDismissButton: false","displayKeyboardDismissButton: true"),("maximumNumberOfCandidateWords: 100","maximumNumberOfCandidateWords: 50"),("lockShiftState: true","lockShiftState: false"),('loadingTextForSpaceButton: ""','loadingTextForSpaceButton: "加载中…"'),("distanceThreshold: 20","distanceThreshold: 18"),("tangentThreshold: 0.577","tangentThreshold: 0.4")]:
     assert a in s, a; s=s.replace(a,b)
 assert "useKeyboardType: chineseNineGrid" in s
 assert "enableColorSchema: false" in s
+assert "enableHapticFeedback: false" in s
+assert "enableKeySounds: false" in s
 p.write_text(s)
 YEOF
 # 构建词库包(仅下载数据文件:OpenCC词典/基础配置/wanxiang-mini方案,非代码)
@@ -280,7 +282,7 @@ def fix_start(s):
         .appendingPathComponent("InputSchema", isDirectory: true)
     let shared = base.appendingPathComponent("SharedSupport", isDirectory: true)
     let user = base.appendingPathComponent("Rime", isDirectory: true)
-    let marker = base.appendingPathComponent(".taimei-ime-v5")
+    let marker = base.appendingPathComponent(".taimei-ime-v6")
     let tableBin = user.appendingPathComponent("build/wanxiang_pure.table.bin")
     if fm.fileExists(atPath: marker.path), fm.fileExists(atPath: tableBin.path) {
       return (shared, user)
