@@ -492,7 +492,7 @@ def fix_nine_view(s):
 patch("Packages/HamsterKeyboardKit/Sources/View/StandarKeyboard/ChineseNineGridKeyboard.swift",
       fix_nine_view)
 
-# 新增选拼音快捷指令(循环选择歧义拼音)+ 表情键走系统表情键盘切换
+# 新增选拼音快捷指令(循环选择歧义拼音)+ 表情键打开内置表情面板(本地零联网)
 def fix_shortcut(s):
     s = s.replace("  case dismissKeyboard\n",
                   "  case dismissKeyboard\n  case selectPinyin\n", 1)
@@ -513,7 +513,7 @@ def fix_shortcut_handler(s):
         """    case .dismissKeyboard:
       self.dismissKeyboard()
     case .emojiKeyboard:
-      self.advanceToNextInputMode()
+      self.keyboardContext.setKeyboardType(.emojis)
     case .selectPinyin:
       self.selectPinyinCandidate()""")
     helper = '''
@@ -551,7 +551,7 @@ def fix_shortcut_handler(s):
     s = s.rstrip()
     assert s.endswith("}")
     s = s[:s.rfind("}")] + helper + "}\n"
-    assert "selectPinyinCandidate" in s and "advanceToNextInputMode" in s
+    assert "selectPinyinCandidate" in s and "setKeyboardType(.emojis)" in s
     return s
 patch("Packages/HamsterKeyboardKit/Sources/Controller/KeyboardInputViewController+.swift",
       fix_shortcut_handler)
@@ -612,6 +612,245 @@ def fix_appearance2(s):
     return s
 patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Appearance/StandardKeyboardAppearance.swift",
       fix_appearance2)
+
+# 内置表情面板(对标微信输入法极简+搜狗/百度表情分类,本地零联网):
+# 分类页签(常用含最近使用/笑脸/手势/爱心/动物/食物/活动/物品/颜文字)
+# + 网格点选上屏(不跳回拼音,可连发)+ 底行返回/空格/退格(长按连删)。
+# 原 EmojisKeyboard 是空壳、根视图 .emojis 是红色占位,一并填实。
+EMOJI_SWIFT = r'''
+//  EmojisKeyboard.swift — 踏梅输入法内置表情面板(本地零联网)
+import UIKit
+
+class EmojisKeyboard: KeyboardTouchView {
+  private let actionHandler: KeyboardActionHandler
+  private let keyboardContext: KeyboardContext
+  private var categoryIndex = 0
+  private var tabButtons: [UIButton] = []
+  private var emojiButtons: [UIButton] = []
+  private var deleteTimer: Timer?
+
+  private static let recentKey = "taimei.recentEmojis"
+  private static let defaultCommon = "😀 😂 🤣 😊 😍 😘 😎 🤔 😅 😭 😡 👍 👏 🙏 ❤️ 🎉 🔥 ✨ 💯 👀"
+  private static let categories: [(String, String)] = [
+    ("常用", ""),
+    ("笑脸", "😀 😁 😂 🤣 😃 😄 😅 😆 😉 😊 😋 😎 😍 😘 🥰 😗 😙 😚 🙂 🤗 🤩 🤔 🤨 😐 😑 🙄 😏 😣 😥 😮 🤐 😯 😪 😫 🥱 😴 😌 😛 😜 😝 🤤 😒 😓 😔 😕 🙃 🤑 😲 ☹️ 🙁 😖 😞 😟 😤 😢 😭 😦 😧 😨 😩 🤯 😬 😰 😱 🥵 🥶 😳 🤪 😵 🥴 😠 😡 🤬 😷 🤒 🤕 🤢 🤮 🤧 😇 🥳 🥸 😈 👿 💀 💩 🤡 👹 👺 👻 👽 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾"),
+    ("手势", "👋 🤚 🖐️ ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦵 🦶 👂 👃 🧠 👀 👁️ 👅 👄 💋"),
+    ("爱心", "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 ♥️ 💌 💋 🌹 🌸 🌺 🌻 🌼 🌷 🌱 🌿 🍀 ⭐ 🌟 ✨ ⚡ 🔥 💥 🎉 🎊 🎈"),
+    ("动物", "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐒 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🐛 🦋 🐌 🐞 🐜 🦟 🦗 🕷️ 🦂 🐢 🐍 🦎 🐙 🦑 🦐 🦞 🦀 🐡 🐠 🐟 🐬 🐳 🐋 🦈 🐊 🐅 🐆 🦓 🦍 🦧 🐘 🦛 🦏 🐪 🐫 🦒 🦘 🐃 🐂 🐄 🐎 🐖 🐏 🐑 🦙 🐐 🦌 🐕 🐩 🦮 🐈 🐓 🦃 🦚 🦜 🦢 🦩 🕊️ 🐇 🦝 🦨 🦡 🦦 🦥 🐁 🐀 🐿️ 🦔"),
+    ("食物", "🍎 🍐 🍊 🍋 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥬 🥒 🌶️ 🌽 🥕 🧄 🧅 🥔 🍠 🥐 🥯 🍞 🥖 🥨 🧀 🥚 🍳 🧈 🥞 🧇 🥓 🥩 🍗 🍖 🦴 🌭 🍔 🍟 🍕 🥪 🥙 🧆 🌮 🌯 🥗 🥘 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🦪 🍤 🍙 🍚 🍘 🍥 🥠 🥮 🍢 🍡 🍧 🍨 🍦 🥧 🧁 🍰 🎂 🍮 🍭 🍬 🍫 🍿 🍩 🍪 🌰 🥜 🍯 🥛 🍼 ☕ 🍵 🧃 🥤 🧋 🍶 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🧉 🍾"),
+    ("活动", "⚽ 🏀 🏈 ⚾ 🥎 🎾 🏐 🏉 🥏 🎱 🪀 🏓 🏸 🏒 🏑 🥍 🏏 🪃 🥅 ⛳ 🪁 🏹 🎣 🤿 🥊 🥋 🎽 🛹 🛼 🛷 ⛸️ 🥌 🎿 ⛷️ 🏂 🪂 🏋️ 🤼 🤸 🤺 🤾 🏌️ 🏇 🧘 🏄 🏊 🤽 🚣 🧗 🚵 🚴 🏆 🥇 🥈 🥉 🏅 🎖️ 🏵️ 🎗️ 🎫 🎟️ 🎪 🤹 🎭 🩰 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🪘 🎷 🎺 🪗 🎸 🪕 🎻 🎲 ♟️ 🎯 🎳 🎮 🎰 🧩"),
+    ("物品", "⌚ 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 🕹️ 💽 💾 💿 📀 📼 📷 📸 📹 🎥 📽️ 🎞️ 📞 ☎️ 📟 📠 📺 📻 🎙️ 🎚️ 🎛️ 🧭 ⏱️ ⏰ ⌛ ⏳ 📡 🔋 🔌 💡 🔦 🕯️ 🧯 🛢️ 💸 💵 💴 💶 💷 🪙 💰 💳 💎 ⚖️ 🪜 🧰 🔧 🔨 ⚒️ 🛠️ ⛏️ 🪚 🔩 ⚙️ 🧱 ⛓️ 🔫 💣 🧨 🪓 🔪 🗡️ ⚔️ 🛡️ 🚬 ⚰️ ⚱️ 🏺 🔮 📿 🧿 💈 ⚗️ 🔭 🔬 🕳️ 🩹 🩺 💊 💉 🩸 🧬 🦠 🧫 🧪 🌡️ 🧹 🪠 🧺 🧻 🚽 🚰 🚿 🛁 🛀 🧼 🪥 🪒 🧽 🪣 🧴 🛎️ 🔑 🗝️ 🚪 🪑 🛏️ 🛋️ 🪟 🪞 🧳 🛍️ 🛒 🎁 🎈 🎀 🪄 🪅 🪆"),
+    ("颜文字", "(^^_) (^_^) (T_T) (>_<) (^o^) (o_o) (-_-) (=_=) (\'o\') (^.^) (>.<) (T▽T) (≧▽≦) (╯°□°)╯︵┻━┻ ┬─┬ノ(º_ºノ) ¯\\_(ツ)_/¯ (•_•) (•‿•) (◕‿◕) (¬_¬) (ʘ‿ʘ) (ಥ_ಥ) (ง •̀_•́)ง (づ￣ ³￣)づ (づ｡◕‿‿◕｡)づ (╥﹏╥) (˘▾˘) (⌒‿⌒)"),
+  ]
+
+  init(actionHandler: KeyboardActionHandler, keyboardContext: KeyboardContext) {
+    self.actionHandler = actionHandler
+    self.keyboardContext = keyboardContext
+    super.init(frame: .zero)
+    buildTabs()
+    buildBottomRow()
+    reloadEmojis()
+  }
+
+  private var tabBar: UIScrollView!
+  private var gridScroll: UIScrollView!
+  private var bottomRow: UIView!
+
+  private func recentEmojis() -> [String] {
+    let saved = UserDefaults.standard.stringArray(forKey: Self.recentKey) ?? []
+    if !saved.isEmpty { return saved }
+    return Self.defaultCommon.split(separator: " ").map(String.init)
+  }
+
+  private func currentEmojis() -> [String] {
+    if categoryIndex == 0 { return recentEmojis() }
+    return Self.categories[categoryIndex].1.split(separator: " ").map(String.init)
+  }
+
+  private func buildTabs() {
+    tabBar = UIScrollView()
+    tabBar.showsHorizontalScrollIndicator = false
+    addSubview(tabBar)
+    for (i, cat) in Self.categories.enumerated() {
+      let b = UIButton(type: .custom)
+      b.setTitle(cat.0, for: .normal)
+      b.titleLabel?.font = .systemFont(ofSize: 14)
+      b.layer.cornerRadius = 14
+      b.tag = i
+      b.addTarget(self, action: #selector(tabTapped(_:)), for: .touchUpInside)
+      tabBar.addSubview(b)
+      tabButtons.append(b)
+    }
+    gridScroll = UIScrollView()
+    gridScroll.showsVerticalScrollIndicator = false
+    addSubview(gridScroll)
+    refreshTabs()
+  }
+
+  private func refreshTabs() {
+    for (i, b) in tabButtons.enumerated() {
+      let selected = i == categoryIndex
+      b.backgroundColor = selected
+        ? UIColor(red: 0.05, green: 0.58, blue: 0.53, alpha: 1)
+        : UIColor.secondarySystemBackground
+      b.setTitleColor(selected ? .white : UIColor.label, for: .normal)
+    }
+  }
+
+  @objc private func tabTapped(_ sender: UIButton) {
+    categoryIndex = sender.tag
+    refreshTabs()
+    reloadEmojis()
+  }
+
+  private func reloadEmojis() {
+    emojiButtons.forEach { $0.removeFromSuperview() }
+    emojiButtons = []
+    let isKaomoji = categoryIndex == Self.categories.count - 1
+    for emoji in currentEmojis() {
+      let b = UIButton(type: .custom)
+      b.setTitle(emoji, for: .normal)
+      b.titleLabel?.font = .systemFont(ofSize: isKaomoji ? 14 : 30)
+      b.titleLabel?.adjustsFontSizeToFitWidth = true
+      b.titleLabel?.minimumScaleFactor = 0.5
+      b.layer.cornerRadius = 8
+      b.accessibilityLabel = emoji
+      b.addTarget(self, action: #selector(emojiDown(_:)), for: .touchDown)
+      b.addTarget(self, action: #selector(emojiTapped(_:)), for: [.touchUpInside, .touchCancel, .touchDragExit])
+      gridScroll.addSubview(b)
+      emojiButtons.append(b)
+    }
+    gridScroll.setContentOffset(.zero, animated: false)
+    setNeedsLayout()
+  }
+
+  @objc private func emojiDown(_ sender: UIButton) {
+    sender.backgroundColor = UIColor.secondarySystemBackground
+  }
+
+  @objc private func emojiTapped(_ sender: UIButton) {
+    sender.backgroundColor = .clear
+    guard let emoji = sender.currentTitle else { return }
+    let action = KeyboardAction.symbol(Symbol(char: emoji))
+    actionHandler.handle(.press, on: action)
+    actionHandler.handle(.release, on: action)
+    var recent = UserDefaults.standard.stringArray(forKey: Self.recentKey) ?? []
+    recent.removeAll { $0 == emoji }
+    recent.insert(emoji, at: 0)
+    UserDefaults.standard.set(Array(recent.prefix(32)), forKey: Self.recentKey)
+  }
+
+  private func buildBottomRow() {
+    bottomRow = UIView()
+    addSubview(bottomRow)
+    let back = bottomButton("拼音", #selector(backTapped))
+    let space = bottomButton("空格", #selector(spaceTapped))
+    let del = bottomButton("⌫", #selector(deleteUp))
+    del.removeTarget(self, action: #selector(deleteUp), for: .touchUpInside)
+    del.addTarget(self, action: #selector(deleteDown), for: .touchDown)
+    del.addTarget(self, action: #selector(deleteUp), for: [.touchUpInside, .touchCancel, .touchDragExit])
+    back.tag = 1; space.tag = 2; del.tag = 3
+    [back, space, del].forEach { bottomRow.addSubview($0) }
+  }
+
+  private func bottomButton(_ title: String, _ action: Selector) -> UIButton {
+    let b = UIButton(type: .custom)
+    b.setTitle(title, for: .normal)
+    b.titleLabel?.font = .systemFont(ofSize: 16)
+    b.setTitleColor(UIColor.label, for: .normal)
+    b.backgroundColor = UIColor.secondarySystemBackground
+    b.layer.cornerRadius = 6
+    b.addTarget(self, action: action, for: .touchUpInside)
+    return b
+  }
+
+  @objc private func backTapped() {
+    actionHandler.handle(.press, on: .returnLastKeyboard)
+    actionHandler.handle(.release, on: .returnLastKeyboard)
+  }
+
+  @objc private func spaceTapped() {
+    actionHandler.handle(.press, on: .space)
+    actionHandler.handle(.release, on: .space)
+  }
+
+  @objc private func deleteDown() {
+    deleteOnce()
+    deleteTimer?.invalidate()
+    deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+      guard let self else { return }
+      self.deleteTimer = Timer.scheduledTimer(
+        timeInterval: 0.08, target: self, selector: #selector(self.deleteOnceObjc),
+        userInfo: nil, repeats: true)
+    }
+  }
+
+  @objc private func deleteUp() {
+    deleteTimer?.invalidate()
+    deleteTimer = nil
+  }
+
+  @objc private func deleteOnceObjc() { deleteOnce() }
+
+  private func deleteOnce() {
+    actionHandler.handle(.press, on: .backspace)
+    actionHandler.handle(.release, on: .backspace)
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let w = bounds.width, h = bounds.height
+    guard w > 0, h > 0 else { return }
+    let tabH: CGFloat = 40, bottomH: CGFloat = 52
+    tabBar.frame = CGRect(x: 0, y: 0, width: w, height: tabH)
+    var x: CGFloat = 8
+    for b in tabButtons {
+      let bw = max(52, (b.currentTitle?.count ?? 2) * 16 + 24)
+      b.frame = CGRect(x: x, y: 4, width: CGFloat(bw), height: 32)
+      x += CGFloat(bw) + 8
+    }
+    tabBar.contentSize = CGSize(width: x, height: tabH)
+    bottomRow.frame = CGRect(x: 0, y: h - bottomH, width: w, height: bottomH)
+    for b in bottomRow.subviews {
+      switch b.tag {
+      case 1: b.frame = CGRect(x: 6, y: 5, width: w * 0.2 - 9, height: bottomH - 10)
+      case 2: b.frame = CGRect(x: w * 0.2 + 3, y: 5, width: w * 0.6 - 6, height: bottomH - 10)
+      default: b.frame = CGRect(x: w * 0.8 + 3, y: 5, width: w * 0.2 - 9, height: bottomH - 10)
+      }
+    }
+    gridScroll.frame = CGRect(x: 0, y: tabH, width: w, height: h - tabH - bottomH)
+    let isKaomoji = categoryIndex == Self.categories.count - 1
+    let cols: CGFloat = isKaomoji ? 4 : 8
+    let cell = w / cols
+    for (i, b) in emojiButtons.enumerated() {
+      let row = CGFloat(i) / cols
+      let col = CGFloat(i).truncatingRemainder(dividingBy: cols)
+      b.frame = CGRect(x: col * cell + 2, y: row.rounded(.down) * cell + 2,
+                       width: cell - 4, height: cell - 4)
+    }
+    let rows = ceil(CGFloat(emojiButtons.count) / cols)
+    gridScroll.contentSize = CGSize(width: w, height: rows * cell + 8)
+  }
+}
+'''
+(dest / "Packages/HamsterKeyboardKit/Sources/View/StandarKeyboard/EmojisKeyboard.swift").write_text(EMOJI_SWIFT)
+
+def fix_emoji_root(s):
+    old = """  private var emojisKeyboardView: UIView {
+    // TODO:
+    let view = UIView()
+    view.backgroundColor = .red
+    view.translatesAutoresizingMaskIntoConstraints = false
+    return view
+  }"""
+    new = """  private var emojisKeyboardView: UIView {
+    let view = EmojisKeyboard(actionHandler: actionHandler, keyboardContext: keyboardContext)
+    view.translatesAutoresizingMaskIntoConstraints = false
+    return view
+  }"""
+    assert old in s
+    return s.replace(old, new)
+patch("Packages/HamsterKeyboardKit/Sources/View/KeyboardRootView.swift", fix_emoji_root)
 PYEOF
 
 # 零联网自检:键盘代码图内禁止网络 API 与统计/上报 SDK
