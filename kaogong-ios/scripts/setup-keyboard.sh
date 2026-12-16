@@ -887,6 +887,34 @@ def fix_emoji_root(s):
     assert old in s
     return s.replace(old, new)
 patch("Packages/HamsterKeyboardKit/Sources/View/KeyboardRootView.swift", fix_emoji_root)
+# 切键盘大面积空白根治:类型切换时旧约束未停用就清空数组(约束仍挂在已移除视图上),
+# 候选栏展开状态残留时 primaryKeyboardView 被移除且工具栏撑满整高 -> 空白消失。
+def fix_root_switch(s):
+    # 1) 切换前先停用旧动态约束再清空
+    s = s.replace("""          // NSLayoutConstraint.deactivate(toolbarCollapseDynamicConstraints)
+          toolbarCollapseDynamicConstraints.removeAll(keepingCapacity: true)
+          toolbarExpandDynamicConstraints.removeAll(keepingCapacity: true)""",
+"""          NSLayoutConstraint.deactivate(toolbarCollapseDynamicConstraints + toolbarExpandDynamicConstraints)
+          toolbarCollapseDynamicConstraints.removeAll(keepingCapacity: true)
+          toolbarExpandDynamicConstraints.removeAll(keepingCapacity: true)
+          // 切键盘强制回候选收起态:工具栏恢复标准高,新键盘必须在场
+          candidateViewState = .collapse
+          keyboardContext.candidatesViewState = .collapse
+          toolbarHeightConstraint?.constant = keyboardContext.heightOfToolbar""")
+    # 2) layoutSubviews 展开候选时防零高/超高撑满:高度封顶根视图高,primary 移除前记录
+    s = s.replace("""      let toolbarHeight = primaryKeyboardView.bounds.height + keyboardContext.heightOfToolbar""",
+"""      let kbH = primaryKeyboardView.bounds.height > 0 ? primaryKeyboardView.bounds.height : max(bounds.height - keyboardContext.heightOfToolbar, 0)
+      let toolbarHeight = min(kbH + keyboardContext.heightOfToolbar, max(bounds.height, keyboardContext.heightOfToolbar))""")
+    # 3) 收起时若 primary 不在场先加回再激活约束(防约束挂空视图)
+    s = s.replace("""      toolbarHeightConstraint?.constant = keyboardContext.heightOfToolbar
+      addSubview(primaryKeyboardView)""",
+"""      toolbarHeightConstraint?.constant = keyboardContext.heightOfToolbar
+      if primaryKeyboardView.superview == nil { addSubview(primaryKeyboardView) }""")
+    assert "candidateViewState = .collapse" in s
+    assert "deactivate(toolbarCollapseDynamicConstraints + toolbarExpandDynamicConstraints)" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/View/KeyboardRootView.swift", fix_root_switch)
+
 PYEOF
 
 # 零联网自检:键盘代码图内禁止网络 API 与统计/上报 SDK
@@ -905,3 +933,29 @@ if ! (cd "$ROOT" && xcodebuild -project ios/App/App.xcodeproj -scheme App -confi
 fi
 if [ -n "${GITHUB_ENV:-}" ]; then echo "PATH=$ROOT/scripts/shim:$PATH" >> "$GITHUB_ENV"; fi
 echo "keyboard setup done"
+
+# iOS 模拟器测试:构建+启动+截图(键盘扩展随包校验;模拟器无法完整模拟第三方键盘切换,见 sim-test.txt)
+{
+  echo "simulator test $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  SIM_ID=$(xcrun simctl list devices available | grep -E "iPhone 1[567]" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+  echo "sim_id=$SIM_ID"
+  if [ -n "$SIM_ID" ] && (cd "$ROOT" && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination "id=$SIM_ID" -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO) > /tmp/simbuild.log 2>&1; then
+    echo "sim_build=ok"
+    APP=$(find "$ROOT/build/sim/Build/Products" -name "App.app" -maxdepth 3 | head -1)
+    echo "app=$APP"
+    ls "$APP/PlugIns" 2>/dev/null || echo "no PlugIns dir"
+    xcrun simctl boot "$SIM_ID" 2>/dev/null || true
+    xcrun simctl bootstatus "$SIM_ID" -b || true
+    xcrun simctl install "$SIM_ID" "$APP" && echo "sim_install=ok" || echo "sim_install=fail"
+    BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist" 2>/dev/null)
+    echo "bundle_id=$BID"
+    xcrun simctl launch "$SIM_ID" "$BID" && echo "sim_launch=ok" || echo "sim_launch=fail"
+    sleep 5
+    xcrun simctl io "$SIM_ID" screenshot "$ROOT/sim-screenshot.png" && echo "sim_screenshot=ok" || echo "sim_screenshot=fail"
+    xcrun simctl listapps "$SIM_ID" 2>/dev/null | grep -i -A2 "kaogong" || true
+  else
+    echo "sim_build=fail"; grep -E "error:" /tmp/simbuild.log 2>/dev/null | sed -n '1,6p'
+  fi
+  echo "note: simulator cannot fully test third-party keyboard switching/jetsam; real device still needed"
+} > "$ROOT/sim-test.txt" 2>&1 || true
+cat "$ROOT/sim-test.txt"
