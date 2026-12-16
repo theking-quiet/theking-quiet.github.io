@@ -1,5 +1,5 @@
 import UIKit
-import Capacitor
+import SwiftUI
 import HamsterKit
 
 @UIApplicationMain
@@ -10,6 +10,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // 首次启动在后台部署踏梅输入法词库到 App Group(纯本地,零联网)
         DispatchQueue.global(qos: .utility).async { Self.deployKeyboardIfNeeded() }
+        // 原生 SwiftUI 界面(替代 Capacitor 网页壳)
+        let win = UIWindow(frame: UIScreen.main.bounds)
+        win.rootViewController = UIHostingController(rootView: RootView())
+        win.makeKeyAndVisible()
+        window = win
         return true
     }
 
@@ -38,14 +43,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
         // Called when the app was launched with a url. Feel free to add additional processing here,
         // but if you want the App API to support tracking app url opens, make sure to keep this call
-        return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
+        return true
     }
 
     func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
         // Called when the app was launched with an activity, including Universal Links.
         // Feel free to add additional processing here, but if you want the App API to support
         // tracking app url opens, make sure to keep this call
-        return ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)
+        return true
     }
 
     private static func deployKeyboardIfNeeded() {
