@@ -322,7 +322,7 @@ patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Layout/Providers/SystemKe
 def fix_swipe(s):
     s = s.replace(
         "          if let direction = SwipeDirection.direction(distanceX: distanceX, distanceY: distanceY, tangentThreshold: tangentThreshold) {",
-        "          if let direction = SwipeDirection.direction(distanceX: distanceX, distanceY: distanceY, tangentThreshold: tangentThreshold),\n             item.swipes.contains(where: { $0.direction == direction }) {")
+        "          if let direction = SwipeDirection.direction(distanceX: distanceX, distanceY: distanceY, tangentThreshold: tangentThreshold),\n             item.swipes.contains(where: { $0.direction.rawValue == direction.debugDescription }) {")
     s = s.replace("case (let x, let y) where x > 0 && y == 0: return .left",
                   "case (let x, let y) where x > 0 && y == 0: return .right")
     s = s.replace("case (let x, let y) where x < 0 && y == 0: return .right",
