@@ -454,9 +454,9 @@ def fix_nine_view(s):
         let isReturn = rowIndex == 2 && colIndex == row.endIndex - 1
         let isSpace = rowIndex == 3 && colIndex == row.endIndex - 1
         if !isReturn {
-          let h = button.heightAnchor.constraint(equalToConstant: layoutConfig.rowHeight)
+          // 行高按键盘视图高度四等分填满,贴底无留白(对标苹果原生;写死行高会在宿主高度更大时底部留大空)
+          let h = button.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.25)
           h.identifier = "\\(rowIndex)-\\(colIndex)-button-height"
-          h.priority = .defaultHigh
           dynamicHeightConstraints.append(h)
         }
         staticConstraints.append(button.widthAnchor.constraint(
@@ -487,6 +487,7 @@ def fix_nine_view(s):
                s, flags=re.S, count=1)
     assert "addSubview(symbolsListContainerView)" not in s
     assert "multiplier: isSpace ? 0.4 : 0.2" in s
+    assert "equalTo: heightAnchor, multiplier: 0.25" in s
     return s
 patch("Packages/HamsterKeyboardKit/Sources/View/StandarKeyboard/ChineseNineGridKeyboard.swift",
       fix_nine_view)

@@ -1251,7 +1251,7 @@ struct InstantQuizView: View {
                                     if i == q.answer { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
                                     else if i == p { Image(systemName: "xmark.circle.fill").foregroundColor(.red) }
                                 }
-                            }.padding().background(bg(i, q)).cornerRadius(12).foregroundColor(.primary)
+                            }.padding().frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).background(bg(i, q)).cornerRadius(14).foregroundColor(.primary)
                         }.disabled(picked != nil)
                     }
                     if picked != nil {

@@ -60,6 +60,9 @@ import java.util.Locale
 val Teal = Color(0xFF0D9488)
 const val DATA_BASE = "https://theking-quiet.github.io/kaogong-100/data/"
 const val SUPABASE_URL = "https://gnvvqutyssoornkscpiu.supabase.co"
+// anon/publishable key 由 CI 构建时从 GitHub 机密 SUPABASE_ANON_KEY 注入替换占位（与网页版/iOS 同款）；
+// 本地未注入时视为未配置。绝不放 service/secret key。
+const val SUPABASE_ANON_KEY_INJECTED = "__SUPABASE_ANON_KEY__"
 
 data class Question(val id: Int, val s: String, val o: List<String>, val a: Int, val w: String, val d: String, val mod: String = "")
 data class ModuleInfo(val id: String, val name: String, val count: Int, val chunks: List<String>, val icon: String)
@@ -245,7 +248,9 @@ class Store(ctx: Context) {
     var szWrongs by mutableStateOf(loadIntList("sz-wrongs"))
     // key 只存本机（不进同步 state）
     var deepseekKey by mutableStateOf(prefs.getString("deepseek-key", "") ?: "")
-    var supabaseKey by mutableStateOf(prefs.getString("supabase-anon-key", "") ?: "")
+    var supabaseKey by mutableStateOf((prefs.getString("supabase-anon-key", "") ?: "").ifEmpty {
+        SUPABASE_ANON_KEY_INJECTED.trim().takeUnless { it.startsWith("__SUPABASE") } ?: ""
+    })
     var syncStatus by mutableStateOf(if (supabaseKey.isEmpty()) "未配置" else "未同步")
     var syncNote by mutableStateOf("")
     private var syncBusy = false
@@ -3155,7 +3160,7 @@ return grade.toString()
 @Composable
 fun SettingsSection(store: Store) {
 var dsInput by remember { mutableStateOf(store.deepseekKey)}
-var sbInput by remember { mutableStateOf(store.supabaseKey)}
+var sbInput by remember { mutableStateOf("")}
 var dsHint by remember { mutableStateOf<String?>(null)}
 var sbHint by remember { mutableStateOf<String?>(null)}
 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -3192,7 +3197,7 @@ fontSize = 13.sp, color = Teal)
 Text("与网页版共用 kaogong_progress（id=main），换设备自动拉取较新进度。anon key 只存在这台设备上。",
 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 OutlinedTextField(sbInput, { sbInput = it}, Modifier.fillMaxWidth(),
-placeholder = { Text("粘贴 Supabase anon key（eyJ 开头）")}, singleLine = true)
+placeholder = { Text(if (store.supabaseKey.isEmpty()) "粘贴 Supabase anon key（eyJ 开头）" else "已内置 anon key，粘贴可更换")}, singleLine = true)
 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 Button(onClick = {
 val v = sbInput.trim()
