@@ -311,7 +311,7 @@ class Store(ctx: Context) {
         JSONObject(prefs.getString("rightbymod", "{}") ?: "{}")
     } catch (e: Exception) { JSONObject() }
     var autoNext by mutableStateOf(prefs.getBoolean("auto-next", true))
-    fun setAutoNext(v: Boolean) { autoNext = v; prefs.edit().putBoolean("auto-next", v).apply() }
+    fun updateAutoNext(v: Boolean) { autoNext = v; prefs.edit().putBoolean("auto-next", v).apply() }
     fun rightOf(key: String): Int { doneVersion; return rightByModJson.optInt(key) }
     fun rightOfCat(name: String): Int { doneVersion; var sum = 0
         rightByModJson.keys().forEach { k -> if (k == name || k.startsWith(name + "/")) sum += rightByModJson.optInt(k) }
@@ -2041,7 +2041,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                         Text("已对 $score", fontSize = 12.sp, color = Teal)
                         Text(if (store.autoNext) " 答对自动下一题·开" else " 答对自动下一题·关", fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.clickable { store.setAutoNext(!store.autoNext) }.padding(4.dp))
+                            modifier = Modifier.clickable { store.updateAutoNext(!store.autoNext) }.padding(4.dp))
                     }
                     LinearProgressIndicator(
                         progress = { (idx + if (picked == null) 0 else 1).toFloat() / questions.size },
@@ -2073,7 +2073,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                                 val modName = if (catKey == "__daily__") "每日一练" else catKey
                                 store.record(modName, q, ok, i, modName + "练习")
                                 if (ok && store.autoNext) { val at = idx; scope.launch { delay(700)
-                                    if (idx == at && picked != null) { picked = null; startAt = System.currentTimeMillis()
+                                    if (idx == at && picked != null) { picked = null; showExplain = false; startAt = System.currentTimeMillis()
                                         if (idx + 1 >= questions.size) { finished = true
                                             if (!reportedFinish) { reportedFinish = true; onFinish(score, questions.size) } }
                                         else idx += 1 } } }
