@@ -76,6 +76,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 check("essay-grade", st.essayGrades["selftest"]?.total == 30)
                 check("plan-day", dayNumber() >= 1 && dayNumber() <= 100 && daysToExam() >= 0)
                 check("bili-path", kBiliStages.count == 6 && kBiliStages.flatMap { $0.items }.count == 24 && kBiliStages.flatMap { $0.items }.allSatisfy { $0.url.contains("bilibili.com/video/BV") })
+                check("shenlun-tutorial", kShenlunTutorial.count == 8 && kShenlunTutorial.allSatisfy { $0.body.count > 150 })
                 check("qkey", qKeyString(q.stem, q.options, q.answer) == k && !k.isEmpty)
                 lines.append("fails=\(fails.joined(separator: ","))")
                 lines.append(hasRoot && fails.isEmpty ? "RESULT PASS" : "RESULT FAIL")

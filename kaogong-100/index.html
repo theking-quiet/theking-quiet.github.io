@@ -2569,6 +2569,7 @@ function renderGuide() {
 /* 内容在 data/resources.json（只做总结与要点提炼，不抄大段原文、不下载视频） */
 var RES_CACHE = null;
 var BILI_CACHE = null;
+var SHENLUN_TUT_CACHE = null;
 var RES_MODS = [["verbal", "言语理解"], ["logic", "判断推理"], ["math", "数量关系"], ["data", "资料分析"], ["common", "常识判断"], ["essay", "申论"]];
 function renderResources() {
   var box = $("resourcesBody");
@@ -2584,6 +2585,9 @@ function renderResources() {
     loadZiliaoku(function (z) { if (z) renderResourcesHtml(box, RES_CACHE, z); });
     fetch("data/bilibili-path.json").then(function (r) { return r.ok ? r.json() : null; })
       .then(function (bp) { if (bp) { BILI_CACHE = bp; renderResourcesHtml(box, RES_CACHE, ZIL_CACHE); } })
+      .catch(function () {});
+    fetch("data/shenlun-tutorial.json").then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (st) { if (st) { SHENLUN_TUT_CACHE = st; renderResourcesHtml(box, RES_CACHE, ZIL_CACHE); } })
       .catch(function () {});
   }).catch(function () {
     box.innerHTML = '<div class="card"><h3>资料库</h3><p class="set-note">这次没加载到（可能离线）。资料库是 B 站考公好课的要点提炼，联网后打开「我的」→「资料库」就能看。</p></div>';
@@ -2644,9 +2648,21 @@ function renderBiliPathSection() {
   }
   return h;
 }
+
+function renderShenlunTutorialSection() {
+  var st = SHENLUN_TUT_CACHE;
+  if (!st || !st.sections) return "";
+  var h = '<div class="card"><h3>申论弱项教程 · ' + st.sections.length + ' 节</h3><p class="set-note">' + esc(st.note || "") + '</p></div>';
+  for (var i = 0; i < st.sections.length; i++) {
+    var sec = st.sections[i];
+    h += '<details class="more-stages res-mod"><summary><span class="ms-title">' + esc(sec.title) + '</span><span class="ms-chev">▸</span></summary>' +
+      '<div class="res-item"><div class="res-sum">' + esc(sec.body) + '</div></div></details>';
+  }
+  return h;
+}
 function renderResourcesHtml(box, d, z) {
   var mods = (d && d.modules) || {};
-  var h = renderBiliPathSection() + '<div class="card"><h3>资料库</h3><p class="set-note">B 站上讲考公的好课，按模块整理。每条只做内容总结与要点提炼（方法、公式、易错点），不抄大段原文、不下载视频；点标题去 B 站看原视频。只看公开内容。</p></div>';
+  var h = renderShenlunTutorialSection() + renderBiliPathSection() + '<div class="card"><h3>资料库</h3><p class="set-note">B 站上讲考公的好课，按模块整理。每条只做内容总结与要点提炼（方法、公式、易错点），不抄大段原文、不下载视频；点标题去 B 站看原视频。只看公开内容。</p></div>';
   h += renderDistilledSection(z);
   for (var i = 0; i < RES_MODS.length; i++) {
     var key = RES_MODS[i][0], name = RES_MODS[i][1];

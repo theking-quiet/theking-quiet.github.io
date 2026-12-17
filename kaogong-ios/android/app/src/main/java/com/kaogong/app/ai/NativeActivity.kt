@@ -1184,6 +1184,7 @@ sealed class Screen {
     object Recite : Screen()
     object Resources : Screen()
     object BiliPath : Screen()
+    object ShenlunTutorial : Screen()
     data class ResourceDetail(val title: String, val body: String, val srcName: String, val srcUrl: String) : Screen()
     object Materials : Screen()
     object Ciyu : Screen()
@@ -1263,6 +1264,7 @@ fun RootView() {
                 is Screen.Recite -> ReciteView(store) { pop() }
                 is Screen.BiliPath -> BiliPathView(store,
                     { k, t -> push(Screen.Quiz(k, t)) }) { pop() }
+                is Screen.ShenlunTutorial -> ShenlunTutorialView { pop() }
                 is Screen.Resources -> ResourcesView(store,
                     { push(Screen.ResourceDetail(it.title, it.body, it.srcName, it.srcUrl)) }) { pop() }
                 is Screen.ResourceDetail -> ResourceDetailView(current.title, current.body,
@@ -1832,6 +1834,7 @@ fun ToolsView(store: Store, push: (Screen) -> Unit, onBack: () -> Unit) {
             }
             Text("资料", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             EntryRow("视", "B站精选视频学习路径", "24 条外链，按阶段看完练题") { push(Screen.BiliPath) }
+            EntryRow("申", "申论弱项教程", "8 节：诊断/概括/分析/对策/公文/作文") { push(Screen.ShenlunTutorial) }
             EntryRow("库", "资料库", "40 条方法资料") { push(Screen.Resources) }
             EntryRow("素", "申论素材库", "40 条金句素材，按主题筛") { push(Screen.Materials) }
             EntryRow("词", "成语词语手册", "高频成语实词，释义例句辨析") { push(Screen.Ciyu) }
@@ -2079,6 +2082,48 @@ fun BiliPathView(store: Store, openQuiz: (String, String) -> Unit, onBack: () ->
                                 })
                         }
                     }
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+// 申论弱项教程(2026-12-17):8节,数据同 data/shenlun-tutorial.json,内置保离线
+data class ShenlunSection(val title: String, val body: String)
+val SHENLUN_TUTORIAL = listOf(
+    ShenlunSection("1 先诊断：申论弱到底弱在哪", "先别盲目刷整卷。拿最近2套题逐题对参考答案，给每道小题标丢分原因，只标四类：①要点漏了（材料里有、你没写）；②要点找到了但没归类，写成流水账；③抄材料原话太多，没有提炼成规范词；④格式/字数/审题错（问原因答对策、问对策答意义、超字数、公文缺落款）。哪类最多就先补哪类：漏要点补勾画，流水账补归类，抄原话补提炼，审题错补审题。一般零基础最常见是①+②，先解决这两项，小题能明显涨分。大作文单独看：立意偏没偏、分论点是不是从材料里来的、论证有没有材料例子。"),
+    ShenlunSection("2 审题勾画：动笔前3分钟", "每题先圈四件事：题型（概括/分析/对策/公文/作文）、对象（概括谁的问题）、范围（根据材料几）、字数。勾画时只勾三类词：问题词（不足、缺乏、导致）、对策词（应、要、通过、建立）、成效词（实现了、提升了）。勾完先在草稿上把要点按主体或层面分组：政府/企业/群众/社会，或思想/制度/监管/技术。分组完再写，答案天然有条理。弱项提醒：不要边读边写，读完整则材料再下笔；不要把例子细节全抄，例子只用来证明观点，提炼成一句即可。"),
+    ShenlunSection("3 归纳概括：要点全、分类清", "骨架：总起一句（指出核心问题/做法）+ 分条（每条：小标题+具体要点）。步骤：①按勾画把同类要点合并；②每条先写提炼词，如“监管缺位”“宣传不足”“机制不健全”，再跟材料依据；③条数宁多勿少，同义合并、异义分开。易错：只写问题不写表现、把原因和问题混在一起、一条里塞三四个不相关要点。练法：在App申论24类里专练“概括问题/概括举措/概括成效”，限时15分钟一道，写完对照范文数要点个数，漏的要点抄进错题笔记，下次同类题先想那一类。"),
+    ShenlunSection("4 综合分析与词句理解：先表态再展开", "词句理解骨架：解释词句本义→结合材料说深层含义→指出问题/意义→简单对策收尾。看法评价骨架：明确表态（合理/片面/需辩证）→理由分条（材料依据）→对策或结论。原因分析骨架：直接原因+深层原因（制度、观念、利益、监管）。弱项表现：只解释字面意思不联系材料、表态含糊“有好有坏”却不说清、分析全是抄材料没有自己的逻辑连接词。连接词用“究其原因/一方面…另一方面…/因此”，把要点串成逻辑链。练法：专练“词句理解/看法评价/原因分析”，每道先写提纲再写正文。"),
+    ShenlunSection("5 对策建议：问题与对策一一对应", "骨架：每条“主体+手段+内容+目的”，如“政府应完善监管机制，明确责任分工，以堵塞漏洞”。步骤：①先列问题清单；②每个问题配一条对策；③对策要具体到谁做、怎么做，不能只写“加强重视、提高意识”。材料里已有的成功做法可以直接借鉴改写。易错：对策空泛喊口号、对策与问题对不上、只写政府不写企业群众。万能角度只作检查清单：思想宣传、制度法规、监管执法、人才资金、技术平台、群众参与——逐项对照有没有漏。练法：专练“对策建议/提出对策”，写完自查每条能不能落地执行。"),
+    ShenlunSection("6 公文贯彻：格式对了先拿稳分", "先分清文种：通知、倡议书、公开信、汇报、简报、讲话稿、宣传稿。通用骨架：标题+称谓/主送+开头（背景目的）+主体（分条写做法/情况）+结尾（号召/请求/总结）+落款日期（汇报、倡议、公开信类需要，简报讲话稿看题干）。语言按对象切换：对群众通俗有感染力，对上级正式简洁。弱项表现：格式缺项、把公文写成议论文、主体没有分条。练法：在24类里按文种各练1道，先默写格式模板再填内容；格式模板背熟，考场不慌。"),
+    ShenlunSection("7 大作文：立意准、分论点从材料来", "步骤：①读题干和全部材料，找核心主题词，立意一句话写清；②分论点从材料里提炼3个，角度不重叠（是什么/为什么/怎么办，或思想/制度/行动）；③每段：分论点句+材料例子+分析升华，例子用材料里的，不编造数据人名；④开头亮观点，结尾回扣主题加展望。弱项表现：立意偏离材料、分论点与材料无关、通篇口号没有论证、字数不够。字数不够先扩论证：每个分论点补“问题表现+原因+做法”三层。练法：每周1篇限时60分钟，写完用App里DeepSeek批改看立意和结构，再对照范文改分论点。"),
+    ShenlunSection("8 限时训练与复盘：弱项这样补一周", "节奏：每天1道小题限时（概括15分钟/分析20分钟/对策20分钟/公文25分钟），每周1篇大作文60分钟。复盘三步：①对照范文数要点，漏点标红；②把范文的提炼词和分条方式抄进笔记；③隔3天把同题重写一遍，看漏点补上没。只看不写等于没练，申论是写出来的。考前两周：整卷限时150分钟模拟，练时间分配——小题不恋战，大作文至少留60分钟。素材积累只记能用的：每类主题记2个材料案例+2句规范表述，配合App申论素材库40条轮着看。"),
+)
+@Composable
+fun ShenlunTutorialView(onBack: () -> Unit) {
+    var openTitle by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("申论弱项教程", onBack)
+        LazyColumn(Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Text("先诊断丢分类型，再按题型补。配合 B 站申论视频看方法，回申论页签按 24 类分类练对应题型。",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(SHENLUN_TUTORIAL) { sec ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { openTitle = if (openTitle == sec.title) "" else sec.title }
+                    .padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(sec.title, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f))
+                        Text(if (openTitle == sec.title) "▾" else "▸",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (openTitle == sec.title) Text(sec.body, fontSize = 14.sp)
                 }
             }
             item { Spacer(Modifier.height(16.dp)) }
