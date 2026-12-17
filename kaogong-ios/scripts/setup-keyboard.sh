@@ -470,10 +470,7 @@ def fix_nine_view(s):
     s = s.replace(".sink { [unowned self] in",
                   ".sink { [weak self] in\n        guard let self else { return }")
     assert ".sink { [unowned self]" not in s and "dataBuilder: { [unowned self]" not in s
-    # layoutSubviews 会把 dynamicHeightConstraints.constant 改成 rowHeight,
-    # 乘数约束下等于每行多加一截高度与底边冲突;改为恒清零
-    s = s.replace("      $0.constant = layoutConfig.rowHeight",
-                  "      $0.constant = 0")
+    # layoutSubviews 在方向变化时把行高常量更新为新 rowHeight,保持原样
     s = s.replace("    // 添加右侧符号划动列表\n    addSubview(symbolsListContainerView)\n", "")
     s = re.sub(r"    // 屏蔽左侧候选拼音功能.*?\.store\(in: &subscriptions\)\n",
                "", s, flags=re.S, count=1)
@@ -488,8 +485,9 @@ def fix_nine_view(s):
         let isReturn = rowIndex == 2 && colIndex == row.endIndex - 1
         let isSpace = rowIndex == 3 && colIndex == row.endIndex - 1
         if !isReturn {
-          // 行高按键盘视图高度四等分填满,贴底无留白(对标苹果原生;写死行高会在宿主高度更大时底部留大空)
-          let h = button.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.25)
+          // 行高必须给常量:系统靠按键高度约束反推键盘总高,乘数(高度的1/4)
+          // 是循环约束无固有高度,真机切换过来键盘区塌成0只剩工具栏(2026-12-17视频)
+          let h = button.heightAnchor.constraint(equalToConstant: layoutConfig.rowHeight)
           h.identifier = "\\(rowIndex)-\\(colIndex)-button-height"
           // 降优先级:与系统给键盘根视图的高度约束冲突时让步,宁可差几pt不崩不抖
           h.priority = .defaultHigh
@@ -525,7 +523,7 @@ def fix_nine_view(s):
                s, flags=re.S, count=1)
     assert "addSubview(symbolsListContainerView)" not in s
     assert "multiplier: isSpace ? 0.4 : 0.2" in s and "w.priority = .defaultHigh" in s
-    assert "equalTo: heightAnchor, multiplier: 0.25" in s
+    assert "equalToConstant: layoutConfig.rowHeight" in s
     return s
 patch("Packages/HamsterKeyboardKit/Sources/View/StandarKeyboard/ChineseNineGridKeyboard.swift",
       fix_nine_view)

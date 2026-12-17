@@ -138,7 +138,6 @@ final class KeyboardSelfTestViewController: UIViewController {
             kb.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             kb.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             kb.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            kb.view.heightAnchor.constraint(equalToConstant: 340),
         ])
         kb.didMove(toParent: self)
         Task { @MainActor in await self.run() }
@@ -240,6 +239,10 @@ final class KeyboardSelfTestViewController: UIViewController {
         check("ninegrid-visible",
               labels.contains("ABC") && labels.contains("DEF") && labels.contains("WXYZ"),
               "type=\(kb.keyboardContext.keyboardType)")
+        view.layoutIfNeeded()
+        log("kbHeight=\(Int(kb.view.bounds.height))")
+        check("kb-height-intrinsic", kb.view.bounds.height > 200,
+              "h=\(Int(kb.view.bounds.height)) (no fixed height, like system switch)")
         snapshot("01-ninegrid")
 
         // 你好 = nihao = 6 4 4 2 6
@@ -288,6 +291,25 @@ final class KeyboardSelfTestViewController: UIViewController {
         }
         log("userdb=\(userdb.joined(separator: "|"))")
         check("memory-userdb", !userdb.isEmpty)
+
+        // 模拟系统切走再切回:摘掉键盘视图再挂回,viewWillAppear 重建根视图,
+        // 高度仍须靠固有约束撑起(真机空白回归)
+        kb.view.removeFromSuperview()
+        await sleep(0.5)
+        view.addSubview(kb.view)
+        NSLayoutConstraint.activate([
+            kb.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            kb.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            kb.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        kb.viewWillAppear(false)
+        await sleep(1.5)
+        view.layoutIfNeeded()
+        let switchLabels = allLabels(kb.view)
+        log("afterSwitchHeight=\(Int(kb.view.bounds.height)) labels=\(switchLabels.prefix(20).joined(separator: "|"))")
+        check("system-switch-back", kb.view.bounds.height > 200 && switchLabels.contains("ABC"),
+              "h=\(Int(kb.view.bounds.height))")
+        snapshot("03b-switch-back")
 
         // 表情面板
         tap(.shortCommand(.emojiKeyboard))
