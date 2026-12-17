@@ -315,7 +315,7 @@ final class KeyboardSelfTestViewController: UIViewController {
         tap(.shortCommand(.emojiKeyboard))
         await sleep(1.5)
         let emojiLabels = allLabels(kb.view)
-        log("emojiLabels=\(emojiLabels.prefix(30).joined(separator: "|")) type=\(kb.keyboardContext.keyboardType)")
+        log("emojiLabels=\(emojiLabels.prefix(30).joined(separator: "|")) type=\(kb.keyboardContext.keyboardType) h=\(Int(kb.view.bounds.height))")
         check("emoji-panel", emojiLabels.contains("常用") && emojiLabels.contains("😀"))
         snapshot("04-emoji")
         if let btn = findButton(kb.view, title: "😀") {

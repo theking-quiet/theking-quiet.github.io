@@ -929,6 +929,41 @@ def fix_root_switch(s):
     return s
 patch("Packages/HamsterKeyboardKit/Sources/View/KeyboardRootView.swift", fix_root_switch)
 
+# 根视图总高锚定:表情/符号等临时键盘无固有高度,切过去总高塌到只剩工具栏,
+# 表情网格零高按钮零尺寸(2026-12-17 #115 自测 FAIL failures=2:emoji-button+emoji-commit)。
+# 给根视图一条 defaultHigh 总高约束(工具栏+4行),系统给的高度(required)仍可覆盖。
+def fix_root_height(s):
+    old = """  override func activateViewConstraints() {
+    if keyboardContext.enableToolbar {"""
+    new = """  override func activateViewConstraints() {
+    let totalHeight = heightAnchor.constraint(equalToConstant:
+      (keyboardContext.enableToolbar ? keyboardContext.heightOfToolbar : 0) + layoutConfig.rowHeight * 4)
+    totalHeight.priority = .defaultHigh
+    totalHeight.isActive = true
+    if keyboardContext.enableToolbar {"""
+    assert old in s
+    s = s.replace(old, new, 1)
+    assert "let totalHeight = heightAnchor.constraint" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/View/KeyboardRootView.swift", fix_root_height)
+
+# viewWillAppear 每次新建根视图却不移除旧的:系统切走再切回就叠一层,
+# 旧根视图的 Combine 订阅还活着一起响应类型切换,易空白/错乱。加新前先清旧。
+def fix_vc_root_rebuild(s):
+    old = """    // 设置键盘的View
+    keyboardRootView.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(keyboardRootView)"""
+    new = """    // 设置键盘的View(先移除旧根视图,防切键盘反复叠加)
+    view.subviews.forEach { $0.removeFromSuperview() }
+    keyboardRootView.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(keyboardRootView)"""
+    assert old in s
+    s = s.replace(old, new, 1)
+    assert "view.subviews.forEach { $0.removeFromSuperview() }" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/Controller/KeyboardInputViewController.swift",
+      fix_vc_root_rebuild)
+
 PYEOF
 
 # 零联网自检:键盘代码图内禁止网络 API 与统计/上报 SDK
@@ -984,7 +1019,7 @@ echo "keyboard setup done"
     echo "--- screenshots ---"
     ls -lh "$DATA/Documents/"keyboard-selftest-*.png 2>/dev/null || echo "no screenshots"
     xcrun simctl io "$SIM_ID" screenshot "$ROOT/sim-screenshot.png" && echo "sim_screenshot=ok $(stat -f%z "$ROOT/sim-screenshot.png") bytes" || echo "sim_screenshot=fail"
-    SUMMARY=$(grep -E "^(RESULT|candidates1|committed1|userdb|afterEmoji)" "$RESULT" 2>/dev/null | tr '\n' ';' | cut -c1-900)
+    SUMMARY=$(grep -E "^(RESULT|FAIL|candidates1|committed1|userdb|afterEmoji|kbHeight|afterSwitchHeight)" "$RESULT" 2>/dev/null | tr '\n' ';' | cut -c1-900)
     if grep -q "^RESULT PASS" "$RESULT" 2>/dev/null; then
       echo "::notice::keyboard-selftest PASS $SUMMARY"
     else
