@@ -67,7 +67,7 @@ if [ -n "${GITHUB_ENV:-}" ]; then echo "PATH=$ROOT/scripts/shim:$PATH" >> "$GITH
     xcrun simctl io "$SIM_ID" screenshot "$ROOT/sim-screenshot.png" \
       && echo "sim_screenshot=ok $(stat -f%z "$ROOT/sim-screenshot.png") bytes" \
       || echo "sim_screenshot=fail"
-    SUMMARY=$(grep -E "^(RESULT|rootView|window|screenshotBytes)" "$RESULT" 2>/dev/null | tr '\n' ';' | cut -c1-900)
+    SUMMARY=$(grep -E "^(RESULT|rootView|window|screenshotBytes|feat-|fails)" "$RESULT" 2>/dev/null | tr '\n' ';' | cut -c1-900)
     if grep -q "^RESULT PASS" "$RESULT" 2>/dev/null && [ ! -d "$APP/PlugIns" ]; then
       echo "::notice::app-selftest PASS no-keyboard $SUMMARY"
     else

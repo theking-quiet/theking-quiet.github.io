@@ -166,6 +166,7 @@ struct FavItem: Codable, Identifiable {
     var qid: Int?
     var note: String
     var day: String
+    var updatedAt: Double? = nil // 收藏/笔记最后修改 ms,云合并按它取新(清空笔记不被旧笔记覆盖)
 }
 struct LessonResult: Codable {
     var best: Int; var last: Int; var total: Int; var passed: Bool; var attempts: Int; var lastDay: String
@@ -197,6 +198,8 @@ struct NativeState: Codable {
     var right: Int? = nil
     var checkins: [String]? = nil
     var fav: [FavItem]? = nil
+    var favDeleted: [String: Double]? = nil // 取消收藏墓碑 qKey->ms,防云同步复活
+    var wrongDeleted: [String: Double]? = nil
     var lessonProg: [String: LessonResult]? = nil
     var mockHistory: [MockHistoryItem]? = nil
     var mockProgress: MockProgress? = nil
@@ -250,6 +253,8 @@ final class Store: ObservableObject {
     @Published var rightCount: Int = 0
     @Published var checkins: [String] = []
     @Published var fav: [FavItem] = []
+    var favDeleted: [String: Double] = [:]
+    var wrongDeleted: [String: Double] = [:]
     @Published var lessonProg: [String: LessonResult] = [:]
     @Published var mockHistory: [MockHistoryItem] = []
     @Published var mockProgress: MockProgress? = nil
@@ -290,7 +295,7 @@ final class Store: ObservableObject {
         if let data = try? Data(contentsOf: dir.appendingPathComponent("state.json")),
            let st = try? dec.decode(NativeState.self, from: data) {
             wrong = st.wrong ?? []; doneCount = st.done ?? 0; rightCount = st.right ?? 0
-            checkins = st.checkins ?? []; fav = st.fav ?? []; lessonProg = st.lessonProg ?? [:]
+            checkins = st.checkins ?? []; fav = st.fav ?? []; favDeleted = st.favDeleted ?? [:]; wrongDeleted = st.wrongDeleted ?? [:]; lessonProg = st.lessonProg ?? [:]
             mockHistory = st.mockHistory ?? []; mockProgress = st.mockProgress
             essayDrafts = st.essayDrafts ?? [:]; essayDraftUpdated = st.essayDraftUpdated ?? [:]
             essayGrades = st.essayGrades ?? [:]; szHistory = st.szHistory ?? []
@@ -310,7 +315,7 @@ final class Store: ObservableObject {
     }
     func saveAll() {
         let st = NativeState(wrong: wrong, done: doneCount, right: rightCount, checkins: checkins,
-                             fav: fav, lessonProg: lessonProg, mockHistory: mockHistory,
+                             fav: fav, favDeleted: favDeleted, wrongDeleted: wrongDeleted, lessonProg: lessonProg, mockHistory: mockHistory,
                              mockProgress: mockProgress, essayDrafts: essayDrafts,
                              essayDraftUpdated: essayDraftUpdated, essayGrades: essayGrades,
                              szHistory: szHistory, szWrong: szWrong, doneByMod: doneByMod,
@@ -353,6 +358,7 @@ final class Store: ObservableObject {
         saveAll()
     }
     func addWrong(_ q: QuizQ) {
+        wrongDeleted.removeValue(forKey: qKeyString(q.stem, q.options, q.answer))
         if let i = wrong.firstIndex(where: { $0.qid == q.key }) {
             wrong[i].wrongCount += 1; wrong[i].lastWrong = Date()
         } else {
@@ -362,6 +368,7 @@ final class Store: ObservableObject {
         }
     }
     func removeWrong(_ item: WrongItem) {
+        wrongDeleted[qKeyString(item.stem, item.options, item.answer)] = Date().timeIntervalSince1970 * 1000
         wrong.removeAll { $0.qid == item.qid }; saveAll()
     }
     func checkinToday() {
@@ -375,23 +382,32 @@ final class Store: ObservableObject {
     func favItem(_ key: Int) -> FavItem? { fav.first { $0.key == key } }
     @discardableResult
     func toggleFav(_ q: QuizQ) -> Bool {
-        if isFav(q.key) { fav.removeAll { $0.key == q.key }; saveAll(); return false }
+        let k = qKeyString(q.stem, q.options, q.answer)
+        if isFav(q.key) {
+            favDeleted[k] = Date().timeIntervalSince1970 * 1000
+            fav.removeAll { $0.key == q.key }; saveAll(); return false
+        }
+        favDeleted.removeValue(forKey: k)
         fav.insert(FavItem(key: q.key, stem: q.stem, options: q.options, answer: q.answer,
                            explain: q.explain, material: q.material, module: q.module, qid: q.qid,
-                           note: "", day: todayString()), at: 0)
+                           note: "", day: todayString(), updatedAt: Date().timeIntervalSince1970 * 1000), at: 0)
         saveAll(); return true
     }
     func setNote(_ q: QuizQ, note: String) {
+        favDeleted.removeValue(forKey: qKeyString(q.stem, q.options, q.answer))
         if let i = fav.firstIndex(where: { $0.key == q.key }) {
-            fav[i].note = note
+            fav[i].note = note; fav[i].updatedAt = Date().timeIntervalSince1970 * 1000
         } else {
             fav.insert(FavItem(key: q.key, stem: q.stem, options: q.options, answer: q.answer,
                                explain: q.explain, material: q.material, module: q.module, qid: q.qid,
-                               note: note, day: todayString()), at: 0)
+                               note: note, day: todayString(), updatedAt: Date().timeIntervalSince1970 * 1000), at: 0)
         }
         saveAll()
     }
-    func removeFav(_ item: FavItem) { fav.removeAll { $0.key == item.key }; saveAll() }
+    func removeFav(_ item: FavItem) {
+        favDeleted[qKeyString(item.stem, item.options, item.answer)] = Date().timeIntervalSince1970 * 1000
+        fav.removeAll { $0.key == item.key }; saveAll()
+    }
 
     // MARK: 课程 / 模考 / 时政 / 申论记录
     func recordLesson(id: String, title: String, score: Int, total: Int, passLine: Int) {
@@ -3336,6 +3352,14 @@ extension Store {
 
     // 云端 state -> 本机（并集/取优，不删本机已有）
     func applyCloudToLocal(_ cloud: [String: JSONValue]) {
+        for (k, v) in cloud["favDeleted"]?.obj ?? [:] {
+            if let ts = v.num { favDeleted[k] = max(favDeleted[k] ?? 0, ts) }
+        }
+        for (k, v) in cloud["wrongDeleted"]?.obj ?? [:] {
+            if let ts = v.num { wrongDeleted[k] = max(wrongDeleted[k] ?? 0, ts) }
+        }
+        fav.removeAll { (favDeleted[qKeyString($0.stem, $0.options, $0.answer)] ?? 0) >= ($0.updatedAt ?? 0) && favDeleted[qKeyString($0.stem, $0.options, $0.answer)] != nil }
+        wrong.removeAll { wrongDeleted[qKeyString($0.stem, $0.options, $0.answer)] != nil }
         if let passed = cloud["passed"]?.obj {
             for (lid, v) in passed where v.boolean == true {
                 if var r = lessonProg[lid] { r.passed = true; lessonProg[lid] = r }
@@ -3365,6 +3389,7 @@ extension Store {
             guard let s = o["s"]?.str, let a = o["a"]?.num else { continue }
             let opts = (o["o"]?.arr ?? []).compactMap { $0.str }
             let qid = o["qid"]?.num.map { Int($0) } ?? stableIntKey(s, opts, Int(a))
+            if wrongDeleted[o["key"]?.str ?? qKeyString(s, opts, Int(a))] != nil { continue }
             if let i = wrong.firstIndex(where: { $0.qid == qid }) {
                 wrong[i].wrongCount = max(wrong[i].wrongCount, Int(o["wrongCount"]?.num ?? 1))
             } else {
@@ -3380,14 +3405,20 @@ extension Store {
             let opts = (o["o"]?.arr ?? []).compactMap { $0.str }
             let qid = o["qid"]?.num.map { Int($0) }
             let key = qid ?? stableIntKey(s, opts, Int(a))
+            let cloudTs = o["updatedAt"]?.num ?? 0
+            if let del = favDeleted[o["key"]?.str ?? qKeyString(s, opts, Int(a))], del >= cloudTs { continue }
             if let i = fav.firstIndex(where: { $0.key == key }) {
-                if fav[i].note.isEmpty { fav[i].note = o["note"]?.str ?? "" }
+                if cloudTs > (fav[i].updatedAt ?? 0) {
+                    fav[i].note = o["note"]?.str ?? ""; fav[i].updatedAt = cloudTs
+                } else if (fav[i].updatedAt ?? 0) == 0 && fav[i].note.isEmpty {
+                    fav[i].note = o["note"]?.str ?? ""
+                }
             } else {
                 fav.append(FavItem(key: key, stem: s, options: opts, answer: Int(a),
                                    explain: o["w"]?.str ?? "", material: o["d"]?.str,
                                    module: o["mod"]?.str ?? "综合", qid: qid,
                                    note: o["note"]?.str ?? "",
-                                   day: nativeDayString(o["day"]?.str ?? todayString())))
+                                   day: nativeDayString(o["day"]?.str ?? todayString()), updatedAt: cloudTs))
             }
         }
         if let checkinsObj = cloud["checkins"]?.obj {
@@ -3469,8 +3500,9 @@ extension Store {
         // wrong 并集（按网页 qKey）
         var wrongByKey: [String: JSONValue] = [:]
         for w in s["wrong"]?.arr ?? [] {
-            if let k = w.obj["key"]?.str { wrongByKey[k] = w }
+            if let k = w.obj["key"]?.str, wrongDeleted[k] == nil { wrongByKey[k] = w }
         }
+        s["wrongDeleted"] = .object(wrongDeleted.mapValues { .number($0) })
         for w in wrong {
             let k = qKeyString(w.stem, w.options, w.answer)
             let oldCount = wrongByKey[k]?.obj["wrongCount"]?.num ?? 0
@@ -3492,8 +3524,12 @@ extension Store {
         // fav 并集（笔记取非空）
         var favByKey: [String: JSONValue] = [:]
         for f in s["fav"]?.arr ?? [] {
-            if let k = f.obj["key"]?.str { favByKey[k] = f }
+            if let k = f.obj["key"]?.str {
+                if let del = favDeleted[k], del >= (f.obj["updatedAt"]?.num ?? 0) { continue }
+                favByKey[k] = f
+            }
         }
+        s["favDeleted"] = .object(favDeleted.mapValues { .number($0) })
         for f in fav {
             let k = qKeyString(f.stem, f.options, f.answer)
             var o = favByKey[k]?.obj ?? [:]
@@ -3504,8 +3540,9 @@ extension Store {
             o["f"] = o["f"] ?? .null
             o["mod"] = .string(f.module)
             o["src"] = o["src"] ?? .string("原生版")
-            if !f.note.isEmpty { o["note"] = .string(f.note) }
-            else if o["note"] == nil { o["note"] = .string("") }
+            if (f.updatedAt ?? 0) >= (o["updatedAt"]?.num ?? 0) {
+                o["note"] = .string(f.note); o["updatedAt"] = .number(f.updatedAt ?? 0)
+            }
             o["day"] = .string(webDayString(f.day))
             o["qid"] = f.qid.map { .number(Double($0)) } ?? (o["qid"] ?? .null)
             favByKey[k] = .object(o)

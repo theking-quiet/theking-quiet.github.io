@@ -3039,7 +3039,7 @@ function syncMetaSave() {
 }
 function syncStateHash() {
   var s = snapshotState();
-  var core = { passed: s.passed, results: s.results, log: s.log, examReview: s.examReview, fullExamReview: s.fullExamReview, wrong: s.wrong, essays: s.essays, aiGrades: s.aiGrades, flags: s.flags, checkedIn: s.checkedIn, checkins: s.checkins };
+  var core = { passed: s.passed, results: s.results, log: s.log, examReview: s.examReview, fullExamReview: s.fullExamReview, wrong: s.wrong, fav: s.fav, favDeleted: s.favDeleted, wrongDeleted: s.wrongDeleted, essays: s.essays, aiGrades: s.aiGrades, flags: s.flags, checkedIn: s.checkedIn, checkins: s.checkins };
   var str = JSON.stringify(core), h = 5381;
   for (var i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
   return "h" + (h >>> 0).toString(36) + ":" + str.length;
@@ -6854,7 +6854,9 @@ function renderMaterials() {
         doneByMod: {},   // v11：各模块累计答题数 {模块名: 道数}（练习页已做/总数用；旧进度首次进练习页时从 S.results 回填）
         doneBySubcat: {}, // v17：各小类累计 {小类键"mod/名": {done, correct}}（练习页小类已做/总数与掌握度用）
         wrong: [],       // 错题本 [{key,s,o,a,w,f,d,mod,src,wrongCount,lastPicked,lastDay}]，跨课程汇总，重做答对后移出
-        fav: [],         // v16 收藏夹 [{key,s,o,a,w,f,d,mod,src,note,day,qid}]，只存本机
+        fav: [],         // v16 收藏夹 [{key,s,o,a,w,f,d,mod,src,note,day,qid,updatedAt}]
+        favDeleted: {},  // 取消收藏墓碑 {key:ms}，防云同步复活
+        wrongDeleted: {},
         topicMaster: {}, // v16 考点掌握 {考点: 同类题练对道数}，≥3 算该考点掌握
         log: [],         // 每次完成的测验记录 {name,score,total,day}
         flags: { learned: false, quizzed: false, reviewed: false, accum: false },
@@ -6957,11 +6959,12 @@ function renderMaterials() {
       }
       function findWrong(key) { for (var i = 0; i < S.wrong.length; i++) if (S.wrong[i].key === key) return S.wrong[i]; return null; }
       function removeWrong(key) {
+        S.wrongDeleted[key] = Date.now();
         for (var i = 0; i < S.wrong.length; i++) if (S.wrong[i].key === key) { S.wrong.splice(i, 1); return; }
       }
       // 答错时收进错题本（已有则累计错次、更新最近一次的错误答案与来源）
       function recordWrong(q, picked, srcTitle, modFallback, sharedData) {
-        var key = qKey(q), en = findWrong(key);
+        var key = qKey(q), en = findWrong(key); delete S.wrongDeleted[key];
         if (en) {
           en.wrongCount++;
           en.lastPicked = picked;
@@ -7013,13 +7016,16 @@ function renderMaterials() {
       function favAdd(q, srcTitle) {
         var key = qKey(q);
         if (favFind(key)) return null;
+        delete S.favDeleted[key];
         var en = { key: key, s: q.s, o: (q.o || []).slice(), a: q.a, w: q.w, f: q.f || null,
-          d: q.d || null, mod: q.mod || "综合", src: srcTitle || "", note: "", day: todayKey(), qid: q.qid || null,
+          d: q.d || null, mod: q.mod || "综合", src: srcTitle || "", note: "", day: todayKey(), qid: q.qid || null, updatedAt: Date.now(),
           real: q.real === true, year: q.year || null, region: q.region || null }; // v17：收藏带真题标记
         S.fav.push(en); saveState(); return en;
       }
       function favRemove(key) {
-        for (var i = 0; i < S.fav.length; i++) if (S.fav[i].key === key) { S.fav.splice(i, 1); saveState(); return; }
+        S.favDeleted[key] = Date.now();
+        for (var i = 0; i < S.fav.length; i++) if (S.fav[i].key === key) { S.fav.splice(i, 1); break; }
+        saveState();
       }
       /* 底部弹层（答题卡 / 笔记 / 交卷确认共用） */
       function openSheet(html) {
@@ -7358,7 +7364,7 @@ function renderMaterials() {
         var btn = document.querySelector('#sheetBox [data-act="note-save"]');
         var key = btn ? btn.getAttribute("data-arg") : null;
         var en = key ? favFind(key) : null;
-        if (en && ta) { en.note = ta.value; saveState(); }
+        if (en && ta) { en.note = ta.value; en.updatedAt = Date.now(); delete S.favDeleted[en.key]; saveState(); }
         closeSheet();
         if (Q && Q.items && Q.items[Q.idx] && key && qKey(Q.items[Q.idx]) === key) renderQuestion(true);
         else if ($("view-fav") && $("view-fav").classList.contains("on")) renderFav();
@@ -8908,7 +8914,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         return {
           passed: S.passed, results: S.results, log: S.log, examReview: S.examReview,
           fullExamReview: S.fullExamReview, wrong: S.wrong, essays: S.essays, aiGrades: S.aiGrades, doneByMod: S.doneByMod,
-          doneBySubcat: S.doneBySubcat, fav: S.fav, topicMaster: S.topicMaster,
+          doneBySubcat: S.doneBySubcat, fav: S.fav, favDeleted: S.favDeleted, wrongDeleted: S.wrongDeleted, topicMaster: S.topicMaster,
           flags: S.flags, checkedIn: S.checkedIn,
           targetScore: S.targetScore, mockHistory: S.mockHistory, mockProgress: S.mockProgress,
           diagnosis: S.diagnosis, daily: S.daily, reviewQueue: S.reviewQueue, customMocks: S.customMocks,
@@ -8922,8 +8928,24 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (d.log) S.log = d.log;
         if (d.examReview && d.examReview.picked) S.examReview = d.examReview;
         if (d.fullExamReview && d.fullExamReview.picked) S.fullExamReview = d.fullExamReview;
-        if (d.wrong && d.wrong.length) S.wrong = d.wrong;
-        if (d.fav && d.fav.length) S.fav = d.fav;
+        if (d.favDeleted) for (var fk in d.favDeleted) S.favDeleted[fk] = Math.max(S.favDeleted[fk] || 0, d.favDeleted[fk]);
+        if (d.wrongDeleted) for (var wk in d.wrongDeleted) S.wrongDeleted[wk] = Math.max(S.wrongDeleted[wk] || 0, d.wrongDeleted[wk]);
+        if (d.wrong) {
+          var wmap = {}; S.wrong.forEach(function (w) { wmap[w.key] = w; });
+          d.wrong.forEach(function (w) { if (!S.wrongDeleted[w.key] && !wmap[w.key]) wmap[w.key] = w; });
+          S.wrong = Object.keys(wmap).map(function (k) { return wmap[k]; }).filter(function (w) { return !S.wrongDeleted[w.key]; });
+        }
+        if (d.fav) {
+          var fmap = {}; S.fav.forEach(function (f) { fmap[f.key] = f; });
+          d.fav.forEach(function (f) {
+            if (S.favDeleted[f.key] && S.favDeleted[f.key] >= (f.updatedAt || 0)) return;
+            var cur = fmap[f.key];
+            if (!cur || (f.updatedAt || 0) > (cur.updatedAt || 0)) fmap[f.key] = f;
+          });
+          S.fav = Object.keys(fmap).map(function (k) { return fmap[k]; }).filter(function (f) {
+            return !(S.favDeleted[f.key] && S.favDeleted[f.key] >= (f.updatedAt || 0));
+          });
+        }
         if (d.topicMaster) S.topicMaster = d.topicMaster;
         if (d.targetScore) S.targetScore = d.targetScore;
         if (d.mockHistory) S.mockHistory = d.mockHistory;

@@ -80,7 +80,7 @@ data class WrongItem(val qid: Int, val module: String, val stem: String, val opt
                      val key: String = "", val src: String = "", val lastPicked: Int = -1)
 data class FavItem(val key: String, val qid: Int, val module: String, val stem: String,
                    val options: List<String>, val answer: Int, val explain: String,
-                   val material: String, val src: String, val note: String, val day: String)
+                   val material: String, val src: String, val note: String, val day: String, val updatedAt: Long = 0)
 data class Lesson(val id: String, val mod: String, val title: String, val mins: Int,
                   val intro: List<String>, val method: List<String>, val ex: Question?,
                   val ex2: Question?, val traps: List<String>, val sum: String,
@@ -266,6 +266,8 @@ class Store(ctx: Context) {
     var checkins by mutableStateOf(prefs.getStringSet("checkins", emptySet())?.toSet() ?: emptySet())
     var wrong by mutableStateOf(loadWrong())
     var favs by mutableStateOf(loadFavs())
+    var favDeleted: MutableMap<String, Long> = loadDeleted("fav-deleted.json")
+    var wrongDeleted: MutableMap<String, Long> = loadDeleted("wrong-deleted.json")
     // 课程：passed=已过关集合，lessonBest=id->(最高分,总题数)
     var lessonPassed by mutableStateOf(loadStringSet("lessonPassed"))
     var lessonBest by mutableStateOf(loadBest())
@@ -370,7 +372,7 @@ class Store(ctx: Context) {
         writeFile("wrong.json", arr.toString())
     }
     fun recordWrong(module: String, q: Question, picked: Int, src: String) {
-        val key = qKeyOf(q)
+        val key = qKeyOf(q); if (wrongDeleted.remove(key) != null) saveDeleted()
         val existing = wrong.firstOrNull { it.key == key }
         wrong = if (existing != null) {
             wrong.map { if (it.key == key) it.copy(wrongCount = it.wrongCount + 1,
@@ -416,6 +418,7 @@ class Store(ctx: Context) {
         return sum
     }
     fun removeWrong(item: WrongItem) {
+        wrongDeleted[item.key.ifEmpty { qKeyOf(item.stem, item.options, item.answer) }] = System.currentTimeMillis(); saveDeleted()
         wrong = wrong.filter { it.key != item.key }; saveWrong(); markDirty()
     }
 
@@ -432,15 +435,25 @@ class Store(ctx: Context) {
                 FavItem(o.optString("key").ifEmpty { qKeyOf(stem, opts, ans) },
                     o.optInt("qid"), o.optString("mod"), stem, opts, ans,
                     o.optString("w"), o.optString("d"), o.optString("src"),
-                    o.optString("note"), o.optString("day"))
+                    o.optString("note"), o.optString("day"), o.optLong("updatedAt"))
             }
         } catch (e: Exception) { emptyList() }
+    }
+    private fun loadDeleted(file: String): MutableMap<String, Long> {
+        val raw = readFileOrNull(file) ?: return mutableMapOf()
+        return try { val o = JSONObject(raw)
+            o.keys().asSequence().associateWith { o.optLong(it) }.toMutableMap()
+        } catch (e: Exception) { mutableMapOf() }
+    }
+    private fun saveDeleted() {
+        writeFile("fav-deleted.json", JSONObject(favDeleted as Map<*, *>).toString())
+        writeFile("wrong-deleted.json", JSONObject(wrongDeleted as Map<*, *>).toString())
     }
     private fun favToJson(f: FavItem): JSONObject = JSONObject().apply {
         put("key", f.key); put("s", f.stem); put("o", JSONArray(f.options)); put("a", f.answer)
         put("w", f.explain); put("f", JSONObject.NULL)
         put("d", if (f.material.isEmpty()) JSONObject.NULL else f.material)
-        put("mod", f.module); put("src", f.src); put("note", f.note); put("day", f.day)
+        put("mod", f.module); put("src", f.src); put("note", f.note); put("day", f.day); put("updatedAt", f.updatedAt)
         put("qid", if (f.qid == 0) JSONObject.NULL else f.qid)
     }
     private fun saveFavs() {
@@ -451,24 +464,30 @@ class Store(ctx: Context) {
     fun favOf(q: Question): FavItem? = favs.firstOrNull { it.key == qKeyOf(q) }
     fun toggleFav(module: String, q: Question, src: String) {
         val key = qKeyOf(q)
-        favs = if (favs.any { it.key == key }) favs.filter { it.key != key }
-        else listOf(FavItem(key, q.id, module, q.s, q.o, q.a, q.w, q.d, src, "", webDay())) + favs
+        if (favs.any { it.key == key }) {
+            favDeleted[key] = System.currentTimeMillis(); saveDeleted()
+            favs = favs.filter { it.key != key }
+        } else {
+            favDeleted.remove(key); saveDeleted()
+            favs = listOf(FavItem(key, q.id, module, q.s, q.o, q.a, q.w, q.d, src, "", webDay(), System.currentTimeMillis())) + favs
+        }
         saveFavs(); markDirty()
     }
     fun saveNote(module: String, q: Question, src: String, note: String) {
-        val key = qKeyOf(q)
+        val key = qKeyOf(q); favDeleted.remove(key); saveDeleted()
         favs = if (favs.any { it.key == key }) {
-            favs.map { if (it.key == key) it.copy(note = note) else it }
+            favs.map { if (it.key == key) it.copy(note = note, updatedAt = System.currentTimeMillis()) else it }
         } else {
-            listOf(FavItem(key, q.id, module, q.s, q.o, q.a, q.w, q.d, src, note, webDay())) + favs
+            listOf(FavItem(key, q.id, module, q.s, q.o, q.a, q.w, q.d, src, note, webDay(), System.currentTimeMillis())) + favs
         }
         saveFavs(); markDirty()
     }
     fun updateFavNote(key: String, note: String) {
-        favs = favs.map { if (it.key == key) it.copy(note = note) else it }
+        favs = favs.map { if (it.key == key) it.copy(note = note, updatedAt = System.currentTimeMillis()) else it }
         saveFavs(); markDirty()
     }
     fun removeFav(key: String) {
+        favDeleted[key] = System.currentTimeMillis(); saveDeleted()
         favs = favs.filter { it.key != key }; saveFavs(); markDirty()
     }
 
@@ -737,6 +756,8 @@ class Store(ctx: Context) {
         s.put("wrong", wrongArr)
         val favArr = JSONArray(); favs.forEach { favArr.put(favToJson(it)) }
         s.put("fav", favArr)
+        s.put("favDeleted", JSONObject(favDeleted as Map<*, *>))
+        s.put("wrongDeleted", JSONObject(wrongDeleted as Map<*, *>))
         val essays = try { JSONObject(cloudBase.optJSONObject("essays")?.toString() ?: "{}") }
             catch (e: Exception) { JSONObject() }
         essayDrafts.forEach { (id, text) ->
@@ -796,6 +817,13 @@ class Store(ctx: Context) {
             essayDrafts.isEmpty() && doneCount == 0 && mockHistory.isEmpty()
 
     private fun applyCloudState(state: JSONObject) {
+        state.optJSONObject("favDeleted")?.let { o ->
+            o.keys().forEach { k -> favDeleted[k] = maxOf(favDeleted[k] ?: 0, o.optLong(k)) } }
+        state.optJSONObject("wrongDeleted")?.let { o ->
+            o.keys().forEach { k -> wrongDeleted[k] = maxOf(wrongDeleted[k] ?: 0, o.optLong(k)) } }
+        saveDeleted()
+        favs = favs.filter { (favDeleted[it.key] ?: 0) < it.updatedAt || favDeleted[it.key] == null }
+        wrong = wrong.filter { wrongDeleted[it.key] == null }
         cloudBase = state
         writeFile("cloud-base.json", state.toString())
         state.optJSONObject("passed")?.let { p ->
@@ -836,6 +864,7 @@ class Store(ctx: Context) {
                     val item = WrongItem(o.optInt("qid"), o.optString("mod"), stem, opts, ans,
                         o.optString("w"), o.optString("d"), o.optInt("wrongCount", 1),
                         key, o.optString("src"), o.optInt("lastPicked", -1))
+                    if (wrongDeleted[key] != null) continue
                     val cur = byKey[key]
                     if (cur == null || item.wrongCount > cur.wrongCount) byKey[key] = item
                 }
@@ -853,9 +882,11 @@ class Store(ctx: Context) {
                     val key = o.optString("key").ifEmpty { qKeyOf(stem, opts, ans) }
                     val item = FavItem(key, o.optInt("qid"), o.optString("mod"), stem, opts, ans,
                         o.optString("w"), o.optString("d"), o.optString("src"),
-                        o.optString("note"), o.optString("day"))
+                        o.optString("note"), o.optString("day"), o.optLong("updatedAt"))
+                    if ((favDeleted[key] ?: 0) >= item.updatedAt && favDeleted[key] != null) continue
                     val cur = byKey[key]
-                    if (cur == null || item.note.length > cur.note.length) byKey[key] = item
+                    if (cur == null || item.updatedAt > cur.updatedAt ||
+                        (item.updatedAt == 0L && cur.updatedAt == 0L && item.note.length > cur.note.length)) byKey[key] = item
                 }
                 favs = byKey.values.toList(); saveFavs()
             }

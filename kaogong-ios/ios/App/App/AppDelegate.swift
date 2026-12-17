@@ -31,7 +31,53 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 } else {
                     lines.append("screenshotBytes=0")
                 }
-                lines.append(hasRoot ? "RESULT PASS" : "RESULT FAIL")
+                // 全功能逻辑验收(模拟器):收藏/笔记/错题删除防云复活 + 各记录功能
+                let st = Store(); st.syncEnabled = false
+                var fails: [String] = []
+                func check(_ name: String, _ ok: Bool) { lines.append("feat-\(name)=\(ok ? "ok" : "FAIL")"); if !ok { fails.append(name) } }
+                let q = QuizQ(key: 999001, stem: "自测题干", options: ["甲", "乙"], answer: 0,
+                              explain: "解析", material: nil, module: "综合", qid: 999001)
+                let k = qKeyString(q.stem, q.options, q.answer)
+                func cloudFav(note: String, ts: Double) -> [String: JSONValue] {
+                    ["fav": .array([.object(["key": .string(k), "s": .string(q.stem),
+                        "o": .array(q.options.map { .string($0) }), "a": .number(0),
+                        "note": .string(note), "updatedAt": .number(ts), "qid": .number(999001)])]),
+                     "wrong": .array([.object(["key": .string(k), "s": .string(q.stem),
+                        "o": .array(q.options.map { .string($0) }), "a": .number(0), "qid": .number(999001)])])]
+                }
+                _ = st.toggleFav(q); check("fav-add", st.isFav(q.key))
+                st.setNote(q, note: "我的笔记"); check("note-save", st.favItem(q.key)?.note == "我的笔记")
+                st.setNote(q, note: "")
+                st.applyCloudToLocal(cloudFav(note: "我的笔记", ts: 1))
+                check("note-clear-no-resurrect", st.favItem(q.key)?.note == "")
+                if let f = st.favItem(q.key) { st.removeFav(f) }
+                st.applyCloudToLocal(cloudFav(note: "我的笔记", ts: 1))
+                check("fav-remove-no-resurrect", !st.isFav(q.key))
+                _ = st.toggleFav(q); check("fav-readd", st.isFav(q.key))
+                _ = st.toggleFav(q); check("fav-toggle-off", !st.isFav(q.key))
+                let done0 = st.doneCount
+                st.recordQuizQ(q, correct: false)
+                check("quiz-record-wrong", st.doneCount == done0 + 1 && st.wrong.contains { $0.qid == q.key })
+                if let w = st.wrong.first(where: { $0.qid == q.key }) { st.removeWrong(w) }
+                st.applyCloudToLocal(cloudFav(note: "", ts: 1))
+                check("wrong-remove-no-resurrect", !st.wrong.contains { $0.qid == q.key })
+                st.checkinToday(); check("checkin", st.checkedToday)
+                st.recordLesson(id: "L1", title: "自测课", score: 9, total: 10, passLine: 7)
+                check("lesson", st.lessonProg["L1"]?.passed == true)
+                st.recordMock(MockHistoryItem(day: todayString(), id: "selftest", title: "自测模考", score: 80, total: 120, perMod: [:]))
+                check("mock", st.mockHistory.contains { $0.id == "selftest" })
+                st.saveMockProgress(MockProgress(id: "selftest", title: "t", items: [], picked: [], idx: 0, deadline: nil, remaining: 60, paused: true, marked: []))
+                check("mock-progress", st.mockProgress?.id == "selftest"); st.saveMockProgress(nil)
+                st.recordShizheng(score: 5, total: 6, mode: "quiz", wrongIds: [1])
+                check("shizheng", !st.szHistory.isEmpty)
+                st.saveEssayDraft(id: "selftest", text: "草稿")
+                check("essay-draft", st.essayDrafts["selftest"] == "草稿")
+                st.saveEssayGrade(id: "selftest", grade: EssayGrade(scores: nil, total: 30, max: 40, feedback: "好", rewrite: "", raw: nil, day: todayString(), providerName: "selftest"))
+                check("essay-grade", st.essayGrades["selftest"]?.total == 30)
+                check("plan-day", dayNumber() >= 1 && dayNumber() <= 100 && daysToExam() >= 0)
+                check("qkey", qKeyString(q.stem, q.options, q.answer) == k && !k.isEmpty)
+                lines.append("fails=\(fails.joined(separator: ","))")
+                lines.append(hasRoot && fails.isEmpty ? "RESULT PASS" : "RESULT FAIL")
                 try? lines.joined(separator: "\n").write(
                     to: docs.appendingPathComponent("app-selftest-result.txt"),
                     atomically: true, encoding: .utf8)
