@@ -396,6 +396,16 @@ class Store(ctx: Context) {
     var biliWatched: Set<String>
         get() = prefs.getStringSet("bili-watched", emptySet())?.toSet() ?: emptySet()
         set(v) { prefs.edit().putStringSet("bili-watched", v).apply() }
+    // 计划落地：逐日任务打勾（id="day-idx"），本机持久化
+    var planDone by mutableStateOf(loadStringSet("plan-done"))
+    var planDoneVersion by mutableIntStateOf(0)
+    fun isPlanDone(id: String): Boolean = id in planDone
+    fun togglePlanDone(id: String): Boolean {
+        planDone = if (id in planDone) planDone - id else planDone + id
+        prefs.edit().putStringSet("plan-done", planDone).apply()
+        planDoneVersion += 1
+        return id in planDone
+    }
     var dailyDay: String
         get() = prefs.getString("daily-day", "") ?: ""
         set(v) { prefs.edit().putString("daily-day", v).apply() }
