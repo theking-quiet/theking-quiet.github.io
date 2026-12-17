@@ -1590,8 +1590,6 @@ struct MineView: View {
                     Text("关于").font(.subheadline).bold()
                     Text("原生版：22课讲解+随堂测、模块刷题、模考、时政、申论全文写作+AI批改、收藏笔记、错题本、云同步。数据首次按需下载缓存，之后离线可用。")
                         .font(.caption).foregroundColor(.secondary)
-                    Text("踏梅输入法九键随包内置，设置→通用→键盘添加。")
-                        .font(.caption).foregroundColor(.secondary)
                     }
                 }
             }.navigationTitle("我的")
