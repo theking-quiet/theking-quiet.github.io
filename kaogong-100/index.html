@@ -2568,6 +2568,7 @@ function renderGuide() {
 /* ---- 资料库：B 站考公好课（2026-12-04 新增） ---- */
 /* 内容在 data/resources.json（只做总结与要点提炼，不抄大段原文、不下载视频） */
 var RES_CACHE = null;
+var BILI_CACHE = null;
 var RES_MODS = [["verbal", "言语理解"], ["logic", "判断推理"], ["math", "数量关系"], ["data", "资料分析"], ["common", "常识判断"], ["essay", "申论"]];
 function renderResources() {
   var box = $("resourcesBody");
@@ -2581,6 +2582,9 @@ function renderResources() {
     RES_CACHE = d;
     renderResourcesHtml(box, d, ZIL_CACHE);
     loadZiliaoku(function (z) { if (z) renderResourcesHtml(box, RES_CACHE, z); });
+    fetch("data/bilibili-path.json").then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (bp) { if (bp) { BILI_CACHE = bp; renderResourcesHtml(box, RES_CACHE, ZIL_CACHE); } })
+      .catch(function () {});
   }).catch(function () {
     box.innerHTML = '<div class="card"><h3>资料库</h3><p class="set-note">这次没加载到（可能离线）。资料库是 B 站考公好课的要点提炼，联网后打开「我的」→「资料库」就能看。</p></div>';
   });
@@ -2611,9 +2615,38 @@ function renderDistilledSection(z) {
   }
   return h;
 }
+
+/* B站精选视频学习路径(2026-12-17):24条外链按6阶段排,看完练对应小类,已看存本机 */
+function biliWatched() {
+  try { return JSON.parse(localStorage.getItem("kaogong-bili-watched") || "[]"); } catch (e) { return []; }
+}
+function renderBiliPathSection() {
+  var bp = BILI_CACHE;
+  if (!bp || !bp.stages) return "";
+  var watched = biliWatched(), total = 0;
+  for (var i = 0; i < bp.stages.length; i++) total += bp.stages[i].items.length;
+  var h = '<div class="card"><h3>B站精选视频学习路径 · ' + total + ' 条</h3><p class="set-note">按顺序看：先看视频学方法，再回来练对应题。只做外链跳转，去 B 站看原视频，不下载、不内嵌播放。已看 ' + watched.length + '/' + total + '。</p></div>';
+  for (var s2 = 0; s2 < bp.stages.length; s2++) {
+    var st = bp.stages[s2];
+    h += '<details class="more-stages res-mod"' + (s2 === 0 ? " open" : "") + '><summary><span class="ms-title">' + esc(st.name) + ' · ' + st.items.length + ' 条</span><span class="ms-chev">▸</span></summary>' +
+      '<div class="res-item"><div class="res-sum">' + esc(st.goal) + '</div></div>';
+    for (var j = 0; j < st.items.length; j++) {
+      var it = st.items[j], seen = watched.indexOf(it.bv) >= 0;
+      h += '<div class="res-item"><div class="res-up">' + it.n + '. UP主：' + esc(it.up) + (seen ? ' · ✓ 已看' : '') + '</div>' +
+        '<div class="res-title">' + esc(it.title) + '</div>' +
+        '<div class="res-sum">' + esc(it.summary) + '</div>' +
+        '<a class="res-link" href="' + esc(it.url) + '" target="_blank" rel="noopener">去 B 站看原视频 ↗</a>' +
+        '<div style="margin-top:8px;">' +
+        (it.subs && it.subs.length ? '<button type="button" class="btn ghost sm" data-act="res-practice" data-arg="' + it.subs[0] + '">看完练相关题 · ' + it.subs[0].split("/")[1] + '</button> ' : "") +
+        '<button type="button" class="btn ghost sm" data-act="bili-watched" data-arg="' + it.bv + '">' + (seen ? "取消已看" : "标已看") + '</button></div></div>';
+    }
+    h += '</details>';
+  }
+  return h;
+}
 function renderResourcesHtml(box, d, z) {
   var mods = (d && d.modules) || {};
-  var h = '<div class="card"><h3>资料库</h3><p class="set-note">B 站上讲考公的好课，按模块整理。每条只做内容总结与要点提炼（方法、公式、易错点），不抄大段原文、不下载视频；点标题去 B 站看原视频。只看公开内容。</p></div>';
+  var h = renderBiliPathSection() + '<div class="card"><h3>资料库</h3><p class="set-note">B 站上讲考公的好课，按模块整理。每条只做内容总结与要点提炼（方法、公式、易错点），不抄大段原文、不下载视频；点标题去 B 站看原视频。只看公开内容。</p></div>';
   h += renderDistilledSection(z);
   for (var i = 0; i < RES_MODS.length; i++) {
     var key = RES_MODS[i][0], name = RES_MODS[i][1];
@@ -3812,7 +3845,7 @@ function renderMaterials() {
   var box = $("materialsBody");
   if (!box) return;
   box.innerHTML = '<div class="card"><h3>学习资料</h3><p class="muted">课外再看这些，不占课程进度。</p><div class="hub-grid">' +
-    '<button class="hub-item" data-act="tab" data-arg="resources"><b>资料库</b><span>B 站考公好课：方法、公式与要点，按模块整理</span></button>' +
+    '<button class="hub-item" data-act="tab" data-arg="resources"><b>资料库</b><span>B站精选视频学习路径24条 + 方法要点，按阶段看完练题</span></button>' +
     '<button class="hub-item" data-act="tab" data-arg="shizheng"><b>每月时政</b><span>2026 年时政条目 · 按月分组 · 刷题巩固</span></button>' +
     '<button class="hub-item" data-act="study-ciyu"><b>背诵手册</b><span>考公高频成语词语：释义、例句与易错点（本页打开）</span></button>' +
     '<button class="hub-item" data-act="tab" data-arg="plan"><b>100 天计划表</b><span>逐日安排与阶段目标</span></button>' +
@@ -8811,7 +8844,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<button class="hub-item" data-act="tab" data-arg="plan"><b>100 天计划表</b><span>逐日安排与阶段目标</span></button>' +
           '<details class="more-stages hub-more"><summary><span class="ms-title">更多</span><span class="ms-chev">▸</span></summary>' +
           '<button class="hub-item" data-act="tab" data-arg="guide"><b>使用说明</b><span>计划、课程、随堂测、练习、模考、错题本、打卡、离线与数据来源</span></button>' +
-          '<button class="hub-item" data-act="tab" data-arg="resources"><b>资料库</b><span>B 站考公好课：方法、公式与要点，按模块整理</span></button>' +
+          '<button class="hub-item" data-act="tab" data-arg="resources"><b>资料库</b><span>B站精选视频学习路径24条 + 方法要点，按阶段看完练题</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="weak"><b>薄弱点</b><span>各模块正确率、最弱 3 个模块与针对性强化</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="shizheng"><b>每月时政</b><span>2026 年时政条目 · 按月分组 · 刷题巩固</span></button>' +
           '<div class="set-note" id="reportedBox" style="margin-top:10px;"></div>' +
@@ -9095,6 +9128,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "res-practice") { var rp = arg.split("/"); if (rp.length === 2) { PRAC_EXPANDED[rp[0]] = true; SUBCAT_OPEN[arg] = true; showView("practice"); } }
         /* ---- v17：文字精炼版阅读器 ---- */
         else if (act === "read-distilled") { DISTILLED_ID = arg; showView("distilled"); }
+        else if (act === "bili-watched") { var bw = biliWatched(), bi = bw.indexOf(arg); if (bi >= 0) bw.splice(bi, 1); else bw.push(arg); try { localStorage.setItem("kaogong-bili-watched", JSON.stringify(bw)); } catch (e) {} renderResources(); }
         else if (act === "distilled-back") { showView("resources"); }
         else if (act === "recite-wrong") startRecite("wrong");
         else if (act === "recite-fav") startRecite("fav");

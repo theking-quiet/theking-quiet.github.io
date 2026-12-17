@@ -1,6 +1,8 @@
 package com.kaogong.app.ai
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
@@ -391,6 +393,9 @@ class Store(ctx: Context) {
             .putString("sync-donebymod", doneByModJson.toString()).apply()
         markDirty()
     }
+    var biliWatched: Set<String>
+        get() = prefs.getStringSet("bili-watched", emptySet())?.toSet() ?: emptySet()
+        set(v) { prefs.edit().putStringSet("bili-watched", v).apply() }
     var dailyDay: String
         get() = prefs.getString("daily-day", "") ?: ""
         set(v) { prefs.edit().putString("daily-day", v).apply() }
@@ -1178,6 +1183,7 @@ sealed class Screen {
     object Weak : Screen()
     object Recite : Screen()
     object Resources : Screen()
+    object BiliPath : Screen()
     data class ResourceDetail(val title: String, val body: String, val srcName: String, val srcUrl: String) : Screen()
     object Materials : Screen()
     object Ciyu : Screen()
@@ -1255,6 +1261,8 @@ fun RootView() {
                 is Screen.Custom -> CustomQuizView(store, { k, t, n -> push(Screen.Quiz(k, t, n)) }) { pop() }
                 is Screen.Weak -> WeakView(store, { k, t -> push(Screen.Quiz(k, t)) }) { pop() }
                 is Screen.Recite -> ReciteView(store) { pop() }
+                is Screen.BiliPath -> BiliPathView(store,
+                    { k, t -> push(Screen.Quiz(k, t)) }) { pop() }
                 is Screen.Resources -> ResourcesView(store,
                     { push(Screen.ResourceDetail(it.title, it.body, it.srcName, it.srcUrl)) }) { pop() }
                 is Screen.ResourceDetail -> ResourceDetailView(current.title, current.body,
@@ -1823,6 +1831,7 @@ fun ToolsView(store: Store, push: (Screen) -> Unit, onBack: () -> Unit) {
                     }, false))
             }
             Text("资料", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            EntryRow("视", "B站精选视频学习路径", "24 条外链，按阶段看完练题") { push(Screen.BiliPath) }
             EntryRow("库", "资料库", "40 条方法资料") { push(Screen.Resources) }
             EntryRow("素", "申论素材库", "40 条金句素材，按主题筛") { push(Screen.Materials) }
             EntryRow("词", "成语词语手册", "高频成语实词，释义例句辨析") { push(Screen.Ciyu) }
@@ -1831,11 +1840,11 @@ fun ToolsView(store: Store, push: (Screen) -> Unit, onBack: () -> Unit) {
             EntryRow("下", "下载离线索引", "分类/资料/素材/成语，题库分片刷到哪下到哪") {
                 scope.launch {
                     var ok = 0
-                    for (f in listOf("fenbi-categories.json", "ziliaoku.json",
+                    for (f in listOf("fenbi-categories.json", "ziliaoku.json", "bilibili-path.json",
                                      "essay-materials.json", "ciyu.json")) {
                         try { store.fetchData(f); ok += 1 } catch (e: Exception) { }
                     }
-                    offlineHint = "已缓存 $ok/4 个索引，之后离线可用。"
+                    offlineHint = "已缓存 $ok/5 个索引，之后离线可用。"
                 }
             }
             if (offlineHint.isNotEmpty()) Text(offlineHint, fontSize = 12.sp,
@@ -1972,6 +1981,111 @@ fun ReciteView(store: Store, onBack: () -> Unit) {
     }
 }
 
+// B站精选视频学习路径(2026-12-17):24条外链,数据同 data/bilibili-path.json,内置保离线
+data class BiliVideo(val n: Int, val bv: String, val title: String, val up: String, val url: String, val cat: String, val summary: String)
+data class BiliStage(val name: String, val goal: String, val items: List<BiliVideo>)
+val BILI_STAGES = listOf(
+    BiliStage("第1阶段 · 零基础总览", "先摸清行测+申论全貌，再分模块学", listOf(
+        BiliVideo(1, "BV1Jm6eYgEdf", "（允许白嫖）一套可能是B站最系统的公务员考试教程| 零基础考公基础学习网课 | 行测+申论合集精讲 | 国考、省考通用 | 考公知识点、技巧讲解", "白衣染i霜华", "https://www.bilibili.com/video/BV1Jm6eYgEdf/", "言语理解与表达", "126集全模块系统课，言语部分包括中心理解高频考点、曲线救国法、选项区分，以及逻辑填空高频考点与词语专项，播放量15.1万。通用方法：中心理解题先抓关联词与主题词、区分文段结构；逻辑填空先分析语境逻辑关系再辨析词语。易错点是把选项当文段主旨、凭第一印象选成语。适合零基础按顺序打基础，单看言语部分即可，不必一次刷完全部126集。"),
+    )),
+    BiliStage("第2阶段 · 判断推理", "图推→逻辑→类比→定义→立体，欧阳疯打底再刷题", listOf(
+        BiliVideo(2, "BV1KYLS6ZECn", "2小时搞定图形推理（位置类+样式类+属性类+数量类）", "公考欧阳疯", "https://www.bilibili.com/video/BV1KYLS6ZECn/", "判断推理", "合集《7小时带你学完判断推理》第1集，1个半小时讲完图形推理四大高频考点：位置类、样式类、属性类、数量类，UP主不卖课不引流、纯公益分享，8.3万播放。通用方法：先定性（曲直、对称、开闭）再定量（点线面角素），位置类想平移旋转翻转。易错点是见图就数数、不先判断考法，难题恋战拖时间。适合图推零基础先立框架，再配合刷题巩固。"),
+        BiliVideo(3, "BV1soLU6pEcR", "2小时搞定逻辑判断（翻译推理、真假推理、组合排列、相似结构）", "公考欧阳疯", "https://www.bilibili.com/video/BV1soLU6pEcR/", "判断推理", "同一合集第4集，1个多小时讲逻辑判断四大模块：翻译推理、真假推理、组合排列、相似结构，11.5万播放。通用方法：翻译推理先画符号再推导，真假推理找矛盾与反对关系，组合排列用排除法与代入法，相似结构抓论证结构对应。易错点是翻译符号画错、排列题硬推不代入。适合逻辑判断想系统过一遍的考生。"),
+        BiliVideo(4, "BV13rLU6eESj", "2小时搞定逻辑推理（加强论证、削弱论证、解释说明、归纳推理）", "公考欧阳疯", "https://www.bilibili.com/video/BV13rLU6eESj/", "判断推理", "同一合集第5集，1个半小时讲加强论证、削弱论证、解释说明、归纳推理四种论证题，3.8万播放。通用方法：先找论点论据、辨明论证结构，再看选项是搭桥还是拆桥；削弱题优先找因果倒置与另有他因，归纳题只选“可能”不选“必然”。易错点是没读清论点就看选项、把无关项当削弱。适合论证题正确率不稳时系统过一遍。"),
+        BiliVideo(5, "BV1JTLS61EVj", "1小时搞定类比推理", "公考欧阳疯", "https://www.bilibili.com/video/BV1JTLS61EVj/", "判断推理", "同一合集第3集，56分钟讲完类比推理四大题型：外延关系、内涵关系、语义关系、语法关系，4.5万播放。通用方法：先判词项间的关系类型（种属、并列、对应），再用造句法验证选项，语义题抓感情色彩与程度轻重。易错点是只看表面词义、忽视二级辨析。适合类比推理想快速成体系的考生，1小时看完就能上手刷题。"),
+        BiliVideo(6, "BV1QPLD6iEwF", "1 小时搞定定义判断", "公考欧阳疯", "https://www.bilibili.com/video/BV1QPLD6iEwF/", "判断推理", "判断推理最后一块拼图，仅 34 分钟、性价比最高。"),
+        BiliVideo(7, "BV15jLS6zE6f", "图形推理：折叠、拼合、截面、视图", "公考欧阳疯", "https://www.bilibili.com/video/BV15jLS6zE6f/", "判断推理", "补上必看图推课之外的立体题短板：折叠、视图、截面、拼合一次讲全。"),
+        BiliVideo(8, "BV12ujR6kEUH", "以练代背，夯实基础(一)", "超格刘义恒", "https://www.bilibili.com/video/BV12ujR6kEUH/", "判断推理", "刘义恒图推刷题合集第1集（共14集、256.2万播放），54分钟练10道题，边练边背思维导图，专攻考试最高频考点，66.2万播放。通用方法：每道题先想考法再动手，练完对照导图复盘规律，定性定量位置立体四类轮换练。易错点是只看答案不复盘、刷题不归纳。适合跟完图推理论课后，用每天10题把框架练成条件反射。"),
+        BiliVideo(9, "BV1JLqzBKEMW", "26省考海海刷判断推理〔图推刷题1〕", "相小兮", "https://www.bilibili.com/video/BV1JLqzBKEMW/", "判断推理", "本期是26省考图推刷题合集，给出四组共40道题的答案，并附一套图推方法框架：定性看曲直、对称、开闭，定量数点线面角素，位置想平移旋转翻转，立体看展开图与截面；汉字题先按汉字本身想笔画偏旁，再按图形想线条与封闭区域。易错点是单题恋战拖垮整体时间，作者建议先用几分钟拿下简单题，难题留到涂卡时再看。该视频发布不久，播放量尚低。"),
+    )),
+    BiliStage("第3阶段 · 言语理解", "系统课打底，复盘课学错题怎么复盘", listOf(
+        BiliVideo(10, "BV1dqhi6rEJB", "（已完结）（适用于：公务员考试 行测/申论 学科 国考 省考 事业单位 选调生 三支一扶 多省联考）上岸村加油杯", "上岸村张弓言语", "https://www.bilibili.com/video/BV1dqhi6rEJB/", "言语理解与表达", "本合集把2025、2026两年的选词填空真题按首字母分成13节、每节上下两讲系统串讲，是UP主十余年教学精华的免费公益课。逻辑填空的通用方法是先看语境找逻辑对应（转折、递进、并列、解释说明），再辨词语（含义侧重、程度轻重、感情色彩、固定搭配），最后结合文段整体验证。易错点是只凭语感选词、忽视前后呼应的提示词。建议按顺序跟练，把高频实词成语的辨析积累成自己的词表。"),
+        BiliVideo(11, "BV1MEME6pE37", "言语复盘完整教学：错题复盘方法", "上岸村张弓言语", "https://www.bilibili.com/video/BV1MEME6pE37/", "言语理解与表达", "专讲言语错题复盘方法，帮突破正确率瓶颈，7 分钟短课，时间性价比高。"),
+    )),
+    BiliStage("第4阶段 · 数量与资料", "数量抓工程等高频，资料先速算再深度复盘", listOf(
+        BiliVideo(12, "BV13kTYzEELa", "数量关系——工程混合", "公考夏老师", "https://www.bilibili.com/video/BV13kTYzEELa/", "数量关系", "1分多钟的口诀短视频，讲工程问题中合作时间的判断口诀：甲乙合作用时介于两甲和两乙之间。通用方法：工程问题先设工作总量为1或取效率的最小公倍数赋值，再用“工作量÷效率和=合作时间”求解；合作时间一定比单独最快的人更短、比单独最慢的人更快。易错点是把合作时间误算成两人时间相加或直接取平均。适合当作工程问题的速记口诀，配合题库练几道合作题巩固。"),
+        BiliVideo(13, "BV1i66pBREja", "7分钟全对？数量复盘这样才对！第9季模考，全是母题！！！", "灰兔", "https://www.bilibili.com/video/BV1i66pBREja", "数量关系", "以粉笔模考大赛第九季数量关系全题为素材复盘，播放量4.6万，定位是15年数量名师的秒杀讲解：拒绝硬算，强调用数字特性、倍数整除、代入排除等方法40秒左右解一题。通用要点：先看选项找整除与倍数特征，能代入验证就不列方程；工程、行程、排列组合等母题要先认题型再套方法。易错点是每题都列方程死算、不会用选项反推。适合有基础后跟练提速。"),
+        BiliVideo(14, "BV1pXnwz7EXX", "资料分析——5种速算方法", "公考夏老师", "https://www.bilibili.com/video/BV1pXnwz7EXX", "资料分析", "UP主的资料速算短视频，简介只有“资料速算学会这5种方法就够了”，同系列还覆盖截位直除、百化分、错位加减、差分法、增长量速算等。通用方法：先看选项差距定精度，差距大可截位估算，差距小再精算；百分数先化成常用分数（如1/7约等于14.3%）；比大小用差分法或直除首位。易错点是不看选项直接硬算、基期与现期公式混用。适合资料入门后当作速算工具箱逐个练熟。"),
+        BiliVideo(15, "BV1yCpM6sEnE", "花生资料分析2小时深度复盘", "阳兮", "https://www.bilibili.com/video/BV1yCpM6sEnE", "资料分析", "2小时复盘花生十三资料分析全部考点，播放量4.7万，简介明确说不只讲知识点，也讲学习的侧重点与方法选择；合集另有提速篇，包括识别题型、找数、速算技巧大全、分析优化与误差分析。通用方法：先读题干定考点再去材料找数，基期量用现期除以（1+增长率），增长量用现期乘增长率再除以（1+增长率），比重与平均数注意两期比较的方向。易错点是找错统计口径、把同比当环比。适合学过一遍资料后来系统梳理。"),
+    )),
+    BiliStage("第5阶段 · 常识与政治", "半月谈系统过，李梦娇口诀磨耳朵", listOf(
+        BiliVideo(16, "BV1AT4y1B7xb", "半月谈讲常识", "半月谈公考", "https://www.bilibili.com/video/BV1AT4y1B7xb/", "常识判断", "半月谈官方账号的常识课，10集：政治常识5集、历史常识2集、地理常识2集、文学常识1集，每集约50分钟，88.7万播放。通用方法：按专题系统学，政治先抓理论考点，历史地理文学按高频考点串讲，学完一集做一组常识题。注意政治常识部分是2022年录制，时政考点以最新为准。适合常识想系统补基础的考生，每天一集慢慢过。"),
+        BiliVideo(17, "BV1DY41167T9", "常识速记口诀88条-中共党史", "公考李梦娇", "https://www.bilibili.com/video/BV1DY41167T9/", "常识判断", "《常识速记口诀88条》的党史部分，84.4万播放。通用方法：党史按时间线成串记，会议、决议、转折点用口诀定位年代，再串政策与人物；先记大事件顺序，再补细节。易错点是年代混淆、会议与决议张冠李戴。适合党史零散记不住时跟着口诀过一遍，再配合题库里的常识题巩固。"),
+        BiliVideo(18, "BV1Q58BzHE5y", "考公考编必看 | 李梦娇常识速记口诀88条", "公考李梦娇", "https://www.bilibili.com/video/BV1Q58BzHE5y/", "常识判断", "李梦娇《常识速记口诀88条》的地理部分（口诀85-88），127.6万播放，视频会随88条持续更新。通用方法：地理按中国地理、世界地理、自然地理成串记，山脉、河流、气候用口诀带背，边唱边记比干背快。易错点是孤立背知识点、经纬度与气候带张冠李戴。适合常识地理薄弱时集中背一遍，睡前磨耳朵效果更好。"),
+        BiliVideo(19, "BV1SWtA6hEFp", "文学科技常识六", "公考李梦娇", "https://www.bilibili.com/video/BV1SWtA6hEFp/", "常识判断", "文学常识快问快答，针对日常耳熟能详却极易踩坑的文学知识点做自测。UP主有15年公考从业经验，主编《常识速记口诀88条》《常识9大绝技》。通用方法：常识重在平时积累，文学部分按朝代、作家、作品、体裁成串记忆，科技部分抓高频概念与生活应用；做题先排除明显错误项。易错点是把相似作家作品张冠李戴、凭印象作答。建议搭配她的口诀课成体系背诵。"),
+        BiliVideo(20, "BV1P7411z7DH", "历史朝代口诀歌", "公考李梦娇", "https://www.bilibili.com/video/BV1P7411z7DH/", "常识判断", "一首歌唱完中国历史朝代顺序，63.1万播放，UP主说“上万小伙伴反映考场上直接秒杀真题”。通用方法：先会唱朝代顺序，再往每个朝代里填代表人物、事件与制度；朝代歌解决“先后顺序”，细节靠题库补。易错点是只会唱不会用、朝代与事件对不上号。适合历史朝代顺序总记混时背下来，一劳永逸。"),
+        BiliVideo(21, "BV1rBm8YLEAT", "挑战国考常识问答：3 分钟快问快答", "公考李梦娇", "https://www.bilibili.com/video/BV1rBm8YLEAT/", "常识判断", "3 分钟快问快答自测，98 万播放验证过的考前查漏，碎片时间就能测出常识盲区。"),
+    )),
+    BiliStage("第6阶段 · 申论", "先一口气学完框架，再大作文带写", listOf(
+        BiliVideo(22, "BV1f8bH6AEjf", "2027凌霄申论 - 一口气学完系列课（超快！超干！超短！）", "凌霄申论", "https://www.bilibili.com/video/BV1f8bH6AEjf", "", "17集系列课，按题型分讲底层心法、问题类、对策类、问题对策类、意义类、经验启示类、原因类、综合分析类，以及公文概括、宣传、方案、短评，另有直播批改。通用方法：小题先按问题、原因、对策、意义等要素拆分材料要点，再按题干要求组织答案；大作文先立意后列提纲。易错点是抄材料不加工、要点遗漏。注意UP主深耕广东申论，河南考生学小题方法通用，大作文注意结合本省考情。"),
+        BiliVideo(23, "BV1g9pX64E7A", "申论大作文彻底学明白", "凌霄申论", "https://www.bilibili.com/video/BV1g9pX64E7A/", "", "补 17 集系列课缺的大作文专集：找准主题当下立意、中心论点、分论点、标题 + 开头 + 结尾、论证，全流程。"),
+        BiliVideo(24, "BV1JbmyYUEpn", "2024年国考（行政执法）大作文带写", "公考学姐李悟gift", "https://www.bilibili.com/video/BV1JbmyYUEpn", "", "带写2024年国考行政执法卷大作文，题干与材料5全文附在简介中，围绕执法工作的“力、理、利”立意，1000至1200字。通用方法：大作文先从材料提炼核心立意，确立总论点与分论点，分论点之间讲清逻辑关系，每段做到论点、论据、分析齐全。易错点是偏离“力理利”这个题眼、空喊口号没有执法实例支撑。适合申论有基础后跟写一篇，再对照修改。"),
+    )),
+)
+@Composable
+fun BiliPathView(store: Store, openQuiz: (String, String) -> Unit, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var watched by remember { mutableStateOf(store.biliWatched) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("B站视频学习路径", onBack)
+        LazyColumn(Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Text("按顺序看：先看视频学方法，再回 App 练对应题。只做外链跳转，去 B 站看原视频，不下载、不内嵌播放。已看 ${watched.size}/24",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            BILI_STAGES.forEach { stage ->
+                item {
+                    Column(Modifier.padding(top = 10.dp)) {
+                        Text(stage.name, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(stage.goal, fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                items(stage.items) { v ->
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${v.n}. ${v.title}", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("UP主：${v.up}", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(v.summary, fontSize = 12.sp, maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("去B站看 ↗", fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                color = Teal, modifier = Modifier.clickable {
+                                    try {
+                                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(v.url)))
+                                    } catch (e: Exception) {
+                                        Toast.makeText(ctx, "打不开链接", Toast.LENGTH_SHORT).show()
+                                    }
+                                })
+                            if (v.cat.isNotEmpty()) Text("看完练10题", fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold, color = Teal,
+                                modifier = Modifier.clickable {
+                                    openQuiz(v.cat, "看完练 · ${v.cat}")
+                                })
+                            Spacer(Modifier.weight(1f))
+                            Text(if (watched.contains(v.bv)) "✓ 已看" else "标已看",
+                                fontSize = 13.sp,
+                                color = if (watched.contains(v.bv)) Color(0xFF2E7D32)
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clickable {
+                                    watched = if (watched.contains(v.bv)) watched - v.bv
+                                        else watched + v.bv
+                                    store.biliWatched = watched
+                                })
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
 @Composable
 fun ResourcesView(store: Store, openDetail: (ResourceEntry) -> Unit, onBack: () -> Unit) {
     var entries by remember { mutableStateOf<List<ResourceEntry>>(emptyList()) }
@@ -2031,8 +2145,15 @@ fun ResourceDetailView(title: String, body: String, srcName: String, srcUrl: Str
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             RichText(body, 15)
-            if (srcUrl.isNotEmpty()) Text(srcName.ifEmpty { srcUrl } + "\n" + srcUrl,
-                fontSize = 12.sp, color = Teal)
+            if (srcUrl.isNotEmpty()) {
+                val ctx = LocalContext.current
+                Text(srcName.ifEmpty { srcUrl } + "\n" + srcUrl + " ↗",
+                    fontSize = 12.sp, color = Teal,
+                    modifier = Modifier.clickable {
+                        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(srcUrl))) }
+                        catch (e: Exception) { }
+                    })
+            }
         }
     }
 }
