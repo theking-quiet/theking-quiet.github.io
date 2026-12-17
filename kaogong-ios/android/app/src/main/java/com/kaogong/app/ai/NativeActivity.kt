@@ -1304,7 +1304,7 @@ fun RootView() {
                             store.wrong.firstOrNull { it.qid == q.id }?.let { store.removeWrong(it) }
                         }
                     }) { pop() }
-                is Screen.Cats -> CategoryPageView(store, { k, t -> push(Screen.Quiz(k, t)) }) { pop() }
+                is Screen.Cats -> CategoryPageView(store, { k, t, n -> push(Screen.Quiz(k, t, n)) }) { pop() }
                 is Screen.EssayList -> EssayListView(current.cat, current.entries,
                     { push(Screen.EssayDetail(it)) }) { pop() }
                 is Screen.EssayDetail -> EssayDetailView(current.entry, store) { pop() }
@@ -1317,7 +1317,8 @@ fun RootView() {
                 is Screen.Lessons -> LessonListView(store,
                     { push(Screen.LessonDetail(it)) }) { pop() }
                 is Screen.LessonDetail -> LessonDetailView(current.lesson, store,
-                    { push(Screen.LessonQuiz(current.lesson)) }) { pop() }
+                    { push(Screen.LessonQuiz(current.lesson)) },
+                    { k, t, n -> push(Screen.Quiz(k, t, n)) }) { pop() }
                 is Screen.LessonQuiz -> LessonQuizView(current.lesson, store) { pop() }
                 is Screen.FavList -> FavListView(store,
                     { push(Screen.FavDetail(it)) }) { pop() }
@@ -1340,7 +1341,7 @@ fun RootView() {
                         { push(Screen.Shizheng) }, { push(Screen.BiliPath) },
                         { push(Screen.ShenlunTutorial) })
                     1 -> PlanView(store, { push(Screen.BiliPath) }, { push(Screen.ShenlunTutorial) })
-                    2 -> PracticeView(store, { k, t -> push(Screen.Quiz(k, t)) },
+                    2 -> PracticeView(store, { k, t, n -> push(Screen.Quiz(k, t, n)) },
                         { push(Screen.Lessons) }, { push(Screen.MockList) },
                         { push(Screen.Shizheng) }, { push(Screen.Tools) })
                     3 -> EssayView(store) { cat, entries -> push(Screen.EssayList(cat, entries)) }
@@ -1825,7 +1826,7 @@ fun PlanView(store: Store, openBili: () -> Unit = {}, openShenlun: () -> Unit = 
 }
 
 @Composable
-fun PracticeView(store: Store, openQuiz: (String, String) -> Unit, openLessons: () -> Unit,
+fun PracticeView(store: Store, openQuiz: (String, String, Int) -> Unit, openLessons: () -> Unit,
                  openMock: () -> Unit, openShizheng: () -> Unit, openTools: () -> Unit = {}) {
     Column(Modifier.fillMaxSize()) {
         TopBar("刷题")
@@ -1835,14 +1836,14 @@ fun PracticeView(store: Store, openQuiz: (String, String) -> Unit, openLessons: 
             Text("行测分类", fontWeight = FontWeight.Bold, fontSize = 17.sp,
                 modifier = Modifier.padding(top = 6.dp))
             CategoryListView(store, openQuiz)
-            Text("点大类展开小类，每组 10 题，答错自动进错题本", fontSize = 12.sp,
+            Text("点大类 → 小类选练法：入门 5 题 / 标准 10 题 / 冲刺 20 题，答错自动进错题本", fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-fun CategoryPageView(store: Store, openQuiz: (String, String) -> Unit, onBack: () -> Unit) {
+fun CategoryPageView(store: Store, openQuiz: (String, String, Int) -> Unit, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("行测分类", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -1852,11 +1853,13 @@ fun CategoryPageView(store: Store, openQuiz: (String, String) -> Unit, onBack: (
     }
 }
 
-// 粉笔式大类/小类：默认全收起、一次只展开一个大类，界面不乱；
-// 展开态用 rememberSaveable，刷完一组返回时还停在原来的大类
+// 粉笔式三层：大类 → 小类 → 练法（入门5/标准10/冲刺20）。
+// 默认全收起、一次只展开一个大类、一个小类，界面不乱；
+// 展开态用 rememberSaveable，刷完一组返回时还停在原来的位置
 @Composable
-fun CategoryListView(store: Store, openQuiz: (String, String) -> Unit) {
+fun CategoryListView(store: Store, openQuiz: (String, String, Int) -> Unit) {
     var openId by rememberSaveable { mutableStateOf("") }
+    var openSub by rememberSaveable { mutableStateOf("") }
     // 已做数一次算好，避免每次重组逐行扫 doneByMod
     val doneByCat = remember(store.doneVersion) {
         FENBI_CATS.associate { it.name to store.doneOfCat(it.name) }
@@ -1866,7 +1869,11 @@ fun CategoryListView(store: Store, openQuiz: (String, String) -> Unit) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)) {
                 Row(Modifier.fillMaxWidth()
-                    .clickable { openId = if (openId == cat.id) "" else cat.id }
+                    .clickable {
+                        val next = if (openId == cat.id) "" else cat.id
+                        if (next != openId) openSub = ""
+                        openId = next
+                    }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(cat.icon, color = Color.White, fontWeight = FontWeight.Bold,
@@ -1887,13 +1894,50 @@ fun CategoryListView(store: Store, openQuiz: (String, String) -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                 }
                 if (openId == cat.id) {
+                    // 「全部」不走练法层，保持直接 10 题
                     SubCatRow("全部", doneByCat[cat.name] ?: 0, cat.count, true, store.rightOfCat(cat.name), store) {
-                        openQuiz(cat.name, cat.name)
+                        openQuiz(cat.name, cat.name, 10)
                     }
                     cat.subs.forEach { sub ->
-                        SubCatRow(sub.name, store.doneOf(cat.name + "/" + sub.name),
-                            sub.count, false, store.rightOf(cat.name + "/" + sub.name), store) {
-                            openQuiz(cat.name + "/" + sub.name, sub.name)
+                        val key = cat.name + "/" + sub.name
+                        val done = store.doneOf(key)
+                        val right = store.rightOf(key)
+                        val expanded = openSub == key
+                        SubCatRow(sub.name, done, sub.count, false, right, store, expanded) {
+                            openSub = if (expanded) "" else key
+                        }
+                        if (expanded) {
+                            // 第三层·练法：按本小类已做/正确率给一句建议并高亮推荐档
+                            val acc = if (done > 0) right * 100 / done else -1
+                            val recCount = when {
+                                done == 0 -> 5
+                                acc < 60 -> 5
+                                acc >= 80 -> 20
+                                else -> 10
+                            }
+                            val advice = when {
+                                done == 0 -> "还没做过这一类，建议先入门 5 题摸清手感。"
+                                acc < 60 -> "正确率 $acc%（低于 60%），建议回看对应课程，再做入门 5 题。"
+                                acc >= 80 -> "正确率 $acc%，状态不错，建议冲刺 20 题拉强度。"
+                                else -> "正确率 $acc%，建议标准 10 题稳步巩固。"
+                            }
+                            Column(Modifier.fillMaxWidth()
+                                .padding(start = 58.dp, end = 14.dp, top = 2.dp, bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(advice, fontSize = 12.sp, color = Teal)
+                                Row(Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PracticeModeButton("入门·5题", recCount == 5) {
+                                        openQuiz(key, "${sub.name} · 入门5题", 5)
+                                    }
+                                    PracticeModeButton("标准·10题", recCount == 10) {
+                                        openQuiz(key, "${sub.name} · 标准10题", 10)
+                                    }
+                                    PracticeModeButton("冲刺·20题", recCount == 20) {
+                                        openQuiz(key, "${sub.name} · 冲刺20题", 20)
+                                    }
+                                }
+                            }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -1904,7 +1948,24 @@ fun CategoryListView(store: Store, openQuiz: (String, String) -> Unit) {
 }
 
 @Composable
-fun SubCatRow(name: String, done: Int, count: Int, bold: Boolean, right: Int = 0, store: Store? = null, onClick: () -> Unit) {
+fun RowScope.PracticeModeButton(label: String, recommended: Boolean, onClick: () -> Unit) {
+    if (recommended) {
+        Button(onClick = onClick, modifier = Modifier.weight(1f).height(42.dp),
+            shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+            Text(label, fontSize = 13.sp)
+        }
+    } else {
+        OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f).height(42.dp),
+            shape = RoundedCornerShape(10.dp)) {
+            Text(label, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+fun SubCatRow(name: String, done: Int, count: Int, bold: Boolean, right: Int = 0, store: Store? = null,
+              expanded: Boolean = false, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable { onClick() }
         .padding(start = 58.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1912,7 +1973,8 @@ fun SubCatRow(name: String, done: Int, count: Int, bold: Boolean, right: Int = 0
                 fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
             Text("$done/$count${store?.accText(done, right) ?: ""}", fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
+            Text(if (expanded) "  ⌃" else "  ›",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
         }
         if (done > 0) LinearProgressIndicator(progress = { done.toFloat() / count.coerceAtLeast(1) },
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp), color = Teal)
@@ -3223,37 +3285,70 @@ fun InstantQuizView(
 
 @Composable
 fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Unit) {
+    // 三层：基础打底（非进阶非申论）→ 进阶提速（ADV 非申论）→ 申论弱项专项
+    val groups = listOf(
+        Triple("第一层 · 基础打底",
+            "目标：先懂方法、会做基础题 · 过关线 ≥7/10",
+            LESSONS.filter { it.mod != "申论" && it.id !in ADV_LESSONS }),
+        Triple("第二层 · 进阶提速",
+            "目标：提速与难题突破 · 过关线 ≥8/10",
+            LESSONS.filter { it.mod != "申论" && it.id in ADV_LESSONS }),
+        Triple("第三层 · 申论弱项专项",
+            "目标：补申论弱项、按题型突破 · 过关线按随堂测题量折算（基础 70% / 进阶 80%，如 5 题 ≥4）",
+            LESSONS.filter { it.mod == "申论" })
+    )
+    val passedCount = LESSONS.count { it.id in store.lessonPassed }
     Column(Modifier.fillMaxSize()) {
         TopBar("22 课讲解", onBack)
         LazyColumn(Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                Text("先教再考：学完一课做随堂测，基础课 ≥7/10、进阶课 ≥8/10 过关（申论课 L13 为 5 题，≥4 过关）",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 6.dp))
+                Column(Modifier.padding(vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("总进度：已过关 $passedCount/22 课", fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp, color = Teal)
+                    if (passedCount > 0) LinearProgressIndicator(
+                        progress = { passedCount.toFloat() / 22f },
+                        modifier = Modifier.fillMaxWidth(), color = Teal)
+                    Text("先教再考：按三层顺序学，学完一课做随堂测，过关再进下一课（申论课 L13 为 5 题，≥4 过关）",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             if (LESSONS.isEmpty()) {
                 item { Text("课程数据加载失败，请更新到最新版。", color = MaterialTheme.colorScheme.error) }
             }
-            items(LESSONS) { l ->
-                val passed = l.id in store.lessonPassed
-                val best = store.lessonBest[l.id]
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { openLesson(l) }.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
-                        modifier = Modifier.width(40.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(l.title, fontSize = 15.sp)
-                        Text("${l.mod} · ${l.mins} 分钟 · " +
-                            (if (l.id in ADV_LESSONS) "进阶" else "基础") +
-                            (if (best != null) " · 最高 ${best.first}/${best.second}" else ""),
-                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            groups.forEach { (groupTitle, groupDesc, groupLessons) ->
+                if (groupLessons.isNotEmpty()) {
+                    item(key = groupTitle) {
+                        Column(Modifier.padding(top = 10.dp, bottom = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("$groupTitle（${groupLessons.count { it.id in store.lessonPassed }}/${groupLessons.size} 已过关）",
+                                fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal)
+                            Text(groupDesc, fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    Text(if (passed) "已过关 ✓" else "›",
-                        color = if (passed) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = if (passed) 13.sp else 20.sp)
+                    items(groupLessons, key = { it.id }) { l ->
+                        val passed = l.id in store.lessonPassed
+                        val best = store.lessonBest[l.id]
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { openLesson(l) }.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
+                                modifier = Modifier.width(40.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(l.title, fontSize = 15.sp)
+                                Text("${l.mod} · ${l.mins} 分钟 · " +
+                                    (if (l.id in ADV_LESSONS) "进阶" else "基础") +
+                                    (if (best != null) " · 最高 ${best.first}/${best.second}" else ""),
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(if (passed) "已过关 ✓" else "›",
+                                color = if (passed) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = if (passed) 13.sp else 20.sp)
+                        }
+                    }
                 }
             }
             item { Spacer(Modifier.height(16.dp)) }
@@ -3289,12 +3384,35 @@ fun LessonExample(q: Question, label: String) {
 }
 
 @Composable
-fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit, onBack: () -> Unit) {
+fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
+                     openQuiz: (String, String, Int) -> Unit, onBack: () -> Unit) {
     val total = if (lesson.mod == "申论") {
         val idx = LESSONS.indexOfFirst { it.id == lesson.id }
         minOf(10, LESSONS.take(idx + 1).filter { it.mod == "申论" }.sumOf { it.quiz.size })
     } else 10
     val pass = lessonPassLine(lesson, total)
+    // 学完直达刷题：课 → 对口小类（申论课不跳行测，见下方提示）
+    val drill: Pair<String, String>? = when (lesson.id) {
+        "L1" -> "言语理解与表达/逻辑填空" to "逻辑填空"
+        "L2" -> "言语理解与表达/片段阅读" to "片段阅读"
+        "L3" -> "言语理解与表达/语句表达" to "语句表达"
+        "L4" -> "判断推理/图形推理" to "图形推理"
+        "L5" -> "判断推理/定义判断" to "定义判断"
+        "L6" -> "判断推理/逻辑判断" to "逻辑判断"
+        "L7" -> "数量关系/方程与经济利润" to "方程与经济利润"
+        "L8" -> "数量关系/行程与工程" to "行程与工程"
+        "L9" -> "资料分析/增长" to "增长"
+        "L10" -> "资料分析/比重与平均数" to "比重与平均数"
+        "L11" -> "常识判断/法律常识" to "法律常识"
+        "L12" -> "常识判断/科技常识" to "科技常识"
+        "L15" -> "言语理解与表达/细节判断" to "细节判断"
+        "L16" -> "判断推理/真假推理" to "真假推理"
+        "L17" -> "数量关系/几何" to "几何"
+        "L18" -> "数量关系/浓度与年龄" to "浓度与年龄"
+        "L19" -> "资料分析/综合分析" to "综合分析"
+        "L20" -> "政治理论" to "政治理论"
+        else -> null
+    }
     Column(Modifier.fillMaxSize()) {
         TopBar("${lesson.id} · ${lesson.title}", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -3303,6 +3421,14 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit, onBack
                 (store.lessonBest[lesson.id]?.let { " · 最高 ${it.first}/${it.second}" } ?: "") +
                 (if (lesson.id in store.lessonPassed) " · 已过关 ✓" else ""),
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .background(Teal.copy(alpha = 0.10f)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("① 先懂方法  ② 看例题  ③ 随堂测过关",
+                    fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+                Text("按顺序学：先看讲解与方法步骤，再做例题精讲，最后随堂测过关，再直达刷题巩固。",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text("先讲清", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
             if (lesson.intro.isEmpty() && lesson.method.isEmpty()) {
                 Text("本课讲解数据缺失，请更新到最新版。", color = MaterialTheme.colorScheme.error)
@@ -3336,6 +3462,21 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit, onBack
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text("开始随堂测（$total 道 · ≥$pass 分过关）", fontSize = 16.sp)
+            }
+            if (drill != null) {
+                val (drillKey, drillName) = drill
+                OutlinedButton(
+                    onClick = { openQuiz(drillKey, "学完直达 · $drillName", 10) },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(12.dp)) {
+                    Text("学完直达刷题 · $drillName（10 题）", fontSize = 16.sp, color = Teal)
+                }
+            } else if (lesson.mod == "申论") {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(Teal.copy(alpha = 0.10f)).padding(14.dp)) {
+                    Text("申论课不跳行测：学完返回后点底部「申论」页签，按题型选真题练习。",
+                        fontSize = 13.sp, color = Teal)
+                }
             }
             Spacer(Modifier.height(24.dp))
         }

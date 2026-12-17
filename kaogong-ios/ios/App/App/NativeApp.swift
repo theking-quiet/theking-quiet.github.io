@@ -1152,7 +1152,7 @@ struct PracticeView: View {
                     }
                     Text("行测分类").font(.headline).padding(.top, 6)
                     CategoryListView()
-                    Text("点大类展开小类，每组 10 题，答错自动进错题本")
+                    Text("点大类展开小类，再选入门5题 / 标准10题 / 冲刺20题，答错自动进错题本")
                         .font(.caption).foregroundColor(.secondary)
                 }.padding()
             }.navigationTitle("刷题")
@@ -1182,11 +1182,12 @@ struct CategoryPageView: View {
 struct CategoryListView: View {
     @EnvironmentObject var store: Store
     @State var openId: String = ""  // 默认全收起,一屏看全大类;点开才展开小类
+    @State var openSubId: String = ""  // 第三层练法:一次只展开一个小类(含「全部」),点小类不直接进题
     var body: some View {
         VStack(spacing: 10) {
             ForEach(kFenbiCats) { cat in
                 VStack(spacing: 0) {
-                    Button(action: { withAnimation { openId = openId == cat.id ? "" : cat.id } }) {
+                    Button(action: { withAnimation { openSubId = ""; openId = openId == cat.id ? "" : cat.id } }) {
                         HStack(spacing: 12) {
                             Image(systemName: cat.icon).foregroundColor(.white)
                                 .frame(width: 36, height: 36)
@@ -1204,14 +1205,26 @@ struct CategoryListView: View {
                         }.padding(14)
                     }
                     if openId == cat.id {
+                        let allKey = cat.name + "/__all__"
                         Divider().padding(.leading, 62)
-                        NavigationLink(destination: QuizView(catKey: cat.name, title: cat.name)) {
-                            subRow("全部", done: store.doneOfCat(cat.name), count: cat.count, bold: true, right: store.rightOfCat(cat.name))
+                        Button(action: { withAnimation { openSubId = openSubId == allKey ? "" : allKey } }) {
+                            subRow("全部", done: store.doneOfCat(cat.name), count: cat.count, bold: true,
+                                   right: store.rightOfCat(cat.name), expanded: openSubId == allKey)
+                        }.buttonStyle(.plain)
+                        if openSubId == allKey {
+                            tierRow(catKey: cat.name, title: cat.name,
+                                    done: store.doneOfCat(cat.name), right: store.rightOfCat(cat.name))
                         }
                         ForEach(cat.subs) { sub in
+                            let key = cat.name + "/" + sub.name
                             Divider().padding(.leading, 62)
-                            NavigationLink(destination: QuizView(catKey: cat.name + "/" + sub.name, title: sub.name)) {
-                                subRow(sub.name, done: store.doneOf(cat.name + "/" + sub.name), count: sub.count, bold: false, right: store.rightByMod[cat.name + "/" + sub.name] ?? 0)
+                            Button(action: { withAnimation { openSubId = openSubId == key ? "" : key } }) {
+                                subRow(sub.name, done: store.doneOf(key), count: sub.count, bold: false,
+                                       right: store.rightByMod[key] ?? 0, expanded: openSubId == key)
+                            }.buttonStyle(.plain)
+                            if openSubId == key {
+                                tierRow(catKey: key, title: sub.name,
+                                        done: store.doneOf(key), right: store.rightByMod[key] ?? 0)
                             }
                         }
                     }
@@ -1220,14 +1233,42 @@ struct CategoryListView: View {
             }
         }
     }
-    func subRow(_ name: String, done: Int, count: Int, bold: Bool, right: Int = 0) -> some View {
+    // 第三层:练法三档 + 一句建议(按该小类 done/right)
+    func tierRow(catKey: String, title: String, done: Int, right: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(tierAdvice(done: done, right: right))
+                .font(.caption).foregroundColor(.secondary)
+            HStack(spacing: 8) {
+                tierLink(catKey: catKey, title: title, label: "入门", count: 5)
+                tierLink(catKey: catKey, title: title, label: "标准", count: 10)
+                tierLink(catKey: catKey, title: title, label: "冲刺", count: 20)
+            }
+        }.padding(.leading, 62).padding(.trailing, 14).padding(.bottom, 12)
+    }
+    func tierLink(catKey: String, title: String, label: String, count: Int) -> some View {
+        NavigationLink(destination: QuizView(catKey: catKey, title: "\(title) · \(label)\(count)题", count: count).environmentObject(store)) {
+            VStack(spacing: 2) {
+                Text(label).font(.subheadline.bold())
+                Text("\(count)题").font(.caption)
+            }.frame(maxWidth: .infinity).padding(.vertical, 10)
+             .background(kTeal.opacity(0.12)).foregroundColor(kTeal).cornerRadius(10)
+        }
+    }
+    func tierAdvice(done: Int, right: Int) -> String {
+        if done == 0 { return "还没做过这一类：建议先从入门5题摸底。" }
+        let acc = min(100, right * 100 / max(done, 1))
+        if acc < 60 { return "目前正确率 \(acc)%：建议先回看对应课程，再做入门5题巩固。" }
+        if acc < 80 { return "目前正确率 \(acc)%：建议用标准10题稳住，再冲刺。" }
+        return "目前正确率 \(acc)%：状态不错，可直接冲刺20题。"
+    }
+    func subRow(_ name: String, done: Int, count: Int, bold: Bool, right: Int = 0, expanded: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(name).foregroundColor(.primary)
                     .font(bold ? .subheadline.bold() : .subheadline)
                 Spacer()
                 Text("\(done)/\(count)\(store.accText(done: done, right: right))").font(.caption).foregroundColor(.secondary)
-                Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
+                Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption).foregroundColor(.secondary)
             }
             if done > 0 { ProgressView(value: Double(done), total: Double(max(count, 1))).accentColor(kTeal) }
         }.padding(.leading, 62).padding(.trailing, 14).padding(.vertical, 10)
@@ -2507,35 +2548,78 @@ func lessonPassLine(_ l: Lesson) -> Int {
 
 struct LessonListView: View {
     @EnvironmentObject var store: Store
+    // 教学三层:基础打底(非进阶非申论) / 进阶提速(进阶非申论) / 申论弱项专项(mod==申论)
+    var basicLessons: [(offset: Int, element: Lesson)] {
+        Array(kLessons.enumerated()).filter { $0.element.mod != "申论" && !kAdvLessons.contains($0.element.id) }
+    }
+    var advLessons: [(offset: Int, element: Lesson)] {
+        Array(kLessons.enumerated()).filter { $0.element.mod != "申论" && kAdvLessons.contains($0.element.id) }
+    }
+    var shenlunLessons: [(offset: Int, element: Lesson)] {
+        Array(kLessons.enumerated()).filter { $0.element.mod == "申论" }
+    }
+    var passedCount: Int { kLessons.filter { store.lessonProg[$0.id]?.passed == true }.count }
     var body: some View {
         List {
             if kLessons.isEmpty {
                 Text("课程数据加载失败，请重装最新版或联系我修复。")
                     .foregroundColor(.red)
             }
-            Section(header: Text("22 课 · 先教后测（基础课 7 分、进阶课 8 分过关，申论课按题数折算）")) {
-                ForEach(Array(kLessons.enumerated()), id: \.offset) { i, l in
-                    NavigationLink(destination: LessonDetailView(lesson: l)) {
-                        HStack(spacing: 12) {
-                            Text("\(i + 1)").font(.caption).bold().foregroundColor(.white)
-                                .frame(width: 26, height: 26)
-                                .background(store.lessonProg[l.id]?.passed == true ? Color.green : kTeal)
-                                .cornerRadius(13)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(l.title).font(.subheadline)
-                                Text("\(l.mod) · \(l.mins) 分钟\(kAdvLessons.contains(l.id) ? " · 进阶" : " · 基础")")
-                                    .font(.caption).foregroundColor(.secondary)
-                            }
-                            Spacer()
-                            if let r = store.lessonProg[l.id] {
-                                Text(r.passed ? "已过关 \(r.best)/\(r.total)" : "最高 \(r.best)/\(r.total)")
-                                    .font(.caption).foregroundColor(r.passed ? .green : .orange)
-                            }
-                        }
+            Section(header: Text("总进度 · 先教后测")) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("已过关 \(passedCount)/\(kLessons.count) 课").font(.headline)
+                        Spacer()
+                        Text(kLessons.isEmpty ? "—" : "\(passedCount * 100 / max(kLessons.count, 1))%")
+                            .font(.headline).foregroundColor(kTeal)
                     }
-                }
+                    ProgressView(value: Double(passedCount), total: Double(max(kLessons.count, 1)))
+                        .accentColor(kTeal)
+                    Text("三层走：基础打底 → 进阶提速 → 申论弱项专项；过关再进下一层。")
+                        .font(.caption).foregroundColor(.secondary)
+                }.padding(.vertical, 4)
+            }
+            Section(header: lessonHeader("第一层 · 基础打底",
+                                         "目标：先懂方法、会做基础题 · 过关线 ≥7/10", basicLessons)) {
+                ForEach(basicLessons, id: \.offset) { i, l in lessonRow(i, l) }
+            }
+            Section(header: lessonHeader("第二层 · 进阶提速",
+                                         "目标：提速与难题突破 · 过关线 ≥8/10", advLessons)) {
+                ForEach(advLessons, id: \.offset) { i, l in lessonRow(i, l) }
+            }
+            Section(header: lessonHeader("第三层 · 申论弱项专项",
+                                         "目标：补申论弱项、按题型练 · 过关线按题数折算（基础7成/进阶8成）", shenlunLessons)) {
+                ForEach(shenlunLessons, id: \.offset) { i, l in lessonRow(i, l) }
             }
         }.navigationTitle("22课讲解")
+    }
+    func lessonHeader(_ title: String, _ subtitle: String,
+                      _ items: [(offset: Int, element: Lesson)]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.subheadline.bold()).foregroundColor(.primary)
+            Text("\(subtitle) · 本层已过关 \(items.filter { store.lessonProg[$0.element.id]?.passed == true }.count)/\(items.count)")
+                .font(.caption).foregroundColor(.secondary)
+        }
+    }
+    func lessonRow(_ i: Int, _ l: Lesson) -> some View {
+        NavigationLink(destination: LessonDetailView(lesson: l)) {
+            HStack(spacing: 12) {
+                Text("\(i + 1)").font(.caption).bold().foregroundColor(.white)
+                    .frame(width: 26, height: 26)
+                    .background(store.lessonProg[l.id]?.passed == true ? Color.green : kTeal)
+                    .cornerRadius(13)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(l.title).font(.subheadline)
+                    Text("\(l.mod) · \(l.mins) 分钟\(kAdvLessons.contains(l.id) ? " · 进阶" : " · 基础")")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                Spacer()
+                if let r = store.lessonProg[l.id] {
+                    Text(r.passed ? "已过关 \(r.best)/\(r.total)" : "最高 \(r.best)/\(r.total)")
+                        .font(.caption).foregroundColor(r.passed ? .green : .orange)
+                }
+            }
+        }
     }
 }
 
@@ -2548,6 +2632,40 @@ struct LessonDetailView: View {
     @State private var loadingQuiz = false
     @State private var quizError: String? = nil
 
+    // 学完直达刷题:课 -> 粉笔小类(catKey, 标题);申论课返回 nil,不跳行测
+    var lessonPracticeTarget: (String, String)? {
+        switch lesson.id {
+        case "L1": return ("言语理解与表达/逻辑填空", "逻辑填空")
+        case "L2": return ("言语理解与表达/片段阅读", "片段阅读")
+        case "L3": return ("言语理解与表达/语句表达", "语句表达")
+        case "L4": return ("判断推理/图形推理", "图形推理")
+        case "L5": return ("判断推理/定义判断", "定义判断")
+        case "L6": return ("判断推理/逻辑判断", "逻辑判断")
+        case "L7": return ("数量关系/方程与经济利润", "方程与经济利润")
+        case "L8": return ("数量关系/行程与工程", "行程与工程")
+        case "L9": return ("资料分析/增长", "增长")
+        case "L10": return ("资料分析/比重与平均数", "比重与平均数")
+        case "L11": return ("常识判断/法律常识", "法律常识")
+        case "L12": return ("常识判断/科技常识", "科技常识")
+        case "L15": return ("言语理解与表达/细节判断", "细节判断")
+        case "L16": return ("判断推理/真假推理", "真假推理")
+        case "L17": return ("数量关系/几何", "几何")
+        case "L18": return ("数量关系/浓度与年龄", "浓度与年龄")
+        case "L19": return ("资料分析/综合分析", "综合分析")
+        case "L20": return ("政治理论", "政治理论 · 全部")
+        default: return nil
+        }
+    }
+    var shenlunTypeText: String {
+        switch lesson.id {
+        case "L13": return "归纳概括题"
+        case "L14": return "对策与公文题"
+        case "L21": return "综合分析题"
+        case "L22": return "文章写作题"
+        default: return "对应题型"
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -2559,6 +2677,11 @@ struct LessonDetailView: View {
                         Text("上次 \(r.last)/\(r.total) · 最高 \(r.best)/\(r.total)\(r.passed ? " · 已过关" : "") · 测过 \(r.attempts) 次")
                             .font(.caption).foregroundColor(r.passed ? .green : .orange)
                     }
+                }
+                HStack(spacing: 8) {
+                    stepHint("① 先懂方法")
+                    stepHint("② 看例题")
+                    stepHint("③ 随堂测过关")
                 }
                 section("概念与方法") {
                     if lesson.intro.isEmpty && lesson.method.isEmpty {
@@ -2613,6 +2736,18 @@ struct LessonDetailView: View {
                             .background(kTeal).foregroundColor(.white).cornerRadius(12)
                     }.disabled(loadingQuiz)
                 }
+                if let target = lessonPracticeTarget {
+                    NavigationLink(destination: QuizView(catKey: target.0, title: target.1, count: 10).environmentObject(store)) {
+                        Text("学完直达刷题：\(target.1) · 10题")
+                            .frame(maxWidth: .infinity).padding()
+                            .background(kTeal.opacity(0.12)).foregroundColor(kTeal).cornerRadius(12)
+                    }
+                } else if lesson.mod == "申论" {
+                    Text("申论课不跳行测：去底部「申论」页签，按题型练本课的\(shenlunTypeText)，再对照要点复盘。")
+                        .font(.subheadline).foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding()
+                        .background(Color(.secondarySystemBackground)).cornerRadius(12)
+                }
                 Text(lesson.mod == "申论"
                      ? "申论课用本课累计内置题（与网页版一致，L13 为 5 道）。"
                      : "随堂测从本课对口题池抽 10 道（真题优先），首次需联网下载分片，之后离线。")
@@ -2620,6 +2755,11 @@ struct LessonDetailView: View {
             }.padding()
         }
         .navigationTitle("第\(lesson.id.dropFirst())课")
+    }
+    func stepHint(_ t: String) -> some View {
+        Text(t).font(.caption.bold()).foregroundColor(kTeal)
+            .frame(maxWidth: .infinity).padding(.vertical, 8)
+            .background(kTeal.opacity(0.12)).cornerRadius(10)
     }
     func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
