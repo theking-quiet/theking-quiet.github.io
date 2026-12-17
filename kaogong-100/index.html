@@ -1357,6 +1357,25 @@ function taskBtnText(t) {
   return m[t.type] || "去看看";
 }
 
+
+/* 计划落地(2026-12-17):验收标准+打勾,今日/计划表共用 */
+function planAcceptance(t) {
+  if (t.type === "lesson") return "验收：随堂测 " + (ADV_LESSONS[t.ref] ? "≥8/10" : "≥7/10") + " 过关";
+  if (t.type === "practice") return t.ref === "申论" ? "验收：对照要点命中 ≥70%，漏点写进复盘" : "验收：正确率 ≥70%，错题进错题本";
+  if (t.type === "essay") return "验收：要点命中 ≥70%，再用批改看一遍";
+  if (t.type === "mock") return "验收：限时做完 + 错题逐题复盘";
+  if (t.type === "drill") return "验收：正确率 ≥70%，错题换新题重测";
+  if (t.type === "review") return "验收：能默写框架/口诀，错题重做对才算过";
+  return "验收：休息调整，不硬赶进度";
+}
+function planDoneList() { try { return JSON.parse(localStorage.getItem("kaogong-plan-done") || "[]"); } catch (e) { return []; } }
+function togglePlanDone(id) {
+  var list = planDoneList(), i = list.indexOf(id);
+  if (i >= 0) list.splice(i, 1); else list.push(id);
+  try { localStorage.setItem("kaogong-plan-done", JSON.stringify(list)); } catch (e) {}
+  renderPlan(); renderPlanToday();
+}
+
 /* ---- 计划表视图 ---- */
 function renderPlan() {
   var box = $("planBody");
@@ -1381,7 +1400,9 @@ function renderPlan() {
       var act = actJs ? ' <button type="button" class="btn sm" onclick="' + actJs + '">' + taskBtnText(t) + '</button>' : '';
       html += '<li><span class="task-tag">' + taskLabel(t) + '</span> ' + esc(taskRefText(t)) +
         (t.count ? ' · ' + t.count + ' 道' : '') + ' · ' + t.minutes + ' 分钟' + act +
-        (t.note ? '<br><span class="muted">' + esc(t.note) + '</span>' : '') + '</li>';
+        (t.note ? '<br><span class="muted">' + esc(t.note) + '</span>' : '') +
+        '<br><span class="muted">' + planAcceptance(t) + '</span> ' +
+        '<button type="button" class="btn sm" onclick="togglePlanDone(\'' + d.day + '-' + j + '\')">' + (planDoneList().indexOf(d.day + '-' + j) >= 0 ? '✓ 已完成' : '打勾完成') + '</button></li>';
     }
     html += '</ul></details>';
   }
@@ -1415,7 +1436,7 @@ function renderPlanToday() {
       '<div class="hero-cta">' + cta + '</div></div>';
   }
   if (!cards) return;
-  var h = '<div class="card"><h3>今日任务</h3><div class="today-tasks">';
+  var h = '<div class="card"><h3>今日三件事</h3><div class="today-tasks">';
   for (var i = 0; i < d.tasks.length; i++) {
     var t = d.tasks[i];
     var actJs = taskAction(t);
@@ -1426,6 +1447,9 @@ function renderPlanToday() {
       '<span class="muted">' + (t.count ? t.count + ' 道 · ' : '') + t.minutes + ' 分钟</span>' +
       (actJs ? '<button type="button" class="btn sm" onclick="' + actJs + '">' + taskBtnText(t) + '</button>' : '') +
       (locked ? '<span class="muted">未解锁 · 先过上一课</span>' : '') +
+      (t.note ? '<div class="muted">' + esc(t.note) + '</div>' : '') +
+      '<div class="muted">' + planAcceptance(t) + '</div>' +
+      '<button type="button" class="btn sm" onclick="togglePlanDone(\'' + d.day + '-' + i + '\')">' + (planDoneList().indexOf(d.day + '-' + i) >= 0 ? '✓ 已完成' : '打勾完成') + '</button>' +
       '</div>';
   }
   h += '</div></div>';

@@ -1313,8 +1313,9 @@ fun RootView() {
                 else -> when (tab) {
                     0 -> HomeView(store, { push(Screen.Cats) },
                         { push(Screen.Lessons) }, { push(Screen.MockList) },
-                        { push(Screen.Shizheng) })
-                    1 -> PlanView()
+                        { push(Screen.Shizheng) }, { push(Screen.BiliPath) },
+                        { push(Screen.ShenlunTutorial) })
+                    1 -> PlanView(store, { push(Screen.BiliPath) }, { push(Screen.ShenlunTutorial) })
                     2 -> PracticeView(store, { k, t -> push(Screen.Quiz(k, t)) },
                         { push(Screen.Lessons) }, { push(Screen.MockList) },
                         { push(Screen.Shizheng) }, { push(Screen.Tools) })
@@ -1340,9 +1341,324 @@ fun TopBar(title: String, onBack: (() -> Unit)? = null) {
     }
 }
 
+
+// 计划落地(2026-12-17):100天逐日任务,数据同网页PLAN
+data class PlanTask(val day:Int,val idx:Int,val type:String,val ref:String,val minutes:Int,val count:Int,val note:String){ val id get()="$day-$idx" }
+val PLAN_TASK_RAW = """
+1|0|lesson|L1|50|0|言语理解 · 逻辑填空 · 实词与成语；先教后练，掌握了才能进下一课，一次只讲一个概念
+1|1|practice|言语理解|45|25|对应 L1，课后即练
+1|2|review|成语|25|0|高频成语过一遍
+2|0|lesson|L2|50|0|言语理解 · 片段阅读 · 主旨与意图；先教后练，掌握了才能进下一课，一次只讲一个概念
+2|1|practice|言语理解|45|25|对应 L2，课后即练
+2|2|review|错题本|25|0|复盘 L1 错题
+3|0|lesson|L3|45|0|言语理解 · 语句排序与衔接；先教后练，掌握了才能进下一课，一次只讲一个概念
+3|1|practice|言语理解|45|25|对应 L3，课后即练
+3|2|review|语句衔接易错点|30|0|排序题的衔接标志过一遍
+4|0|lesson|L4|50|0|判断推理 · 图形推理 · 构成、数量、位置与样式；弱项：一次只讲一个规律，做题先说规律再选
+4|1|practice|图形推理|45|25|对应 L4，图形推理为主
+4|2|review|图形推理基础口诀|25|0|构成、数量、位置、样式四类规律口诀
+5|0|lesson|L5|50|0|判断推理 · 定义判断与类比推理；先教后练，掌握了才能进下一课，一次只讲一个概念
+5|1|practice|判断推理|45|25|对应 L5，课后即练
+5|2|review|定义判断易混点|25|0|定义判断关键词圈画法
+6|0|lesson|L6|50|0|判断推理 · 逻辑判断 · 加强削弱与翻译推理；先教后练，掌握了才能进下一课，一次只讲一个概念
+6|1|practice|判断推理|45|25|对应 L6，课后即练
+6|2|review|错题本|25|0|复盘 L4–L5 错题
+7|0|lesson|L7|50|0|数量关系 · 方程、比例与经济利润；先教后练，掌握了才能进下一课，一次只讲一个概念
+7|1|practice|数量关系|40|20|对应 L7；每题带单位标签，验算总数
+7|2|review|图形推理错题|30|0|L4 图形推理错题换新题重测（L4 后第 3 天）；不要一次答对就判过关
+8|0|lesson|L8|50|0|数量关系 · 行程、工程与排列组合；先教后练，掌握了才能进下一课，一次只讲一个概念
+8|1|practice|数量关系|40|20|对应 L8；每题带单位标签，验算总数
+8|2|review|数量公式|30|0|行程、工程、排列组合公式过一遍
+9|0|lesson|L9|50|0|资料分析 · 增长率与增长量；先教后练，掌握了才能进下一课，一次只讲一个概念
+9|1|practice|资料分析|45|25|对应 L9，课后即练
+9|2|review|增长率公式口诀|25|0|增长率与增长量公式口诀
+10|0|rest|机动/休息|0|0|补漏/休息，欠的课今天补
+11|0|lesson|L10|50|0|资料分析 · 比重、平均数与倍数；先教后练，掌握了才能进下一课，一次只讲一个概念
+11|1|practice|资料分析|40|20|对应 L10，课后即练
+11|2|review|数量错题|30|0|L7 方程比例错题换新题重测（L7 后第 4 天）；换新数字重做，带单位标签、验算总数
+12|0|lesson|L11|45|0|常识判断 · 法律常识 · 宪法与民法；先教后练，掌握了才能进下一课，一次只讲一个概念
+12|1|practice|常识判断|45|25|对应 L11，课后即练
+12|2|review|数量错题|30|0|L8 行程工程排列组合错题换新题重测（L8 后第 4 天）；换新数字重做，带单位标签、验算总数
+13|0|lesson|L12|45|0|常识判断 · 科技人文与河南；先教后练，掌握了才能进下一课，一次只讲一个概念
+13|1|practice|常识判断|45|25|对应 L12，课后即练
+13|2|review|科技人文易错点|30|0|科技人文高频易错点过一遍
+14|0|lesson|L13|45|0|申论 · 归纳概括；先教后练，掌握了才能进下一课，一次只讲一个概念
+14|1|practice|申论|45|2|归纳概括小题 2 道，对照参考要点自评
+14|2|review|申论答题框架|30|0|归纳概括的答题框架与分条写法
+15|0|lesson|L14|45|0|申论 · 对策与公文；先教后练，掌握了才能进下一课，一次只讲一个概念
+15|1|practice|申论|45|2|对策与公文小题 2 道，对照参考要点自评
+15|2|review|对策与公文格式|30|0|常见公文格式与对策写法
+16|0|lesson|L15|45|0|言语理解 · 细节判断与标题选择；先教后练，掌握了才能进下一课，一次只讲一个概念
+16|1|practice|言语理解|45|25|对应 L15，课后即练
+16|2|review|细节判断易错点|30|0|细节判断的设错方式过一遍
+17|0|review|错题本|60|0|前两周全部错题逐题过，做对一次不算过关，换新题再测一次
+17|1|practice|图形推理|60|10|其中图形推理换新题 10 道，延迟重测
+18|0|lesson|L16|50|0|判断推理 · 真假推理与朴素逻辑；先教后练，掌握了才能进下一课，一次只讲一个概念
+18|1|practice|判断推理|45|25|对应 L16，课后即练
+18|2|review|真假推理口诀|25|0|真假推理与朴素逻辑口诀
+19|0|lesson|L17|50|0|数量关系 · 几何与概率；只抓高频常考题型，偏难怪题放弃
+19|1|practice|数量关系|40|20|对应 L17；每题带单位标签，验算总数
+19|2|review|几何与概率公式|30|0|几何与概率高频公式过一遍
+20|0|lesson|L18|45|0|数量关系 · 浓度、年龄与周期问题；先教后练，掌握了才能进下一课，一次只讲一个概念
+20|1|practice|数量关系|45|20|对应 L18；每题带单位标签，验算总数
+20|2|review|浓度年龄周期易错点|30|0|三类题的易错点过一遍
+21|0|lesson|L19|50|0|资料分析 · 综合分析与速算技巧；先教后练，掌握了才能进下一课，一次只讲一个概念
+21|1|practice|资料分析|45|25|对应 L19，课后即练
+21|2|review|速算技巧|25|0|资料分析速算技巧过一遍
+22|0|lesson|L20|45|0|常识判断 · 政治理论、经济与地理；先教后练，掌握了才能进下一课，一次只讲一个概念
+22|1|practice|常识判断|45|25|对应 L20，课后即练
+22|2|review|数量错题|30|0|L17 几何与概率错题换新题重测（L17 后第 3 天）；换新数字重做，带单位标签、验算总数
+23|0|lesson|L21|45|0|申论 · 综合分析；先教后练，掌握了才能进下一课，一次只讲一个概念
+23|1|practice|申论|45|2|综合分析小题 2 道，对照参考要点自评
+23|2|review|数量错题|30|0|L18 浓度年龄周期错题换新题重测（L18 后第 3 天）；换新数字重做，带单位标签、验算总数
+24|0|rest|机动/休息|0|0|补漏/休息，欠的课今天补
+25|0|lesson|L22|50|0|申论 · 文章写作；先教后练，掌握了才能进下一课，一次只讲一个概念
+25|1|practice|申论|45|1|大作文提纲练习 1 篇，只写提纲加开头结尾
+25|2|review|申论写作框架|25|0|大作文结构与分论点写法
+26|0|review|错题本|60|0|全模块错题逐题过，薄弱模块标出来进 P2 专项
+26|1|practice|资料分析|30|20|资料分析保持手感
+26|2|review|公式|30|0|数量与资料分析高频公式过一遍
+27|0|drill|D4|60|0|资料分析强化训练，做错的进错题本
+27|1|practice|资料分析|30|20|资料分析保持手感
+27|2|review|错题本|30|0|复盘本周错题
+28|0|review|错题本|60|0|P1 全部错题复盘，写出 P1 薄弱点清单
+28|1|practice|言语理解|30|20|言语理解保持手感
+28|2|review|成语|30|0|高频成语与公式过一遍
+29|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+29|1|review|错题本|45|0|P1 错题复盘
+29|2|practice|言语理解|45|20|言语理解保持手感
+30|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+30|1|drill|D4|60|0|资料分析强化训练
+30|2|review|错题本|30|0|复盘本周错题
+31|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+31|1|review|错题本|60|0|本周错题逐题过
+31|2|review|本周薄弱点|30|0|写出本周最薄弱的一个模块，下周重点补
+32|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+32|1|drill|D2|60|0|判断推理强化，图形推理构成与数量规律
+32|2|review|图形错题|30|0|图形错题换新题重测
+33|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+33|1|practice|图形推理|60|30|图形推理位置与样式规律，做题先说规律再选
+33|2|review|图形错题|30|0|图形错题换新题重测
+34|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+34|1|drill|D2|60|0|判断推理强化，图形推理数量规律
+34|2|review|错题本|30|0|复盘本周错题
+35|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+35|1|practice|图形推理|60|30|图形推理综合题，做题先说规律再选
+35|2|review|图形错题|30|0|图形错题换新题重测
+36|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+36|1|practice|图形推理|60|30|图形推理换新题综合测
+36|2|review|错题本|30|0|图形专项错题总复盘
+37|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+37|1|essay|essay-1|60|1|申论写作，对应写作任务 ES1 申论写作 · 归纳概括；限时写完后对照参考要点与范文思路自评打分
+37|2|practice|图形推理|30|30|图形推理保持手感
+38|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+38|1|review|错题本|60|0|本周错题逐题过
+38|2|review|本周薄弱点|30|0|图形推理薄弱规律标出来，下周继续带练
+39|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+39|1|drill|D3|60|0|数量关系强化，工程问题；每题带单位标签，验算总数
+39|2|review|数量错题|30|0|数量错题换新题重测
+40|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+40|1|practice|数量关系|60|30|行程问题；每题带单位标签，验算总数
+40|2|review|数量公式|30|0|行程问题公式过一遍
+41|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+41|1|drill|D3|60|0|数量关系强化，排列组合；每题带单位标签，验算总数
+41|2|review|数量错题|30|0|数量错题换新题重测
+42|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+42|1|practice|数量关系|60|30|概率问题，换新数字重做；每题带单位标签，验算总数
+42|2|review|数量公式|30|0|概率公式过一遍
+43|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+43|1|practice|数量关系|60|30|工程、行程、排列组合、概率轮换综合；偏难怪题放弃
+43|2|review|数量错题|30|0|数量错题换新题重测
+44|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+44|1|essay|essay-2|60|1|申论写作，对应写作任务 ES2 申论写作 · 贯彻执行（倡议书）；限时写完后对照参考要点与范文思路自评打分
+44|2|practice|数量关系|30|30|数量高频考点保持手感，偏难怪题放弃
+45|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+45|1|review|错题本|60|0|本周错题逐题过
+45|2|review|本周薄弱点|30|0|数量关系薄弱考点标出来，下周继续带练
+46|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+46|1|drill|D1|60|0|言语理解强化，逻辑填空为主
+46|2|review|错题本|30|0|复盘本周错题
+47|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+47|1|practice|言语理解|60|30|片段阅读与细节判断
+47|2|review|成语|30|0|高频成语过一遍
+48|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+48|1|drill|D2|60|0|判断推理强化，逻辑判断与定义判断
+48|2|review|错题本|30|0|复盘本周错题
+49|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+49|1|practice|图形推理|60|30|图形推理综合题，做题先说规律再选
+49|2|review|图形错题|30|0|图形错题换新题重测
+50|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+50|1|practice|言语理解|60|30|言语理解轮换综合
+50|2|review|错题本|30|0|复盘本周错题
+51|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+51|1|essay|essay-3|60|1|申论写作，对应写作任务 ES3 申论写作 · 综合分析；限时写完后对照参考要点与范文思路自评打分
+51|2|practice|言语理解|30|30|言语理解保持手感
+52|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+52|1|review|错题本|60|0|本周错题逐题过
+52|2|review|本周薄弱点|30|0|言语与判断薄弱点标出来，下周继续带练
+53|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+53|1|practice|常识判断|45|20|法律常识
+53|2|review|时政|15|0|15 分钟碎片：当日时政要点
+53|3|review|错题本|30|0|复盘本周错题
+54|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+54|1|practice|常识判断|45|20|科技人文
+54|2|review|时政|15|0|15 分钟碎片：当日时政要点
+54|3|review|错题本|30|0|复盘本周错题
+55|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+55|1|drill|D5|60|0|常识判断强化训练
+55|2|review|时政|15|0|15 分钟碎片：当日时政要点
+55|3|review|错题本|15|0|复盘本周错题
+56|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+56|1|practice|常识判断|45|20|政治理论、经济、地理与河南
+56|2|review|时政|15|0|15 分钟碎片：当日时政要点
+56|3|review|错题本|30|0|复盘本周错题
+57|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+57|1|drill|D7|60|0|常识判断强化训练（二）
+57|2|review|时政|15|0|15 分钟碎片：当日时政要点
+57|3|review|错题本|15|0|复盘本周错题
+58|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+58|1|essay|essay-4|60|1|申论写作，对应写作任务 ES4 申论写作 · 大作文；限时写完后对照参考要点与范文思路自评打分
+58|2|practice|常识判断|30|20|常识判断保持手感
+59|0|rest|机动/休息|0|0|补漏/休息，欠的课今天补；顺带翻一遍错题本，不做新题
+60|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+60|1|practice|言语理解|60|30|言语理解轮换综合
+60|2|review|错题本|30|0|复盘本周错题
+61|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+61|1|practice|图形推理|60|30|图形推理综合题，做题先说规律再选
+61|2|review|图形错题|30|0|图形错题换新题重测
+62|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+62|1|essay|essay-5|60|1|申论写作，对应写作任务 ES1 申论写作 · 归纳概括；限时写完后对照参考要点与范文思路自评打分
+62|2|review|错题本|30|0|复盘本周错题
+63|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+63|1|practice|数量关系|60|30|工程、行程、排列组合、概率高频考点；偏难怪题放弃
+63|2|review|数量公式|30|0|数量高频公式过一遍
+64|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+64|1|practice|常识判断|45|20|常识判断保持手感
+64|2|review|时政|15|0|15 分钟碎片：当日时政要点
+64|3|review|错题本|30|0|复盘本周错题，明天模考只带状态不带新负担
+65|0|mock|mock-1|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
+66|0|review|模考错题|60|0|mock-1 错题逐题过，归类到对应模块进错题本
+66|1|practice|判断推理|60|30|错题重做与轮换模块刷题
+67|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+67|1|practice|判断推理|60|30|定义判断与类比推理
+67|2|review|错题本|30|0|复盘本周错题
+68|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+68|1|practice|言语理解|60|30|逻辑填空与成语
+68|2|review|成语|30|0|高频成语过一遍
+69|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+69|1|essay|essay-6|60|1|申论写作，对应写作任务 ES2 申论写作 · 贯彻执行（倡议书）；限时写完后对照参考要点与范文思路自评打分
+69|2|review|错题本|30|0|复盘本周错题
+70|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+70|1|practice|数量关系|60|30|数量高频考点，换新数字重做；每题带单位标签，验算总数
+70|2|review|数量错题|30|0|数量错题换新题重测
+71|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+71|1|practice|常识判断|45|20|常识判断保持手感
+71|2|review|时政|15|0|15 分钟碎片：当日时政要点
+71|3|review|错题本|30|0|复盘本周错题，明天模考只带状态不带新负担
+72|0|mock|mock-2|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
+73|0|review|模考错题|60|0|mock-2 错题逐题过，归类到对应模块进错题本
+73|1|practice|言语理解|60|30|错题重做与轮换模块刷题
+74|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+74|1|practice|言语理解|60|30|片段阅读与细节判断
+74|2|review|错题本|30|0|复盘本周错题
+75|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+75|1|practice|图形推理|60|30|图形推理综合题，做题先说规律再选
+75|2|review|图形错题|30|0|图形错题换新题重测
+76|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+76|1|essay|essay-7|60|1|申论写作，对应写作任务 ES3 申论写作 · 综合分析；限时写完后对照参考要点与范文思路自评打分
+76|2|review|错题本|30|0|复盘本周错题
+77|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+77|1|practice|数量关系|60|30|工程与行程综合；每题带单位标签，验算总数
+77|2|review|数量公式|30|0|数量高频公式过一遍
+78|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+78|1|practice|常识判断|45|20|常识判断保持手感
+78|2|review|时政|15|0|15 分钟碎片：当日时政要点
+78|3|review|错题本|30|0|复盘本周错题，明天模考只带状态不带新负担
+79|0|mock|mock-3|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
+80|0|review|模考错题|60|0|mock-3 错题逐题过，归类到对应模块进错题本
+80|1|practice|判断推理|60|30|错题重做与轮换模块刷题
+81|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+81|1|practice|判断推理|60|30|逻辑判断：加强削弱与翻译推理
+81|2|review|错题本|30|0|复盘本周错题
+82|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+82|1|practice|言语理解|60|30|语句排序与细节判断
+82|2|review|成语|30|0|高频成语过一遍
+83|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+83|1|essay|essay-8|60|1|申论写作，对应写作任务 ES4 申论写作 · 大作文；限时写完后对照参考要点与范文思路自评打分
+83|2|review|错题本|30|0|复盘本周错题
+84|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+84|1|practice|数量关系|60|30|数量高频考点，换新数字重做；每题带单位标签，验算总数
+84|2|review|数量错题|30|0|数量错题换新题重测
+85|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
+85|1|practice|常识判断|30|20|常识判断保持手感
+85|2|review|时政|15|0|15 分钟碎片：当日时政要点
+85|3|review|错题本|45|0|复盘本周错题，明天模考只带状态不带新负担
+86|0|mock|mock-4|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
+87|0|review|模考错题|60|0|mock-4 错题逐题过，归类到对应模块进错题本；写出 P3 薄弱点清单进 P4
+87|1|practice|言语理解|60|30|错题重做与轮换模块刷题
+88|0|review|错题本|45|0|错题本逐题过
+88|1|practice|言语理解|45|20|考前保持手感，只做会做的题型
+88|2|review|成语|30|0|高频成语过一遍
+89|0|review|错题本|45|0|错题本逐题过
+89|1|practice|判断推理|45|20|考前保持手感，只做会做的题型
+89|2|review|图形高频规律|30|0|图形推理高频规律口诀过一遍
+90|0|review|错题本|45|0|错题本逐题过
+90|1|practice|资料分析|45|20|考前保持手感，只做会做的题型
+90|2|review|资料分析公式|30|0|资料分析高频公式过一遍
+91|0|review|错题本|45|0|错题本逐题过
+91|1|practice|数量关系|45|20|考前保持手感，只做会做的题型
+91|2|review|数量高频公式|30|0|工程、行程、排列组合、概率高频公式过一遍；偏难怪题放弃
+92|0|review|错题本|45|0|错题本逐题过
+92|1|practice|常识判断|45|20|常识判断保持手感
+92|2|review|时政|30|0|时政冲刺：近一年时政要点过一遍
+93|0|mock|mock-5|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
+94|0|rest|机动/休息|0|0|补漏/休息，欠的课今天补；只翻错题本，不做新题
+95|0|review|模考错题|60|0|mock-5 错题逐题过，归类到对应模块进错题本
+95|1|practice|言语理解|30|20|言语理解保持手感
+95|2|review|时政|30|0|时政冲刺：近一年时政要点过一遍
+96|0|review|错题本|45|0|错题本逐题过
+96|1|practice|判断推理|45|20|考前保持手感，只做会做的题型
+96|2|review|成语|30|0|高频成语过一遍
+97|0|mock|mock-6|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
+98|0|review|模考错题|60|0|mock-6 错题逐题过，只看错因与对应公式，不再开新题
+98|1|practice|资料分析|30|20|资料分析保持手感
+98|2|review|时政|30|0|时政冲刺：近一年时政要点过一遍
+99|0|review|错题本|30|0|只翻错题本，不做新题
+99|1|review|时政与高频成语|30|0|时政要点与高频成语过一遍，早睡
+100|0|rest|参加考试|0|0|预估日期，以官方公告为准；带好证件文具
+""".trimIndent()
+val PLAN_TASKS: List<PlanTask> = PLAN_TASK_RAW.lines().mapNotNull { line ->
+    val f=line.split("|",limit=7); if(f.size!=7) null else PlanTask(f[0].toInt(),f[1].toInt(),f[2],f[3],f[4].toInt(),f[5].toInt(),f[6])
+}
+fun planTasks(day:Int)=PLAN_TASKS.filter{it.day==day}
+fun planTaskLabel(t:PlanTask)=mapOf("lesson" to "学课","practice" to "刷题","drill" to "强化","mock" to "模考","essay" to "申论","review" to "复盘","rest" to "机动")[t.type] ?: t.type
+fun planAcceptance(t:PlanTask):String = when(t.type){
+    "lesson" -> if(t.ref in setOf("L6","L8","L10","L14","L15","L16","L17","L18","L19","L21","L22")) "验收：随堂测 ≥8/10 过关" else "验收：随堂测 ≥7/10 过关"
+    "practice" -> if(t.ref=="申论") "验收：对照要点命中 ≥70%，漏点写进复盘" else "验收：正确率 ≥70%，错题进错题本"
+    "essay" -> "验收：要点命中 ≥70%，再用批改看一遍"
+    "mock" -> "验收：限时做完 + 错题逐题复盘"
+    "drill" -> "验收：正确率 ≥70%，错题换新题重测"
+    "review" -> "验收：能默写框架/口诀，错题重做对才算过"
+    else -> "验收：休息调整，不硬赶进度"
+}
+
+@Composable
+fun PlanTaskRow(t: PlanTask, store: Store) {
+    var done by remember(store.planDoneVersion) { mutableStateOf(store.isPlanDone(t.id)) }
+    Row(Modifier.fillMaxWidth().padding(vertical=4.dp), verticalAlignment=Alignment.Top) {
+        Text(if(done) "✓" else "○", color=Teal, fontSize=20.sp, modifier=Modifier.clickable{ done=store.togglePlanDone(t.id) }.padding(end=10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("${planTaskLabel(t)} · ${t.ref}" + (if(t.count>0) " · ${t.count}道" else "") + " · ${t.minutes}分钟", fontWeight=FontWeight.SemiBold, fontSize=14.sp)
+            if(t.note.isNotEmpty()) Text(t.note, fontSize=12.sp, color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(planAcceptance(t), fontSize=12.sp, color=Teal)
+        }
+    }
+}
+
 @Composable
 fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
-             openMock: () -> Unit, openShizheng: () -> Unit) {
+             openMock: () -> Unit, openShizheng: () -> Unit,
+             openBili: () -> Unit = {}, openShenlun: () -> Unit = {}) {
     val day = remember { dayNumber() }
     val left = remember { daysToExam() }
     val todayPlan = remember(day) { PLAN.firstOrNull { it.first == day } }
@@ -1371,6 +1687,14 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text(if (store.checkedToday) "今日已打卡 ✓" else "今日打卡", fontSize = 16.sp)
             }
+            Text("今日三件事", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp)) {
+                planTasks(day).forEach { PlanTaskRow(it, store) }
+            }
+            Text("视频与申论", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            EntryRow("视", "B站精选视频学习路径", "24 条外链，按阶段看完练题") { openBili() }
+            EntryRow("申", "申论弱项教程", "8 节：诊断/概括/分析/对策/公文/作文") { openShenlun() }
             Text("学习入口", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             EntryRow("课", "22 课讲解 + 随堂测",
                 "已过关 ${store.lessonPassed.size}/22 课 · 先教再考") { openLessons() }
@@ -1430,26 +1754,45 @@ fun ModuleRow(m: ModuleInfo, store: Store, onClick: () -> Unit) {
 }
 
 @Composable
-fun PlanView() {
+fun PlanView(store: Store, openBili: () -> Unit = {}, openShenlun: () -> Unit = {}) {
     val today = remember { dayNumber() }
+    var openDay by rememberSaveable { mutableIntStateOf(today) }
     Column(Modifier.fillMaxSize()) {
         TopBar("100天计划")
         LazyColumn(Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(Teal.copy(alpha = 0.12f)).padding(16.dp)) {
+                    Text("今天 · Day $today 三件事", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    planTasks(today).forEach { PlanTaskRow(it, store) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text("B站精选视频 ›", color = Teal, modifier = Modifier.clickable { openBili() }.padding(vertical = 6.dp))
+                        Text("申论弱项教程 ›", color = Teal, modifier = Modifier.clickable { openShenlun() }.padding(vertical = 6.dp))
+                    }
+                }
+            }
             items(PLAN) { (day, title) ->
                 val isToday = day == today
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                     .background(if (isToday) Teal.copy(alpha = 0.12f)
                                 else MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Day $day", fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        color = if (isToday) Color.White else Teal,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                            .background(if (isToday) Teal else Teal.copy(alpha = 0.12f))
-                            .padding(horizontal = 8.dp, vertical = 4.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(title, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    if (isToday) Text("今天", fontSize = 12.sp, color = Teal)
+                    .padding(12.dp)) {
+                    Row(Modifier.fillMaxWidth().clickable { openDay = if (openDay == day) 0 else day },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Day $day", fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            color = if (isToday) Color.White else Teal,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (isToday) Teal else Teal.copy(alpha = 0.12f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(title, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Text(if (openDay == day) "收起" else "任务/验收", fontSize = 12.sp, color = Teal)
+                    }
+                    if (openDay == day) {
+                        Spacer(Modifier.height(8.dp))
+                        planTasks(day).forEach { PlanTaskRow(it, store) }
+                    }
                 }
             }
             item { Spacer(Modifier.height(16.dp)) }
