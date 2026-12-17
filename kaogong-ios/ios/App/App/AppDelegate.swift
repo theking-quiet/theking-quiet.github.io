@@ -78,6 +78,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 check("bili-path", kBiliStages.count == 6 && kBiliStages.flatMap { $0.items }.count == 24 && kBiliStages.flatMap { $0.items }.allSatisfy { $0.url.contains("bilibili.com/video/BV") })
                 check("shenlun-tutorial", kShenlunTutorial.count == 8 && kShenlunTutorial.allSatisfy { $0.body.count > 150 })
                 check("plan-tasks", kPlanTasks.count == 281 && (1...100).allSatisfy { !planTasks($0).isEmpty } && planTasks(14).count == 3 && planTasks(dayNumber()).allSatisfy { $0.minutes > 0 && !planAcceptance($0).isEmpty })
+                check("cat-progress", st.doneOfCat("综合") >= 1 && st.accText(done: 10, right: 7).contains("70%"))
+                st.setAutoNext(true); check("auto-next", st.autoNext); st.setAutoNext(false); check("auto-next-off", !st.autoNext); st.setAutoNext(true)
                 check("qkey", qKeyString(q.stem, q.options, q.answer) == k && !k.isEmpty)
                 lines.append("fails=\(fails.joined(separator: ","))")
                 lines.append(hasRoot && fails.isEmpty ? "RESULT PASS" : "RESULT FAIL")

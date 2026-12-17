@@ -307,6 +307,18 @@ class Store(ctx: Context) {
     private var doneByModJson: JSONObject = try {
         JSONObject(prefs.getString("sync-donebymod", "{}") ?: "{}")
     } catch (e: Exception) { JSONObject() }
+    private var rightByModJson: JSONObject = try {
+        JSONObject(prefs.getString("rightbymod", "{}") ?: "{}")
+    } catch (e: Exception) { JSONObject() }
+    var autoNext by mutableStateOf(prefs.getBoolean("auto-next", true))
+    fun setAutoNext(v: Boolean) { autoNext = v; prefs.edit().putBoolean("auto-next", v).apply() }
+    fun rightOf(key: String): Int { doneVersion; return rightByModJson.optInt(key) }
+    fun rightOfCat(name: String): Int { doneVersion; var sum = 0
+        rightByModJson.keys().forEach { k -> if (k == name || k.startsWith(name + "/")) sum += rightByModJson.optInt(k) }
+        return sum }
+    fun accText(done: Int, right: Int): String = if (done > 0) " · 正确率 ${right * 100 / done}%" else ""
+    fun preload(files: List<String>) { files.take(2).forEach { f ->
+        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch { try { fetchData(f) } catch (e: Exception) { } } } }
 
     private fun readFileOrNull(name: String): String? {
         val f = File(dir, name)
@@ -388,9 +400,11 @@ class Store(ctx: Context) {
         doneCount += 1
         if (correct) rightCount += 1 else recordWrong(module, q, picked, src)
         doneByModJson.put(module, doneByModJson.optInt(module) + 1)
+        if (correct) rightByModJson.put(module, rightByModJson.optInt(module) + 1)
         doneVersion += 1
         prefs.edit().putInt("done", doneCount).putInt("right", rightCount)
-            .putString("sync-donebymod", doneByModJson.toString()).apply()
+            .putString("sync-donebymod", doneByModJson.toString())
+            .putString("rightbymod", rightByModJson.toString()).apply()
         markDirty()
     }
     var biliWatched: Set<String>
@@ -1863,19 +1877,22 @@ fun CategoryListView(store: Store, openQuiz: (String, String) -> Unit) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(cat.name, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text("${doneByCat[cat.name] ?: 0}/${cat.count} 道", fontSize = 12.sp,
+                        Text("${doneByCat[cat.name] ?: 0}/${cat.count} 道${store.accText(doneByCat[cat.name] ?: 0, store.rightOfCat(cat.name))}", fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    if ((doneByCat[cat.name] ?: 0) > 0) LinearProgressIndicator(
+                        progress = { (doneByCat[cat.name] ?: 0).toFloat() / cat.count.coerceAtLeast(1) },
+                        modifier = Modifier.width(90.dp), color = Teal)
                     Text(if (openId == cat.id) "⌃" else "⌄",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                 }
                 if (openId == cat.id) {
-                    SubCatRow("全部", doneByCat[cat.name] ?: 0, cat.count, true) {
+                    SubCatRow("全部", doneByCat[cat.name] ?: 0, cat.count, true, store.rightOfCat(cat.name), store) {
                         openQuiz(cat.name, cat.name)
                     }
                     cat.subs.forEach { sub ->
                         SubCatRow(sub.name, store.doneOf(cat.name + "/" + sub.name),
-                            sub.count, false) {
+                            sub.count, false, store.rightOf(cat.name + "/" + sub.name), store) {
                             openQuiz(cat.name + "/" + sub.name, sub.name)
                         }
                     }
@@ -1887,15 +1904,18 @@ fun CategoryListView(store: Store, openQuiz: (String, String) -> Unit) {
 }
 
 @Composable
-fun SubCatRow(name: String, done: Int, count: Int, bold: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onClick() }
-        .padding(start = 58.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(name, fontSize = 15.sp, modifier = Modifier.weight(1f),
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
-        Text("$done/$count", fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
+fun SubCatRow(name: String, done: Int, count: Int, bold: Boolean, right: Int = 0, store: Store? = null, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable { onClick() }
+        .padding(start = 58.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, fontSize = 15.sp, modifier = Modifier.weight(1f),
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
+            Text("$done/$count${store?.accText(done, right) ?: ""}", fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
+        }
+        if (done > 0) LinearProgressIndicator(progress = { done.toFloat() / count.coerceAtLeast(1) },
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp), color = Teal)
     }
 }
 
@@ -1913,6 +1933,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
     var times by remember { mutableStateOf<List<Int>>(emptyList()) }
     var reportedFinish by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
+    var showExplain by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     fun requestBack() {
@@ -1956,6 +1977,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                 val picked10 = pool.shuffled().take(count)
                 if (picked10.isEmpty()) throw Exception("该分类暂无可用题目，请重试")
                 questions = picked10; loading = false
+                store.preload(byChunk.keys.filter { !store.cached(it) }.take(2)) // 预加载下一组分片
             } catch (e: Exception) {
                 error = e.message ?: "加载失败"; loading = false
             }
@@ -2017,6 +2039,9 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f))
                         Text("已对 $score", fontSize = 12.sp, color = Teal)
+                        Text(if (store.autoNext) " 答对自动下一题·开" else " 答对自动下一题·关", fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable { store.setAutoNext(!store.autoNext) }.padding(4.dp))
                     }
                     LinearProgressIndicator(
                         progress = { (idx + if (picked == null) 0 else 1).toFloat() / questions.size },
@@ -2047,6 +2072,11 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                                 times = times + maxOf(1, ((System.currentTimeMillis() - startAt) / 1000).toInt())
                                 val modName = if (catKey == "__daily__") "每日一练" else catKey
                                 store.record(modName, q, ok, i, modName + "练习")
+                                if (ok && store.autoNext) { val at = idx; scope.launch { delay(700)
+                                    if (idx == at && picked != null) { picked = null; startAt = System.currentTimeMillis()
+                                        if (idx + 1 >= questions.size) { finished = true
+                                            if (!reportedFinish) { reportedFinish = true; onFinish(score, questions.size) } }
+                                        else idx += 1 } } }
                             }.padding(16.dp)) {
                             Text("ABCDEFGH"[i.coerceAtMost(7)].toString(),
                                 fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
@@ -2075,13 +2105,14 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("解析", fontWeight = FontWeight.Bold, color = Teal)
-                                RichText(q.w, 15)
+                                Text(if (showExplain) "解析 ⌃" else "解析（点开看）⌄", fontWeight = FontWeight.Bold, color = Teal,
+                                    modifier = Modifier.clickable { showExplain = !showExplain }.padding(4.dp))
+                                if (showExplain) RichText(q.w, 15)
                             }
                         }
                         FavNoteBar(store, if (catKey == "__daily__") "每日一练" else catKey, q, title + "练习")
                         Button(onClick = {
-                            picked = null
+                            picked = null; showExplain = false
                             startAt = System.currentTimeMillis()
                             if (idx + 1 >= questions.size) {
                                 finished = true

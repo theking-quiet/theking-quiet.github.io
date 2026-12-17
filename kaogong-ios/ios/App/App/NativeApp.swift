@@ -209,6 +209,7 @@ struct NativeState: Codable {
     var szHistory: [SZHistoryItem]? = nil
     var szWrong: [String: Int]? = nil
     var doneByMod: [String: Int]? = nil
+    var rightByMod: [String: Int]? = nil
     var log: [LogEntry]? = nil
     var syncEnabled: Bool? = nil
 }
@@ -268,6 +269,10 @@ final class Store: ObservableObject {
 
     var essayDraftUpdated: [String: Double] = [:]
     @Published var doneByMod: [String: Int] = [:]
+    @Published var rightByMod: [String: Int] = [:]
+    @Published var autoNext: Bool = UserDefaults.standard.object(forKey: "native.autoNext") as? Bool ?? true
+    func setAutoNext(_ v: Bool) { autoNext = v; UserDefaults.standard.set(v, forKey: "native.autoNext") }
+    func preload(_ files: [String]) { for f in files.prefix(2) { Task { _ = try? await fetchData(f) } } }
     var log: [LogEntry] = []
     var syncBusy = false
     var applyingCloud = false
@@ -299,7 +304,7 @@ final class Store: ObservableObject {
             mockHistory = st.mockHistory ?? []; mockProgress = st.mockProgress
             essayDrafts = st.essayDrafts ?? [:]; essayDraftUpdated = st.essayDraftUpdated ?? [:]
             essayGrades = st.essayGrades ?? [:]; szHistory = st.szHistory ?? []
-            szWrong = st.szWrong ?? [:]; doneByMod = st.doneByMod ?? [:]; log = st.log ?? []
+            szWrong = st.szWrong ?? [:]; doneByMod = st.doneByMod ?? [:]; rightByMod = st.rightByMod ?? [:]; log = st.log ?? []
             syncEnabled = st.syncEnabled ?? true
         } else {
             // 第一阶段旧数据迁移：wrong.json + UserDefaults 计数
@@ -318,7 +323,7 @@ final class Store: ObservableObject {
                              fav: fav, favDeleted: favDeleted, wrongDeleted: wrongDeleted, lessonProg: lessonProg, mockHistory: mockHistory,
                              mockProgress: mockProgress, essayDrafts: essayDrafts,
                              essayDraftUpdated: essayDraftUpdated, essayGrades: essayGrades,
-                             szHistory: szHistory, szWrong: szWrong, doneByMod: doneByMod,
+                             szHistory: szHistory, szWrong: szWrong, doneByMod: doneByMod, rightByMod: rightByMod,
                              log: Array(log.prefix(200)), syncEnabled: syncEnabled)
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(st) {
@@ -334,6 +339,10 @@ final class Store: ObservableObject {
     func doneOfCat(_ name: String) -> Int {
         doneByMod.reduce(0) { $0 + ($1.key == name || $1.key.hasPrefix(name + "/") ? $1.value : 0) }
     }
+    func rightOfCat(_ name: String) -> Int {
+        rightByMod.reduce(0) { $0 + ($1.key == name || $1.key.hasPrefix(name + "/") ? $1.value : 0) }
+    }
+    func accText(done: Int, right: Int) -> String { done > 0 ? " · 正确率 \(right * 100 / done)%" : "" }
     func scheduleSync() {
         guard syncEnabled, !syncKey.isEmpty, !applyingCloud else { return }
         syncTask?.cancel()
@@ -352,7 +361,7 @@ final class Store: ObservableObject {
         if countStats {
             doneCount += 1
             doneByMod[q.module, default: 0] += 1
-            if correct { rightCount += 1 }
+            if correct { rightCount += 1; rightByMod[q.module, default: 0] += 1 }
         }
         if !correct { addWrong(q) }
         saveAll()
@@ -1184,7 +1193,7 @@ struct CategoryListView: View {
                                 .background(kTeal).cornerRadius(10)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(cat.name).font(.headline).foregroundColor(.primary)
-                                Text("\(store.doneOfCat(cat.name))/\(cat.count) 道")
+                                Text("\(store.doneOfCat(cat.name))/\(cat.count) 道\(store.accText(done: store.doneOfCat(cat.name), right: store.rightOfCat(cat.name)))")
                                     .font(.caption).foregroundColor(.secondary)
                                 ProgressView(value: Double(store.doneOfCat(cat.name)), total: Double(max(cat.count, 1)))
                                     .accentColor(kTeal)
@@ -1197,12 +1206,12 @@ struct CategoryListView: View {
                     if openId == cat.id {
                         Divider().padding(.leading, 62)
                         NavigationLink(destination: QuizView(catKey: cat.name, title: cat.name)) {
-                            subRow("全部", done: store.doneOfCat(cat.name), count: cat.count, bold: true)
+                            subRow("全部", done: store.doneOfCat(cat.name), count: cat.count, bold: true, right: store.rightOfCat(cat.name))
                         }
                         ForEach(cat.subs) { sub in
                             Divider().padding(.leading, 62)
                             NavigationLink(destination: QuizView(catKey: cat.name + "/" + sub.name, title: sub.name)) {
-                                subRow(sub.name, done: store.doneOf(cat.name + "/" + sub.name), count: sub.count, bold: false)
+                                subRow(sub.name, done: store.doneOf(cat.name + "/" + sub.name), count: sub.count, bold: false, right: store.rightByMod[cat.name + "/" + sub.name] ?? 0)
                             }
                         }
                     }
@@ -1211,14 +1220,17 @@ struct CategoryListView: View {
             }
         }
     }
-    func subRow(_ name: String, done: Int, count: Int, bold: Bool) -> some View {
-        HStack {
-            Text(name).foregroundColor(.primary)
-                .font(bold ? .subheadline.bold() : .subheadline)
-            Spacer()
-            Text("\(done)/\(count)").font(.caption).foregroundColor(.secondary)
-            Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
-        }.padding(.leading, 62).padding(.trailing, 14).padding(.vertical, 12)
+    func subRow(_ name: String, done: Int, count: Int, bold: Bool, right: Int = 0) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(name).foregroundColor(.primary)
+                    .font(bold ? .subheadline.bold() : .subheadline)
+                Spacer()
+                Text("\(done)/\(count)\(store.accText(done: done, right: right))").font(.caption).foregroundColor(.secondary)
+                Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
+            }
+            if done > 0 { ProgressView(value: Double(done), total: Double(max(count, 1))).accentColor(kTeal) }
+        }.padding(.leading, 62).padding(.trailing, 14).padding(.vertical, 10)
     }
 }
 
@@ -1268,6 +1280,8 @@ struct QuizView: View {
                             .font(.caption).foregroundColor(.secondary)
                         Spacer()
                         Text("已对 \(score)").font(.caption).foregroundColor(kTeal)
+                        Button(store.autoNext ? "答对自动下一题·开" : "答对自动下一题·关") { store.setAutoNext(!store.autoNext) }
+                            .font(.caption2).foregroundColor(.secondary)
                     }
                     ProgressView(value: Double(idx + (picked == nil ? 0 : 1)), total: Double(max(questions.count, 1)))
                         .accentColor(kTeal)
@@ -1278,7 +1292,7 @@ struct QuizView: View {
                         }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
                     }
                     RichText(html: q.s)
-                    FavNoteBar(q: QuizQ(question: q, module: catKey == "__daily__" ? "每日一练" : catKey))
+                    if picked != nil { FavNoteBar(q: QuizQ(question: q, module: catKey == "__daily__" ? "每日一练" : catKey)) }
                     ForEach(Array(q.o.enumerated()), id: \.offset) { i, opt in
                         Button(action: { pick(i) }) {
                             HStack(alignment: .top) {
@@ -1301,10 +1315,9 @@ struct QuizView: View {
                     }
                     if picked != nil {
                         if let w = q.w, !w.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("解析").font(.headline).foregroundColor(kTeal)
-                                RichText(html: w, font: .subheadline)
-                            }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                            DisclosureGroup("解析（点开看）") {
+                                RichText(html: w, font: .subheadline).padding(.top, 6)
+                            }.font(.subheadline).padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
                         }
                         Button(action: next) {
                             Text(idx + 1 >= questions.count ? "看结果" : "下一题")
@@ -1333,6 +1346,10 @@ struct QuizView: View {
         if ok { score += 1 }
         times.append(max(1, Int(Date().timeIntervalSince(startAt))))
         store.record(module: catKey == "__daily__" ? "每日一练" : catKey, q: q, correct: ok)
+        if ok && store.autoNext {
+            let at = idx
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { if idx == at && picked != nil { next() } }
+        }
     }
     func reportBad(_ q: Question) {
         var bad = UserDefaults.standard.array(forKey: "native.badQuestions") as? [Int] ?? []
@@ -1376,6 +1393,7 @@ struct QuizView: View {
                 pool += all.filter { want.contains($0.id) && $0.o.count >= 2 && $0.a >= 0 && $0.a < $0.o.count && !$0.s.isEmpty }
             }
             questions = Array(pool.shuffled().prefix(count))
+            store.preload(Array(byChunk.keys.filter { !tried.contains($0) && !store.cached($0) }.prefix(2))) // 预加载下一组分片
             if questions.isEmpty { throw NSError(domain: "kaogong", code: 2, userInfo: [NSLocalizedDescriptionKey: "该分类暂无可用题目，请重试"]) }
             loading = false
         } catch {
