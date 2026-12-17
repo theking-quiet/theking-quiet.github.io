@@ -18,13 +18,14 @@ git clone --quiet https://github.com/imfuxiao/Hamster.git "$TMP/Hamster"
 git -C "$TMP/Hamster" checkout --quiet "$HAMSTER_COMMIT"
 
 # 默认九宫格拼音(只保留九键,无全拼26键入口),手感/外观照 iOS 原生九键:
-# 震动关(用户要求)、按键音关、候选栏56高/候选字20、空格键面空白(原生式)。
+# 震动关(用户要求)、按键音关、候选栏52高/候选字19、空格键面空白(原生式)。
+# 轻量化(2026-12-17用户:比苹果UI重):底色提亮、功能键灰减淡、阴影减淡、圆角加大、字号略收。
 # 不启用仓配色方案:外观走系统原生色(浅:白键+深灰功能键+灰底;
 # 深:深灰键+更深功能键),与苹果自带一致且自动跟随深色模式。
 python3 - "$TMP/Hamster/Resources/SharedSupport/hamster.yaml" <<'YEOF'
 import pathlib,sys
 p=pathlib.Path(sys.argv[1]); s=p.read_text()
-for a,b in [("useKeyboardType: chinese\n","useKeyboardType: chineseNineGrid\n"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 1"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true"),("heightOfToolbar: 50","heightOfToolbar: 56"),("heightOfCodingArea: 10","heightOfCodingArea: 15"),("codingAreaFontSize: 12","codingAreaFontSize: 13"),("candidateWordFontSize: 18","candidateWordFontSize: 20"),("displayKeyboardDismissButton: false","displayKeyboardDismissButton: true"),("maximumNumberOfCandidateWords: 100","maximumNumberOfCandidateWords: 50"),("lockShiftState: true","lockShiftState: false"),('loadingTextForSpaceButton: ""','loadingTextForSpaceButton: "加载中…"'),("distanceThreshold: 20","distanceThreshold: 18"),("tangentThreshold: 0.577","tangentThreshold: 0.4")]:
+for a,b in [("useKeyboardType: chinese\n","useKeyboardType: chineseNineGrid\n"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 1"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true"),("heightOfToolbar: 50","heightOfToolbar: 52"),("heightOfCodingArea: 10","heightOfCodingArea: 15"),("codingAreaFontSize: 12","codingAreaFontSize: 13"),("candidateWordFontSize: 18","candidateWordFontSize: 19"),("displayKeyboardDismissButton: false","displayKeyboardDismissButton: true"),("maximumNumberOfCandidateWords: 100","maximumNumberOfCandidateWords: 50"),("lockShiftState: true","lockShiftState: false"),('loadingTextForSpaceButton: ""','loadingTextForSpaceButton: "加载中…"'),("distanceThreshold: 20","distanceThreshold: 18"),("tangentThreshold: 0.577","tangentThreshold: 0.4")]:
     assert a in s, a; s=s.replace(a,b)
 assert "useKeyboardType: chineseNineGrid" in s
 assert "enableColorSchema: false" in s
@@ -393,7 +394,7 @@ patch("Packages/HamsterKeyboardKit/Sources/View/KeyboardButton/KeyboardButton+To
 # 根视图叠层:每次出现先清旧根视图,防反复切键盘涨内存被 jetsam 杀
 patch("Packages/HamsterKeyboardKit/Sources/Controller/KeyboardInputViewController.swift", lambda s: s.replace(
     "  open func viewWillSetupKeyboard() {\n    let keyboardRootView = KeyboardRootView(",
-    "  open func viewWillSetupKeyboard() {\n    view.subviews.forEach { $0.removeFromSuperview() }\n    view.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.17, green: 0.17, blue: 0.17, alpha: 1) : UIColor(red: 0.84, green: 0.84, blue: 0.87, alpha: 1) }\n    let keyboardRootView = KeyboardRootView("))
+    "  open func viewWillSetupKeyboard() {\n    view.subviews.forEach { $0.removeFromSuperview() }\n    view.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.145, green: 0.145, blue: 0.15, alpha: 1) : UIColor(red: 0.905, green: 0.905, blue: 0.92, alpha: 1) }\n    let keyboardRootView = KeyboardRootView("))
 
 # 退格连删启动延迟 0.5->0.35,对标苹果
 patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Gestures/GestureButtonDefaults.swift",
@@ -412,37 +413,44 @@ patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Gestures/RepeatGestureTim
 
 # 原生外观(不启用仓配色):键盘底色用系统原生灰(浅#D5D6DD/深#2C2C2C,
 # asset catalog 内置色),按键白/深灰功能键由 standard 色自动区分、跟随深色;
-# 圆角 5->6(九键大键照原生),九键键面字号 23->20(原生 ABC 约20pt)
+# 圆角 5->8(液态玻璃大圆角),九键键面字号 23->19,底色提亮/阴影减淡
 def fix_native_look(s):
+    light_bg = "UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.145, green: 0.145, blue: 0.15, alpha: 1) : UIColor(red: 0.905, green: 0.905, blue: 0.92, alpha: 1) }"
     s = s.replace(
         "    style.backgroundColor = UIColor.white.withAlphaComponent(0.001)",
-        "    style.backgroundColor = hamsterUIColor.standardKeyboardBackground")
+        f"    style.backgroundColor = {light_bg}")
     s = s.replace(
         "    return hamsterUIColor.clearInteractable",
-        "    return hamsterUIColor.standardKeyboardBackground")
+        f"    return {light_bg}")
     s = s.replace(
         "      // cornerRadius: buttonCornerRadius(for: action),\n      cornerRadius: 5,",
-        "      cornerRadius: 6,")
+        "      cornerRadius: 8,")
+    # 按键阴影减淡:资产色 alpha0.3/0.7 太重 -> 黑12%细影,贴苹果液态玻璃轻感
+    s = s.replace(
+        "    default: return .standard\n    }\n  }\n\n  // TODO: 自定义阴影配色",
+        "    default: return KeyboardButtonShadowStyle(color: UIColor.black.withAlphaComponent(0.12), size: 0.5)\n    }\n  }\n\n  // TODO: 自定义阴影配色")
+    s = s.replace("shadowColor: hamsterUIColor.standardButtonShadow,",
+                  "shadowColor: UIColor.black.withAlphaComponent(0.12),")
     s = s.replace(
         "    if action == .returnLastKeyboard || action == .cleanSpellingArea {",
-        "    if case .chineseNineGrid = action { return 20 }\n"
+        "    if case .chineseNineGrid = action { return 19 }\n"
         "    if action == .returnLastKeyboard || action == .cleanSpellingArea {")
-    assert "standardKeyboardBackground" in s and "cornerRadius: 6" in s
-    assert "case .chineseNineGrid = action { return 20 }" in s
+    assert "0.905" in s and "cornerRadius: 8" in s and "withAlphaComponent(0.12)" in s
+    assert "case .chineseNineGrid = action { return 19 }" in s
     return s
 patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Appearance/StandardKeyboardAppearance.swift",
       fix_native_look)
 
 # ---- 苹果原生九键布局(4行5列,照用户截图还原,自有代码实现) ----
 # 行1: 123 | ,。?! | ABC | DEF | 退格
-# 行2: #@¥ | GHI | JKL | MNO | ^^_
+# 行2: #@¥ | GHI | JKL | MNO | 重输(发送键上方,清空拼音重打;原^^_符号无用,2026-12-17用户要求换实用功能)
 # 行3: ABC(中英) | PQRS | TUV | WXYZ | 回车(灰,跨行3-4,↑)
 # 行4: 表情 | 选拼音 | 空格(宽,占2列)
 def fix_nine_layout(s):
     s = re.sub(r"  static let actionRows: KeyboardActionRows = \[.*?\n  \]\n",
         """  static let actionRows: KeyboardActionRows = [
     [.keyboardType(.numericNineGrid), .symbol(Symbol(char: "，")), .chineseNineGrid(Symbol(char: "ABC")), .chineseNineGrid(Symbol(char: "DEF")), .backspace],
-    [.keyboardType(.classifySymbolic), .chineseNineGrid(Symbol(char: "GHI")), .chineseNineGrid(Symbol(char: "JKL")), .chineseNineGrid(Symbol(char: "MNO")), .symbol(Symbol(char: "^^_"))],
+    [.keyboardType(.classifySymbolic), .chineseNineGrid(Symbol(char: "GHI")), .chineseNineGrid(Symbol(char: "JKL")), .chineseNineGrid(Symbol(char: "MNO")), .cleanSpellingArea],
     [.keyboardType(.alphabetic(.lowercased)), .chineseNineGrid(Symbol(char: "PQRS")), .chineseNineGrid(Symbol(char: "TUV")), .chineseNineGrid(Symbol(char: "WXYZ")), .primary(.return)],
     [.shortCommand(.emojiKeyboard), .shortCommand(.selectPinyin), .space],
   ]
@@ -454,7 +462,7 @@ def fix_nine_layout(s):
     return result
   }
 """, s, flags=re.S, count=1)
-    assert "selectPinyin" in s and "numericNineGrid), .symbol" in s
+    assert "selectPinyin" in s and "numericNineGrid), .symbol" in s and ".cleanSpellingArea]" in s
     return s
 patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Layout/Providers/ChineseNineGridLayoutProvider.swift",
       fix_nine_layout)
@@ -626,13 +634,14 @@ def fix_type_button(s):
 patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Keyboard/KeyboardType+Button.swift",
       fix_type_button)
 
-# 字号与回车灰底:表情22/选拼音15/,。?!与^^_ 15;九键回车灰色(非蓝)
+# 字号与回车灰底:表情22/选拼音与重输15/,。?! 15;九键回车灰色(非蓝)
 def fix_appearance2(s):
     s = s.replace("""    if action.isShortCommand {
       return 16
     }""",
         """    if case .shortCommand(.emojiKeyboard) = action { return 22 }
     if case .shortCommand(.selectPinyin) = action { return 15 }
+    if action == .cleanSpellingArea { return 15 }
     if case .symbol(let symbol) = action, symbol.char.count > 1 { return 15 }
     if action.isShortCommand {
       return 16
@@ -739,9 +748,11 @@ class EmojisKeyboard: KeyboardTouchView {
     for (i, b) in tabButtons.enumerated() {
       let selected = i == categoryIndex
       b.backgroundColor = selected
-        ? UIColor(red: 0.05, green: 0.58, blue: 0.53, alpha: 1)
-        : UIColor.secondarySystemBackground
-      b.setTitleColor(selected ? .white : UIColor.label, for: .normal)
+        ? UIColor { $0.userInterfaceStyle == .dark
+            ? UIColor.white.withAlphaComponent(0.22)
+            : UIColor.black.withAlphaComponent(0.08) }
+        : UIColor.clear
+      b.setTitleColor(UIColor.label, for: .normal)
     }
   }
 
@@ -807,7 +818,7 @@ class EmojisKeyboard: KeyboardTouchView {
     b.titleLabel?.font = .systemFont(ofSize: 16)
     b.setTitleColor(UIColor.label, for: .normal)
     b.backgroundColor = UIColor.secondarySystemBackground
-    b.layer.cornerRadius = 6
+    b.layer.cornerRadius = 8
     b.addTarget(self, action: action, for: .touchUpInside)
     return b
   }
@@ -899,6 +910,10 @@ def fix_emoji_root(s):
     assert old in s
     return s.replace(old, new)
 patch("Packages/HamsterKeyboardKit/Sources/View/KeyboardRootView.swift", fix_emoji_root)
+
+# 功能键灰减淡:黑15%压在灰底上显重 -> 黑8%,贴苹果浅灰功能键
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Color/KeyboardColorReader.swift",
+      lambda s: s.replace("alpha: 0.15)", "alpha: 0.08)"))
 # 切键盘大面积空白根治:类型切换时旧约束未停用就清空数组(约束仍挂在已移除视图上),
 # 候选栏展开状态残留时 primaryKeyboardView 被移除且工具栏撑满整高 -> 空白消失。
 def fix_root_switch(s):

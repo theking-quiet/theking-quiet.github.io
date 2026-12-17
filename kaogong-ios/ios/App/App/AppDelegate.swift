@@ -237,7 +237,7 @@ final class KeyboardSelfTestViewController: UIViewController {
         let labels = allLabels(kb.view)
         log("labels=\(labels.prefix(40).joined(separator: "|"))")
         check("ninegrid-visible",
-              labels.contains("ABC") && labels.contains("DEF") && labels.contains("WXYZ"),
+              labels.contains("ABC") && labels.contains("DEF") && labels.contains("WXYZ") && labels.contains("重输"),
               "type=\(kb.keyboardContext.keyboardType)")
         view.layoutIfNeeded()
         log("kbHeight=\(Int(kb.view.bounds.height))")
