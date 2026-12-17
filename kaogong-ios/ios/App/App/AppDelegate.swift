@@ -336,6 +336,19 @@ final class KeyboardSelfTestViewController: UIViewController {
         check("back-ninegrid", backLabels.contains("ABC") && backLabels.contains("WXYZ"))
         snapshot("06-back-ninegrid")
 
+
+        // 长句候选:今天天气很好我们一起去吃饭(T9 546842684267443642696636947478244326)
+        await tapNine(["JKL", "GHI", "MNO", "TUV", "GHI", "ABC", "MNO", "TUV", "GHI", "ABC", "MNO", "PQRS", "GHI", "GHI", "DEF", "MNO", "GHI", "ABC", "MNO", "WXYZ", "MNO", "MNO", "DEF", "MNO", "WXYZ", "GHI", "PQRS", "GHI", "PQRS", "TUV", "ABC", "GHI", "GHI", "DEF", "ABC", "MNO"])
+        let longCands = await waitCandidates(timeout: 30)
+        log("longCandidates=\(longCands.prefix(5).joined(separator: "|"))")
+        check("long-sentence-candidates",
+              !longCands.isEmpty && (longCands.first?.count ?? 0) >= 4,
+              "first=\(longCands.first ?? "none")")
+        snapshot("07-long-sentence")
+        tap(.space)
+        await sleep(1.5)
+        log("longCommitted=\(textView.text ?? "")")
+
         log(failures == 0 ? "RESULT PASS" : "RESULT FAIL failures=\(failures)")
     }
 }

@@ -25,7 +25,7 @@ git -C "$TMP/Hamster" checkout --quiet "$HAMSTER_COMMIT"
 python3 - "$TMP/Hamster/Resources/SharedSupport/hamster.yaml" <<'YEOF'
 import pathlib,sys
 p=pathlib.Path(sys.argv[1]); s=p.read_text()
-for a,b in [("useKeyboardType: chinese\n","useKeyboardType: chineseNineGrid\n"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 1"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true"),("heightOfToolbar: 50","heightOfToolbar: 52"),("heightOfCodingArea: 10","heightOfCodingArea: 15"),("codingAreaFontSize: 12","codingAreaFontSize: 13"),("candidateWordFontSize: 18","candidateWordFontSize: 19"),("displayKeyboardDismissButton: false","displayKeyboardDismissButton: true"),("maximumNumberOfCandidateWords: 100","maximumNumberOfCandidateWords: 50"),("lockShiftState: true","lockShiftState: false"),('loadingTextForSpaceButton: ""','loadingTextForSpaceButton: "加载中…"'),("distanceThreshold: 20","distanceThreshold: 18"),("tangentThreshold: 0.577","tangentThreshold: 0.4")]:
+for a,b in [("useKeyboardType: chinese\n","useKeyboardType: chineseNineGrid\n"),("hapticFeedbackIntensity: 3","hapticFeedbackIntensity: 1"),("enableKeySounds: true","enableKeySounds: false"),("displayChineseEnglishSwitchButton: false","displayChineseEnglishSwitchButton: true"),("heightOfToolbar: 50","heightOfToolbar: 52"),("heightOfCodingArea: 10","heightOfCodingArea: 15"),("codingAreaFontSize: 12","codingAreaFontSize: 13"),("candidateWordFontSize: 18","candidateWordFontSize: 19"),("displayKeyboardDismissButton: false","displayKeyboardDismissButton: true"),("maximumNumberOfCandidateWords: 100","maximumNumberOfCandidateWords: 30"),("lockShiftState: true","lockShiftState: false"),('loadingTextForSpaceButton: ""','loadingTextForSpaceButton: "加载中…"'),("distanceThreshold: 20","distanceThreshold: 18"),("tangentThreshold: 0.577","tangentThreshold: 0.4")]:
     assert a in s, a; s=s.replace(a,b)
 assert "useKeyboardType: chineseNineGrid" in s
 assert "enableColorSchema: false" in s
@@ -64,6 +64,8 @@ printf 'patch:\n  schema_list:\n    - schema: wanxiang_pure\n' > "$PRE/user/defa
 # 字母拼写保留(选拼音替换为字母仍可查)。预编译时一并编入 prism。
 cat > "$PRE/user/wanxiang_pure.custom.yaml" <<'T9EOF'
 patch:
+  translator/enable_sentence: true
+  translator/max_sentence_length: 100
   speller/alphabet: "zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA234567890;"
   speller/initials: "zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA23456789"
   speller/algebra:
@@ -401,10 +403,39 @@ patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Gestures/GestureButtonDef
       lambda s: s.replace("public static var repeatDelay = 0.5",
                           "public static var repeatDelay = 0.35"))
 
-# 内存:候选上限默认值 100->50(配置缺失时也不冲键盘 50-60MB 上限)
-patch("Packages/HamsterKeyboardKit/Sources/RimeContext/RimeContext.swift", lambda s: s.replace(
-    "public private(set) lazy var maximumNumberOfCandidateWords: Int = 100",
-    "public private(set) lazy var maximumNumberOfCandidateWords: Int = 50"))
+# 内存/长句:候选一次取30条(原50,长输入每键重算50条易卡),翻页再加载且总上限120
+def fix_candidate_load(s):
+    s = s.replace(
+        "public private(set) lazy var maximumNumberOfCandidateWords: Int = 100",
+        "public private(set) lazy var maximumNumberOfCandidateWords: Int = 30")
+    s = s.replace("""  func nextPage() {
+    self.pageIndex += 1""",
+"""  func nextPage() {
+    guard suggestions.count < 120 else { return }
+    self.pageIndex += 1""")
+    assert "maximumNumberOfCandidateWords: Int = 30" in s
+    assert "suggestions.count < 120" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/RimeContext/RimeContext.swift", fix_candidate_load)
+
+# 长句候选格封顶:横向布局原不封顶,长句首选一格宽过屏幕撑满候选栏、其余候选被挤走;
+# 封顶屏宽,长候选截尾显示(空格上屏仍是整句);回滚到首选改 .left 防宽格偏移
+def fix_long_candidate_cell(s):
+    s = s.replace("""    return CGSize(
+      // 垂直布局下，cell 宽度不能大于屏幕宽度
+      width: isVerticalLayout ? min(width, maxWidth) : width,
+      height: heightOfToolbar
+    )""",
+"""    return CGSize(
+      width: min(width, maxWidth),
+      height: heightOfToolbar
+    )""")
+    s = s.replace("scrollToItem(at: IndexPath(item: 0, section: 0), at: .right, animated: false)",
+                  "scrollToItem(at: IndexPath(item: 0, section: 0), at: .left, animated: false)")
+    assert "width: min(width, maxWidth)" in s and "at: .left" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/View/Compoents/CandidateWords/CandidateWordsCollectionView.swift",
+      fix_long_candidate_cell)
 
 # 手感:退格长按连删 0.1s/字 -> 0.08s/字,对标苹果加速连删
 patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Gestures/RepeatGestureTimer.swift",
