@@ -354,6 +354,18 @@ def fix_config_load(s):
     return s.replace(old, new)
 patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Keyboard/KeyboardContext.swift", fix_config_load)
 
+# 默认键盘兜底九键:首次启动 hamster.yaml 尚未部署时配置为空,
+# 原默认 .chinese(.lowercased) 会出26键全拼,与"只留九宫格"相悖
+def fix_default_ninegrid(s):
+    s = s.replace("let defaultKeyboard: KeyboardType = .chinese(.lowercased)",
+                  "let defaultKeyboard: KeyboardType = .chineseNineGrid")
+    s = s.replace("public private(set) lazy var keyboardType = KeyboardType.chinese(.lowercased)",
+                  "public private(set) lazy var keyboardType = KeyboardType.chineseNineGrid")
+    assert "defaultKeyboard: KeyboardType = .chineseNineGrid" in s
+    assert "keyboardType = KeyboardType.chineseNineGrid" in s
+    return s
+patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Keyboard/KeyboardContext.swift", fix_default_ninegrid)
+
 
 # 底行宽度:空格被挤到约12%是手感大伤,系统键收窄、，。单独小宽,空格回到约1/3
 patch("Packages/HamsterKeyboardKit/Sources/KeyboardKit/Layout/Providers/iPhoneChineseKeyboardLayoutProvider.swift", lambda s: s.replace(
@@ -938,28 +950,52 @@ fi
 if [ -n "${GITHUB_ENV:-}" ]; then echo "PATH=$ROOT/scripts/shim:$PATH" >> "$GITHUB_ENV"; fi
 echo "keyboard setup done"
 
-# iOS 模拟器测试:构建+启动+截图(键盘扩展随包校验;模拟器无法完整模拟第三方键盘切换,见 sim-test.txt)
+# iOS 模拟器键盘验收:构建 Debug -> boot -> install -> 以 --keyboard-selftest 启动,
+# 宿主内嵌真实键盘 VC 程序化按键(九键出候选/空格上屏/复打记词/表情点选/返回九键),
+# 结果与各阶段截图由 App 写进 Documents,这里取回打印并出 annotation。
+# 系统级切键盘/jetsam 模拟器测不了,仍需真机确认(见 sim-test.txt 尾注)。
 {
-  echo "simulator test $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "simulator keyboard selftest $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   SIM_ID=$(xcrun simctl list devices available | grep -E "iPhone 1[567]" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
   echo "sim_id=$SIM_ID"
-  if [ -n "$SIM_ID" ] && (cd "$ROOT" && perl -e 'alarm 600; exec @ARGV' xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination "id=$SIM_ID" -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO) > /tmp/simbuild.log 2>&1; then
+  if [ -n "$SIM_ID" ] && (cd "$ROOT" && perl -e 'alarm 900; exec @ARGV' xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination "id=$SIM_ID" -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO) > /tmp/simbuild.log 2>&1; then
     echo "sim_build=ok"
     APP=$(find "$ROOT/build/sim/Build/Products" -name "App.app" -maxdepth 3 | head -1)
     echo "app=$APP"
     ls "$APP/PlugIns" 2>/dev/null || echo "no PlugIns dir"
+    ls -lh "$APP/PlugIns/HamsterKeyboard.appex/SharedSupport" 2>/dev/null || echo "no appex SharedSupport"
+    # 词库 zip 只嵌 appex;模拟器自测在宿主内跑键盘代码,临时拷一份进宿主包
+    # (仅模拟器 Debug 包,正式 IPA 不受影响)
+    mkdir -p "$APP/SharedSupport"
+    cp "$APP/PlugIns/HamsterKeyboard.appex/SharedSupport/"*.zip "$APP/SharedSupport/" 2>/dev/null || echo "copy SharedSupport fail"
     xcrun simctl boot "$SIM_ID" 2>/dev/null || true
-    sleep 8
+    xcrun simctl bootstatus "$SIM_ID" -b 2>/dev/null || sleep 8
     xcrun simctl install "$SIM_ID" "$APP" && echo "sim_install=ok" || echo "sim_install=fail"
     BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist" 2>/dev/null)
     echo "bundle_id=$BID"
-    xcrun simctl launch "$SIM_ID" "$BID" && echo "sim_launch=ok" || echo "sim_launch=fail"
-    sleep 5
-    xcrun simctl io "$SIM_ID" screenshot "$ROOT/sim-screenshot.png" && echo "sim_screenshot=ok" || echo "sim_screenshot=fail"
-    xcrun simctl listapps "$SIM_ID" 2>/dev/null | grep -i -A2 "kaogong" || true
+    xcrun simctl launch "$SIM_ID" "$BID" --keyboard-selftest && echo "sim_launch=ok" || echo "sim_launch=fail"
+    DATA=$(xcrun simctl get_app_container "$SIM_ID" "$BID" data 2>/dev/null)
+    echo "data_container=$DATA"
+    RESULT="$DATA/Documents/keyboard-selftest-result.txt"
+    for i in $(seq 1 60); do
+      if [ -f "$RESULT" ] && grep -q "^RESULT" "$RESULT" 2>/dev/null; then break; fi
+      sleep 5
+    done
+    echo "--- keyboard selftest result ---"
+    cat "$RESULT" 2>/dev/null || echo "no result file (timeout/crash)"
+    echo "--- screenshots ---"
+    ls -lh "$DATA/Documents/"keyboard-selftest-*.png 2>/dev/null || echo "no screenshots"
+    xcrun simctl io "$SIM_ID" screenshot "$ROOT/sim-screenshot.png" && echo "sim_screenshot=ok $(stat -f%z "$ROOT/sim-screenshot.png") bytes" || echo "sim_screenshot=fail"
+    SUMMARY=$(grep -E "^(RESULT|candidates1|committed1|userdb|afterEmoji)" "$RESULT" 2>/dev/null | tr '\n' ';' | cut -c1-900)
+    if grep -q "^RESULT PASS" "$RESULT" 2>/dev/null; then
+      echo "::notice::keyboard-selftest PASS $SUMMARY"
+    else
+      echo "::error::keyboard-selftest FAIL $SUMMARY"
+    fi
   else
-    echo "sim_build=fail"; grep -E "error:" /tmp/simbuild.log 2>/dev/null | sed -n '1,6p'
+    echo "sim_build=fail"; grep -E "error:" /tmp/simbuild.log 2>/dev/null | sed -n '1,10p'
+    echo "::error::keyboard-selftest sim build fail"
   fi
-  echo "note: simulator cannot fully test third-party keyboard switching/jetsam; real device still needed"
+  echo "note: simulator runs real keyboard VC code in host; system keyboard switching/jetsam still need real device"
 } > "$ROOT/sim-test.txt" 2>&1 || true
 cat "$ROOT/sim-test.txt"
