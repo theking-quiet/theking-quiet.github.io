@@ -275,6 +275,7 @@ final class Store: ObservableObject {
     func preload(_ files: [String]) { for f in files.prefix(2) { Task { _ = try? await fetchData(f) } } }
     var log: [LogEntry] = []
     var syncBusy = false
+    var syncPending = false
     var applyingCloud = false
     private var syncTask: Task<Void, Never>? = nil
 
@@ -342,7 +343,7 @@ final class Store: ObservableObject {
     func rightOfCat(_ name: String) -> Int {
         rightByMod.reduce(0) { $0 + ($1.key == name || $1.key.hasPrefix(name + "/") ? $1.value : 0) }
     }
-    func accText(done: Int, right: Int) -> String { done > 0 ? " · 正确率 \(right * 100 / done)%" : "" }
+    func accText(done: Int, right: Int) -> String { done > 0 ? " · 正确率 \(min(100, max(0, right * 100 / done)))%" : "" }
     func scheduleSync() {
         guard syncEnabled, !syncKey.isEmpty, !applyingCloud else { return }
         syncTask?.cancel()
@@ -446,6 +447,8 @@ final class Store: ObservableObject {
         saveAll()
     }
     func saveEssayDraft(id: String, text: String) {
+        // 打开题目不写字就退出:本地无草稿+空文本不能生成新时间戳去覆盖云端草稿
+        if text.isEmpty && essayDrafts[id] == nil { return }
         if essayDrafts[id] == text { return }
         essayDrafts[id] = text
         essayDraftUpdated[id] = Date().timeIntervalSince1970
@@ -1314,6 +1317,9 @@ struct QuizView: View {
                             .padding().frame(maxWidth: .infinity)
                             .background(kTeal).foregroundColor(.white).cornerRadius(12)
                     }.padding(.top, 60)
+                } else if questions.isEmpty {
+                    Text("这一组没有题，先去刷题或收藏几道再来。").foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity).padding(.top, 60)
                 } else if idx < questions.count {
                     let q = questions[idx]
                     HStack {
@@ -1466,6 +1472,11 @@ struct ToolsView: View {
     @AppStorage("native.dailyDay") var dailyDay = ""
     @AppStorage("native.dailyScore") var dailyScore = ""
     @State var offlineHint = ""
+    // 进入时快照题目:isActive常驻链接,答题改store不再重建destination跳题/空白
+    @State private var wrongQuiz: [QuizQ] = []
+    @State private var favQuiz: [QuizQ] = []
+    @State private var showWrongQuiz = false
+    @State private var showFavQuiz = false
     var body: some View {
         List {
             Section(header: Text("练")) {
@@ -1478,20 +1489,19 @@ struct ToolsView: View {
                 NavigationLink(destination: WeakView().environmentObject(store)) {
                     Label("弱项诊断与练习", systemImage: "chart.line.downtrend.xyaxis")
                 }
-                NavigationLink(destination: InstantQuizView(
-                    title: "遗忘复习 · 错题重练",
-                    questions: store.wrong.prefix(20).map { QuizQ(wrong: $0) },
-                    onAnswer: { q, ok in
-                        if ok { store.wrong.removeAll { $0.qid == q.key }; store.saveAll() }
-                    }).environmentObject(store)) {
+                Button(action: {
+                    wrongQuiz = store.wrong.shuffled().prefix(20).map { QuizQ(wrong: $0) }
+                    showWrongQuiz = true
+                }) {
                     Label("遗忘复习 · 错题重练（\(store.wrong.count) 道，答对移出）", systemImage: "arrow.counterclockwise")
                 }
                 NavigationLink(destination: ReciteView().environmentObject(store)) {
                     Label("背题模式（错题+收藏）", systemImage: "eye")
                 }
-                NavigationLink(destination: InstantQuizView(
-                    title: "收藏重练",
-                    questions: store.fav.prefix(20).map { QuizQ(fav: $0) }).environmentObject(store)) {
+                Button(action: {
+                    favQuiz = store.fav.shuffled().prefix(20).map { QuizQ(fav: $0) }
+                    showFavQuiz = true
+                }) {
                     Label("收藏重练（\(store.fav.count) 道）", systemImage: "star")
                 }
             }
@@ -1522,12 +1532,30 @@ struct ToolsView: View {
                         for f in ["fenbi-categories.json", "ziliaoku.json", "essay-materials.json", "ciyu.json"] {
                             if (try? await store.fetchData(f)) != nil { ok += 1 }
                         }
-                        offlineHint = "已缓存 \(ok)/5 个索引，题库分片刷到哪下到哪，之后离线可用。"
+                        offlineHint = "已缓存 \(ok)/4 个索引，题库分片刷到哪下到哪，之后离线可用。"
                     }
                 }.foregroundColor(kTeal)
                 if !offlineHint.isEmpty { Text(offlineHint).font(.caption).foregroundColor(.secondary) }
             }
         }.navigationTitle("学习工具")
+        .background(
+            NavigationLink(isActive: $showWrongQuiz, destination: {
+                InstantQuizView(title: "遗忘复习 · 错题重练", questions: wrongQuiz,
+                    onAnswer: { q, ok in
+                        store.recordQuizQ(q, correct: ok)
+                        if ok, let w = store.wrong.first(where: { $0.qid == q.key }) {
+                            store.removeWrong(w) // 走墓碑,防云同步复活
+                        }
+                    }).environmentObject(store)
+                    .id(wrongQuiz.map { String($0.key) }.joined(separator: ","))
+            }) { EmptyView() }.hidden()
+        )
+        .background(
+            NavigationLink(isActive: $showFavQuiz, destination: {
+                InstantQuizView(title: "收藏重练", questions: favQuiz).environmentObject(store)
+                    .id(favQuiz.map { String($0.key) }.joined(separator: ","))
+            }) { EmptyView() }.hidden()
+        )
     }
 }
 
@@ -2310,7 +2338,8 @@ struct CachedImageView: View {
                 ProgressView().frame(height: 40)
             }
         }
-        .task(id: attempt) {
+        .task(id: urlString + "#" + String(attempt)) {
+            image = nil; failed = false // 切题换图:先清上一题图片,防图推错图
             do { image = try await ImageCache.shared.load(urlString); failed = false }
             catch { if !Task.isCancelled { failed = true } }
         }
@@ -2541,9 +2570,11 @@ func lessonQuizTotal(_ l: Lesson) -> Int {
     }
     return 10
 }
-func lessonPassLine(_ l: Lesson) -> Int {
+func lessonPassLine(_ l: Lesson) -> Int { lessonPassLine(l, total: lessonQuizTotal(l)) }
+func lessonPassLine(_ l: Lesson, total: Int) -> Int {
+    // 按实际抽到题数折算:离线兜底只有5题时过关线不能仍按10题算
     let rate = kAdvLessons.contains(l.id) ? 0.8 : 0.7
-    return Int(ceil(Double(lessonQuizTotal(l)) * rate))
+    return Int(ceil(Double(max(total, 1)) * rate))
 }
 
 struct LessonListView: View {
@@ -2757,10 +2788,11 @@ struct LessonDetailView: View {
             NavigationLink(isActive: $showQuiz, destination: {
                 InstantQuizView(
                     title: lesson.title + " · 随堂测", questions: quizQuestions ?? [],
-                    passLine: lessonPassLine(lesson),
+                    passLine: lessonPassLine(lesson, total: (quizQuestions ?? []).count),
                     onFinish: { score, total in
                         store.recordLesson(id: lesson.id, title: lesson.title,
-                                           score: score, total: total, passLine: lessonPassLine(lesson))
+                                           score: score, total: total,
+                                           passLine: lessonPassLine(lesson, total: total))
                     }).environmentObject(store)
                     .id((quizQuestions ?? []).map { String($0.key) }.joined(separator: ","))
             }) { EmptyView() }.hidden()
@@ -3292,7 +3324,8 @@ struct MockExamView: View {
         .navigationTitle(prog.title)
         .onReceive(timer) { t in
             now = t
-            if !finished && !prog.paused && remaining <= 0 { submit(auto: true) }
+            if !finished && !prog.paused && remaining <= 0
+                && prog.picked.contains(where: { $0 >= 0 }) { submit(auto: true) }
         }
         .onChange(of: scenePhase) { phase in
             if phase == .background && !finished { autosave() }
@@ -3511,12 +3544,15 @@ struct MockExamView: View {
         finished = true
         if recorded { return }
         recorded = true
+        if auto && !prog.picked.contains(where: { $0 >= 0 }) {
+            store.saveMockProgress(nil); return // 过期且一题没答:只清进度,不记0分不灌错题
+        }
         var perMod: [String: ModScore] = [:]
         for (q, p) in zip(prog.items, prog.picked) {
             let k = q.mod ?? "综合"
             perMod[k, default: ModScore(s: 0, t: 0)].t += 1
             if p == q.a { perMod[k, default: ModScore(s: 0, t: 0)].s += 1 }
-            else { store.addWrong(QuizQ(bank: q, module: k)) }
+            else if !auto || p >= 0 { store.addWrong(QuizQ(bank: q, module: k)) }
         }
         store.recordMock(MockHistoryItem(day: todayString(), id: prog.id, title: prog.title,
                                          score: score, total: prog.items.count, perMod: perMod))
@@ -3961,10 +3997,13 @@ extension Store {
         guard syncEnabled else { syncStatus = "同步已关闭（仅本机）"; return }
         let key = syncKey
         guard !key.isEmpty else { syncStatus = "未配置（去「我的」粘贴 anon key）"; return }
-        guard !syncBusy else { return }
+        guard !syncBusy else { syncPending = true; return } // 忙时排队,别丢这批进度
         syncBusy = true
         syncStatus = "同步中…"
-        defer { syncBusy = false }
+        defer {
+            syncBusy = false
+            if syncPending { syncPending = false; Task { await self.syncNow() } }
+        }
         do {
             // 1) 拉取云端
             var cloud: [String: JSONValue] = [:]
@@ -4131,6 +4170,9 @@ extension Store {
         if let dbm = cloud["doneByMod"]?.obj {
             for (k, v) in dbm { doneByMod[k] = max(doneByMod[k] ?? 0, Int(v.num ?? 0)) }
         }
+        if let rbm = cloud["rightByMod"]?.obj {
+            for (k, v) in rbm { rightByMod[k] = max(rightByMod[k] ?? 0, Int(v.num ?? 0)) }
+        }
     }
 
     // 本机 -> 云端 state（在云端原对象上合并，未知字段原样保留）
@@ -4278,6 +4320,9 @@ extension Store {
         var dbm = s["doneByMod"]?.obj ?? [:]
         for (k, v) in doneByMod { dbm[k] = .number(max(dbm[k]?.num ?? 0, Double(v))) }
         s["doneByMod"] = .object(dbm)
+        var rbm = s["rightByMod"]?.obj ?? [:]
+        for (k, v) in rightByMod { rbm[k] = .number(max(rbm[k]?.num ?? 0, Double(v))) }
+        s["rightByMod"] = .object(rbm)
         var logKeys = Set<String>()
         var mergedLog: [JSONValue] = []
         for e in log {

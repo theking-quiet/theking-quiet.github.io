@@ -320,7 +320,7 @@ class Store(ctx: Context) {
     fun rightOfCat(name: String): Int { doneVersion; var sum = 0
         rightByModJson.keys().forEach { k -> if (k == name || k.startsWith(name + "/")) sum += rightByModJson.optInt(k) }
         return sum }
-    fun accText(done: Int, right: Int): String = if (done > 0) " · 正确率 ${right * 100 / done}%" else ""
+    fun accText(done: Int, right: Int): String = if (done > 0) " · 正确率 ${(right * 100 / done).coerceIn(0, 100)}%" else ""
     fun preload(files: List<String>) { files.take(2).forEach { f ->
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch { try { fetchData(f) } catch (e: Exception) { } } } }
 
@@ -329,7 +329,12 @@ class Store(ctx: Context) {
         return if (f.exists() && f.length() > 2) try { f.readText() } catch (e: Exception) { null } else null
     }
     private fun writeFile(name: String, text: String) {
-        try { File(dir, name).writeText(text) } catch (e: Exception) { }
+        // 原子写:先写临时文件再改名,杀进程/断电不截断原JSON
+        try {
+            val tmp = File(dir, name + ".tmp"); tmp.writeText(text)
+            val dst = File(dir, name)
+            if (!tmp.renameTo(dst)) { dst.writeText(text); tmp.delete() }
+        } catch (e: Exception) { }
     }
     private fun loadStringSet(k: String): Set<String> =
         prefs.getStringSet(k, emptySet())?.toSet() ?: emptySet()
@@ -451,8 +456,10 @@ class Store(ctx: Context) {
         return sum
     }
     fun removeWrong(item: WrongItem) {
-        wrongDeleted[item.key.ifEmpty { qKeyOf(item.stem, item.options, item.answer) }] = System.currentTimeMillis(); saveDeleted()
-        wrong = wrong.filter { it.key != item.key }; saveWrong(); markDirty()
+        val key = item.key.ifEmpty { qKeyOf(item.stem, item.options, item.answer) }
+        wrongDeleted[key] = System.currentTimeMillis(); saveDeleted()
+        wrong = wrong.filter { (it.key.ifEmpty { qKeyOf(it.stem, it.options, it.answer) }) != key }
+        saveWrong(); markDirty()
     }
 
     // ---- 收藏 + 笔记（字段与网页版 fav 一致）----
@@ -554,6 +561,7 @@ class Store(ctx: Context) {
 
     // ---- 申论草稿 / AI 批改 ----
     fun saveEssayDraft(id: String, text: String) {
+        if (text.isEmpty() && id !in essayDrafts) return // 空草稿不覆盖云端
         if (essayDrafts[id] == text) return
         essayDrafts = essayDrafts + (id to text)
         saveStringMap("essay-drafts.json", essayDrafts); markDirty()
@@ -785,12 +793,34 @@ class Store(ctx: Context) {
         s.put("results", results)
         val cloudLog = cloudBase.optJSONArray("log")
         s.put("log", if (cloudLog != null && cloudLog.length() > logJson.length()) cloudLog else logJson)
-        val wrongArr = JSONArray(); wrong.forEach { wrongArr.put(wrongToJson(it)) }
+        // 收藏/错题/墓碑按key与云端合并,不整表覆盖(防跨设备删除复活/新增被抹)
+        val mergedFavDel = mutableMapOf<String, Long>()
+        cloudBase.optJSONObject("favDeleted")?.let { o -> o.keys().forEach { mergedFavDel[it] = o.optLong(it) } }
+        favDeleted.forEach { (k, v) -> mergedFavDel[k] = maxOf(mergedFavDel[k] ?: 0, v) }
+        val mergedWrongDel = mutableMapOf<String, Long>()
+        cloudBase.optJSONObject("wrongDeleted")?.let { o -> o.keys().forEach { mergedWrongDel[it] = o.optLong(it) } }
+        wrongDeleted.forEach { (k, v) -> mergedWrongDel[k] = maxOf(mergedWrongDel[k] ?: 0, v) }
+        val wrongByKey = linkedMapOf<String, JSONObject>()
+        cloudBase.optJSONArray("wrong")?.let { arr -> for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val k = o.optString("key"); if (k.isNotEmpty() && k !in mergedWrongDel) wrongByKey[k] = o } }
+        wrong.forEach { val o = wrongToJson(it); val k = o.optString("key")
+            if (k !in mergedWrongDel) wrongByKey[k] = o }
+        val wrongArr = JSONArray(); wrongByKey.values.forEach { wrongArr.put(it) }
         s.put("wrong", wrongArr)
-        val favArr = JSONArray(); favs.forEach { favArr.put(favToJson(it)) }
+        val favByKey = linkedMapOf<String, JSONObject>()
+        cloudBase.optJSONArray("fav")?.let { arr -> for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val k = o.optString("key")
+            if (k.isNotEmpty() && (mergedFavDel[k] ?: 0) < o.optLong("updatedAt")) favByKey[k] = o } }
+        favs.forEach { val o = favToJson(it); val k = o.optString("key")
+            val cur = favByKey[k]
+            if ((mergedFavDel[k] ?: 0) < o.optLong("updatedAt") &&
+                (cur == null || o.optLong("updatedAt") >= cur.optLong("updatedAt"))) favByKey[k] = o }
+        val favArr = JSONArray(); favByKey.values.forEach { favArr.put(it) }
         s.put("fav", favArr)
-        s.put("favDeleted", JSONObject(favDeleted as Map<*, *>))
-        s.put("wrongDeleted", JSONObject(wrongDeleted as Map<*, *>))
+        s.put("favDeleted", JSONObject(mergedFavDel as Map<*, *>))
+        s.put("wrongDeleted", JSONObject(mergedWrongDel as Map<*, *>))
         val essays = try { JSONObject(cloudBase.optJSONObject("essays")?.toString() ?: "{}") }
             catch (e: Exception) { JSONObject() }
         essayDrafts.forEach { (id, text) ->
@@ -814,6 +844,12 @@ class Store(ctx: Context) {
             doneByMod.put(k, maxOf(doneByMod.optInt(k), doneByModJson.optInt(k)))
         }
         s.put("doneByMod", doneByMod)
+        val rightByMod = try { JSONObject(cloudBase.optJSONObject("rightByMod")?.toString() ?: "{}") }
+            catch (e: Exception) { JSONObject() }
+        rightByModJson.keys().forEach { k ->
+            rightByMod.put(k, maxOf(rightByMod.optInt(k), rightByModJson.optInt(k)))
+        }
+        s.put("rightByMod", rightByMod)
         if (!s.has("doneBySubcat")) s.put("doneBySubcat", JSONObject())
         if (!s.has("topicMaster")) s.put("topicMaster", JSONObject())
         if (!s.has("flags")) s.put("flags", JSONObject()
@@ -839,8 +875,8 @@ class Store(ctx: Context) {
         s.put("day", webDay())
         return s
     }
-    private fun stateHash(): String {
-        val str = snapshotState().toString()
+    private fun stateHash(state: JSONObject = snapshotState()): String {
+        val str = state.toString()
         var h = 5381
         for (c in str) h = ((h shl 5) + h + c.code)
         return "h" + (h.toLong() and 0xFFFFFFFFL).toString(36) + ":" + str.length
@@ -953,6 +989,14 @@ class Store(ctx: Context) {
                 prefs.edit().putStringSet("checkins", checkins).apply()
             }
         }
+        state.optJSONObject("doneByMod")?.let { o ->
+            o.keys().forEach { k -> doneByModJson.put(k, maxOf(doneByModJson.optInt(k), o.optInt(k))) }
+            prefs.edit().putString("sync-donebymod", doneByModJson.toString()).apply(); doneVersion += 1
+        }
+        state.optJSONObject("rightByMod")?.let { o ->
+            o.keys().forEach { k -> rightByModJson.put(k, maxOf(rightByModJson.optInt(k), o.optInt(k))) }
+            prefs.edit().putString("rightbymod", rightByModJson.toString()).apply(); doneVersion += 1
+        }
         state.optJSONArray("mockHistory")?.let { arr ->
             if (arr.length() > mockHistory.size) {
                 writeFile("mock-history.json", arr.toString())
@@ -1019,19 +1063,21 @@ class Store(ctx: Context) {
         try {
             val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
                 .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(Date())
-            val body = JSONObject().put("id", "main").put("state", snapshotState())
+            val sent = snapshotState(); val sentHash = stateHash(sent)
+            val body = JSONObject().put("id", "main").put("state", sent)
                 .put("updated_at", now).toString()
             withContext(Dispatchers.IO) {
                 httpPostJson("$SUPABASE_URL/rest/v1/kaogong_progress?on_conflict=id",
                     sbHeaders() + ("Prefer" to "resolution=merge-duplicates,return=minimal"),
                     body, 30000)
             }
-            cloudBase = snapshotState()
+            cloudBase = sent // 只记已发送快照,推送期间的新修改不能误标已同步
             writeFile("cloud-base.json", cloudBase.toString())
-            lastSyncAt = now; lastHash = stateHash()
+            lastSyncAt = now; lastHash = sentHash
             prefs.edit().putString("sync-last-at", lastSyncAt)
                 .putString("sync-last-hash", lastHash).apply()
             syncStatus = "已同步"; syncNote = "云端与本机一致"
+            if (stateHash() != sentHash) { syncBusy = false; markDirty() }
         } catch (e: HttpError) {
             syncStatus = if (e.code == 404) "云端表未建" else "同步失败"
             syncNote = "本机进度不受影响（${e.code}）"
@@ -1287,7 +1333,7 @@ fun RootView() {
     var lastBackAt by remember { mutableLongStateOf(0L) }
     val current = stack.lastOrNull()
     fun pop() { stack = stack.dropLast(1) }
-    fun push(sc: Screen) { stack = stack + sc }
+    fun push(sc: Screen) { if (stack.lastOrNull() != sc) stack = stack + sc }
 
     // 启动时拉一次云端进度（无 key/离线静默降级为本机进度）
     LaunchedEffect(Unit) {
@@ -1379,7 +1425,7 @@ fun RootView() {
                     { push(Screen.MockExam(null, true)) },
                     { push(Screen.MockReview) }) { pop() }
                 is Screen.MockExam -> MockExamView(current.mock, current.resume, store,
-                    { pop() }, { push(Screen.MockReview) })
+                    { pop() }, { stack = stack.dropLast(1) + Screen.MockReview }) // 复盘返回回列表,不重开考试
                 is Screen.MockReview -> MockReviewView(store) { pop() }
                 else -> when (tab) {
                     0 -> HomeView(store, { push(Screen.Cats) },
@@ -2181,12 +2227,12 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                                 val modName = if (catKey == "__daily__") "每日一练" else catKey
                                 store.record(modName, q, ok, i, modName + "练习")
                                 if (ok && store.autoNext) { val at = idx; scope.launch { delay(700)
-                                    if (idx == at && picked != null) { picked = null; showExplain = false; startAt = System.currentTimeMillis()
+                                    if (idx == at && picked != null && store.autoNext) { picked = null; showExplain = false; startAt = System.currentTimeMillis()
                                         if (idx + 1 >= questions.size) { finished = true
                                             if (!reportedFinish) { reportedFinish = true; onFinish(score, questions.size) } }
                                         else idx += 1 } } }
                             }.padding(16.dp)) {
-                            Text("ABCDEFGH"[i.coerceAtMost(7)].toString(),
+                            Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(),
                                 fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
                             Box(Modifier.weight(1f)) { RichText(opt) }
                             if (p != null) {
@@ -2447,7 +2493,7 @@ fun ReciteView(store: Store, onBack: () -> Unit) {
                             Color(0xFF2E7D32).copy(alpha = 0.20f)
                             else MaterialTheme.colorScheme.surfaceVariant)
                         .padding(14.dp)) {
-                        Text("ABCDEFGH"[i.coerceAtMost(7)].toString(),
+                        Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(),
                             fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
                         Box(Modifier.weight(1f)) { RichText(opt) }
                         if (revealed && i == q.a) Text("✓", color = Color(0xFF2E7D32),
@@ -3116,7 +3162,7 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
                     .background(if (i == item.answer) Color(0xFF2E7D32).copy(alpha = 0.20f)
                                 else MaterialTheme.colorScheme.surfaceVariant)
                     .padding(16.dp)) {
-                    Text("ABCDEFGH"[i.coerceAtMost(7)].toString(), fontWeight = FontWeight.Bold,
+                    Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(), fontWeight = FontWeight.Bold,
                         modifier = Modifier.width(28.dp))
                     Box(Modifier.weight(1f)) { RichText(opt) }
                     if (i == item.answer) Text("✓", color = Color(0xFF2E7D32),
@@ -3234,9 +3280,11 @@ fun InstantQuizView(
     var picked by remember { mutableStateOf<Int?>(null) }
     var score by remember { mutableIntStateOf(0) }
     var finished by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(idx) { scrollState.scrollTo(0) }
     Column(Modifier.fillMaxSize()) {
         TopBar(title, onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        Column(Modifier.verticalScroll(scrollState).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             when {
                 questions.isEmpty() -> Text("没有题目", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -3290,7 +3338,7 @@ fun InstantQuizView(
                                 if (recordMain) store.record(moduleOf(q), q, ok, i, src)
                                 onAnswer(idx, q, ok)
                             }.padding(16.dp)) {
-                            Text("ABCDEFGH"[i.coerceAtMost(7)].toString(),
+                            Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(),
                                 fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
                             Box(Modifier.weight(1f)) { RichText(opt) }
                             if (p != null) {
@@ -3412,7 +3460,7 @@ fun LessonExample(q: Question, label: String) {
         RichText(q.s, 15)
         q.o.forEachIndexed { i, opt ->
             Row {
-                Text("ABCDEFGH"[i.coerceAtMost(7)].toString(), fontWeight = FontWeight.Bold,
+                Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(), fontWeight = FontWeight.Bold,
                     color = if (show && i == q.a) Color(0xFF2E7D32)
                             else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.width(26.dp))
@@ -3668,7 +3716,7 @@ fun FavDetailView(item: FavItem, store: Store, onBack: () -> Unit) {
                     .background(if (i == current.answer) Color(0xFF2E7D32).copy(alpha = 0.20f)
                                 else MaterialTheme.colorScheme.surfaceVariant)
                     .padding(16.dp)) {
-                    Text("ABCDEFGH"[i.coerceAtMost(7)].toString(), fontWeight = FontWeight.Bold,
+                    Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(), fontWeight = FontWeight.Bold,
                         modifier = Modifier.width(28.dp))
                     Box(Modifier.weight(1f)) { RichText(opt) }
                     if (i == current.answer) Text("✓", color = Color(0xFF2E7D32),
@@ -4287,7 +4335,7 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                             .clickable {
                                 picked[idx] = i; saveProgress()
                             }.padding(16.dp)) {
-                            Text("ABCDEFGH"[i.coerceAtMost(7)].toString(),
+                            Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(),
                                 fontWeight = FontWeight.Bold,
                                 color = if (sel) Teal else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.width(28.dp))
@@ -4444,14 +4492,14 @@ fun MockReviewView(store: Store, onBack: () -> Unit) {
                     Text(cleanHtml(q.s), fontSize = 15.sp,
                         maxLines = if (expanded == i) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis)
-                    Text("你的答案：${if (my >= 0) "ABCDEFGH"[my.coerceAtMost(7)].toString() else "未作答"}" +
-                        " · 正确答案：${"ABCDEFGH"[q.a.coerceAtMost(7)]}",
+                    Text("你的答案：${if (my >= 0) "ABCDEFGH"[my.coerceIn(0, 7)].toString() else "未作答"}" +
+                        " · 正确答案：${"ABCDEFGH"[q.a.coerceIn(0, 7)]}",
                         fontSize = 13.sp, color = Teal)
                     if (expanded == i) {
                         if (q.d.isNotEmpty()) RichText(q.d, 14)
                         q.o.forEachIndexed { oi, opt ->
                             Row {
-                                Text("ABCDEFGH"[oi.coerceAtMost(7)].toString(),
+                                Text("ABCDEFGH"[oi.coerceIn(0, 7)].toString(),
                                     fontWeight = FontWeight.Bold,
                                     color = when {
                                         oi == q.a -> Color(0xFF2E7D32)
@@ -4580,6 +4628,7 @@ var full by remember { mutableStateOf<EssayFull?>(null)}
 var modelText by remember { mutableStateOf<String?>(null)}
 var error by remember { mutableStateOf<String?>(null)}
 var draft by remember(entry.id) { mutableStateOf(store.essayDrafts[entry.id]?: "")}
+var draftEdited by remember(entry.id) { mutableStateOf(false) }
 var showPoints by remember { mutableStateOf(false)}
 var showModel by remember { mutableStateOf(false)}
 var grading by remember { mutableStateOf(false)}
@@ -4597,10 +4646,15 @@ modelText = loadEssayModelText(store, entry.id)
 }
 LaunchedEffect(entry.id) { if (full == null) load()}
 // 草稿自动保存（停顿 800ms 落盘）
+LaunchedEffect(store.essayDrafts[entry.id]) {
+val cloudDraft = store.essayDrafts[entry.id] ?: ""
+if (!draftEdited && cloudDraft != draft) draft = cloudDraft // 云端草稿拉回后刷新,别被空文本覆盖
+}
 LaunchedEffect(draft) {
 delay(800)
-store.saveEssayDraft(entry.id, draft)
+if (draftEdited) store.saveEssayDraft(entry.id, draft)
 }
+DisposableEffect(entry.id) { onDispose { if (draftEdited) store.saveEssayDraft(entry.id, draft) } }
 
 Column(Modifier.fillMaxSize()) {
 TopBar(entry.type.ifEmpty { "申论写作"}, onBack)
@@ -4636,7 +4690,7 @@ fontSize = 16.sp, modifier = Modifier.weight(1f))
 Text("${essayWordCount(draft)} 字（汉字+数字）· 草稿自动保存",
 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
-OutlinedTextField(draft, { draft = it},
+OutlinedTextField(draft, { draft = it; draftEdited = true },
 Modifier.fillMaxWidth().height(260.dp),
 placeholder = { Text("在这里写作…")})
 Button(onClick = {

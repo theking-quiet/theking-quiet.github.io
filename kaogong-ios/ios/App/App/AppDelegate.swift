@@ -81,6 +81,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 check("cat-progress", st.doneOfCat("综合") >= 1 && st.accText(done: 10, right: 7).contains("70%"))
                 st.setAutoNext(true); check("auto-next", st.autoNext); st.setAutoNext(false); check("auto-next-off", !st.autoNext); st.setAutoNext(true)
                 check("qkey", qKeyString(q.stem, q.options, q.answer) == k && !k.isEmpty)
+                st.saveEssayDraft(id: "selftest-empty", text: "")
+                check("essay-empty-no-create", st.essayDrafts["selftest-empty"] == nil)
+                check("acc-clamp", st.accText(done: 10, right: 12).contains("100%"))
+                if let l1 = kLessons.first { check("passline-actual-total", lessonPassLine(l1, total: 5) == 4) }
                 lines.append("fails=\(fails.joined(separator: ","))")
                 lines.append(hasRoot && fails.isEmpty ? "RESULT PASS" : "RESULT FAIL")
                 try? lines.joined(separator: "\n").write(
