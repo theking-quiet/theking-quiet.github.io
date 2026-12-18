@@ -248,7 +248,18 @@ enum KeychainStore {
 let kSupabaseURL = "https://gnvvqutyssoornkscpiu.supabase.co"
 let kSupabaseAnonKeyInjected = "__SUPABASE_ANON_KEY__"
 
+// 答题页根层呈现:挂在详情页上的 fullScreenCover 会随详情页被 List 导航弹回而一起关闭
+// (随堂测一点答案就退出,已实测两轮),改由 RootView 统一呈现,父页弹回也关不掉答题页
+struct QuizCover: Identifiable {
+    let id = UUID()
+    let title: String
+    let questions: [QuizQ]
+    var passLine: Int? = nil
+    var onAnswer: ((QuizQ, Bool) -> Void)? = nil
+    var onFinish: ((Int, Int) -> Void)? = nil
+}
 final class Store: ObservableObject {
+    @Published var quizCover: QuizCover? = nil
     @Published var wrong: [WrongItem] = []
     @Published var doneCount: Int = 0
     @Published var rightCount: Int = 0
@@ -1026,6 +1037,13 @@ struct RootView: View {
         }
         .environmentObject(store)
         .accentColor(kTeal)
+        .fullScreenCover(item: $store.quizCover) { c in
+            NavigationView {
+                InstantQuizView(title: c.title, questions: c.questions, passLine: c.passLine,
+                                onAnswer: c.onAnswer, onFinish: c.onFinish)
+                    .environmentObject(store)
+            }
+        }
         .task { await store.syncNow() }
     }
 }
@@ -1473,10 +1491,6 @@ struct ToolsView: View {
     @AppStorage("native.dailyScore") var dailyScore = ""
     @State var offlineHint = ""
     // 进入时快照题目:isActive常驻链接,答题改store不再重建destination跳题/空白
-    @State private var wrongQuiz: [QuizQ] = []
-    @State private var favQuiz: [QuizQ] = []
-    @State private var showWrongQuiz = false
-    @State private var showFavQuiz = false
     var body: some View {
         List {
             Section(header: Text("练")) {
@@ -1490,8 +1504,14 @@ struct ToolsView: View {
                     Label("弱项诊断与练习", systemImage: "chart.line.downtrend.xyaxis")
                 }
                 Button(action: {
-                    wrongQuiz = store.wrong.shuffled().prefix(20).map { QuizQ(wrong: $0) }
-                    showWrongQuiz = true
+                    let qs = store.wrong.shuffled().prefix(20).map { QuizQ(wrong: $0) }
+                    store.quizCover = QuizCover(title: "遗忘复习 · 错题重练", questions: qs,
+                        onAnswer: { q, ok in
+                            store.recordQuizQ(q, correct: ok)
+                            if ok, let w = store.wrong.first(where: { $0.qid == q.key }) {
+                                store.removeWrong(w)
+                            }
+                        })
                 }) {
                     Label("遗忘复习 · 错题重练（\(store.wrong.count) 道，答对移出）", systemImage: "arrow.counterclockwise")
                 }
@@ -1499,8 +1519,8 @@ struct ToolsView: View {
                     Label("背题模式（错题+收藏）", systemImage: "eye")
                 }
                 Button(action: {
-                    favQuiz = store.fav.shuffled().prefix(20).map { QuizQ(fav: $0) }
-                    showFavQuiz = true
+                    store.quizCover = QuizCover(title: "收藏重练",
+                        questions: store.fav.shuffled().prefix(20).map { QuizQ(fav: $0) })
                 }) {
                     Label("收藏重练（\(store.fav.count) 道）", systemImage: "star")
                 }
@@ -1538,26 +1558,6 @@ struct ToolsView: View {
                 if !offlineHint.isEmpty { Text(offlineHint).font(.caption).foregroundColor(.secondary) }
             }
         }.navigationTitle("学习工具")
-        // 全屏模态呈现答题页:脱离旧式 NavigationView 导航栈,答题改 store
-        // 触发父页重渲染也不会把答题页弹回上一页(isActive 隐藏链接仍会弹,已实测)
-        .fullScreenCover(isPresented: $showWrongQuiz) {
-            NavigationView {
-                InstantQuizView(title: "遗忘复习 · 错题重练", questions: wrongQuiz,
-                    onAnswer: { q, ok in
-                        store.recordQuizQ(q, correct: ok)
-                        if ok, let w = store.wrong.first(where: { $0.qid == q.key }) {
-                            store.removeWrong(w) // 走墓碑,防云同步复活
-                        }
-                    }).environmentObject(store)
-                    .id(wrongQuiz.map { String($0.key) }.joined(separator: ","))
-            }
-        }
-        .fullScreenCover(isPresented: $showFavQuiz) {
-            NavigationView {
-                InstantQuizView(title: "收藏重练", questions: favQuiz).environmentObject(store)
-                    .id(favQuiz.map { String($0.key) }.joined(separator: ","))
-            }
-        }
     }
 }
 
@@ -2416,6 +2416,10 @@ struct InstantQuizView: View {
     @State private var score = 0
     @State private var finished = false
     @State private var reported = false
+    // 答题中不写 store:改 @Published 会触发祖先 List 重建并弹回详情页,
+    // 先缓冲,交卷/关闭时一次性落盘
+    @State private var pending: [(QuizQ, Bool)] = []
+    @State private var flushed = false
 
     var body: some View {
         ScrollView {
@@ -2479,7 +2483,8 @@ struct InstantQuizView: View {
             }.padding()
         }
         .navigationTitle(title)
-        .navigationBarItems(leading: Button("关闭") { presentationMode.wrappedValue.dismiss() })
+        .navigationBarItems(leading: Button("关闭") { flush(); presentationMode.wrappedValue.dismiss() })
+        .onDisappear { flush() }
     }
     func bg(_ i: Int, _ q: QuizQ) -> Color {
         guard let p = picked else { return Color(.secondarySystemBackground) }
@@ -2494,13 +2499,22 @@ struct InstantQuizView: View {
         let ok = i == q.answer
         UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
         if ok { score += 1 }
-        if let onAnswer = onAnswer { onAnswer(q, ok) }
-        else { store.recordQuizQ(q, correct: ok) }
+        pending.append((q, ok))
+    }
+    func flush() {
+        if flushed { return }
+        flushed = true
+        for (q, ok) in pending {
+            if let onAnswer = onAnswer { onAnswer(q, ok) }
+            else { store.recordQuizQ(q, correct: ok) }
+        }
+        pending = []
     }
     func next() {
         picked = nil
         if idx + 1 >= questions.count {
             finished = true
+            flush()
             if !reported { reported = true; onFinish?(score, questions.count) }
         } else { idx += 1 }
     }
@@ -2709,9 +2723,6 @@ struct LessonDetailView: View {
     @State private var quizQuestions: [QuizQ]? = nil
     @State private var loadingQuiz = false
     @State private var quizError: String? = nil
-    // 程序化导航:条件渲染的 NavigationLink 在父页因 store 变化重渲染时会被
-    // 旧式 NavigationView 弹回上一页(随堂测答题即返回的 bug),改 isActive 绑定
-    @State private var showQuiz = false
 
     // 学完直达刷题:课 -> 粉笔小类(catKey, 标题);申论课返回 nil,不跳行测
     var lessonPracticeTarget: (String, String)? {
@@ -2834,7 +2845,16 @@ struct LessonDetailView: View {
                     Text("抽题失败：\(e)").foregroundColor(.red).font(.subheadline)
                 }
                 if let qs = quizQuestions {
-                    Button(action: { showQuiz = true }) {
+                    Button(action: {
+                        store.quizCover = QuizCover(
+                            title: lesson.title + " · 随堂测", questions: qs,
+                            passLine: lessonPassLine(lesson, total: qs.count),
+                            onFinish: { score, total in
+                                store.recordLesson(id: lesson.id, title: lesson.title,
+                                                   score: score, total: total,
+                                                   passLine: lessonPassLine(lesson, total: total))
+                            })
+                    }) {
                         Text("进入随堂测（\(qs.count) 道）")
                             .frame(maxWidth: .infinity).padding()
                             .background(kTeal).foregroundColor(.white).cornerRadius(12)
@@ -2867,22 +2887,6 @@ struct LessonDetailView: View {
             }.padding()
         }
         .navigationTitle("第\(lesson.id.dropFirst())课")
-        // 随堂测全屏模态呈现:不走 NavigationLink。旧式 NavigationView 里
-        // 答题改 store(@Published)触发父页重渲染会把已 push 的答题页弹回,
-        // isActive 隐藏链接也救不了(真机实测一点答案就返回),模态彻底脱离导航栈
-        .fullScreenCover(isPresented: $showQuiz) {
-            NavigationView {
-                InstantQuizView(
-                    title: lesson.title + " · 随堂测", questions: quizQuestions ?? [],
-                    passLine: lessonPassLine(lesson, total: (quizQuestions ?? []).count),
-                    onFinish: { score, total in
-                        store.recordLesson(id: lesson.id, title: lesson.title,
-                                           score: score, total: total,
-                                           passLine: lessonPassLine(lesson, total: total))
-                    }).environmentObject(store)
-                    .id((quizQuestions ?? []).map { String($0.key) }.joined(separator: ","))
-            }
-        }
     }
     func stepHint(_ t: String) -> some View {
         Text(t).font(.caption.bold()).foregroundColor(kTeal)
@@ -3084,7 +3088,6 @@ struct ShizhengView: View {
     @State private var failed = false
     @State private var quiz: [QuizQ]? = nil
     @State private var quizMode = "random"
-    @State private var showQuiz = false // 同随堂测:isActive 程序化导航防弹回
 
     var totalItems: Int { data?.months.reduce(0) { $0 + $1.items.count } ?? 0 }
     var body: some View {
@@ -3120,7 +3123,13 @@ struct ShizhengView: View {
                                     .font(.caption).foregroundColor(.secondary)
                             }
                             if let qs = quiz {
-                                Button(action: { showQuiz = true }) {
+                                Button(action: {
+                                    store.quizCover = QuizCover(
+                                        title: quizMode == "redo" ? "时政错题重做" : "时政刷题",
+                                        questions: qs,
+                                        onAnswer: { q, ok in if !ok, let id = q.qid { szPendingWrong.append(id) } },
+                                        onFinish: { score, total in finishQuiz(score: score, total: total, qs: qs) })
+                                }) {
                                     Text("进入刷题（\(qs.count) 道）").foregroundColor(kTeal).bold()
                                 }
                             }
@@ -3158,17 +3167,6 @@ struct ShizhengView: View {
             }
         }
         .navigationTitle("每月时政")
-        .fullScreenCover(isPresented: $showQuiz) {
-            NavigationView {
-                InstantQuizView(
-                    title: quizMode == "redo" ? "时政错题重做" : "时政刷题",
-                    questions: quiz ?? [],
-                    onAnswer: { q, ok in if !ok, let id = q.qid { szPendingWrong.append(id) } },
-                    onFinish: { score, total in finishQuiz(score: score, total: total, qs: quiz ?? []) }
-                ).environmentObject(store)
-                    .id(quizMode + (quiz ?? []).map { String($0.key) }.joined(separator: ","))
-            }
-        }
         .task { if data == nil { await load() } }
     }
     func startQuiz(redo: Bool) {
