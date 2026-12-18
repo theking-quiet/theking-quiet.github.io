@@ -2580,6 +2580,25 @@ func lessonPassLine(_ l: Lesson, total: Int) -> Int {
     let rate = kAdvLessons.contains(l.id) ? 0.8 : 0.7
     return Int(ceil(Double(max(total, 1)) * rate))
 }
+// 0基础学习顺序:基础打底 -> 进阶提速 -> 申论专项(层内按课号),
+// 继续学习/上一课提醒都按这个顺序,不让新手自己猜先学哪课
+func lessonSequence() -> [Lesson] {
+    kLessons.filter { $0.mod != "申论" && !kAdvLessons.contains($0.id) }
+        + kLessons.filter { $0.mod != "申论" && kAdvLessons.contains($0.id) }
+        + kLessons.filter { $0.mod == "申论" }
+}
+func nextUnpassedLesson(passed: Set<String>) -> Lesson? {
+    lessonSequence().first { !passed.contains($0.id) }
+}
+func prevLessonInSequence(_ l: Lesson) -> Lesson? {
+    let seq = lessonSequence()
+    guard let i = seq.firstIndex(where: { $0.id == l.id }), i > 0 else { return nil }
+    return seq[i - 1]
+}
+// 每课五步清单:0基础照着一步步走,不用一次学完
+let kZeroSteps = ["读懂概念(不懂的词先圈出来)", "记住方法步骤(能自己复述)",
+                  "例题先自己选,再看解析", "看易错点(想想自己会不会错)",
+                  "随堂测过关(没过关就回看再测)"]
 
 struct LessonListView: View {
     @EnvironmentObject var store: Store
@@ -2594,6 +2613,9 @@ struct LessonListView: View {
         Array(kLessons.enumerated()).filter { $0.element.mod == "申论" }
     }
     var passedCount: Int { kLessons.filter { store.lessonProg[$0.id]?.passed == true }.count }
+    var nextLesson: Lesson? {
+        nextUnpassedLesson(passed: Set(kLessons.filter { store.lessonProg[$0.id]?.passed == true }.map { $0.id }))
+    }
     var body: some View {
         List {
             if kLessons.isEmpty {
@@ -2612,6 +2634,21 @@ struct LessonListView: View {
                         .accentColor(kTeal)
                     Text("三层走：基础打底 → 进阶提速 → 申论弱项专项；过关再进下一层。")
                         .font(.caption).foregroundColor(.secondary)
+                }.padding(.vertical, 4)
+            }
+            Section(header: Text("0基础路线 · 继续学习")) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("一天一课就够：先懂方法 → 例题自己做 → 随堂测过关，没过关不进下一课；错题第二天在错题本重练一遍。")
+                        .font(.caption).foregroundColor(.secondary)
+                    if let nx = nextLesson {
+                        NavigationLink(destination: LessonDetailView(lesson: nx)) {
+                            Text("▶ 继续学习：\(nx.id) \(nx.title)（约\(nx.mins)分钟）")
+                                .font(.subheadline.bold()).foregroundColor(kTeal)
+                        }
+                    } else if !kLessons.isEmpty {
+                        Text("22课全部过关 🎉 接下来刷题巩固 + 每周一套模考，别停手。")
+                            .font(.subheadline.bold()).foregroundColor(.green)
+                    }
                 }.padding(.vertical, 4)
             }
             Section(header: lessonHeader("第一层 · 基础打底",
@@ -2649,6 +2686,11 @@ struct LessonListView: View {
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Spacer()
+                if nextLesson?.id == l.id {
+                    Text("下一课").font(.caption2.bold()).foregroundColor(.white)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.orange).cornerRadius(6)
+                }
                 if let r = store.lessonProg[l.id] {
                     Text(r.passed ? "已过关 \(r.best)/\(r.total)" : "最高 \(r.best)/\(r.total)")
                         .font(.caption).foregroundColor(r.passed ? .green : .orange)
@@ -2661,8 +2703,9 @@ struct LessonListView: View {
 struct LessonDetailView: View {
     let lesson: Lesson
     @EnvironmentObject var store: Store
-    @State private var showEx = false
-    @State private var showEx2 = false
+    @State private var exPicked: Int? = nil
+    @State private var ex2Picked: Int? = nil
+    @State private var stepsDone: Set<Int> = []
     @State private var quizQuestions: [QuizQ]? = nil
     @State private var loadingQuiz = false
     @State private var quizError: String? = nil
@@ -2721,6 +2764,32 @@ struct LessonDetailView: View {
                     stepHint("② 看例题")
                     stepHint("③ 随堂测过关")
                 }
+                section("这节课学完能做到") {
+                    Text("用本课方法做对口题，随堂测拿到 \(lessonPassLine(lesson))/\(lessonQuizTotal(lesson)) 分过关。0基础不用一次学完：讲解约\(max(10, lesson.mins - 25))分钟 → 例题自己做约10分钟 → 随堂测约15分钟，中间可以休息。")
+                        .font(.subheadline)
+                    if let prev = prevLessonInSequence(lesson),
+                       store.lessonProg[prev.id]?.passed != true {
+                        Text("⚠️ 建议先过关上一课 \(prev.id)「\(prev.title)」，地基没打好这课会越学越糊涂（也可以先看，不强拦）。")
+                            .font(.subheadline).foregroundColor(.orange)
+                    }
+                }
+                section("五步清单 · 照着走（已完成 \(stepsDone.count)/\(kZeroSteps.count)）") {
+                    ForEach(Array(kZeroSteps.enumerated()), id: \.offset) { i, t in
+                        Button(action: {
+                            if stepsDone.contains(i) { stepsDone.remove(i) } else { stepsDone.insert(i) }
+                        }) {
+                            HStack(spacing: 8) {
+                                Text(stepsDone.contains(i) ? "☑" : "☐")
+                                    .foregroundColor(stepsDone.contains(i) ? .green : .secondary)
+                                Text(t).font(.subheadline)
+                                    .foregroundColor(stepsDone.contains(i) ? .secondary : .primary)
+                                Spacer()
+                            }
+                        }.buttonStyle(.plain)
+                    }
+                    Text("点一行打勾。五步全勾再进下一课，掌握比赶进度重要。")
+                        .font(.caption).foregroundColor(.secondary)
+                }
                 section("概念与方法") {
                     if lesson.intro.isEmpty && lesson.method.isEmpty {
                         Text("本课讲解数据缺失，请更新到最新版。").foregroundColor(.red)
@@ -2736,8 +2805,8 @@ struct LessonDetailView: View {
                     }
                 }
                 section("例题精讲") {
-                    exampleView(lesson.ex, shown: $showEx)
-                    if let ex2 = lesson.ex2 { exampleView(ex2, shown: $showEx2) }
+                    exampleView(lesson.ex, picked: $exPicked)
+                    if let ex2 = lesson.ex2 { exampleView(ex2, picked: $ex2Picked) }
                 }
                 section("易错点") {
                     ForEach(Array(lesson.traps.enumerated()), id: \.offset) { _, p in
@@ -2748,7 +2817,18 @@ struct LessonDetailView: View {
                     }
                 }
                 if let sum = lesson.sum, !sum.isEmpty {
-                    section("本课小结") { RichText(html: sum) }
+                    section("一句话记住 · 本课小结") { RichText(html: sum) }
+                }
+                if let r = store.lessonProg[lesson.id], !r.passed {
+                    section("没过关怎么办") {
+                        Text("还差 \(max(0, lessonPassLine(lesson) - r.best)) 分，别硬进下一课：①回看上面易错点 ②例题重新自己做一遍 ③点下面换一组题再测。测到过关为止，这课才算学会。")
+                            .font(.subheadline)
+                    }
+                } else if store.lessonProg[lesson.id]?.passed == true {
+                    section("已过关 · 下一步") {
+                        Text("先直达刷题巩固10道，明天把错题本里本课的错题重练一遍，再进下一课。隔几天回来重测一次，还能过关才算真掌握。")
+                            .font(.subheadline)
+                    }
                 }
                 if let e = quizError {
                     Text("抽题失败：\(e)").foregroundColor(.red).font(.subheadline)
@@ -2816,21 +2896,42 @@ struct LessonDetailView: View {
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
          .background(Color(.secondarySystemBackground)).cornerRadius(12)
     }
-    func exampleView(_ ex: LessonExample, shown: Binding<Bool>) -> some View {
+    func exampleView(_ ex: LessonExample, picked: Binding<Int?>) -> some View {
+        // 0基础例题:先自己选再看解析,选错立刻知道错在哪,不许只看不做
         VStack(alignment: .leading, spacing: 8) {
             if let data = lesson.data, !data.isEmpty { RichText(html: data, font: .subheadline) }
             RichText(html: ex.s)
-            ForEach(Array(ex.o.enumerated()), id: \.offset) { i, opt in
-                HStack(alignment: .top) {
-                    Text(["A","B","C","D","E","F"][min(i, 5)] + ".").bold()
-                    RichText(html: opt)
-                }
+            if picked.wrappedValue == nil {
+                Text("先自己选一个，再看解析 👇").font(.caption.bold()).foregroundColor(kTeal)
             }
-            if shown.wrappedValue {
-                Text("答案：\(["A","B","C","D","E","F"][min(ex.a, 5)])").bold().foregroundColor(.green)
+            ForEach(Array(ex.o.enumerated()), id: \.offset) { i, opt in
+                Button(action: { if picked.wrappedValue == nil { picked.wrappedValue = i } }) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(["A","B","C","D","E","F"][min(i, 5)] + ".").bold()
+                            .foregroundColor(picked.wrappedValue != nil && i == ex.a ? .green
+                                             : (picked.wrappedValue == i ? .red : .primary))
+                        RichText(html: opt)
+                        Spacer()
+                        if picked.wrappedValue != nil && i == ex.a {
+                            Text("✓").bold().foregroundColor(.green)
+                        } else if picked.wrappedValue == i {
+                            Text("✗").bold().foregroundColor(.red)
+                        }
+                    }
+                    .padding(8)
+                    .background(picked.wrappedValue != nil && i == ex.a ? Color.green.opacity(0.12)
+                                : (picked.wrappedValue == i ? Color.red.opacity(0.10) : Color.clear))
+                    .cornerRadius(8)
+                }.buttonStyle(.plain)
+            }
+            if let pk = picked.wrappedValue {
+                Text(pk < 0 ? "答案：\(["A","B","C","D","E","F"][min(ex.a, 5)])"
+                     : (pk == ex.a ? "选对了 ✓ 方法对上了" : "选错了 ✗ 看解析错在哪一步"))
+                    .bold().foregroundColor(pk == ex.a ? .green : .orange)
                 RichText(html: ex.w, font: .subheadline)
+                Button("再想一次（重做例题）") { picked.wrappedValue = nil }.foregroundColor(kTeal)
             } else {
-                Button("看答案与解析") { shown.wrappedValue = true }.foregroundColor(kTeal)
+                Button("实在不会，直接看解析") { picked.wrappedValue = -1 }.foregroundColor(.secondary)
             }
         }
     }

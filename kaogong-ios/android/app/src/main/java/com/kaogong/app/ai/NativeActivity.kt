@@ -3197,6 +3197,22 @@ val ADV_LESSONS = setOf("L6", "L8", "L10", "L14", "L15", "L16", "L17", "L18", "L
 fun lessonPassLine(lesson: Lesson, total: Int): Int =
     kotlin.math.ceil(total * if (lesson.id in ADV_LESSONS) 0.8 else 0.7).toInt()
 
+// 0基础学习顺序：基础打底 -> 进阶提速 -> 申论专项（层内按课号）
+fun lessonSequence(): List<Lesson> =
+    LESSONS.filter { it.mod != "申论" && it.id !in ADV_LESSONS } +
+    LESSONS.filter { it.mod != "申论" && it.id in ADV_LESSONS } +
+    LESSONS.filter { it.mod == "申论" }
+fun nextUnpassedLesson(passed: Set<String>): Lesson? =
+    lessonSequence().firstOrNull { it.id !in passed }
+fun prevLessonInSequence(lesson: Lesson): Lesson? {
+    val seq = lessonSequence()
+    val i = seq.indexOfFirst { it.id == lesson.id }
+    return if (i > 0) seq[i - 1] else null
+}
+val ZERO_STEPS = listOf("读懂概念（不懂的词先圈出来）", "记住方法步骤（能自己复述）",
+    "例题先自己选，再看解析", "看易错点（想想自己会不会错）",
+    "随堂测过关（没过关就回看再测）")
+
 fun parseLessons(): List<Lesson> {
     fun qOf(o: JSONObject?, mod: String): Question? {
         if (o == null) return null
@@ -3395,6 +3411,7 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
             LESSONS.filter { it.mod == "申论" })
     )
     val passedCount = LESSONS.count { it.id in store.lessonPassed }
+    val nextLesson = nextUnpassedLesson(store.lessonPassed)
     Column(Modifier.fillMaxSize()) {
         TopBar("22 课讲解", onBack)
         LazyColumn(Modifier.padding(horizontal = 16.dp),
@@ -3413,6 +3430,23 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
             }
             if (LESSONS.isEmpty()) {
                 item { Text("课程数据加载失败，请更新到最新版。", color = MaterialTheme.colorScheme.error) }
+            }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(Teal.copy(alpha = 0.10f)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("0基础路线", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+                    Text("一天一课就够：先懂方法 → 例题自己做 → 随堂测过关，没过关不进下一课；错题第二天在错题本重练一遍。",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (nextLesson != null) {
+                        Text("▶ 继续学习：${nextLesson.id} ${nextLesson.title}（约${nextLesson.mins}分钟）",
+                            fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Teal,
+                            modifier = Modifier.clickable { openLesson(nextLesson) }.padding(vertical = 4.dp))
+                    } else if (LESSONS.isNotEmpty()) {
+                        Text("22课全部过关 🎉 接下来刷题巩固 + 每周一套模考，别停手。",
+                            fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Teal)
+                    }
+                }
             }
             groups.forEach { (groupTitle, groupDesc, groupLessons) ->
                 if (groupLessons.isNotEmpty()) {
@@ -3438,7 +3472,8 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                                 Text(l.title, fontSize = 15.sp)
                                 Text("${l.mod} · ${l.mins} 分钟 · " +
                                     (if (l.id in ADV_LESSONS) "进阶" else "基础") +
-                                    (if (best != null) " · 最高 ${best.first}/${best.second}" else ""),
+                                    (if (best != null) " · 最高 ${best.first}/${best.second}" else "") +
+                                    (if (nextLesson?.id == l.id) " · 下一课" else ""),
                                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Text(if (passed) "已过关 ✓" else "›",
@@ -3455,27 +3490,48 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
 
 @Composable
 fun LessonExample(q: Question, label: String) {
-    var show by remember(q.s) { mutableStateOf(false) }
+    // 0基础例题：先自己选再看解析（picked=-2未选，-1直接看解析）
+    var picked by rememberSaveable(q.s) { mutableIntStateOf(-2) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, fontWeight = FontWeight.Bold, color = Teal)
         RichText(q.s, 15)
+        if (picked == -2) Text("先自己选一个，再看解析 👇",
+            fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Teal)
         q.o.forEachIndexed { i, opt ->
-            Row {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                .background(when {
+                    picked != -2 && i == q.a -> Color(0xFF2E7D32).copy(alpha = 0.15f)
+                    picked == i -> MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
+                    else -> Color.Transparent
+                })
+                .clickable { if (picked == -2) picked = i }.padding(8.dp)) {
                 Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(), fontWeight = FontWeight.Bold,
-                    color = if (show && i == q.a) Color(0xFF2E7D32)
-                            else MaterialTheme.colorScheme.onSurface,
+                    color = when {
+                        picked != -2 && i == q.a -> Color(0xFF2E7D32)
+                        picked == i -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
                     modifier = Modifier.width(26.dp))
                 Box(Modifier.weight(1f)) { RichText(opt, 15) }
-                if (show && i == q.a) Text("✓", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
+                if (picked != -2 && i == q.a) Text("✓", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
+                else if (picked == i) Text("✗", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
             }
         }
-        if (show) {
+        if (picked != -2) {
+            Text(when {
+                picked < 0 -> "答案：${"ABCDEFGH"[q.a.coerceIn(0, 7)]}"
+                picked == q.a -> "选对了 ✓ 方法对上了"
+                else -> "选错了 ✗ 看解析错在哪一步"
+            }, fontWeight = FontWeight.Bold,
+                color = if (picked == q.a) Color(0xFF2E7D32) else Teal)
             if (q.w.isNotEmpty()) RichText(q.w, 14)
+            Text("再想一次（重做例题）", color = Teal, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { picked = -2 }.padding(vertical = 4.dp))
         } else {
-            Text("看答案与解析", color = Teal, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable { show = true }.padding(vertical = 4.dp))
+            Text("实在不会，直接看解析", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable { picked = -1 }.padding(vertical = 4.dp))
         }
     }
 }
@@ -3526,6 +3582,43 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                 Text("按顺序学：先看讲解与方法步骤，再做例题精讲，最后随堂测过关，再直达刷题巩固。",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("这节课学完能做到", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+                Text("用本课方法做对口题，随堂测拿到 $pass/$total 分过关。0基础不用一次学完：" +
+                    "讲解约${maxOf(10, lesson.mins - 25)}分钟 → 例题自己做约10分钟 → 随堂测约15分钟，中间可以休息。",
+                    fontSize = 13.sp, lineHeight = 20.sp)
+                val prev = prevLessonInSequence(lesson)
+                if (prev != null && prev.id !in store.lessonPassed) {
+                    Text("⚠️ 建议先过关上一课 ${prev.id}「${prev.title}」，地基没打好这课会越学越糊涂（也可以先看，不强拦）。",
+                        fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.error)
+                }
+            }
+            var stepsDone by rememberSaveable(lesson.id) { mutableStateOf("") }
+            val doneSet = stepsDone.split(",").mapNotNull { it.toIntOrNull() }.toSet()
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("五步清单 · 照着走（已完成 ${doneSet.size}/${ZERO_STEPS.size}）",
+                    fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+                ZERO_STEPS.forEachIndexed { i, t ->
+                    Row(Modifier.fillMaxWidth().clickable {
+                        stepsDone = (if (i in doneSet) doneSet - i else doneSet + i)
+                            .sorted().joinToString(",")
+                    }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (i in doneSet) "☑" else "☐",
+                            color = if (i in doneSet) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(28.dp))
+                        Text(t, fontSize = 14.sp,
+                            color = if (i in doneSet) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+                Text("点一行打勾。五步全勾再进下一课，掌握比赶进度重要。",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text("先讲清", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
             if (lesson.intro.isEmpty() && lesson.method.isEmpty()) {
                 Text("本课讲解数据缺失，请更新到最新版。", color = MaterialTheme.colorScheme.error)
@@ -3549,11 +3642,33 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
             lesson.ex2?.let { LessonExample(it, "例题精讲二") }
             Text("易错点", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
             lesson.traps.forEach { Text("· $it", fontSize = 15.sp, lineHeight = 24.sp) }
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                .background(Teal.copy(alpha = 0.10f)).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("本课小结", fontWeight = FontWeight.Bold, color = Teal)
-                Text(lesson.sum, fontSize = 15.sp, lineHeight = 24.sp)
+            if (lesson.sum.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(Teal.copy(alpha = 0.10f)).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("一句话记住 · 本课小结", fontWeight = FontWeight.Bold, color = Teal)
+                    Text(lesson.sum, fontSize = 15.sp, lineHeight = 24.sp)
+                }
+            }
+            val bestRec = store.lessonBest[lesson.id]
+            if (bestRec != null && lesson.id !in store.lessonPassed) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("没过关怎么办", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                    Text("还差 ${maxOf(0, pass - bestRec.first)} 分，别硬进下一课：①回看上面易错点 " +
+                        "②例题重新自己做一遍 ③开始随堂测换一组再测。测到过关为止，这课才算学会。",
+                        fontSize = 13.sp, lineHeight = 20.sp)
+                }
+            } else if (lesson.id in store.lessonPassed) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(Teal.copy(alpha = 0.10f)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("已过关 · 下一步", fontWeight = FontWeight.Bold, color = Teal)
+                    Text("先直达刷题巩固10道，明天把错题本里本课的错题重练一遍，再进下一课。" +
+                        "隔几天回来重测一次，还能过关才算真掌握。",
+                        fontSize = 13.sp, lineHeight = 20.sp)
+                }
             }
             Button(onClick = startQuiz, Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(12.dp),
