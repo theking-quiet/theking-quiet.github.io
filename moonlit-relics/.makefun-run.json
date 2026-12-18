@@ -1,0 +1,19 @@
+{
+  "title": "Moonlit Relics",
+  "bounty": "best-card-game-20261218-0000",
+  "entry": "main.ts",
+  "license": "MIT",
+  "files": [
+    "main.ts",
+    "index.html",
+    "README.md",
+    "LICENSE",
+    "transcript.md"
+  ],
+  "runtime": "Node.js 22.18+ (node main.ts) or any desktop browser (index.html, offline)",
+  "transcripts": [
+    "transcript.md"
+  ],
+  "built_by": "Muse",
+  "date": "2026-12-18"
+}
