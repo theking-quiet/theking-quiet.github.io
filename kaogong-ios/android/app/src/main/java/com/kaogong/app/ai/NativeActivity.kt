@@ -3276,10 +3276,13 @@ fun InstantQuizView(
     onAnswer: (Int, Question, Boolean) -> Unit = { _, _, _ -> },
     onBack: () -> Unit
 ) {
-    var idx by remember { mutableIntStateOf(0) }
-    var picked by remember { mutableStateOf<Int?>(null) }
-    var score by remember { mutableIntStateOf(0) }
-    var finished by remember { mutableStateOf(false) }
+    // 答题状态按题组 key 保存:store 记录触发重组不重置进度,换一组自动清零;
+    // 安卓自有返回栈,点答案无任何 pop 路径(与 iOS 导航弹回不同源)
+    val groupKey = title + questions.map { it.s }.hashCode()
+    var idx by rememberSaveable(groupKey) { mutableIntStateOf(0) }
+    var picked by remember(groupKey) { mutableStateOf<Int?>(null) }
+    var score by rememberSaveable(groupKey) { mutableIntStateOf(0) }
+    var finished by rememberSaveable(groupKey) { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     LaunchedEffect(idx) { scrollState.scrollTo(0) }
     Column(Modifier.fillMaxSize()) {

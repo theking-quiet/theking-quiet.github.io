@@ -1538,8 +1538,10 @@ struct ToolsView: View {
                 if !offlineHint.isEmpty { Text(offlineHint).font(.caption).foregroundColor(.secondary) }
             }
         }.navigationTitle("学习工具")
-        .background(
-            NavigationLink(isActive: $showWrongQuiz, destination: {
+        // 全屏模态呈现答题页:脱离旧式 NavigationView 导航栈,答题改 store
+        // 触发父页重渲染也不会把答题页弹回上一页(isActive 隐藏链接仍会弹,已实测)
+        .fullScreenCover(isPresented: $showWrongQuiz) {
+            NavigationView {
                 InstantQuizView(title: "遗忘复习 · 错题重练", questions: wrongQuiz,
                     onAnswer: { q, ok in
                         store.recordQuizQ(q, correct: ok)
@@ -1548,14 +1550,14 @@ struct ToolsView: View {
                         }
                     }).environmentObject(store)
                     .id(wrongQuiz.map { String($0.key) }.joined(separator: ","))
-            }) { EmptyView() }.hidden()
-        )
-        .background(
-            NavigationLink(isActive: $showFavQuiz, destination: {
+            }
+        }
+        .fullScreenCover(isPresented: $showFavQuiz) {
+            NavigationView {
                 InstantQuizView(title: "收藏重练", questions: favQuiz).environmentObject(store)
                     .id(favQuiz.map { String($0.key) }.joined(separator: ","))
-            }) { EmptyView() }.hidden()
-        )
+            }
+        }
     }
 }
 
@@ -2408,6 +2410,7 @@ struct InstantQuizView: View {
     var onAnswer: ((QuizQ, Bool) -> Void)? = nil
     var onFinish: ((Int, Int) -> Void)? = nil
     @EnvironmentObject var store: Store
+    @Environment(\.presentationMode) var presentationMode
     @State private var idx = 0
     @State private var picked: Int? = nil
     @State private var score = 0
@@ -2476,6 +2479,7 @@ struct InstantQuizView: View {
             }.padding()
         }
         .navigationTitle(title)
+        .navigationBarItems(leading: Button("关闭") { presentationMode.wrappedValue.dismiss() })
     }
     func bg(_ i: Int, _ q: QuizQ) -> Color {
         guard let p = picked else { return Color(.secondarySystemBackground) }
@@ -2783,9 +2787,11 @@ struct LessonDetailView: View {
             }.padding()
         }
         .navigationTitle("第\(lesson.id.dropFirst())课")
-        // 随堂测导航链接常驻(不放条件分支里),isActive 绑定防父页重渲染弹回
-        .background(
-            NavigationLink(isActive: $showQuiz, destination: {
+        // 随堂测全屏模态呈现:不走 NavigationLink。旧式 NavigationView 里
+        // 答题改 store(@Published)触发父页重渲染会把已 push 的答题页弹回,
+        // isActive 隐藏链接也救不了(真机实测一点答案就返回),模态彻底脱离导航栈
+        .fullScreenCover(isPresented: $showQuiz) {
+            NavigationView {
                 InstantQuizView(
                     title: lesson.title + " · 随堂测", questions: quizQuestions ?? [],
                     passLine: lessonPassLine(lesson, total: (quizQuestions ?? []).count),
@@ -2795,8 +2801,8 @@ struct LessonDetailView: View {
                                            passLine: lessonPassLine(lesson, total: total))
                     }).environmentObject(store)
                     .id((quizQuestions ?? []).map { String($0.key) }.joined(separator: ","))
-            }) { EmptyView() }.hidden()
-        )
+            }
+        }
     }
     func stepHint(_ t: String) -> some View {
         Text(t).font(.caption.bold()).foregroundColor(kTeal)
@@ -3051,8 +3057,8 @@ struct ShizhengView: View {
             }
         }
         .navigationTitle("每月时政")
-        .background(
-            NavigationLink(isActive: $showQuiz, destination: {
+        .fullScreenCover(isPresented: $showQuiz) {
+            NavigationView {
                 InstantQuizView(
                     title: quizMode == "redo" ? "时政错题重做" : "时政刷题",
                     questions: quiz ?? [],
@@ -3060,8 +3066,8 @@ struct ShizhengView: View {
                     onFinish: { score, total in finishQuiz(score: score, total: total, qs: quiz ?? []) }
                 ).environmentObject(store)
                     .id(quizMode + (quiz ?? []).map { String($0.key) }.joined(separator: ","))
-            }) { EmptyView() }.hidden()
-        )
+            }
+        }
         .task { if data == nil { await load() } }
     }
     func startQuiz(redo: Bool) {
