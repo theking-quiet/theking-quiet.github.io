@@ -13,6 +13,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,7 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1069,7 +1073,7 @@ fun parseEssays(text: String): List<EssayEntry> {
 }
 
 // 富文本：去 HTML 标签、解实体、<img> 渲染图片（公式小图/图形大图），图片缓存本地
-sealed class Seg { data class Txt(val t: String) : Seg(); data class Img(val url: String, val w: Int) : Seg() }
+sealed class Seg { data class Txt(val t: String) : Seg(); data class Img(val url: String, val w: Int, val formula: Boolean) : Seg() }
 
 private val IMG_RE = Regex("""<img[^>]*src="([^"]+)"[^>]*>""", RegexOption.IGNORE_CASE)
 private val IMG_W_RE = Regex("""width="(\d+)""")
@@ -1090,7 +1094,9 @@ fun parseRich(html: String): List<Seg> {
             if (t.isNotEmpty()) out.add(Seg.Txt(t))
         }
         val wm = IMG_W_RE.find(m.value)
-        out.add(Seg.Img(m.groupValues[1], wm?.groupValues?.get(1)?.toIntOrNull() ?: 0))
+        val url = m.groupValues[1]
+        val formula = url.contains("formula-") || m.value.contains("flag=\"tex\"")
+        out.add(Seg.Img(url, wm?.groupValues?.get(1)?.toIntOrNull() ?: 0, formula))
         last = m.range.last + 1
     }
     if (last < html.length) {
@@ -1118,14 +1124,14 @@ fun RichText(html: String, fontSize: Int = 16) {
         segs.forEach { seg ->
             when (seg) {
                 is Seg.Txt -> Text(seg.t, fontSize = fontSize.sp, lineHeight = (fontSize + 7).sp)
-                is Seg.Img -> NetImage(seg.url, seg.w)
+                is Seg.Img -> NetImage(seg.url, seg.w, seg.formula)
             }
         }
     }
 }
 
 @Composable
-fun NetImage(url: String, widthPx: Int) {
+fun NetImage(url: String, widthPx: Int, formula: Boolean = false) {
     val ctx = LocalContext.current
     var bmp by remember(url) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(url) { mutableStateOf(false) }
@@ -1162,12 +1168,52 @@ fun NetImage(url: String, widthPx: Int) {
     val b = bmp
     when {
         b != null -> {
-            val small = widthPx in 1..140
-            Image(b.asImageBitmap(), contentDescription = null,
-                modifier = Modifier.clip(RoundedCornerShape(if (small) 4.dp else 8.dp))
-                    .background(Color.White)
-                    .then(if (small) Modifier.height(24.dp) else Modifier.fillMaxWidth()),
-                contentScale = ContentScale.Fit)
+            // 关键修复：只 fillMaxWidth 不给宽高比时，Compose 高度按原图素折算 dp，
+            // ContentScale.Fit 会把图缩进矮框里，图形推理图显得很小（iOS scaledToFit 无此问题）。
+            // 公式图按行高 24dp；图形/资料大图按声明宽度放大到接近全宽，并锁定宽高比。
+            val ratio = (b.width.toFloat() / b.height.coerceAtLeast(1)).coerceIn(0.2f, 8f)
+            var zoom by remember(url) { mutableStateOf(false) }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val desired = when {
+                    formula -> (24f * ratio).dp
+                    widthPx >= 240 || widthPx == 0 -> maxWidth
+                    widthPx >= 141 -> (widthPx * 1.5f).dp
+                    widthPx >= 61 -> (widthPx * 2.2f).dp
+                    else -> maxOf((widthPx * 3f).dp, 96.dp)
+                }
+                val targetW = minOf(desired, maxWidth)
+                // 高图（如选项单图）限高 360dp，避免一图占满屏；宽度随之按比例收
+                val cappedW = minOf(targetW, (360f * ratio).dp)
+                Image(b.asImageBitmap(), contentDescription = if (formula) null else "题目图片，点开可放大",
+                    modifier = Modifier.width(cappedW).aspectRatio(ratio)
+                        .clip(RoundedCornerShape(if (formula) 4.dp else 8.dp))
+                        .background(Color.White)
+                        .then(if (formula) Modifier else Modifier.clickable { zoom = true }),
+                    contentScale = ContentScale.Fit)
+            }
+            if (zoom) {
+                Dialog(onDismissRequest = { zoom = false }) {
+                    var scale by remember { mutableFloatStateOf(1f) }
+                    var offX by remember { mutableFloatStateOf(0f) }
+                    var offY by remember { mutableFloatStateOf(0f) }
+                    val state = rememberTransformableState { zoomChange, panChange, _ ->
+                        scale = (scale * zoomChange).coerceIn(1f, 5f)
+                        offX += panChange.x; offY += panChange.y
+                    }
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(Color.White).padding(8.dp)) {
+                        Image(b.asImageBitmap(), contentDescription = "题目图片放大",
+                            modifier = Modifier.fillMaxWidth().aspectRatio(ratio)
+                                .graphicsLayer(scaleX = scale, scaleY = scale,
+                                    translationX = offX, translationY = offY)
+                                .transformable(state),
+                            contentScale = ContentScale.Fit)
+                        Text("双指捏合放大 · 点空白处关闭", fontSize = 12.sp, color = Color.Gray,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                                .clickable { zoom = false }.padding(8.dp))
+                    }
+                }
+            }
         }
         failed -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text("[图片加载失败]", fontSize = 12.sp,
