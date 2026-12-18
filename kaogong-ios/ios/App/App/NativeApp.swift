@@ -2631,6 +2631,9 @@ struct LessonDetailView: View {
     @State private var quizQuestions: [QuizQ]? = nil
     @State private var loadingQuiz = false
     @State private var quizError: String? = nil
+    // 程序化导航:条件渲染的 NavigationLink 在父页因 store 变化重渲染时会被
+    // 旧式 NavigationView 弹回上一页(随堂测答题即返回的 bug),改 isActive 绑定
+    @State private var showQuiz = false
 
     // 学完直达刷题:课 -> 粉笔小类(catKey, 标题);申论课返回 nil,不跳行测
     var lessonPracticeTarget: (String, String)? {
@@ -2716,13 +2719,7 @@ struct LessonDetailView: View {
                     Text("抽题失败：\(e)").foregroundColor(.red).font(.subheadline)
                 }
                 if let qs = quizQuestions {
-                    NavigationLink(destination: InstantQuizView(
-                        title: lesson.title + " · 随堂测", questions: qs,
-                        passLine: lessonPassLine(lesson),
-                        onFinish: { score, total in
-                            store.recordLesson(id: lesson.id, title: lesson.title,
-                                               score: score, total: total, passLine: lessonPassLine(lesson))
-                        }).environmentObject(store).id(qs.map { String($0.key) }.joined(separator: ","))) {
+                    Button(action: { showQuiz = true }) {
                         Text("进入随堂测（\(qs.count) 道）")
                             .frame(maxWidth: .infinity).padding()
                             .background(kTeal).foregroundColor(.white).cornerRadius(12)
@@ -2755,6 +2752,19 @@ struct LessonDetailView: View {
             }.padding()
         }
         .navigationTitle("第\(lesson.id.dropFirst())课")
+        // 随堂测导航链接常驻(不放条件分支里),isActive 绑定防父页重渲染弹回
+        .background(
+            NavigationLink(isActive: $showQuiz, destination: {
+                InstantQuizView(
+                    title: lesson.title + " · 随堂测", questions: quizQuestions ?? [],
+                    passLine: lessonPassLine(lesson),
+                    onFinish: { score, total in
+                        store.recordLesson(id: lesson.id, title: lesson.title,
+                                           score: score, total: total, passLine: lessonPassLine(lesson))
+                    }).environmentObject(store)
+                    .id((quizQuestions ?? []).map { String($0.key) }.joined(separator: ","))
+            }) { EmptyView() }.hidden()
+        )
     }
     func stepHint(_ t: String) -> some View {
         Text(t).font(.caption.bold()).foregroundColor(kTeal)
@@ -2935,6 +2945,7 @@ struct ShizhengView: View {
     @State private var failed = false
     @State private var quiz: [QuizQ]? = nil
     @State private var quizMode = "random"
+    @State private var showQuiz = false // 同随堂测:isActive 程序化导航防弹回
 
     var totalItems: Int { data?.months.reduce(0) { $0 + $1.items.count } ?? 0 }
     var body: some View {
@@ -2970,12 +2981,7 @@ struct ShizhengView: View {
                                     .font(.caption).foregroundColor(.secondary)
                             }
                             if let qs = quiz {
-                                NavigationLink(destination: InstantQuizView(
-                                    title: quizMode == "redo" ? "时政错题重做" : "时政刷题",
-                                    questions: qs,
-                                    onAnswer: { q, ok in if !ok, let id = q.qid { szPendingWrong.append(id) } },
-                                    onFinish: { score, total in finishQuiz(score: score, total: total, qs: qs) }
-                                ).environmentObject(store).id(quizMode + qs.map { String($0.key) }.joined(separator: ","))) {
+                                Button(action: { showQuiz = true }) {
                                     Text("进入刷题（\(qs.count) 道）").foregroundColor(kTeal).bold()
                                 }
                             }
@@ -3013,6 +3019,17 @@ struct ShizhengView: View {
             }
         }
         .navigationTitle("每月时政")
+        .background(
+            NavigationLink(isActive: $showQuiz, destination: {
+                InstantQuizView(
+                    title: quizMode == "redo" ? "时政错题重做" : "时政刷题",
+                    questions: quiz ?? [],
+                    onAnswer: { q, ok in if !ok, let id = q.qid { szPendingWrong.append(id) } },
+                    onFinish: { score, total in finishQuiz(score: score, total: total, qs: quiz ?? []) }
+                ).environmentObject(store)
+                    .id(quizMode + (quiz ?? []).map { String($0.key) }.joined(separator: ","))
+            }) { EmptyView() }.hidden()
+        )
         .task { if data == nil { await load() } }
     }
     func startQuiz(redo: Bool) {
@@ -3038,7 +3055,8 @@ struct ShizhengView: View {
         // InstantQuizView 只回调总分；错题 id 由答题过程记录在 szPendingWrong
         store.recordShizheng(score: score, total: total, mode: quizMode, wrongIds: szPendingWrong)
         szPendingWrong = []
-        quiz = nil
+        // 不清 quiz:结果页还在显示,清掉会让导航目标变空并弹回上一页;
+        // 返回后点「开始刷题」会重新抽一组覆盖
     }
     func load() async {
         loading = true; failed = false
