@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Moonlit Relics — a tiny deck-building card game</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Georgia,'Times New Roman',serif;color:#f5ead2;background:radial-gradient(1000px 600px at 50% -10%,#35507a,#10182b 55%,#070b16);min-height:100vh;overflow-x:hidden}
+.wrap{max-width:1180px;margin:auto;padding:18px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px}h1{margin:0;font-size:34px;letter-spacing:.04em}.sub{opacity:.8;font-style:italic}
+.pill{border:1px solid #c9a96166;border-radius:999px;padding:7px 12px;background:#ffffff10}
+.arena{display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:16px;margin:18px 0}
+.fighter{background:linear-gradient(160deg,#ffffff14,#ffffff05);border:1px solid #c9a96155;border-radius:20px;padding:18px;text-align:center;box-shadow:0 18px 50px #0008}
+.avatar{font-size:92px;line-height:1.1;filter:drop-shadow(0 12px 18px #000a);animation:float 3s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-8px)}}.shake{animation:shake .35s}@keyframes shake{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+.bar{height:18px;background:#0008;border-radius:99px;overflow:hidden;border:1px solid #fff3}.fill{height:100%;background:linear-gradient(90deg,#b91c1c,#f59e0b);transition:width .45s}
+.blue{background:linear-gradient(90deg,#2563eb,#67e8f9)}.stats{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+.log{background:#050914cc;border:1px solid #c9a96144;border-radius:20px;padding:16px;height:100%;min-height:230px}
+.log div{margin:7px 0;opacity:.92}.intent{font-size:20px;color:#fcd34d}
+.hand{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;min-height:230px;align-items:flex-end}
+.card{width:168px;height:228px;border-radius:16px;padding:13px;cursor:pointer;position:relative;color:#201708;background:linear-gradient(165deg,#fff7d6,#e7c87a 55%,#b98a3e);border:3px solid #6b4a16;box-shadow:0 16px 32px #000a;transition:.18s}
+.card:hover{transform:translateY(-16px) rotate(-1deg)}.card.disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.5)}
+.cost{position:absolute;top:-12px;left:-12px;width:42px;height:42px;border-radius:50%;background:#2563eb;color:white;display:grid;place-items:center;font-size:22px;border:3px solid #dbeafe}
+.icon{font-size:52px;text-align:center;margin:8px}.name{font-weight:bold;text-align:center;font-size:19px}.type{text-align:center;opacity:.65;font-size:12px;letter-spacing:.15em;text-transform:uppercase}.text{text-align:center;margin-top:9px;line-height:1.35}
+.controls{display:flex;justify-content:center;gap:12px;margin:14px;flex-wrap:wrap}
+button{font:inherit;font-weight:bold;border:0;border-radius:999px;padding:13px 24px;cursor:pointer;background:linear-gradient(#f6d47c,#c9973f);color:#241703;box-shadow:0 8px 22px #0008}
+button:hover{filter:brightness(1.08)}button.secondary{background:#1e3a5f;color:#e0f2fe;border:1px solid #7dd3fc66}
+.modal{position:fixed;inset:0;background:#020617d9;display:grid;place-items:center;z-index:5;padding:18px}
+.panel{max-width:760px;background:linear-gradient(160deg,#1e293b,#0f172a);border:1px solid #c9a961;border-radius:24px;padding:30px;text-align:center;box-shadow:0 30px 80px #000}
+.choices{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin:20px}.choice{width:200px;min-height:150px}
+.hidden{display:none!important}.small{font-size:14px;opacity:.8;line-height:1.55}
+@media(max-width:820px){.arena{grid-template-columns:1fr}.avatar{font-size:64px}.card{width:148px;height:205px}}
+</style></head><body><div class="wrap">
+<header><div><h1>🌙 Moonlit Relics</h1><div class="sub">Five floors. One deck. Every enemy shows its next move — outsmart it.</div></div>
+<div class="pill" id="floorPill">Floor 1 / 5</div></header>
+
+<section class="arena">
+<div class="fighter" id="playerBox"><div class="avatar">🧙</div><h2>You, the Relic Keeper</h2>
+<div class="bar"><div class="fill blue" id="php" style="width:100%"></div></div><div id="phpText"></div>
+<div class="stats" id="pstats"></div></div>
+
+<div class="log"><div class="intent" id="intent"></div><div id="log"></div></div>
+
+<div class="fighter" id="enemyBox"><div class="avatar" id="eAvatar">🦇</div><h2 id="eName"></h2>
+<div class="bar"><div class="fill" id="ehp" style="width:100%"></div></div><div id="ehpText"></div>
+<div class="stats" id="estats"></div></div>
+</section>
+
+<div class="controls"><span class="pill" id="energy"></span><span class="pill" id="piles"></span>
+<button id="endBtn">End turn ⏭</button><button class="secondary" id="soundBtn">🔊 Sound on</button><button class="secondary" id="restartBtn">↻ New run</button></div>
+<main class="hand" id="hand"></main>
+<p class="small" style="text-align:center">Click a card to play it · Keys 1–7 play cards · Space ends turn · Works fully offline in one file.</p>
+</div>
+
+<div class="modal" id="modal"><div class="panel" id="panel"></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const CARDS={
+ strike:{name:'Moon Strike',icon:'🌙',type:'Attack',cost:1,text:'Deal 7 damage.',fn:s=>damage(s,7)},
+ heavy:{name:'Comet Fall',icon:'☄️',type:'Attack',cost:2,text:'Deal 15 damage.',fn:s=>damage(s,15)},
+ guard:{name:'Aegis Veil',icon:'🛡️',type:'Skill',cost:1,text:'Gain 9 Block.',fn:s=>{s.block+=9;log('You raise an Aegis Veil (+9 Block).')}},
+ heal:{name:'Dawn Draught',icon:'🧪',type:'Skill',cost:1,text:'Heal 7 HP.',fn:s=>{s.hp=Math.min(s.maxhp,s.hp+7);log('Dawn light restores 7 HP.')}},
+ draw:{name:'Star Chart',icon:'✨',type:'Skill',cost:0,text:'Draw 2 cards.',fn:s=>draw(s,2)},
+ venom:{name:'Night Venom',icon:'🐍',type:'Attack',cost:1,text:'Apply 4 Poison. Poison ticks each enemy turn.',fn:s=>{s.enemy.poison+=4;log('Night Venom seeps in (+4 Poison).')}},
+ drain:{name:'Soul Siphon',icon:'🔮',type:'Attack',cost:2,text:'Deal 9 damage. Heal half.',fn:s=>{let d=damage(s,9,true);s.hp=Math.min(s.maxhp,s.hp+Math.ceil(d/2));log('The siphon returns '+Math.ceil(d/2)+' HP.')}},
+ storm:{name:'Blade Tempest',icon:'🌪️',type:'Attack',cost:2,text:'Deal 5 damage 3 times.',fn:s=>{for(let i=0;i<3;i++)damage(s,5,true);log('Three blades whirl through the dark.')}},
+ focus:{name:'Inner Focus',icon:'🧘',type:'Power',cost:1,text:'Gain 1 Energy now and +1 Strength this fight.',fn:s=>{s.energy+=1;s.strength+=1;log('Focus sharpens every future blow (+1 Strength).')}},
+ ward:{name:'Mirror Ward',icon:'🪞',type:'Skill',cost:1,text:'Gain 6 Block. Reflect 4 damage.',fn:s=>{s.block+=6;s.reflect+=4;log('A mirror ward shimmers into place.')}},
+};
+const ENEMIES=[
+ {name:'Gloom Bat',icon:'🦇',hp:34,moves:[['Bite',7],['Screech',5],['Dive',10]]},
+ {name:'Thorn Revenant',icon:'🌵',hp:48,moves:[['Thorn Lash',9],['Root Snare',6],['Impale',13]]},
+ {name:'Clockwork Warden',icon:'🤖',hp:62,moves:[['Piston Fist',11],['Steam Blast',8],['Overdrive Slam',16]]},
+ {name:'Void Serpent',icon:'🐉',hp:78,moves:[['Void Fang',12],['Coil Crush',10],['Abyss Breath',18]]},
+ {name:'The Eclipse Monarch',icon:'👑',hp:105,moves:[['Umbral Decree',14],['Starfall',11],['Total Eclipse',22]]},
+];
+const RELICS=[
+ {name:'Ember Heart',icon:'❤️‍🔥',text:'+12 Max HP and heal 12.',fn:s=>{s.maxhp+=12;s.hp+=12}},
+ {name:'Silver Hourglass',icon:'⏳',text:'Start every fight with +1 Energy.',fn:s=>s.bonusEnergy++},
+ {name:'Ironwood Charm',icon:'🌿',text:'Start every fight with 8 Block.',fn:s=>s.bonusBlock+=8},
+ {name:'Comet Brand',icon:'☄️',text:'Add Comet Fall to your deck.',fn:s=>s.deck.push('heavy')},
+ {name:'Venom Vial',icon:'🧪',text:'Add Night Venom to your deck.',fn:s=>s.deck.push('venom')},
+ {name:'Mirror Shard',icon:'🪞',text:'Add Mirror Ward to your deck.',fn:s=>s.deck.push('ward')},
+];
+let S,sound=true,audio=null;
+function beep(f=440,d=.08){if(!sound)return;try{audio=audio||new(window.AudioContext||window.webkitAudioContext)();let o=audio.createOscillator(),g=audio.createGain();o.frequency.value=f;o.type='sine';g.gain.setValueAtTime(.12,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+d);o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+d)}catch(e){}}
+function shuffle(a){for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function newRun(){S={hp:52,maxhp:52,floor:0,deck:['strike','strike','strike','strike','guard','guard','guard','heal','draw','venom','focus','heavy'],bonusEnergy:0,bonusBlock:0,score:0};startFight();showStart()}
+function startFight(){let e=ENEMIES[S.floor];Object.assign(S,{enemy:{...e,maxhp:e.hp,poison:0,move:0},drawPile:shuffle([...S.deck]),hand:[],discard:[],energy:3+S.bonusEnergy,block:S.bonusBlock,strength:0,reflect:0,turn:1,over:false});draw(S,5);log('— Floor '+(S.floor+1)+': '+e.name+' appears. Its intent is shown above the log. —');render()}
+function draw(s,n){for(let i=0;i<n;i++){if(!s.drawPile.length){s.drawPile=shuffle(s.discard);s.discard=[]}if(s.drawPile.length&&s.hand.length<7)s.hand.push(s.drawPile.pop())}}
+function log(t){let d=document.createElement('div');d.textContent=t;$('log').prepend(d);while($('log').children.length>7)$('log').lastChild.remove()}
+function damage(s,base,quiet){let d=base+s.strength;s.enemy.hp-=d;$('enemyBox').classList.remove('shake');void $('enemyBox').offsetWidth;$('enemyBox').classList.add('shake');beep(180,.1);if(!quiet)log('You deal '+d+' damage.');checkWin();return d}
+function play(i){if(S.over)return;let key=S.hand[i],c=CARDS[key];if(!c||S.energy<c.cost){beep(120,.15);return}S.energy-=c.cost;S.hand.splice(i,1);S.discard.push(key);beep(c.type==='Attack'?520:660);c.fn(S);render()}
+function endTurn(){if(S.over)return;S.discard.push(...S.hand);S.hand=[];let e=S.enemy;
+ if(e.poison>0){e.hp-=e.poison;log('Poison deals '+e.poison+' damage.');e.poison=Math.max(0,e.poison-1);if(checkWin())return render()}
+ let [moveName,raw]=e.moves[e.move%e.moves.length];e.move++;
+ let through=Math.max(0,raw-S.block);S.block=Math.max(0,S.block-raw);S.hp-=through;
+ log(e.name+' uses '+moveName+' for '+raw+(through<raw?' ('+(raw-through)+' blocked)':'')+'.');
+ if(S.reflect>0&&through>=0){e.hp-=S.reflect;log('Mirror Ward reflects '+S.reflect+' damage.');S.reflect=0;if(checkWin())return render()}
+ $('playerBox').classList.remove('shake');void $('playerBox').offsetWidth;$('playerBox').classList.add('shake');beep(140,.18);
+ if(S.hp<=0){S.hp=0;S.over=true;render();return showEnd(false)}
+ S.turn++;S.energy=3+S.bonusEnergy;draw(S,5);render()}
+function checkWin(){if(S.enemy.hp>0||S.over)return false;S.enemy.hp=0;S.over=true;S.score+=100+S.hp;beep(880,.25);setTimeout(()=>S.floor>=4?showEnd(true):showRelics(),450);return true}
+function render(){let e=S.enemy;$('floorPill').textContent='Floor '+(S.floor+1)+' / 5 · Score '+S.score;
+ $('php').style.width=(100*S.hp/S.maxhp)+'%';$('phpText').textContent=S.hp+' / '+S.maxhp+' HP';
+ $('ehp').style.width=(100*Math.max(0,e.hp)/e.maxhp)+'%';$('ehpText').textContent=Math.max(0,e.hp)+' / '+e.maxhp+' HP';
+ $('eName').textContent=e.name;$('eAvatar').textContent=e.icon;
+ let m=e.moves[e.move%e.moves.length];$('intent').textContent=S.over?'✦ The way upward opens…':'⚠ Intent: '+m[0]+' — '+m[1]+' damage';
+ $('pstats').innerHTML='<span class="pill">🛡️ Block '+S.block+'</span><span class="pill">💪 Strength '+S.strength+'</span>'+(S.reflect?'<span class="pill">🪞 Reflect '+S.reflect+'</span>':'');
+ $('estats').innerHTML=e.poison?'<span class="pill">☠️ Poison '+e.poison+'</span>':'<span class="pill">Turn '+S.turn+'</span>';
+ $('energy').textContent='⚡ Energy '+S.energy;$('piles').textContent='🂠 Draw '+S.drawPile.length+' · Discard '+S.discard.length+' · Deck '+S.deck.length;
+ $('hand').innerHTML=S.hand.map((k,i)=>{let c=CARDS[k];return `<article class="card ${S.energy<c.cost?'disabled':''}" onclick="play(${i})" title="Key ${i+1}"><div class="cost">${c.cost}</div><div class="icon">${c.icon}</div><div class="name">${c.name}</div><div class="type">${c.type} · ${i+1}</div><div class="text">${c.text}</div></article>`}).join('')||'<p>Hand empty — end your turn.</p>'}
+function modal(html){$('panel').innerHTML=html;$('modal').classList.remove('hidden')}
+function hide(){$('modal').classList.add('hidden')}
+function showStart(){modal(`<h1>🌙 Moonlit Relics</h1><p>Climb five moonlit floors with a deck you shape as you go.</p><p class="small">Enemies always telegraph their next attack. Spend Energy wisely: block the big hit, poison the tank, or race the clock. After each victory, choose one relic or card. Beat the Eclipse Monarch to win.</p><button onclick="hide()">Begin the climb →</button>`)}
+function showRelics(){let opts=shuffle([...RELICS]).slice(0,3);window._opts=opts;
+ modal(`<h1>✦ Floor cleared!</h1><p>Choose one blessing before floor ${S.floor+2}.</p><div class="choices">${opts.map((r,i)=>`<button class="choice" onclick="pickRelic(${i})"><div style="font-size:42px">${r.icon}</div>${r.name}<div class="small" style="color:#332200">${r.text}</div></button>`).join('')}</div>`)}
+function pickRelic(i){window._opts[i].fn(S);S.hp=Math.min(S.maxhp,S.hp+6);S.floor++;hide();startFight()}
+function showEnd(won){let best=+localStorage.getItem('moonlit-best')||0;best=Math.max(best,S.score);localStorage.setItem('moonlit-best',best);
+ modal(won?`<h1>🏆 The Eclipse breaks!</h1><p>You reclaimed every relic with ${S.hp} HP to spare.</p><p>Score <b>${S.score}</b> · Best <b>${best}</b></p><button onclick="hide();newRun();hide()">Play again</button>`
+ :`<h1>🌑 The moon goes dark…</h1><p>You fell on floor ${S.floor+1}. The deck remembers. So will you.</p><p>Score <b>${S.score}</b> · Best <b>${best}</b></p><button onclick="hide();newRun();hide()">Try another run</button>`)}
+$('endBtn').onclick=endTurn;$('restartBtn').onclick=()=>{newRun();hide()};
+$('soundBtn').onclick=e=>{sound=!sound;e.target.textContent=sound?'🔊 Sound on':'🔇 Sound off'};
+document.addEventListener('keydown',e=>{if(!$('modal').classList.contains('hidden'))return;if(e.code==='Space'){e.preventDefault();endTurn()}let n=+e.key;if(n>=1&&n<=7)play(n-1)});
+newRun();
+</script></body></html>
