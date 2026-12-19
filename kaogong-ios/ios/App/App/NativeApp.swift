@@ -270,7 +270,9 @@ final class Store: ObservableObject {
     @Published var lessonProg: [String: LessonResult] = [:]
     @Published var mockHistory: [MockHistoryItem] = []
     @Published var mockProgress: MockProgress? = nil
-    @Published var essayDrafts: [String: String] = [:]
+    // 草稿不发布:写作中每0.8秒自动保存,发布变化会让祖先页重建/导航弹回;
+    // 界面只在进入详情时读一次草稿,本地@State draft才是编辑源
+    var essayDrafts: [String: String] = [:]
     @Published var essayGrades: [String: EssayGrade] = [:]
     @Published var szHistory: [SZHistoryItem] = []
     @Published var szWrong: [String: Int] = [:]
@@ -326,6 +328,11 @@ final class Store: ObservableObject {
             doneCount = ud.integer(forKey: "native.done")
             rightCount = ud.integer(forKey: "native.right")
             checkins = ud.stringArray(forKey: "native.checkins") ?? []
+        }
+        // 磁盘上的模考进度比state.json新(答题中只写磁盘),优先恢复
+        if let data = try? Data(contentsOf: dir.appendingPathComponent("mock-progress.json")),
+           let mp = try? JSONDecoder().decode(MockProgress.self, from: data) {
+            mockProgress = mp
         }
         deepseekSaved = !deepseekKey.isEmpty
         if syncKey.isEmpty { syncStatus = "未配置（去「我的」粘贴 anon key）" }
@@ -446,7 +453,17 @@ final class Store: ObservableObject {
         log.insert(LogEntry(name: item.title, score: item.score, total: item.total, day: webDayString(todayString())), at: 0)
         saveAll()
     }
-    func saveMockProgress(_ p: MockProgress?) { mockProgress = p; saveAll() }
+    func saveMockProgress(_ p: MockProgress?) { mockProgress = p; saveMockProgressDisk(p); saveAll() }
+    // 模考答题中只写磁盘文件、不动@Published mockProgress:
+    // 每选一题就发布变化会让祖先List重建、导航弹回上一级
+    func saveMockProgressDisk(_ p: MockProgress?) {
+        let f = dir.appendingPathComponent("mock-progress.json")
+        if let p = p, let data = try? JSONEncoder().encode(p) {
+            try? data.write(to: f, options: .atomic)
+        } else if p == nil {
+            try? FileManager.default.removeItem(at: f)
+        }
+    }
     func recordShizheng(score: Int, total: Int, mode: String, wrongIds: [Int]) {
         szHistory.append(SZHistoryItem(ts: Date().timeIntervalSince1970 * 1000, score: score, total: total, mode: mode))
         if szHistory.count > 50 { szHistory = Array(szHistory.suffix(50)) }
@@ -1030,7 +1047,7 @@ struct RootView: View {
     var body: some View {
         TabView {
             HomeView().tabItem { Label("首页", systemImage: "house") }
-            PlanView().tabItem { Label("计划", systemImage: "calendar") }
+            NavigationStack { PlanView() }.tabItem { Label("计划", systemImage: "calendar") }
             PracticeView().tabItem { Label("刷题", systemImage: "pencil.and.list.clipboard") }
             EssayView().tabItem { Label("申论", systemImage: "doc.text") }
             MineView().tabItem { Label("我的", systemImage: "person") }
@@ -1038,7 +1055,7 @@ struct RootView: View {
         .environmentObject(store)
         .accentColor(kTeal)
         .fullScreenCover(item: $store.quizCover) { c in
-            NavigationView {
+            NavigationStack {
                 InstantQuizView(title: c.title, questions: c.questions, passLine: c.passLine,
                                 onAnswer: c.onAnswer, onFinish: c.onFinish)
                     .environmentObject(store)
@@ -1051,7 +1068,7 @@ struct RootView: View {
 struct HomeView: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -1133,8 +1150,9 @@ struct PlanDayView: View {
     }
 }
 struct PlanView: View {
+    // 不自带导航容器:tab根由RootView包NavigationStack,首页推入时复用首页的栈,
+    // 避免嵌套NavigationView/Stack导致推入页闪退回上一级
     var body: some View {
-        NavigationView {
             List {
                 Section(header:Text("今天 · Day \(dayNumber()) 三件事")) {
                     ForEach(planTasks(dayNumber())){ t in PlanTaskRow(task:t) }
@@ -1155,14 +1173,13 @@ struct PlanView: View {
                     }
                 }
             }.navigationTitle("100天计划")
-        }
     }
 }
 
 struct PracticeView: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
@@ -1312,6 +1329,9 @@ struct QuizView: View {
     @State var loading = true
     @State var error: String? = nil
     @State var finished = false
+    // 答题中不写store(@Published变化会让祖先页重建、导航弹回上一级,
+    // 与InstantQuizView同因):先缓冲,离开本页/再来一组时一次性落盘
+    @State var pending: [(Question, Bool)] = []
 
     var body: some View {
         ScrollView {
@@ -1395,6 +1415,15 @@ struct QuizView: View {
         }
         .navigationTitle(title)
         .task { if questions.isEmpty { await load() } }
+        .onDisappear { flushPending() }
+    }
+    func flushPending() {
+        if pending.isEmpty && !finished { return }
+        for (q, ok) in pending {
+            store.record(module: catKey == "__daily__" ? "每日一练" : catKey, q: q, correct: ok)
+        }
+        pending = []
+        if finished && !reportedFinish { reportedFinish = true; onFinish?(score, questions.count) }
     }
     func bg(_ i: Int, _ q: Question) -> Color {
         guard let p = picked else { return Color(.secondarySystemBackground) }
@@ -1410,7 +1439,7 @@ struct QuizView: View {
         UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
         if ok { score += 1 }
         times.append(max(1, Int(Date().timeIntervalSince(startAt))))
-        store.record(module: catKey == "__daily__" ? "每日一练" : catKey, q: q, correct: ok)
+        pending.append((q, ok))
         if ok && store.autoNext {
             let at = idx
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { if idx == at && picked != nil { next() } }
@@ -1426,11 +1455,11 @@ struct QuizView: View {
         picked = nil
         startAt = Date()
         if idx + 1 >= questions.count {
-            finished = true
-            if !reportedFinish { reportedFinish = true; onFinish?(score, questions.count) }
+            finished = true // 落盘+onFinish延到离开本页(flushPending),完成页不被store变化弹走
         } else { idx += 1 }
     }
     func load() async {
+        flushPending()
         loading = true; error = nil; finished = false; idx = 0; score = 0; picked = nil; times = []; reportedFinish = false; startAt = Date()
         do {
             let data = try await store.fetchData("fenbi-categories.json")
@@ -1531,6 +1560,12 @@ struct ToolsView: View {
                 }
                 NavigationLink(destination: ShenlunTutorialView()) {
                     Label("申论弱项教程（8 节）", systemImage: "pencil.and.list.clipboard")
+                }
+                NavigationLink(destination: StudyPackView(title: "公共基础知识速记", intro: "五模块50张速记卡+自编小测30题+21天打卡。事业单位/三支一扶/社区工作者公基，也作公务员常识补充。原创整理，只借分类结构。", sections: kGongjiPack)) {
+                    Label("公共基础知识速记（五模块）", systemImage: "list.bullet.rectangle")
+                }
+                NavigationLink(destination: StudyPackView(title: "事业单位面试结构化", intro: "四类题型框架+8道自编例题逐字稿+7天计划+考场清单。记答题顺序，不背句子。原创整理，只借题型结构。", sections: kInterviewPack)) {
+                    Label("事业单位面试结构化模板", systemImage: "person.2.wave.2")
                 }
                 NavigationLink(destination: ResourcesView().environmentObject(store)) {
                     Label("资料库（40 条）", systemImage: "books.vertical")
@@ -1812,6 +1847,54 @@ struct ShenlunTutorialView: View {
     }
 }
 
+
+// 云盘原创结构(2026-12-19):公基五模块+事业单位面试,只借分类结构,内容原创,不抄机构原题
+let kGongjiPack: [ShenlunSection] = [
+    .init(title: "政治理论", body: "政治理论 马克思主义哲学\n物质决定意识，意识对物质有能动反作用；实践是检验真理的唯一标准。\n政治理论 唯物辩证法\n联系、发展、矛盾三大观点；对立统一是根本规律；量变积累到一定程度引起质变。\n政治理论 认识论\n认识从实践中来、到实践中去，经历感性认识到理性认识的飞跃。\n政治理论 毛泽东思想\n活的灵魂：实事求是、群众路线、独立自主；农村包围城市、武装夺取政权道路。\n政治理论 邓小平理论\n社会主义本质是解放和发展生产力；改革开放是决定当代中国命运的关键一招。\n政治理论 三个代表/科学发展观\n代表先进生产力、先进文化、人民根本利益；科学发展观核心是以人为本。\n政治理论 新时代思想\n坚持党的全面领导；以人民为中心；新发展理念：创新、协调、绿色、开放、共享。\n政治理论 中国式现代化\n人口规模巨大、全体人民共同富裕、物质文明和精神文明相协调、人与自然和谐共生、走和平发展道路。\n政治理论 全过程人民民主\n民主选举、协商、决策、管理、监督五个环节贯通。\n政治理论 依法治国\n坚持党的领导、人民当家作主、依法治国有机统一。"),
+    .init(title: "法律基础", body: "法律基础 宪法地位\n宪法是国家根本法，具有最高法律效力；全国人大是最高国家权力机关。\n法律基础 公民基本权利\n选举权和被选举权年满18周岁；言论、出版、集会、结社、游行、示威自由。\n法律基础 行政法\n行政处罚种类：警告、罚款、没收违法所得、责令停产停业、暂扣或吊销许可证、行政拘留。\n法律基础 行政复议与诉讼\n对行政行为不服可申请行政复议或提起行政诉讼；复议一般向上一级行政机关提出。\n法律基础 民法典总则\n自然人从出生时起到死亡时止具有民事权利能力；18周岁以上为完全民事行为能力人。\n法律基础 合同\n合同成立一般经历要约与承诺；违约责任包括继续履行、采取补救措施、赔偿损失。\n法律基础 物权\n不动产物权变动以登记为生效要件；动产物权变动以交付为生效要件。\n法律基础 刑法原则\n罪刑法定、适用刑法平等、罪责刑相适应三大基本原则。\n法律基础 犯罪构成\n主体、主观方面、客体、客观方面四要件；正当防卫、紧急避险不负刑事责任。\n法律基础 刑罚种类\n主刑：管制、拘役、有期徒刑、无期徒刑、死刑；附加刑：罚金、剥夺政治权利、没收财产。"),
+    .init(title: "经济常识", body: "经济常识 市场经济\n市场在资源配置中起决定性作用，更好发挥政府作用。\n经济常识 供求关系\n价格由价值决定、受供求影响；供大于求价格下降，供不应求价格上升。\n经济常识 GDP与GNP\nGDP按国土原则统计，GNP按国民原则统计。\n经济常识 通货膨胀\n货币供应过多导致物价总水平持续上涨；治理靠紧缩性货币与财政政策。\n经济常识 财政政策\n扩张性：增支减税刺激需求；紧缩性：减支增税抑制过热。\n经济常识 货币政策\n三大工具：存款准备金率、再贴现率、公开市场业务。\n经济常识 恩格尔系数\n食品支出占消费总支出比重，系数越低生活水平越高。\n经济常识 基尼系数\n衡量收入分配差距，0到1之间，数值越大差距越大。\n经济常识 CPI\n居民消费价格指数，反映物价变动，是观察通胀的重要指标。\n经济常识 汇率\n本币升值利于进口、不利于出口；贬值则相反。"),
+    .init(title: "文史常识", body: "文史常识 诸子百家\n儒家孔子孟子、道家老子庄子、法家韩非、墨家墨子、兵家孙子。\n文史常识 四大发明\n造纸术、印刷术、火药、指南针。\n文史常识 科举制度\n隋朝创立，唐朝完善，明清八股取士，1905年废除。\n文史常识 近代大事\n1840鸦片战争、1894甲午战争、1911辛亥革命、1919五四运动、1921中共成立、1949新中国成立。\n文史常识 唐宋八大家\n韩愈、柳宗元、欧阳修、苏洵、苏轼、苏辙、王安石、曾巩。\n文史常识 四大名著\n《三国演义》罗贯中、《水浒传》施耐庵、《西游记》吴承恩、《红楼梦》曹雪芹。\n文史常识 二十四节气\n立春雨水惊蛰春分，清明谷雨立夏小满，芒种夏至小暑大暑，立秋处暑白露秋分，寒露霜降立冬小雪，大雪冬至小寒大寒。\n文史常识 古代官制\n三省六部：中书、门下、尚书省；吏户礼兵刑工六部。\n文史常识 书法绘画\n王羲之《兰亭序》、颜真卿、柳公权；顾恺之《洛神赋图》、张择端《清明上河图》。\n文史常识 传统节日\n春节、元宵、清明、端午、七夕、中秋、重阳；端午纪念屈原，中秋赏月团圆。"),
+    .init(title: "科技地理", body: "科技地理 中国航天\n东方红一号1970年发射；神舟五号杨利伟首飞；嫦娥探月、天问探火、北斗导航全球组网。\n科技地理 新能源\n太阳能、风能、水能、核能、地热能；碳达峰碳中和目标。\n科技地理 生物常识\n细胞是生物体结构功能基本单位；DNA是主要遗传物质；光合作用释放氧气。\n科技地理 物理常识\n光速约30万千米/秒；声音不能在真空传播；杠杆省力费距离。\n科技地理 中国地理之最\n最大岛台湾岛、最大湖青海湖、最高峰珠穆朗玛峰、最长河长江、最大沙漠塔克拉玛干。\n科技地理 四大高原盆地\n青藏、内蒙古、黄土、云贵高原；塔里木、准噶尔、柴达木、四川盆地。\n科技地理 气候类型\n热带季风、亚热带季风、温带季风、温带大陆性、高原山地气候。\n科技地理 河流湖泊\n长江黄河自西向东；鄱阳湖最大淡水湖；京杭大运河世界最长人工运河。\n科技地理 世界地理\n七大洲四大洋；最大洲亚洲、最大洋太平洋；赤道穿过南美洲、非洲、东南亚。\n科技地理 环保常识\n垃圾分类：可回收物、有害垃圾、厨余垃圾、其他垃圾；湿地被称为地球之肾。"),
+    .init(title: "自编小测30题（点开看答案）", body: "1. [政治] 实践是检验真理的唯一标准，这体现了？ 答案：认识来源于实践\n2. [政治] 新发展理念不包括？ 答案：高速（应为创新协调绿色开放共享）\n3. [法律] 全国人大是？ 答案：最高国家权力机关\n4. [法律] 完全民事行为能力人的年龄起点是？ 答案：18周岁\n5. [法律] 不动产物权变动的生效要件是？ 答案：登记\n6. [法律] 刑法三大基本原则不包括？ 答案：疑罪从无（属刑诉原则）\n7. [经济] 市场在资源配置中起什么作用？ 答案：决定性作用\n8. [经济] 衡量收入差距的指标是？ 答案：基尼系数\n9. [经济] 紧缩性货币政策会？ 答案：提高存款准备金率\n10. [经济] 恩格尔系数越低说明？ 答案：生活水平越高\n11. [文史] 科举制度创立于？ 答案：隋朝\n12. [文史] 《清明上河图》作者是？ 答案：张择端\n13. [文史] 五四运动发生于？ 答案：1919年\n14. [文史] 唐宋八大家中父子三人是？ 答案：苏洵苏轼苏辙\n15. [地理] 中国最大淡水湖是？ 答案：鄱阳湖\n16. [地理] 世界最长人工运河是？ 答案：京杭大运河\n17. [科技] 北斗导航系统属于？ 答案：卫星导航系统\n18. [地理] 湿地被称为？ 答案：地球之肾\n19. [法律] 行政处罚中限制人身自由的是？ 答案：行政拘留\n20. [法律] 合同成立的两个阶段是？ 答案：要约与承诺\n21. [经济] CPI反映的是？ 答案：居民消费价格变动\n22. [经济] 本币升值对出口的影响是？ 答案：不利于出口\n23. [文史] 四大发明不包括？ 答案：地动仪\n24. [文史] 二十四节气中昼夜等长的是？ 答案：春分秋分\n25. [科技] 声音不能在什么中传播？ 答案：真空\n26. [科技] DNA中文名是？ 答案：脱氧核糖核酸\n27. [政治] 中国式现代化的特征不包括？ 答案：对外扩张\n28. [政治] 全过程人民民主的环节不包括？ 答案：民主审判\n29. [法律] 正当防卫的法律后果是？ 答案：不负刑事责任\n30. [法律] 附加刑不包括？ 答案：拘役（属主刑）"),
+    .init(title: "21天打卡表", body: "阶段 天数 任务\n第一轮通读 第1-5天 每天一个模块，速记卡读两遍并复述\n小测检验 第6-7天 30题限时做，错题标注模块\n第二轮强化 第8-14天 每天一个模块+错题重做，法律经济多花一天\n查漏补缺 第15-20天 只看薄弱模块和错题，每天默写10个知识点\n考前收尾 第21天 通读全部速记卡标题，调整作息\n记忆小技巧\n法律记数字：18岁、登记生效、主刑五种，数字题最爱考。\n经济记方向：升值贬值、扩张紧缩，先判断方向再选。\n文史记配对：作者配作品、事件配年份，成对记不易混。\n地理记之最：最大最高最长，之最题是送分题。\n说明：本资料为原创学习整理，例题均为自编，知识点用自己的话归纳，仅供个人备考学习参考，不替代官方公告与教材。考试信息以报考地官方发布为准。"),
+]
+let kInterviewPack: [ShenlunSection] = [
+    .init(title: "一、综合分析（谈看法）", body: "表态 分析 对策 升华\n表态 ：一句话给判断，不骑墙。「这件事值得肯定，但要防走偏」也是判断。\n分析 ：从主体拆——群众、单位、社会；或从原因拆——思想、制度、执行。选一个角度拆到底，别每个角度都沾一点。\n对策 ：对应分析里的原因，一条原因配一条对策，措施要说清谁做、怎么做。\n升华 ：落回岗位——「如果我入职，遇到这类事我会……」一句即可，不喊口号。\n常见坑：只骂不建、只夸不防；对策写「加强宣传」就停——要补宣传给谁、用什么方式。"),
+    .init(title: "二、组织管理（办活动/搞调研）", body: "目的 准备 实施 总结\n目的 ：先说清这件事要解决什么问题，后面所有安排都为它服务。\n准备 ：人、财、物、时间、方案报批，五样过一遍，挑重点说。\n实施 ：分阶段推进，关键节点说清分工和应急预案（下雨怎么办、人不够怎么办）。\n总结 ：效果怎么评估、材料怎么归档、经验怎么复用。\n常见坑：流水账报菜名。考官想听的是你考虑到了别人没考虑到的细节，比如通知要留回执、调研样本要分层。"),
+    .init(title: "三、应急应变（出事了怎么办）", body: "稳住 处置 善后 反思\n稳住 ：先控制局面——安抚情绪、隔离风险、第一时间报告领导。顺序不能乱：安全第一，报告同步。\n处置 ：查清事实再处理，分清轻重缓急，能当场解决的当场解决，不能的给明确时限。\n善后 ：受影响的人怎么补偿、信息怎么公开、舆情怎么回应。\n反思 ：流程哪里有漏洞，怎么补，形成长效机制。\n常见坑：一上来就道歉认错不查事实；或只处理事不处理人。记住：先人后事、先急后缓。"),
+    .init(title: "四、人际关系（和同事领导群众相处）", body: "定位 反思 沟通 推进\n定位 ：先摆正自己的位置——新人多学、老同志多担、面对群众是服务者。\n反思 ：先从自己身上找原因，不急着怪别人，这在考场上是加分项。\n沟通 ：找合适时机、合适方式私下谈，对事不对人，带着方案去谈而不是带着情绪。\n推进 ：谈完落到工作上，用结果证明，不纠缠对错。\n常见坑：告状式答题、忍气吞声式答题。正确姿态：尊重、主动、就事论事、工作为重。"),
+    .init(title: "综合分析1", body: "题目： 现在很多单位把工作群当成办公主阵地，下班后消息不断。有人说这是敬业，有人说这是形式主义。你怎么看？\n各位考官，我的看法是：工作群本身是工具，用好了提效，用滥了就变成负担，关键看单位怎么管。\n先说积极的一面。工作群确实解决了信息传递慢的问题，紧急事项一键通知、文件共享、留痕可查，对基层单位来说是实实在在的便利。\n但下班后消息不断，问题出在三个地方。第一，边界不清，什么事该发群里、什么事该走正式流程，没有规矩，久而久之事事都往群里扔。第二，考核跑偏，有的单位把回复速度当态度，逼得大家半夜盯着手机，回复了也不代表落实了。第三，形式大于内容，收到、好的刷屏一片，真正要解决的问题反而被淹没。\n要治理，我认为三件事可以做。一是定规矩，明确非紧急事项不在休息时间发布，紧急事项也要注明时限。二是改考核，看工作结果不看回复速度，让大家把精力放在落实上。三是减负，能合并通知的合并，能用正式文件的用文件，群只做辅助。\n如果我入职，我会先适应单位的沟通习惯，同时在自己负责的工作里做到通知清楚、时限明确，不给同事添无效负担。回答完毕。"),
+    .init(title: "综合分析2", body: "题目： 有地方推行「无证明城市」，群众办事不用再开各种证明。对此你怎么看？\n各位考官，我认为这是政务服务从「群众跑腿」转向「数据跑腿」的实在进步，值得肯定，也需要把后续做扎实。\n过去群众办事最头疼的就是证明：证明我是我、证明我没结婚，来回跑几个部门，材料还互相打架。无证明改革把核查责任从群众身上转到部门之间，通过数据共享、告知承诺来替代纸质证明，省的是群众的时间，考的是部门的协同能力。\n当然，推进中也有要注意的地方。一是数据要准，共享数据如果过期错误，群众反而更麻烦，所以要有纠错渠道。二是不能一刀切，涉及重大利益的事项，该核实的还要核实，承诺制也要配事后核查和失信惩戒。三是照顾不会用智能手机的老年人，保留线下帮办窗口。\n说到底，改革的成色看群众的实际感受。如果我将来在窗口岗位，我会做到能内部核查的不让群众跑，必须群众提供的，一次说清清单，让群众只跑一趟。回答完毕。"),
+    .init(title: "组织管理1", body: "题目： 单位要组织一次面向社区老年人的防诈骗宣传活动，领导交给你负责，你怎么组织？\n各位考官，这次活动的目的是让社区老年人听得懂、记得住、用得上防诈骗知识，我会按准备、实施、总结三个阶段来组织。\n准备阶段，先摸清底数：和社区对接，了解老年人数量、活动场地、常用方言；内容上不贪多，聚焦冒充子女借钱、保健品推销、虚假中奖三类高发骗局，请派出所民警结合本地真实案例讲；形式上准备大字版宣传单和情景短剧，避免照本宣科；时间选在上午老年人活动集中的时段，提前通过社区广播和楼栋长通知，留好联系电话确认到场人数。\n实施阶段，流程控制在一小时内：先短剧开场吸引注意，再由民警拆解骗局套路，中间穿插有奖问答检验理解，最后发放防诈骗联系卡，上面印子女电话填写栏和报警电话。现场安排工作人员一对一帮老人把手机里的陌生来电拦截功能打开，这是最实用的环节。同时做好拍照记录和签到。\n总结阶段，统计参与人数，随机回访几位老人看知识记住没有，把活动照片和总结报领导，并建议把宣传做成季度常态，针对新骗局及时更新内容。回答完毕。"),
+    .init(title: "组织管理2", body: "题目： 领导让你调研本单位年轻干部的思想动态，你打算怎么开展？\n各位考官，这项调研的目的是摸清年轻干部的真实想法，为后续培养管理提供依据。难点在于让人说真话，所以我会在方式上多下功夫。\n前期准备：先明确调研维度，包括工作满意度、职业规划、培训需求、生活困难四个方面，设计匿名问卷，题目以选择题为主、开放题为辅，避免问得太敏感；同时选取不同科室、不同入职年限的代表准备座谈。\n实施阶段分两条线：问卷通过内部系统发放，强调匿名和用途，回收率目标定在九成以上；座谈分两场，一场新入职的、一场工作三五年的，分开谈更容易放开，座谈时我只引导不评判，做好记录但不记名。\n分析阶段，把问卷数据和座谈意见交叉验证，提炼共性问题，比如晋升通道、加班、培训机会，按轻重排序，提出可落地的建议，区分单位能解决的和需要上级支持的。最后形成报告报领导，并注意全程保密，不让调研变成变相考核。回答完毕。"),
+    .init(title: "应急应变1", body: "题目： 你在办事大厅值班，一位群众因为材料不全办不了业务，情绪激动，大声吵闹，引来围观。你怎么办？\n各位考官，我会先稳住局面，再解决问题，最后反思改进。\n第一，稳住现场。我会先请这位群众到旁边的休息区坐下，递杯水，用平和的语气请他慢慢说，同时示意同事继续办理其他群众的业务，避免围观扩大。如果情绪实在激动，我会请大厅负责人过来协助，但不会和群众争辩对错。\n第二，查清问题。等他情绪平复，我仔细核对他缺什么材料、为什么缺。是我们一次性告知没说清，还是他理解有误？如果能通过内部核查或容缺受理解决的，当场办；确实缺关键材料的，我把缺什么、去哪开、怎么开写成纸条给他，并留下我的联系电话，承诺他补齐后优先办理，不用重新排队。\n第三，善后反思。事后我会把情况报告领导，并建议把高频业务的材料清单做成大字版上墙、二维码扫码看，从源头减少这类矛盾。群众发火往往是因为跑了冤枉路，把服务做在前面，冲突自然就少。回答完毕。"),
+    .init(title: "应急应变2", body: "题目： 你负责的会议还有半小时开始，主讲人突然来电说路上堵车，要迟到一小时。你怎么办？\n各位考官，我会先确认情况、同步报告、调整议程，把影响降到最低。\n第一，快速确认。问清主讲人堵车位置和预计到达时间，判断是改期还是调整顺序，同时第一时间向领导报告，提出我的建议方案，请领导定夺。\n第二，调整安排。如果会议还有其他议程，把后面的议程提前，先开起来；如果只有主讲内容，考虑能否改为线上连线先讲，或者播放主讲人提前准备的课件视频，互动环节等他到场再进行。同时通知参会人员新的安排，说明原因并致歉，在等待区准备茶水和会议材料，让大家先预习。\n第三，善后总结。会议结束后向参会人员再次致歉说明，整理会议纪要及时发放。这件事也提醒我，今后组织重要会议要提前一天和主讲人确认行程，预留机动时间，并准备备用方案。回答完毕。"),
+    .init(title: "人际关系1", body: "题目： 你刚入职，科室一位老同志总把杂活推给你，还当众说你学历高应该多干点。你怎么办？\n各位考官，遇到这种情况，我会先摆正心态，再妥善沟通，最后用工作说话。\n第一，正确看待。新人入职多干点杂活，本来就是熟悉业务、融入集体的过程，整理材料、跑腿送文这些事，看似琐碎，其实能让我快速了解科室运转。老同志经验丰富，他的话可能没有恶意，我不会往心里去，更不会当众顶撞。\n第二，主动沟通。找一个合适的时机，我会私下和他聊聊，感谢他这段时间的指点，同时坦诚说明我手头正在跟进的几项工作，问他哪些更优先，请他帮我排个序。这样既尊重了他，也让他了解我的工作量。\n第三，持续提升。我会把经手的每件小事都做扎实，主动学习业务知识，尽快能独立承担工作。当我的能力被大家认可，杂活自然会变成正经任务。职场上，计较一时得失不如积累长期口碑。回答完毕。"),
+    .init(title: "人际关系2", body: "题目： 你和同事合作一个项目，他的方案被领导采纳，你的方案被否定了，你心里不服气。怎么办？\n各位考官，方案被否定心里不舒服是人之常情，但我会把情绪和工作分开，重点放在学习和推进上。\n第一，理性看待。领导采纳哪个方案，考虑的是整体效果，不是针对个人。我的方案被否，说明在某些方面确实不如同事的，我会认真对比两个方案，找出差距：是数据支撑不足，还是可行性考虑不周。\n第二，主动请教。找机会和同事交流，请他讲讲方案的思路，真诚地肯定他的长处。这既能学到东西，也能维护合作关系，毕竟项目还要一起做完。\n第三，全力推进。方案定了就不再纠结，我会把自己负责的部分做到最好，在执行中如果发现可以优化的地方，通过正常渠道提建议。团队协作里，个人面子要让位于工作成效，这次学到的经验，下次做方案就能用上。回答完毕。"),
+    .init(title: "7天练习计划", body: "天数 任务 验收标准\n第1天 通读四类框架，每类默写答题顺序 合上资料能说出四类顺序\n第2天 综合分析2道：先自答录音，再对逐字稿 每道3分钟内说完不断片\n第3天 组织管理2道，重点练细节（通知回执、应急预案） 每道至少说出2个细节\n第4天 应急应变2道，练顺序：稳住→处置→善后 顺序不乱，先人后事\n第5天 人际关系2道，练姿态：反思在先、不告状 不出现抱怨式表达\n第6天 混合抽题4道，计时模拟，家人朋友当考官 思考1分钟、答题3分钟\n第7天 复盘录音，整理自己的口头禅和高频句 形成个人答题习惯清单"),
+    .init(title: "考场清单", body: "进门：敲门、问好、落座自然，不慌张整理东西。\n听题：抓关键词——问的是看法、做法还是怎么办，别答偏。\n思考：用框架在草稿纸上列3-4个要点，不要写整句。\n答题：先给结论再展开；语速放慢，停顿比嗯啊好。\n眼神：轮流看考官，不要只盯主考官或桌面。\n结尾：「回答完毕」干脆收尾，不拖泥带水补充。\n离场：致谢、轻关门。考完不回头打听成绩。"),
+    .init(title: "答题自查表（每次练习后打分）", body: "维度 自查问题 分值\n审题 答的是题目问的吗？有没有跑题 20\n结构 顺序清楚吗？考官能跟上吗 20\n内容 措施具体吗？有没有细节和例子 30\n表达 流畅吗？口头禅多吗？语速合适吗 20\n姿态 眼神、坐姿、礼貌到位吗 10\n说明：本资料为原创学习整理，例题均为自编，知识点用自己的话归纳，仅供个人备考学习参考，不替代官方公告与教材。考试信息以报考地官方发布为准。"),
+]
+
+struct StudyPackView: View {
+    let title: String; let intro: String; let sections: [ShenlunSection]
+    @State var openTitle = ""
+    var body: some View {
+        List {
+            Section { Text(intro).font(.caption).foregroundColor(.secondary) }
+            ForEach(sections) { sec in
+                Section {
+                    Button(action: { openTitle = openTitle == sec.title ? "" : sec.title }) {
+                        HStack { Text(sec.title).font(.subheadline).bold().foregroundColor(.primary); Spacer()
+                            Image(systemName: openTitle == sec.title ? "chevron.down" : "chevron.right").foregroundColor(.secondary) }
+                    }
+                    if openTitle == sec.title { Text(sec.body).font(.subheadline) }
+                }
+            }
+        }.navigationTitle(title)
+    }
+}
+
 struct ResourceEntry: Codable, Identifiable {
     let id: String; let title: String; let module: String?; let sub: String?; let body: String?
     let sources: [Source]?
@@ -2045,7 +2128,7 @@ struct EssayView: View {
         return m.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
     }
     var body: some View {
-        NavigationView {
+        NavigationStack {
             Group {
                 if loading {
                     VStack(spacing: 12) { ProgressView(); Text("加载申论索引…").foregroundColor(.secondary) }
@@ -2108,7 +2191,7 @@ struct MineView: View {
     @State private var keyHint = ""
     @State private var showSettings = false
     var body: some View {
-        NavigationView {
+        NavigationStack {
             List {
                 Section {
                     Text("已做 \(store.doneCount) · 正确率 \(store.doneCount == 0 ? "—" : "\(store.rightCount * 100 / max(store.doneCount,1))%") · 打卡 \(store.checkins.count) 天 · 过关 \(store.lessonProg.values.filter { $0.passed }.count)/22")
@@ -2379,7 +2462,7 @@ struct NoteEditorView: View {
     @Environment(\.presentationMode) var presentationMode
     @State private var text: String = ""
     var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
                 RichText(html: q.stem, font: .subheadline)
                 TextEditor(text: $text)
@@ -2419,7 +2502,6 @@ struct InstantQuizView: View {
     // 答题中不写 store:改 @Published 会触发祖先 List 重建并弹回详情页,
     // 先缓冲,交卷/关闭时一次性落盘
     @State private var pending: [(QuizQ, Bool)] = []
-    @State private var flushed = false
 
     var body: some View {
         ScrollView {
@@ -2483,7 +2565,7 @@ struct InstantQuizView: View {
             }.padding()
         }
         .navigationTitle(title)
-        .navigationBarItems(leading: Button("关闭") { flush(); presentationMode.wrappedValue.dismiss() })
+        .navigationBarItems(leading: Button("关闭") { presentationMode.wrappedValue.dismiss() }) // 落盘在onDisappear,先dismiss防store变化干扰cover
         .onDisappear { flush() }
     }
     func bg(_ i: Int, _ q: QuizQ) -> Color {
@@ -2502,20 +2584,18 @@ struct InstantQuizView: View {
         pending.append((q, ok))
     }
     func flush() {
-        if flushed { return }
-        flushed = true
+        // 幂等:pending清空即防重复;笔记sheet等引起的onDisappear后还能继续答、再落盘
         for (q, ok) in pending {
             if let onAnswer = onAnswer { onAnswer(q, ok) }
             else { store.recordQuizQ(q, correct: ok) }
         }
         pending = []
+        if finished && !reported { reported = true; onFinish?(score, questions.count) }
     }
     func next() {
         picked = nil
         if idx + 1 >= questions.count {
-            finished = true
-            flush()
-            if !reported { reported = true; onFinish?(score, questions.count) }
+            finished = true // 落盘+onFinish延到关闭/离开(flush),完成页不被store变化弹走
         } else { idx += 1 }
     }
 }
@@ -3395,6 +3475,9 @@ struct MockExamView: View {
     @State private var showCard = false
     @State private var confirmSubmit = false
     @State private var onlyWrong = false
+    @State private var pendingWrong: [QuizQ] = []
+    @State private var pendingHistory: MockHistoryItem? = nil
+    @State private var pendingClearOnly = false
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     init(progress: MockProgress) {
@@ -3443,6 +3526,7 @@ struct MockExamView: View {
                 autosave()
             }
         }
+        .onDisappear { applyPendingRecord() }
         .sheet(isPresented: $showCard) { answerCard }
         .alert(isPresented: $confirmSubmit) {
             Alert(title: Text("确认交卷？"),
@@ -3531,7 +3615,7 @@ struct MockExamView: View {
     }
 
     var answerCard: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("已答 \(prog.picked.filter { $0 >= 0 }.count)/\(prog.items.count) · 未答 \(unanswered.count) · 标记 \(prog.marked.filter { $0 }.count)")
@@ -3642,7 +3726,17 @@ struct MockExamView: View {
         autosave()
     }
     func autosave() {
-        if !finished { store.saveMockProgress(prog) }
+        if !finished { store.saveMockProgressDisk(prog) }
+    }
+    func applyPendingRecord() {
+        // 交卷落盘延到离开成绩页:在成绩页写store(@Published)会把导航弹回列表
+        if pendingClearOnly { pendingClearOnly = false; store.saveMockProgress(nil); return }
+        guard let h = pendingHistory else { return }
+        pendingHistory = nil
+        for q in pendingWrong { store.addWrong(q) }
+        pendingWrong = []
+        store.recordMock(h)
+        store.saveMockProgressDisk(nil)
     }
     func submit(auto: Bool) {
         guard !finished else { return }
@@ -3650,17 +3744,17 @@ struct MockExamView: View {
         if recorded { return }
         recorded = true
         if auto && !prog.picked.contains(where: { $0 >= 0 }) {
-            store.saveMockProgress(nil); return // 过期且一题没答:只清进度,不记0分不灌错题
+            pendingClearOnly = true; return // 过期且一题没答:只清进度,不记0分不灌错题
         }
         var perMod: [String: ModScore] = [:]
         for (q, p) in zip(prog.items, prog.picked) {
             let k = q.mod ?? "综合"
             perMod[k, default: ModScore(s: 0, t: 0)].t += 1
             if p == q.a { perMod[k, default: ModScore(s: 0, t: 0)].s += 1 }
-            else if !auto || p >= 0 { store.addWrong(QuizQ(bank: q, module: k)) }
+            else if !auto || p >= 0 { pendingWrong.append(QuizQ(bank: q, module: k)) }
         }
-        store.recordMock(MockHistoryItem(day: todayString(), id: prog.id, title: prog.title,
-                                         score: score, total: prog.items.count, perMod: perMod))
+        pendingHistory = MockHistoryItem(day: todayString(), id: prog.id, title: prog.title,
+                                         score: score, total: prog.items.count, perMod: perMod)
         UINotificationFeedbackGenerator().notificationOccurred(auto ? .warning : .success)
     }
 }
