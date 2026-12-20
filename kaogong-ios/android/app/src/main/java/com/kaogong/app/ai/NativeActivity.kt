@@ -83,7 +83,23 @@ data class Question(val id: Int, val s: String, val o: List<String>, val a: Int,
 data class ModuleInfo(val id: String, val name: String, val count: Int, val chunks: List<String>, val icon: String)
 data class WrongItem(val qid: Int, val module: String, val stem: String, val options: List<String>,
                      val answer: Int, val explain: String, val material: String, var wrongCount: Int,
-                     val key: String = "", val src: String = "", val lastPicked: Int = -1)
+                     val key: String = "", val src: String = "", val lastPicked: Int = -1,
+                     val errTag: String = "", val kpId: String = "")
+// v38 教学闭环：错因编码 / 复测队列 / 知识点掌握（与网页版/iOS同名同义）
+val ERR_DEF = listOf("ERR_CONCEPT" to "概念不清", "ERR_READ" to "审题漏条件",
+    "ERR_STEP" to "步骤漏一步", "ERR_CALC" to "计算错", "ERR_TRAP" to "选项陷阱")
+fun errName(code: String): String = ERR_DEF.firstOrNull { it.first == code }?.second ?: code
+fun kpIdForLesson(id: String): String = "kp-" + id.lowercase()
+fun kpIdForModule(mod: String): String = "kp-mod-$mod"
+fun timeLimitSecs(mod: String): Int = mapOf("言语理解" to 50, "判断推理" to 60,
+    "数量关系" to 90, "资料分析" to 90, "常识判断" to 30, "图形推理" to 60)[mod] ?: 60
+fun addDaysStr(n: Int): String {
+    val c = Calendar.getInstance(); c.add(Calendar.DAY_OF_MONTH, n); return webDay(c.time)
+}
+data class ReviewItem(val key: String, val qid: Int, val module: String, val stem: String,
+                      val options: List<String>, val answer: Int, val explain: String,
+                      val material: String, val step: Int, val next: String,
+                      val errTag: String = "", val kpId: String = "")
 data class FavItem(val key: String, val qid: Int, val module: String, val stem: String,
                    val options: List<String>, val answer: Int, val explain: String,
                    val material: String, val src: String, val note: String, val day: String, val updatedAt: Long = 0)
@@ -271,6 +287,9 @@ class Store(ctx: Context) {
     var rightCount by mutableIntStateOf(prefs.getInt("right", 0))
     var checkins by mutableStateOf(prefs.getStringSet("checkins", emptySet())?.toSet() ?: emptySet())
     var wrong by mutableStateOf(loadWrong())
+    var errTags by mutableStateOf(loadIntMap("err-tags.json"))
+    var reviewQueue by mutableStateOf(loadReview())
+    var kpStats by mutableStateOf(loadKpStats())
     var favs by mutableStateOf(loadFavs())
     var favDeleted: MutableMap<String, Long> = loadDeleted("fav-deleted.json")
     var wrongDeleted: MutableMap<String, Long> = loadDeleted("wrong-deleted.json")
@@ -361,6 +380,68 @@ class Store(ctx: Context) {
         (0 until a.length()).map { a.optInt(it) }
     } catch (e: Exception) { emptyList() }
 
+    private fun loadIntMap(file: String): Map<String, Int> {
+        val raw = readFileOrNull(file) ?: return emptyMap()
+        return try { val o = JSONObject(raw); o.keys().asSequence().associateWith { o.optInt(it) } }
+        catch (e: Exception) { emptyMap() }
+    }
+    private fun loadReview(): List<ReviewItem> {
+        val raw = readFileOrNull("review-queue.json") ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val optsArr = o.optJSONArray("o") ?: return@mapNotNull null
+                ReviewItem(o.optString("key"), o.optInt("qid"), o.optString("mod"),
+                    o.optString("s"), (0 until optsArr.length()).map { optsArr.optString(it) },
+                    o.optInt("a"), o.optString("w"), o.optString("d"),
+                    o.optInt("step"), o.optString("next"), o.optString("errTag"), o.optString("kpId"))
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+    private fun saveReview() {
+        val arr = JSONArray()
+        reviewQueue.forEach { r -> arr.put(JSONObject().apply {
+            put("key", r.key); put("qid", r.qid); put("mod", r.module); put("s", r.stem)
+            put("o", JSONArray(r.options)); put("a", r.answer); put("w", r.explain)
+            put("d", r.material); put("step", r.step); put("next", r.next)
+            put("errTag", r.errTag); put("kpId", r.kpId) }) }
+        writeFile("review-queue.json", arr.toString())
+    }
+    private fun loadKpStats(): Map<String, Pair<Int, Int>> {
+        val raw = readFileOrNull("kp-stats.json") ?: return emptyMap()
+        return try {
+            val o = JSONObject(raw)
+            o.keys().asSequence().associateWith { k ->
+                val v = o.optJSONObject(k); (v?.optInt("attempts") ?: 0) to (v?.optInt("correct") ?: 0) }
+        } catch (e: Exception) { emptyMap() }
+    }
+    private fun saveKpStats() {
+        val o = JSONObject()
+        kpStats.forEach { (k, v) -> o.put(k, JSONObject().put("attempts", v.first).put("correct", v.second)) }
+        writeFile("kp-stats.json", o.toString())
+    }
+    val reviewDue: List<ReviewItem> get() = reviewQueue.filter { it.next <= webDay() }
+    fun scheduleReview(module: String, q: Question, kpId: String = "") {
+        val key = qKeyOf(q)
+        if (reviewQueue.any { it.key == key }) return
+        reviewQueue = reviewQueue + ReviewItem(key, q.id, module, q.s, q.o, q.a, q.w, q.d,
+            0, addDaysStr(1), wrong.firstOrNull { it.key == key }?.errTag ?: "",
+            kpId.ifEmpty { kpIdForModule(module) })
+        saveReview()
+    }
+    fun tagErr(key: String, code: String) {
+        val prev = wrong.firstOrNull { it.key == key }?.errTag ?: ""
+        val m = errTags.toMutableMap()
+        if (prev.isNotEmpty() && (m[prev] ?: 0) > 0) m[prev] = (m[prev] ?: 1) - 1
+        m[code] = (m[code] ?: 0) + 1
+        errTags = m
+        writeFile("err-tags.json", JSONObject(m as Map<*, *>).toString())
+        wrong = wrong.map { if (it.key == key) it.copy(errTag = code) else it }
+        saveWrong(); markDirty()
+    }
+    val topErr: Pair<String, Int>? get() = errTags.maxByOrNull { it.value }?.toPair()
+
     // ---- 错题本（兼容旧原生格式与网页版格式 {key,s,o,a,w,d,mod,src,wrongCount,lastPicked}）----
     private fun loadWrong(): List<WrongItem> {
         val raw = readFileOrNull("wrong.json") ?: return emptyList()
@@ -378,7 +459,8 @@ class Store(ctx: Context) {
                     o.optString("d").ifEmpty { o.optString("material") },
                     o.optInt("wrongCount", 1),
                     o.optString("key").ifEmpty { qKeyOf(stem, opts, ans) },
-                    o.optString("src"), o.optInt("lastPicked", -1))
+                    o.optString("src"), o.optInt("lastPicked", -1),
+                    o.optString("errTag"), o.optString("kpId"))
             }
         } catch (e: Exception) { emptyList() }
     }
@@ -389,6 +471,7 @@ class Store(ctx: Context) {
         put("f", JSONObject.NULL); put("mod", w.module); put("src", w.src)
         put("wrongCount", w.wrongCount); put("lastPicked", w.lastPicked)
         put("lastDay", webDay()); put("qid", if (w.qid == 0) JSONObject.NULL else w.qid)
+        put("errTag", w.errTag.ifEmpty { JSONObject.NULL }); put("kpId", w.kpId.ifEmpty { JSONObject.NULL })
     }
     private fun saveWrong() {
         val arr = JSONArray(); wrong.forEach { arr.put(wrongToJson(it)) }
@@ -401,13 +484,24 @@ class Store(ctx: Context) {
             wrong.map { if (it.key == key) it.copy(wrongCount = it.wrongCount + 1,
                 lastPicked = picked, src = src) else it }
         } else {
-            listOf(WrongItem(q.id, module, q.s, q.o, q.a, q.w, q.d, 1, key, src, picked)) + wrong
+            listOf(WrongItem(q.id, module, q.s, q.o, q.a, q.w, q.d, 1, key, src, picked, "", kpIdForModule(module))) + wrong
         }
         saveWrong()
     }
-    fun record(module: String, q: Question, correct: Boolean, picked: Int = -1, src: String = "") {
+    fun record(module: String, q: Question, correct: Boolean, picked: Int = -1, src: String = "",
+               secs: Int = -1, kpId: String = "") {
         doneCount += 1
-        if (correct) rightCount += 1 else recordWrong(module, q, picked, src)
+        val kp = kpId.ifEmpty { kpIdForModule(module) }
+        val cur = kpStats[kp] ?: (0 to 0)
+        kpStats = kpStats + (kp to ((cur.first + 1) to (cur.second + if (correct) 1 else 0)))
+        saveKpStats()
+        if (correct) {
+            rightCount += 1
+            val key = qKeyOf(q)
+            val wasWrong = wrong.any { it.key == key }
+            if (wasWrong) { wrong = wrong.filter { it.key != key }; saveWrong() }
+            if (wasWrong || (secs > 0 && secs > timeLimitSecs(module))) scheduleReview(module, q, kp)
+        } else recordWrong(module, q, picked, src)
         doneByModJson.put(module, doneByModJson.optInt(module) + 1)
         if (correct) rightByModJson.put(module, rightByModJson.optInt(module) + 1)
         doneVersion += 1
@@ -1776,6 +1870,63 @@ fun PlanTaskRow(t: PlanTask, store: Store) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ErrTagRow(selected: String?, onPick: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("这题错在哪？", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ERR_DEF.forEach { (code, name) ->
+                Text(name, fontSize = 13.sp,
+                    color = if (selected == code) Color.White else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.clip(RoundedCornerShape(99.dp))
+                        .background(if (selected == code) Teal
+                                    else MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { onPick(code) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp))
+            }
+        }
+    }
+}
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LoopStepsBar() {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("微诊断","认知导入","例题带做","易错点","随堂测","错因复盘","1/3/7复测").forEach { s ->
+            Text(s, fontSize = 12.sp, color = Teal,
+                modifier = Modifier.clip(RoundedCornerShape(99.dp))
+                    .background(Teal.copy(alpha = 0.12f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp))
+        }
+    }
+}
+@Composable
+fun LoopTodayCard(store: Store, openReview: () -> Unit = {}) {
+    val due = store.reviewDue.size
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("今日最小闭环", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text("① 到期复测 $due 道 · ② 错题重做 ${minOf(store.wrong.size, 5)} 道 · ③ 学下一课",
+            fontSize = 14.sp)
+        store.topErr?.let { (code, n) ->
+            if (n > 0) Text("最常错因「${errName(code)}」$n 次，今天先盯这类。",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (due > 0) {
+            Button(onClick = openReview, Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                Text("开始到期复测（$due 道）")
+            }
+        }
+        Text("忙日保底 3 分钟：只做到期复测，没到期就重做 3 道错题，不断线。",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
              openMock: () -> Unit, openShizheng: () -> Unit,
@@ -1785,7 +1936,8 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
     val todayPlan = remember(day) { PLAN.firstOrNull { it.first == day } }
     Column(Modifier.fillMaxSize()) {
         TopBar("考公100天冲刺")
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        Column(Modifier.fillMaxWidth().widthIn(max = 860.dp).align(Alignment.CenterHorizontally)
+            .verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Day $day / 100", fontSize = 34.sp, fontWeight = FontWeight.Bold)
@@ -1808,6 +1960,7 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text(if (store.checkedToday) "今日已打卡 ✓" else "今日打卡", fontSize = 16.sp)
             }
+            LoopTodayCard(store)
             Text("今日三件事", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp)) {
@@ -2230,7 +2383,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                                 if (ok) score += 1
                                 times = times + maxOf(1, ((System.currentTimeMillis() - startAt) / 1000).toInt())
                                 val modName = if (catKey == "__daily__") "每日一练" else catKey
-                                store.record(modName, q, ok, i, modName + "练习")
+                                store.record(modName, q, ok, i, modName + "练习", secs = maxOf(1, ((System.currentTimeMillis() - startAt) / 1000).toInt()))
                                 if (ok && store.autoNext) { val at = idx; scope.launch { delay(700)
                                     if (idx == at && picked != null && store.autoNext) { picked = null; showExplain = false; startAt = System.currentTimeMillis()
                                         if (idx + 1 >= questions.size) { finished = true
@@ -2260,6 +2413,18 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                             }.padding(6.dp))
                     }
                     if (picked != null) {
+                        if (picked != q.a) {
+                            var pickedErr by remember(idx) { mutableStateOf<String?>(null) }
+                            ErrTagRow(pickedErr) { code ->
+                                pickedErr = code; store.tagErr(qKeyOf(q), code)
+                            }
+                        } else if ((times.lastOrNull() ?: 0) > timeLimitSecs(catKey)) {
+                            Text("⚠️ 答对但超时（${times.last()}秒），算「假会」：已排进 1/3/7 天复测。",
+                                color = MaterialTheme.colorScheme.error, fontSize = 14.sp,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f))
+                                    .padding(14.dp))
+                        }
                         if (q.w.isNotEmpty()) {
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
@@ -3116,6 +3281,36 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
                     Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                 }
             }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("知识点掌握图谱 · 错因分布", fontWeight = FontWeight.Bold)
+                    if (store.kpStats.isEmpty() && store.errTags.isEmpty()) {
+                        Text("刷一组题后，这里按知识点显示掌握度与错因。",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    }
+                    store.kpStats.entries.sortedBy { it.key }.forEach { (kp, v) ->
+                        Row(Modifier.fillMaxWidth()) {
+                            Text(kp, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Text("${if (v.first > 0) v.second * 100 / v.first else 0}% · ${v.second}/${v.first}",
+                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    ERR_DEF.filter { (store.errTags[it.first] ?: 0) > 0 }.forEach { (code, name) ->
+                        Row(Modifier.fillMaxWidth()) {
+                            Text(name, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Text("${store.errTags[code]} 次", fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        Text("待复测（1/3/7天）", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text("${store.reviewQueue.size} 道 · 今天到期 ${store.reviewDue.size}",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             item { TargetExportRow(store) }
             item {
                 Column(Modifier.padding(top = 14.dp),
@@ -3232,6 +3427,14 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
             if (item.explain.isNotEmpty()) {
                 Text("解析", fontWeight = FontWeight.Bold, color = Teal)
                 RichText(item.explain, 15)
+            }
+            var curErr by remember(item.key) {
+                mutableStateOf(store.wrong.firstOrNull { it.key == item.key }?.errTag?.ifEmpty { null })
+            }
+            ErrTagRow(curErr) { code -> curErr = code; store.tagErr(item.key, code) }
+            if (item.kpId.isNotEmpty()) {
+                Text("知识点 ${item.kpId} · 错 ${item.wrongCount} 次", fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             FavNoteBar(store, item.module,
                 Question(item.qid, item.stem, item.options, item.answer,
@@ -3432,6 +3635,12 @@ fun InstantQuizView(
                         }
                     }
                     if (picked != null) {
+                        if (picked != q.a && recordMain) {
+                            var pickedErr by remember(idx) { mutableStateOf<String?>(null) }
+                            ErrTagRow(pickedErr) { code ->
+                                pickedErr = code; store.tagErr(qKeyOf(q), code)
+                            }
+                        }
                         if (q.w.isNotEmpty()) {
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
@@ -3641,9 +3850,10 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                 .background(Teal.copy(alpha = 0.10f)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("① 先懂方法  ② 看例题  ③ 随堂测过关",
-                    fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
-                Text("按顺序学：先看讲解与方法步骤，再做例题精讲，最后随堂测过关，再直达刷题巩固。",
+                LoopStepsBar()
+                Text("知识点 ${kpIdForLesson(lesson.id)} · 本课错题 " +
+                    "${store.wrong.count { it.kpId == kpIdForLesson(lesson.id) }} 道 · 待复测 " +
+                    "${store.reviewQueue.count { it.kpId == kpIdForLesson(lesson.id) }} 道",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -3683,7 +3893,13 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                 Text("点一行打勾。五步全勾再进下一课，掌握比赶进度重要。",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("先讲清", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
+            Text("微诊断 · 先测后学", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
+            Text("先做 2 道（不会没关系，错了正好知道补哪）。",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            lesson.quiz.take(2).forEachIndexed { di, dq ->
+                LessonExample(dq, "微诊断 ${di + 1}")
+            }
+            Text("认知导入 · 先讲清", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
             if (lesson.intro.isEmpty() && lesson.method.isEmpty()) {
                 Text("本课讲解数据缺失，请更新到最新版。", color = MaterialTheme.colorScheme.error)
             }
@@ -3702,7 +3918,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                     Text(m, fontSize = 16.sp, lineHeight = 25.sp, modifier = Modifier.weight(1f))
                 }
             }
-            lesson.ex?.let { LessonExample(it, "例题精讲") }
+            lesson.ex?.let { LessonExample(it, "例题带做 · 先选再看解析") }
             lesson.ex2?.let { LessonExample(it, "例题精讲二") }
             Text("易错点", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
             lesson.traps.forEach { Text("· $it", fontSize = 15.sp, lineHeight = 24.sp) }

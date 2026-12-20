@@ -77,6 +77,30 @@ struct WrongItem: Codable, Identifiable {
     var material: String? = nil
     var wrongCount: Int
     var lastWrong: Date
+    var errTag: String? = nil   // v38 统一错因 ERR_*
+    var kpId: String? = nil     // v38 统一知识点 kp-*
+}
+// v38 教学闭环：错因编码 / 复测队列 / 知识点掌握（与网页版同名同义）
+let kErrDef: [(String, String)] = [("ERR_CONCEPT","概念不清"),("ERR_READ","审题漏条件"),
+    ("ERR_STEP","步骤漏一步"),("ERR_CALC","计算错"),("ERR_TRAP","选项陷阱")]
+func errName(_ code: String?) -> String { kErrDef.first { $0.0 == code }?.1 ?? (code ?? "") }
+func kpIdForLesson(_ id: String) -> String { "kp-" + id.lowercased() }
+func kpIdForModule(_ mod: String) -> String { "kp-mod-" + mod }
+func timeLimitSecs(_ mod: String) -> Int {
+    ["言语理解":50,"判断推理":60,"数量关系":90,"资料分析":90,"常识判断":30,"图形推理":60][mod] ?? 60
+}
+struct ReviewItem: Codable, Identifiable {
+    var id: String { key }
+    var key: String; var qid: Int; var module: String; var stem: String
+    var options: [String]; var answer: Int; var explain: String; var material: String?
+    var step: Int; var next: String; var errTag: String? = nil; var kpId: String? = nil
+}
+struct KpStat: Codable { var attempts: Int = 0; var correct: Int = 0; var lastDay: String = ""; var title: String = "" }
+struct EssayDue: Codable, Identifiable { var id: String; var title: String; var step: Int; var due: String }
+func addDaysString(_ n: Int) -> String {
+    let d = Calendar.current.date(byAdding: .day, value: n, to: Date()) ?? Date()
+    let c = Calendar.current.dateComponents([.year,.month,.day], from: d)
+    return "\(c.year!)-\(c.month!)-\(c.day!)"
 }
 
 // MARK: - 通用题目模型（刷题/随堂测/模考/错题/收藏共用）
@@ -101,6 +125,7 @@ struct QuizQ: Codable, Identifiable {
     var material: String?
     var module: String
     var qid: Int?
+    var kpId: String? = nil
     init(key: Int, stem: String, options: [String], answer: Int, explain: String, material: String?, module: String, qid: Int?) {
         self.key = key; self.stem = stem; self.options = options; self.answer = answer
         self.explain = explain; self.material = material; self.module = module; self.qid = qid
@@ -212,6 +237,10 @@ struct NativeState: Codable {
     var rightByMod: [String: Int]? = nil
     var log: [LogEntry]? = nil
     var syncEnabled: Bool? = nil
+    var errTags: [String: Int]? = nil
+    var reviewQueue: [ReviewItem]? = nil
+    var kpStats: [String: KpStat]? = nil
+    var essayDue: [EssayDue]? = nil
 }
 
 // DeepSeek Key 存 Keychain（只在本机，不进进度同步、不进代码）
@@ -276,6 +305,10 @@ final class Store: ObservableObject {
     @Published var essayGrades: [String: EssayGrade] = [:]
     @Published var szHistory: [SZHistoryItem] = []
     @Published var szWrong: [String: Int] = [:]
+    @Published var errTags: [String: Int] = [:]
+    @Published var reviewQueue: [ReviewItem] = []
+    @Published var kpStats: [String: KpStat] = [:]
+    @Published var essayDue: [EssayDue] = []
     @Published var syncEnabled: Bool = true
     @Published var syncStatus: String = "未同步"
     @Published var deepseekSaved: Bool = false
@@ -320,6 +353,8 @@ final class Store: ObservableObject {
             essayGrades = st.essayGrades ?? [:]; szHistory = st.szHistory ?? []
             szWrong = st.szWrong ?? [:]; doneByMod = st.doneByMod ?? [:]; rightByMod = st.rightByMod ?? [:]; log = st.log ?? []
             syncEnabled = st.syncEnabled ?? true
+            errTags = st.errTags ?? [:]; reviewQueue = st.reviewQueue ?? []
+            kpStats = st.kpStats ?? [:]; essayDue = st.essayDue ?? []
         } else {
             // 第一阶段旧数据迁移：wrong.json + UserDefaults 计数
             if let data = try? Data(contentsOf: dir.appendingPathComponent("wrong.json")),
@@ -343,7 +378,8 @@ final class Store: ObservableObject {
                              mockProgress: mockProgress, essayDrafts: essayDrafts,
                              essayDraftUpdated: essayDraftUpdated, essayGrades: essayGrades,
                              szHistory: szHistory, szWrong: szWrong, doneByMod: doneByMod, rightByMod: rightByMod,
-                             log: Array(log.prefix(200)), syncEnabled: syncEnabled)
+                             log: Array(log.prefix(200)), syncEnabled: syncEnabled,
+                             errTags: errTags, reviewQueue: reviewQueue, kpStats: kpStats, essayDue: essayDue)
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(st) {
             try? data.write(to: dir.appendingPathComponent("state.json"), options: .atomic)
@@ -376,15 +412,44 @@ final class Store: ObservableObject {
     func record(module: String, q: Question, correct: Bool) {
         recordQuizQ(QuizQ(question: q, module: module), correct: correct)
     }
-    func recordQuizQ(_ q: QuizQ, correct: Bool, countStats: Bool = true) {
+    func recordQuizQ(_ q: QuizQ, correct: Bool, countStats: Bool = true, secs: Int? = nil) {
         if countStats {
             doneCount += 1
             doneByMod[q.module, default: 0] += 1
             if correct { rightCount += 1; rightByMod[q.module, default: 0] += 1 }
+            let kp = q.kpId ?? kpIdForModule(q.module)
+            var st = kpStats[kp] ?? KpStat(title: q.module)
+            st.attempts += 1; if correct { st.correct += 1 }; st.lastDay = todayString()
+            kpStats[kp] = st
         }
         if !correct { addWrong(q) }
+        else {
+            // v38：错题改对 / 答对超时(假会) → 移出错题本并进 1/3/7 复测
+            let wasWrong = wrong.contains { $0.qid == q.key }
+            let fake = secs != nil && secs! > timeLimitSecs(q.module)
+            if wasWrong { wrong.removeAll { $0.qid == q.key } }
+            if wasWrong || fake { scheduleReview(q) }
+        }
         saveAll()
     }
+    func scheduleReview(_ q: QuizQ) {
+        let key = qKeyString(q.stem, q.options, q.answer)
+        if reviewQueue.contains(where: { $0.key == key }) { return }
+        reviewQueue.append(ReviewItem(key: key, qid: q.key, module: q.module, stem: q.stem,
+            options: q.options, answer: q.answer, explain: q.explain, material: q.material,
+            step: 0, next: addDaysString(1),
+            errTag: wrong.first { $0.qid == q.key }?.errTag, kpId: q.kpId ?? kpIdForModule(q.module)))
+    }
+    var reviewDue: [ReviewItem] { reviewQueue.filter { $0.next <= todayString() } }
+    func tagErr(qid: Int, code: String) {
+        if let i = wrong.firstIndex(where: { $0.qid == qid }) {
+            if let prev = wrong[i].errTag, errTags[prev] != nil { errTags[prev]! -= 1 }
+            wrong[i].errTag = code
+        }
+        errTags[code, default: 0] += 1
+        saveAll()
+    }
+    var topErr: (String, Int)? { errTags.max { $0.value < $1.value }.map { ($0.key, $0.value) } }
     func addWrong(_ q: QuizQ) {
         wrongDeleted.removeValue(forKey: qKeyString(q.stem, q.options, q.answer))
         if let i = wrong.firstIndex(where: { $0.qid == q.key }) {
@@ -392,7 +457,8 @@ final class Store: ObservableObject {
         } else {
             wrong.insert(WrongItem(qid: q.key, module: q.module, stem: q.stem, options: q.options,
                                    answer: q.answer, explain: q.explain, material: q.material,
-                                   wrongCount: 1, lastWrong: Date()), at: 0)
+                                   wrongCount: 1, lastWrong: Date(), errTag: nil,
+                                   kpId: q.kpId ?? kpIdForModule(q.module)), at: 0)
         }
     }
     func removeWrong(_ item: WrongItem) {
@@ -1042,6 +1108,66 @@ struct PlanTaskRow: View {
     }
 }
 
+// v38 错因选择行（答题中只缓冲本地选择，落盘时再写 store，防导航弹回）
+struct ErrTagRow: View {
+    @Binding var selected: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("这题错在哪？").font(.subheadline).bold()
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], alignment: .leading, spacing: 8) {
+                ForEach(kErrDef, id: \.0) { code, name in
+                    Button(name) { selected = code }
+                        .font(.caption).padding(.horizontal, 10).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(selected == code ? kTeal : Color(.secondarySystemBackground))
+                        .foregroundColor(selected == code ? .white : .primary)
+                        .cornerRadius(99)
+                }
+            }
+        }
+    }
+}
+struct LoopStepsBar: View {
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], alignment: .leading, spacing: 6) {
+            ForEach(["微诊断","认知导入","例题带做","易错点","随堂测","错因复盘","1/3/7复测"], id: \.self) { s in
+                Text(s).font(.caption2).padding(.horizontal, 8).padding(.vertical, 5)
+                    .frame(maxWidth: .infinity)
+                    .background(kTeal.opacity(0.12)).foregroundColor(kTeal).cornerRadius(99)
+            }
+        }
+    }
+}
+struct LoopTodayCard: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        let due = store.reviewDue.count
+        let essayDueN = store.essayDue.filter { $0.due <= todayString() }.count
+        VStack(alignment: .leading, spacing: 10) {
+            Text("今日最小闭环").font(.headline)
+            Text("① 到期复测 \(due) 道 · ② 错题重做 \(min(store.wrong.count, 5)) 道 · ③ 学下一课" +
+                 (essayDueN > 0 ? " · 申论二稿到期 \(essayDueN) 篇" : ""))
+                .font(.subheadline)
+            if let top = store.topErr, top.1 > 0 {
+                Text("最常错因「\(errName(top.0))」\(top.1) 次，今天先盯这类。")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            if due > 0 {
+                Button("开始到期复测（\(due) 道）") {
+                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
+                        questions: store.reviewDue.map { r in
+                            var q = QuizQ(key: r.qid, stem: r.stem, options: r.options, answer: r.answer,
+                                          explain: r.explain, material: r.material, module: r.module, qid: r.qid)
+                            q.kpId = r.kpId; return q
+                        })
+                }.font(.subheadline.bold()).foregroundColor(kTeal)
+            }
+            Text("忙日保底 3 分钟：只做到期复测，没到期就重做 3 道错题，不断线。")
+                .font(.caption).foregroundColor(.secondary)
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+    }
+}
 struct RootView: View {
     @StateObject var store = Store()
     var body: some View {
@@ -1091,6 +1217,7 @@ struct HomeView: View {
                             .foregroundColor(.white).cornerRadius(12)
                     }.disabled(store.checkedToday)
 
+                    LoopTodayCard()
                     Text("今日三件事").font(.headline)
                     VStack(alignment:.leading,spacing:8){
                         ForEach(planTasks(dayNumber())){ t in PlanTaskRow(task:t) }
@@ -1111,7 +1238,7 @@ struct HomeView: View {
                     homeLink("行测分类刷题", "list.bullet.indent", CategoryPageView().environmentObject(store))
                     Text("题库 39,276 道 · 申论 3,562 道 · 首次下载分片后离线可用")
                         .font(.caption).foregroundColor(.secondary)
-                }.padding()
+                }.padding().frame(maxWidth: 860).frame(maxWidth: .infinity)
             }
             .navigationTitle("考公100天冲刺")
         }
@@ -1332,6 +1459,8 @@ struct QuizView: View {
     // 答题中不写store(@Published变化会让祖先页重建、导航弹回上一级,
     // 与InstantQuizView同因):先缓冲,离开本页/再来一组时一次性落盘
     @State var pending: [(Question, Bool)] = []
+    @State var pendingErr: [Int: String] = [:]
+    @State var pickedErr: String? = nil
 
     var body: some View {
         ScrollView {
@@ -1404,6 +1533,20 @@ struct QuizView: View {
                                 RichText(html: w, font: .subheadline).padding(.top, 6)
                             }.font(.subheadline).padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
                         }
+                        if picked != q.a {
+                            ErrTagRow(selected: $pickedErr)
+                        } else if let t = times.last, t > timeLimitSecs(catKey) {
+                            Text("⚠️ 答对但超时（\(t)秒），算「假会」：已排进 1/3/7 天复测。")
+                                .font(.subheadline).foregroundColor(.orange)
+                                .padding().background(Color.orange.opacity(0.12)).cornerRadius(12)
+                        }
+                        if picked != q.answer {
+                            ErrTagRow(selected: $pickedErr)
+                        } else if lastSecs > timeLimitSecs(q.module) {
+                            Text("⚠️ 答对但超时（\(lastSecs)秒），算「假会」：已排进 1/3/7 天复测。")
+                                .font(.subheadline).foregroundColor(.orange)
+                                .padding().background(Color.orange.opacity(0.12)).cornerRadius(12)
+                        }
                         Button(action: next) {
                             Text(idx + 1 >= questions.count ? "看结果" : "下一题")
                                 .frame(maxWidth: .infinity).padding()
@@ -1421,8 +1564,9 @@ struct QuizView: View {
         if pending.isEmpty && !finished { return }
         for (q, ok) in pending {
             store.record(module: catKey == "__daily__" ? "每日一练" : catKey, q: q, correct: ok)
+            if !ok, let code = pendingErr[q.id] { store.tagErr(qid: q.id, code: code) }
         }
-        pending = []
+        pending = []; pendingErr = [:]
         if finished && !reportedFinish { reportedFinish = true; onFinish?(score, questions.count) }
     }
     func bg(_ i: Int, _ q: Question) -> Color {
@@ -1440,6 +1584,7 @@ struct QuizView: View {
         if ok { score += 1 }
         times.append(max(1, Int(Date().timeIntervalSince(startAt))))
         pending.append((q, ok))
+        pickedErr = nil
         if ok && store.autoNext {
             let at = idx
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { if idx == at && picked != nil { next() } }
@@ -1452,6 +1597,8 @@ struct QuizView: View {
         next()
     }
     func next() {
+        if let code = pickedErr, idx < questions.count { pendingErr[questions[idx].id] = code }
+        pickedErr = nil
         picked = nil
         startAt = Date()
         if idx + 1 >= questions.count {
@@ -2220,6 +2367,26 @@ struct MineView: View {
                         Label("每月时政", systemImage: "newspaper")
                     }
                 }
+                Section(header: Text("知识点掌握图谱 · 错因分布")) {
+                    if store.kpStats.isEmpty && store.errTags.isEmpty {
+                        Text("刷一组题后，这里按知识点显示掌握度与错因。").foregroundColor(.secondary)
+                    }
+                    ForEach(store.kpStats.sorted { $0.key < $1.key }, id: \.key) { kp, st in
+                        HStack {
+                            Text(st.title.isEmpty ? kp : st.title).font(.subheadline)
+                            Spacer()
+                            Text("\(st.attempts > 0 ? st.correct * 100 / st.attempts : 0)% · \(st.correct)/\(st.attempts)")
+                                .font(.caption).foregroundColor(.secondary)
+                        }
+                    }
+                    ForEach(kErrDef.filter { (store.errTags[$0.0] ?? 0) > 0 }, id: \.0) { code, name in
+                        HStack { Text(name); Spacer()
+                            Text("\(store.errTags[code] ?? 0) 次").foregroundColor(.secondary) }
+                    }
+                    HStack { Text("待复测（1/3/7天）"); Spacer()
+                        Text("\(store.reviewQueue.count) 道 · 今天到期 \(store.reviewDue.count)")
+                            .foregroundColor(.secondary) }
+                }
                 Section(header: Text("目标分与数据")) {
                     UiVersionPicker()
                     TargetExportView()
@@ -2351,6 +2518,12 @@ struct WrongDetailView: View {
                 if !item.explain.isEmpty {
                     Text("解析").font(.headline).foregroundColor(kTeal)
                     RichText(html: item.explain, font: .subheadline)
+                }
+                ErrTagRow(selected: Binding(
+                    get: { store.wrong.first { $0.qid == item.qid }?.errTag },
+                    set: { if let c = $0 { store.tagErr(qid: item.qid, code: c) } }))
+                if let kp = item.kpId {
+                    Text("知识点 \(kp) · 错 \(item.wrongCount) 次").font(.caption).foregroundColor(.secondary)
                 }
                 if let cat = similarCat {
                     NavigationLink(destination: QuizView(catKey: cat, title: "相似题 · \(cat)").environmentObject(store)) {
@@ -2502,6 +2675,10 @@ struct InstantQuizView: View {
     // 答题中不写 store:改 @Published 会触发祖先 List 重建并弹回详情页,
     // 先缓冲,交卷/关闭时一次性落盘
     @State private var pending: [(QuizQ, Bool)] = []
+    @State private var pendingErr: [Int: String] = [:]
+    @State private var pickedErr: String? = nil
+    @State private var startAt = Date()
+    @State private var lastSecs = 0
 
     var body: some View {
         ScrollView {
@@ -2581,19 +2758,25 @@ struct InstantQuizView: View {
         let ok = i == q.answer
         UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
         if ok { score += 1 }
+        lastSecs = max(1, Int(Date().timeIntervalSince(startAt)))
         pending.append((q, ok))
+        pickedErr = nil
     }
     func flush() {
         // 幂等:pending清空即防重复;笔记sheet等引起的onDisappear后还能继续答、再落盘
         for (q, ok) in pending {
             if let onAnswer = onAnswer { onAnswer(q, ok) }
             else { store.recordQuizQ(q, correct: ok) }
+            if !ok, let code = pendingErr[q.key] { store.tagErr(qid: q.key, code: code) }
         }
-        pending = []
+        pending = []; pendingErr = [:]
         if finished && !reported { reported = true; onFinish?(score, questions.count) }
     }
     func next() {
+        if let code = pickedErr, idx < questions.count { pendingErr[questions[idx].key] = code }
+        pickedErr = nil
         picked = nil
+        startAt = Date()
         if idx + 1 >= questions.count {
             finished = true // 落盘+onFinish延到关闭/离开(flush),完成页不被store变化弹走
         } else { idx += 1 }
@@ -2798,6 +2981,8 @@ struct LessonDetailView: View {
     let lesson: Lesson
     @EnvironmentObject var store: Store
     @State private var exPicked: Int? = nil
+    @State private var diag1Picked: Int? = nil
+    @State private var diag2Picked: Int? = nil
     @State private var ex2Picked: Int? = nil
     @State private var stepsDone: Set<Int> = []
     @State private var quizQuestions: [QuizQ]? = nil
@@ -2850,11 +3035,9 @@ struct LessonDetailView: View {
                             .font(.caption).foregroundColor(r.passed ? .green : .orange)
                     }
                 }
-                HStack(spacing: 8) {
-                    stepHint("① 先懂方法")
-                    stepHint("② 看例题")
-                    stepHint("③ 随堂测过关")
-                }
+                LoopStepsBar()
+                Text("知识点 \(kpIdForLesson(lesson.id)) · 本课错题 \(store.wrong.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道 · 待复测 \(store.reviewQueue.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道")
+                    .font(.caption).foregroundColor(.secondary)
                 section("这节课学完能做到") {
                     Text("用本课方法做对口题，随堂测拿到 \(lessonPassLine(lesson))/\(lessonQuizTotal(lesson)) 分过关。0基础不用一次学完：讲解约\(max(10, lesson.mins - 25))分钟 → 例题自己做约10分钟 → 随堂测约15分钟，中间可以休息。")
                         .font(.subheadline)
@@ -2881,7 +3064,14 @@ struct LessonDetailView: View {
                     Text("点一行打勾。五步全勾再进下一课，掌握比赶进度重要。")
                         .font(.caption).foregroundColor(.secondary)
                 }
-                section("概念与方法") {
+                section("微诊断 · 先测后学") {
+                    Text("先做 2 道（不会没关系，错了正好知道补哪）。").font(.caption).foregroundColor(.secondary)
+                    ForEach(Array(lesson.quiz.prefix(2).enumerated()), id: \.offset) { di, dq in
+                        exampleView(LessonExample(s: dq.s, o: dq.o, a: dq.a, w: dq.w),
+                                    picked: di == 0 ? $diag1Picked : $diag2Picked)
+                    }
+                }
+                section("认知导入 · 概念与方法") {
                     if lesson.intro.isEmpty && lesson.method.isEmpty {
                         Text("本课讲解数据缺失，请更新到最新版。").foregroundColor(.red)
                     }
@@ -2895,7 +3085,7 @@ struct LessonDetailView: View {
                         }
                     }
                 }
-                section("例题精讲") {
+                section("例题带做 · 先选再看解析") {
                     exampleView(lesson.ex, picked: $exPicked)
                     if let ex2 = lesson.ex2 { exampleView(ex2, picked: $ex2Picked) }
                 }
@@ -2927,7 +3117,8 @@ struct LessonDetailView: View {
                 if let qs = quizQuestions {
                     Button(action: {
                         store.quizCover = QuizCover(
-                            title: lesson.title + " · 随堂测", questions: qs,
+                            title: lesson.title + " · 随堂测",
+                            questions: qs.map { var q = $0; q.kpId = kpIdForLesson(lesson.id); return q },
                             passLine: lessonPassLine(lesson, total: qs.count),
                             onFinish: { score, total in
                                 store.recordLesson(id: lesson.id, title: lesson.title,

@@ -280,6 +280,16 @@
       .opt.correct{ border-color:var(--ok); background:var(--ok-soft); }
       .opt.correct .ol{ background:var(--ok); border-color:var(--ok); color:#fff; }
       .opt.wrong{ border-color:var(--bad); background:var(--bad-soft); }
+      /* v38 教学闭环 */
+      .err-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+      .err-chip{border:1px solid var(--line);background:var(--card,#fff);border-radius:99px;padding:6px 12px;font-size:13px;min-height:36px;cursor:pointer}
+      .err-chip.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+      .fake-warn{background:#fff7e0;border:1px solid #e6c34a;border-radius:10px;padding:8px 12px;margin-top:10px;font-size:14px}
+      .loop-steps{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+      .loop-steps span{border:1px solid var(--line);border-radius:99px;padding:4px 10px;font-size:12.5px;color:var(--muted)}
+      .loop-steps span.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+      .kp-bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden;flex:1}
+      .kp-bar i{display:block;height:100%;background:var(--ok,#2e9e5b)}
       .opt.wrong .ol{ background:var(--bad); border-color:var(--bad); color:#fff; }
       .opt:disabled{ cursor:default; }
       .why{
@@ -1089,6 +1099,7 @@
           <button class="lstab" data-act="learn-sub" data-arg="materials" role="tab" aria-selected="false">资料</button>
         </div>
         <div class="learn-panel on" id="learnPanel-today">
+          <div id="loopTodayCard"></div>
           <div id="planTodayBar"></div>
           <div id="todayTaskCards"></div>
           <div id="dailyCard" style="margin-top:16px;"></div>
@@ -2340,12 +2351,26 @@ function renderLessonView(l, idx) {
   var lastR = S.results[l.id];
   LSTEP = { lessonId: l.id, step: 0 };
   var steps = [];
-  steps.push({ title: "概念与方法", html: teachStepHtml("概念与方法", introHtml + "<ol>" + mHtml + "</ol>") });
+  var diagQs = (l.quiz || []).slice(0, 2);
+  var diagHtml = '<p class="set-note">先做 2 道微诊断（不会没关系，错了正好知道补哪；答错进错题本并可选错因）。</p>' +
+    diagQs.map(function (dq, di) {
+      return '<div class="qcard" style="margin-top:10px;"><div class="qstem">' + dq.s + '</div><div class="opts">' +
+        dq.o.map(function (o, oi) { return '<button class="opt" data-act="teach-opt" data-arg="' + l.id + "|diag" + di + "|" + oi + '"><span class="ol">' + LETTERS[oi] + "</span><span>" + o + "</span></button>"; }).join("") +
+        '</div><div class="why" id="teachFb-' + l.id + "-diag" + di + '"></div></div>';
+    }).join("");
+  steps.push({ title: "微诊断", html: teachStepHtml("微诊断 · 先测后学", diagHtml) });
+  steps.push({ title: "认知导入", html: teachStepHtml("认知导入 · 概念与方法", introHtml + "<ol>" + mHtml + "</ol>") });
   steps.push({ title: "例题精讲", html: teachStepHtml("例题精讲",
-    '<p class="ex-q">' + l.ex.s + '</p><ul style="list-style:none;padding-left:2px;">' + exOpts + "</ul>" +
-    '<p style="margin-top:12px;"><button class="btn ghost sm" data-act="ex-toggle">看答案与解析</button></p>' +
+    '<p class="ex-q">' + l.ex.s + '</p><div class="opts">' +
+    l.ex.o.map(function (o, oi) { return '<button class="opt" data-act="teach-opt" data-arg="' + l.id + "|ex|" + oi + '"><span class="ol">' + LETTERS[oi] + "</span><span>" + o + "</span></button>"; }).join("") +
+    '</div><div class="why" id="teachFb-' + l.id + '-ex"></div>' +
+    '<p style="margin-top:12px;"><button class="btn ghost sm" data-act="ex-toggle">直接看答案与解析</button></p>' +
     '<div class="ex-a" id="exAnswer"><b>答案：' + LETTERS[l.ex.a] + "。</b>" + l.ex.w + "</div>" + ex2Html) });
   steps.push({ title: "易错点与小结", html: teachStepHtml("易错点", "<ul>" + tHtml + "</ul>") + (l.sum ? teachStepHtml("本课小结", "<p>" + l.sum + "</p>") : "") });
+  steps.push({ title: "错因复盘与复测", html: teachStepHtml("错因复盘 · 复测计划",
+    '<p>随堂测答错的题自动进错题本，每道题选一个错因（概念不清 / 审题漏条件 / 步骤漏一步 / 计算错 / 选项陷阱）；答对但超时的题算「假会」。错题改对、假会题都会按 <b>1 天 → 3 天 → 7 天</b> 复测，全部通过才算掌握。</p>' +
+    '<p class="set-note">本课知识点 ID：' + kpIdForLesson(l.id) + ' · 当前错题 ' + S.wrong.filter(function (w) { return w.kpId === kpIdForLesson(l.id); }).length + ' 道 · 待复测 ' + (S.reviewQueue || []).filter(function (r) { return r.kpId === kpIdForLesson(l.id); }).length + ' 道。</p>' +
+    '<button class="btn tint" data-act="tab" data-arg="wrong">去错题本复盘</button>') });
   steps.push({ title: "随堂测", html: '<div class="quiz-start"><h3>随堂测 · ' + qn + ' 道对口题</h3>' +
     '<p class="set-note">学完再做题：' + qn + ' 道和本课知识点对口的题，≥' + qp + ' 分过关解锁下一课。每题当场给对错和解析；答完最后一题先看本题反馈，再点「查看结果」看总结。</p>' +
     (lastR ? '<p class="set-note">上次成绩：' + lastR.score + ' / ' + lastR.total + (S.passed[l.id] ? ' · 已过关' : ' · 未过关') + '。</p>' : '') +
@@ -2358,7 +2383,8 @@ function renderLessonView(l, idx) {
   $("playerBody").innerHTML =
     '<div class="crumb"><button class="back" data-act="tab" data-arg="learn">← 学习</button>' +
     '<span class="where">第 ' + (idx + 1) + " 课 / 共 " + LESSONS.length + " 课 · " + l.mod + "</span></div>" +
-    '<div class="teach"><h2>' + l.title + '</h2><div class="t-meta">建议学习 ' + l.mins + " 分钟 · 学完做 " + qn + " 道对口题 · " + qp + " 分过关</div>" +
+    '<div class="teach"><h2>' + l.title + '</h2><div class="t-meta">建议学习 ' + l.mins + " 分钟 · 学完做 " + qn + " 道对口题 · " + qp + " 分过关 · " + kpIdForLesson(l.id) + '</div>' +
+    '<div class="loop-steps"><span>微诊断</span><span>认知导入</span><span>例题带做</span><span>易错点</span><span>随堂测</span><span>错因复盘</span><span>1/3/7复测</span></div>' +
     stepsHtml +
     '<div class="stepper"><button class="btn tint" data-act="lesson-step-prev">上一步</button><span class="step-ind"></span><button class="btn accent" data-act="lesson-step-next">下一步</button></div>' +
     (S.passed[l.id] ? '<div style="margin-top:10px;"><span class="chip ok">✓ 本课已过关，重测可刷新成绩</span></div>' : "") +
@@ -6944,7 +6970,10 @@ function renderMaterials() {
         reviewQueue: [], // P-6 遗忘曲线·待复核 [{key,s,o,a,w,f,d,mod,src,step,next,qid,real,year,region}]
         customMocks: [], // P-2 我的卷 [{id,name,mods,n,mins,day}]
         pilot: null,     // 试点教学闭环摘要 {schema,updatedAt,correct,total,attempted,essay,reviewDue,reviewTotal}（与 kaogong-pilot.html 共用 kaogong-shared-v1）
-        errTags: {}      // 统一错因编码统计 {ERR_CONCEPT:次数,...}，试点与App共用
+        errTags: {},     // 统一错因编码统计 {ERR_CONCEPT:次数,...}，试点与App共用
+        attempts: {},    // v38 全App作答记录 {qid:{picked,correct,secs,errTag,ts,kpId}}
+        kpStats: {},     // v38 知识点掌握 {kpId:{attempts,correct,lastDay,title,mod}}
+        essayDue: []     // v38 申论二稿复测 [{id,title,step,due}]
       };
       var checkinDates = {};   // "YYYY-M-D" -> true，全部历史打卡
       function saveState() {
@@ -7577,6 +7606,7 @@ function renderMaterials() {
         var d = new Date();
         var wk = ["日", "一", "二", "三", "四", "五", "六"][d.getDay()];
         $("todayDate").textContent = (d.getMonth() + 1) + "月" + d.getDate() + "日 · 星期" + wk + " · 目标用时 2 小时";
+        renderLoopToday();
         renderPlanToday();
         renderDailyCard();
         renderMockTip();
@@ -7619,6 +7649,29 @@ function renderMaterials() {
           : "";
       }
 
+      /* v38 今日最小闭环：到期复测 → 错题重做(≤5) → 下一课；忙日3分钟保底 */
+      function renderLoopToday() {
+        var box = $("loopTodayCard"); if (!box) return;
+        var due = reviewDue(), wrongN = S.wrong.length;
+        var essayDueN = (S.essayDue || []).filter(function (e) { return e.due <= todayKey(); }).length;
+        var nextL = null;
+        for (var i = 0; i < LESSONS.length; i++) if (!S.passed[LESSONS[i].id]) { nextL = LESSONS[i]; break; }
+        var topErr = null, topN = 0;
+        if (S.errTags) for (var ek in S.errTags) if (S.errTags[ek] > topN) { topN = S.errTags[ek]; topErr = ek; }
+        var h = '<div class="card"><h3>今日最小闭环</h3><div class="loop-steps">' +
+          '<span class="' + (due.length ? "on" : "") + '">① 到期复测 ' + due.length + ' 道</span>' +
+          '<span class="' + (wrongN ? "on" : "") + '">② 错题重做 ' + Math.min(wrongN, 5) + ' 道</span>' +
+          '<span>③ ' + (nextL ? "下一课 " + nextL.title : "模考冲刺") + "</span>" +
+          (essayDueN ? '<span class="on">申论二稿到期 ' + essayDueN + " 篇</span>" : "") + "</div>";
+        if (topErr) h += '<p class="muted">最常错因「' + (ERR_CN_ALL[topErr] || topErr) + '」' + topN + ' 次，今天先盯这类。</p>';
+        h += '<div style="display:flex;gap:8px;flex-wrap:wrap;">';
+        if (due.length) h += '<button type="button" class="btn accent" data-act="review-start">开始到期复测（' + due.length + ' 道）</button>';
+        if (wrongN) h += '<button type="button" class="btn tint" data-act="wrong-redo-all">重做错题（' + wrongN + ' 道）</button>';
+        if (nextL) h += '<button type="button" class="btn" data-act="open-lesson" data-arg="' + nextL.id + '">学下一课</button>';
+        if (!due.length && !wrongN) h += '<span class="muted">复测和错题都清了，直接学新课或每日一练。</span>';
+        h += '</div><p class="muted" style="margin-top:8px;">忙日保底 3 分钟：只做①到期复测，没到期就重做 3 道错题，不断线。</p></div>';
+        box.innerHTML = h;
+      }
       /* ---- v15：今天页第三块「错题复习」——待重做错题数，点进去直接开练；没有就显示没有到期复习 ---- */
       function renderWrongReviewCard() {
         var box = $("wrongReviewCard");
@@ -7782,6 +7835,10 @@ function renderMaterials() {
         for (var i = 0; i < Q.items.length; i++) { Q.picked.push(cfg.picked && cfg.picked[i] != null ? cfg.picked[i] : -1); Q.revealed.push(false); }
         Q.qTimes = cfg.qTimes ? cfg.qTimes.slice() : []; Q.qClosed = []; Q.marked = cfg.marked ? cfg.marked.slice() : []; Q.qStart = Date.now(); // v16：逐题用时 + 答题卡标记；v31：续考恢复标记与已用时间
         Q.topic = cfg.topic || null;
+        for (var qi2 = 0; qi2 < Q.items.length; qi2++) {
+          if (!Q.items[qi2].kpId) Q.items[qi2].kpId = kpIdForQuiz(cfg, Q.items[qi2]);
+          if (!Q.items[qi2].qid) Q.items[qi2].qid = unifiedQid(cfg, Q.items[qi2], qi2);
+        }
         Q.paused = false; Q.warned5 = Q.seconds <= 300; // v31：已在最后 5 分钟内开考/续考，不再弹提醒
         if (Q.mode === "exam" && Q.seconds > 0) startExamClock();
         renderQuestion();
@@ -7889,7 +7946,10 @@ function renderMaterials() {
           why = '<div class="why show"><div class="verdict good">正确答案 ' + LETTERS[q.a] + "</div>" + q.w + "</div>";
         } else if (Q.mode === "instant" && Q.revealed[Q.idx]) {
           var right = Q.picked[Q.idx] === q.a;
-          why = '<div class="why show"><div class="verdict ' + (right ? "good" : "no") + '">' + (right ? "✓ 答对了" : "✗ 答错了 · 正确答案 " + LETTERS[q.a]) + '</div>' + q.w + "</div>";
+          var qk2 = qKey(q), wen2 = findWrong(qk2);
+          why = '<div class="why show"><div class="verdict ' + (right ? "good" : "no") + '">' + (right ? "✓ 答对了" : "✗ 答错了 · 正确答案 " + LETTERS[q.a]) + '</div>' + q.w +
+            (!right ? errRowHtml(qk2, wen2 ? wen2.errTag : q.errTag) : "") +
+            (right && isFakeMastery(q, Q, Q.qTimes ? Q.qTimes[Q.idx] : null) ? '<div class="fake-warn">⚠️ 答对但超时（' + fmtSecs(Q.qTimes[Q.idx]) + '），算「假会」：已排进 1/3/7 天复测，复测限时答对才算掌握。</div>' : "") + "</div>";
         }
         var foot = '<div class="quiz-foot">';
         if (Q.mode === "exam") {
@@ -7986,7 +8046,9 @@ function renderMaterials() {
           '<div class="rev-q">' + realBadge(q) + stemHtml(q) + "</div>" + dataHtml + figsHtml(q) +
           '<div class="rev-opts">' + opts + "</div>" +
           '<div class="rev-ans">你的答案：<b class="' + (right ? "ok" : "bad") + '">' + (my >= 0 ? LETTERS[my] : "未作答") + '</b> · 正确答案：<b class="ok">' + LETTERS[q.a] + "</b></div>" +
-          '<div class="rev-why"><b>解析</b>' + q.w + "</div>" + siyiluHtml(q) + "</div>");
+          '<div class="rev-why"><b>解析</b>' + q.w + "</div>" +
+          (!right && my >= 0 ? errRowHtml(qKey(q), (findWrong(qKey(q)) || {}).errTag || q.errTag) : "") +
+          siyiluHtml(q) + "</div>");
       }
       function buildReviewHtml(items, picked, sharedData, times) {
         var correct = 0, un = 0;
@@ -8024,11 +8086,13 @@ function renderMaterials() {
           window.scrollTo(0, 0);
           return;
         }
-        var score = 0, wrongs = [];
+        var score = 0, wrongs = [], fakeCount = 0;
         for (var i = 0; i < Q.items.length; i++) {
           if (Q.picked[i] === Q.items[i].a) score++;
           else wrongs.push(i);
+          if (Q.kind !== "diagnosis") recordAttempt(Q, Q.items[i], i, Q.picked[i], Q.qTimes ? Q.qTimes[i] : null);
         }
+        Q._fakeCount = 0;
         var total = Q.items.length;
         var isLesson = Q.kind === "lesson";
         var passLine = Q.kind === "exam" ? EXAM.passLine : Q.kind === "fullexam" ? Math.ceil(total / 2) : Q.kind === "wrongbook" ? total : isLesson ? Math.ceil(total * lessonPassRate({ id: Q.id })) : (total > PASS_LINE ? Math.ceil(total * 0.6) : PASS_LINE); // v11：随堂测按课的难度过关（基础 70%、进阶 80%；10 道→基础 7 分 / 进阶 8 分，5 道→4 分）
@@ -8101,7 +8165,17 @@ function renderMaterials() {
         } else {
           for (var ci = 0; ci < Q.items.length; ci++) {
             var cq = Q.items[ci];
-            if (Q.picked[ci] === cq.a) removeWrong(qKey(cq));
+            if (Q.picked[ci] === cq.a) {
+              var wasWrong = !!findWrong(qKey(cq));
+              removeWrong(qKey(cq));
+              /* v38 对错×耗时：答对超时=假会、错题改对，都进1/3/7复测队列 */
+              if (wasWrong || isFakeMastery(cq, Q, Q.qTimes ? Q.qTimes[ci] : null)) {
+                if (!wasWrong) Q._fakeCount++;
+                reviewQueueAdd({ key: qKey(cq), s: cq.s, o: cq.o, a: cq.a, w: cq.w, f: cq.f || null, d: cq.d || Q.data || null,
+                  mod: cq.mod || Q.mod || "综合", src: Q.title, qid: cq.qid || null, kpId: cq.kpId || null, errTag: cq.errTag || null,
+                  real: cq.real === true, year: cq.year || null, region: cq.region || null });
+              }
+            }
             else recordWrong(cq, Q.picked[ci], Q.title, Q.mod, Q.data);
           }
         }
@@ -8281,7 +8355,7 @@ function renderMaterials() {
           '<div class="quiz-top"><div class="crumb"><button class="back" data-act="tab" data-arg="learn">← 学习</button><span class="where">' + Q.title + " · 结果</span></div></div>" +
           '<div class="qcard result"><div class="score">' + score + "<small> / " + total + '</small></div>' +
           '<div class="verdict-t ' + (passed ? "pass" : "fail") + '">' + verdict + "</div><p>" + advice + '</p>' +
-          '<div class="acts">' + acts + "</div>" + timeReportHtml() + wrongHtml + "</div>";
+          '<div class="acts">' + acts + "</div>" + (Q._fakeCount ? '<div class="fake-warn">⚠️ 本次有 ' + Q._fakeCount + ' 道答对但超时（假会），已排进 1/3/7 天复测。</div>' : "") + timeReportHtml() + wrongHtml + "</div>";
         Q = null;
         renderToday();
         window.scrollTo(0, 0);
@@ -8328,9 +8402,33 @@ function renderMaterials() {
           '<div class="eval-stat"><div class="num">' + rt + '</div><div class="cap">累计答题（按最近成绩）</div></div></div>' +
           '<div class="card"><h3>各模块掌握程度</h3>' + rows +
           '<div class="advice"><b>下一步建议：</b>' + advice + "</div></div>" +
+          kpMasteryHtml() +
           '<div class="card" style="margin-top:16px;"><h3>最近成绩</h3>' + hist + "</div>";
       }
 
+      /* v38 知识点掌握图谱 + 错因分布 */
+      function kpMasteryHtml() {
+        var h = '<div class="card" style="margin-top:16px;"><h3>知识点掌握图谱</h3>';
+        var any = false;
+        for (var i = 0; i < LESSONS.length; i++) {
+          var l = LESSONS[i], kp = kpIdForLesson(l.id), st = (S.kpStats || {})[kp];
+          var wrongN = S.wrong.filter(function (w) { return w.kpId === kp; }).length;
+          var revN = (S.reviewQueue || []).filter(function (r) { return r.kpId === kp; }).length;
+          if (!st && !S.passed[l.id] && !wrongN) continue;
+          any = true;
+          var pct = st && st.attempts ? Math.round(st.correct / st.attempts * 100) : (S.passed[l.id] ? 100 : 0);
+          var state = revN ? "待复测 " + revN : wrongN ? "错题 " + wrongN : S.passed[l.id] ? "已过关" : "学习中";
+          h += '<div class="mrow"><span class="mn">' + l.title + '</span><span class="kp-bar"><i style="width:' + pct + '%"></i></span>' +
+            '<span class="mv">' + pct + "%" + (st ? " · " + st.correct + "/" + st.attempts : "") + " · " + state + "</span></div>";
+        }
+        if (!any) h += '<p class="muted">学完一课或刷一组题后，这里按知识点显示掌握度、错题和待复测。</p>';
+        var errs = ERR_DEF.filter(function (e) { return S.errTags && S.errTags[e[0]] > 0; })
+          .sort(function (a, b) { return S.errTags[b[0]] - S.errTags[a[0]]; });
+        if (errs.length) h += '<h3 style="margin-top:16px;">错因分布</h3>' + errs.map(function (e) {
+          return '<div class="mrow"><span class="mn">' + e[1] + '</span><span class="mv">' + S.errTags[e[0]] + " 次</span></div>";
+        }).join("");
+        return h + "</div>";
+      }
       /* ================= 模拟考试入口 ================= */
       /* v17（M-1）：模考成绩趋势——历次总分折线（纯 SVG，不引图表库）+ 最新一次分模块正确率 */
       function mockTrendHtml() {
@@ -8823,10 +8921,14 @@ var ta = $("essayText"); if (ta) st.text = ta.value;
 S.results["ESSAY-" + es.id] = { score: sum, total: st.max, mod: "申论", name: es.title};
 S.log.unshift({ name: es.title + " · 自评", score: sum, total: st.max, day: todayKey()});
 S.flags.quizzed = true;
-saveState(); renderStatus(); renderEssayList();
+/* v38 申论闭环：自评后排二稿复测 1/3/7 天，扣分项重写 */
+if (!S.essayDue) S.essayDue = [];
+S.essayDue = S.essayDue.filter(function (e) { return e.id !== es.id; });
+S.essayDue.push({ id: es.id, title: es.title, step: 0, due: addDaysStr(todayKey(), 1) });
+saveState(); renderStatus(); renderEssayList(); renderToday();
 var rt = $("rubTotal"); if (rt) rt.textContent = sum;
 var note = $("essaySaveNote");
-if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " 分，已计入学习评价的申论模块。回头对照参考要点，把扣分最多的那一项重写一遍，提分最快。";
+if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " 分。已排二稿复测：明天对照参考要点把扣分最多的那一项重写一遍（1/3/7 天），今日最小闭环会提醒。";
 }
 
       /* ================= 完整模拟考（行测 120 题 + 申论） ================= */
@@ -9008,6 +9110,58 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (ns) ns.textContent = "当前网络状态：" + (navigator.onLine ? "在线" : "离线");
       }
 
+      /* ================= v38 全App教学闭环核心 =================
+         统一知识点 kp-l1..kp-l22（课程）/ kp-mod-*（模块刷题）；统一题目ID：题库qid或 app:kind:id:qN；
+         统一错因 ERR_*；对错×耗时：答对超时=假会进1/3/7复测；掌握图谱 kpStats。 */
+      var ERR_DEF = [["ERR_CONCEPT","概念不清"],["ERR_READ","审题漏条件"],["ERR_STEP","步骤漏一步"],["ERR_CALC","计算错"],["ERR_TRAP","选项陷阱"]];
+      var ERR_CN_ALL = { ERR_CONCEPT:"概念不清", ERR_READ:"审题漏条件", ERR_STEP:"步骤漏一步", ERR_CALC:"计算错", ERR_TRAP:"选项陷阱" };
+      function kpIdForLesson(id) { return "kp-" + String(id || "").toLowerCase(); }
+      function kpIdForQuiz(cfg, q) {
+        if (q && q.kpId) return q.kpId;
+        if (cfg && cfg.kind === "lesson") return kpIdForLesson(cfg.id);
+        if (cfg && cfg.subcat) return "kp-sub-" + cfg.subcat;
+        if (cfg && cfg.mod) return "kp-mod-" + cfg.mod;
+        return "kp-general";
+      }
+      function unifiedQid(cfg, q, idx) {
+        if (q && q.qid) return String(q.qid);
+        if (q && q._key) return "app:wrong:" + q._key;
+        return "app:" + ((cfg && cfg.kind) || "quiz") + ":" + ((cfg && cfg.id) || "x") + ":q" + (idx + 1);
+      }
+      function errRowHtml(qkey, current) {
+        var h = '<div class="err-row"><b style="font-size:13px;">这题错在哪？</b>';
+        for (var i = 0; i < ERR_DEF.length; i++)
+          h += '<button type="button" class="err-chip' + (current === ERR_DEF[i][0] ? " on" : "") + '" data-act="err-tag" data-arg="' + qkey + "|" + ERR_DEF[i][0] + '">' + ERR_DEF[i][1] + "</button>";
+        return h + "</div>";
+      }
+      function tagWrongErr(qkey, code) {
+        if (!S.errTags) S.errTags = {};
+        var en = findWrong(qkey), prev = en ? en.errTag : null;
+        if (prev && S.errTags[prev]) S.errTags[prev]--;
+        if (en) en.errTag = code;
+        S.errTags[code] = (S.errTags[code] || 0) + 1;
+        if (!S.attempts) S.attempts = {};
+        for (var k in S.attempts) if (S.attempts[k].qkey === qkey) S.attempts[k].errTag = code;
+        saveState();
+      }
+      function recordAttempt(cfg, q, idx, picked, secs) {
+        if (!S.attempts) S.attempts = {};
+        if (!S.kpStats) S.kpStats = {};
+        var qid = unifiedQid(cfg, q, idx), kp = kpIdForQuiz(cfg, q), ok = picked === q.a;
+        var prev = S.attempts[qid];
+        S.attempts[qid] = { picked: picked, correct: ok, secs: secs == null ? null : Math.round(secs),
+          errTag: prev ? prev.errTag : (q.errTag || null), ts: Date.now(), kpId: kp, qkey: qKey(q),
+          tries: ((prev && prev.tries) || 0) + 1 };
+        var st = S.kpStats[kp] || { attempts: 0, correct: 0, lastDay: "", title: (cfg && cfg.title) || kp, mod: (cfg && cfg.mod) || q.mod || "" };
+        st.attempts++; if (ok) st.correct++; st.lastDay = todayKey();
+        if (cfg && cfg.kind === "lesson") { var l = lessonById(cfg.id); if (l) { st.title = l.title; st.mod = l.mod; } }
+        S.kpStats[kp] = st;
+        return S.attempts[qid];
+      }
+      function isFakeMastery(q, cfg, secs) {
+        var lim = TIME_LIMIT[q.mod || (cfg && cfg.mod) || "综合"] || 60;
+        return lim > 0 && secs != null && secs > lim;
+      }
       /* ================= 试点闭环：共享层摄入 / 自动备份 =================
          试点页 kaogong-pilot.html 与本App同域名，共用 localStorage：
          kaogong-shared-v1 = {schema:1,pilot,errTags,review,wrong}；统一知识点 kp-*、题目 pilot:kp-*:stageN、错因 ERR_*。
@@ -9054,7 +9208,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           flags: S.flags, checkedIn: S.checkedIn,
           targetScore: S.targetScore, mockHistory: S.mockHistory, mockProgress: S.mockProgress,
           diagnosis: S.diagnosis, daily: S.daily, reviewQueue: S.reviewQueue, customMocks: S.customMocks,
-          pilot: S.pilot, errTags: S.errTags, schema: 1,
+          pilot: S.pilot, errTags: S.errTags, attempts: S.attempts, kpStats: S.kpStats, essayDue: S.essayDue, schema: 2,
           day: todayKey(), checkins: checkinDates
         };
       }
@@ -9093,6 +9247,9 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (d.customMocks) S.customMocks = d.customMocks;
         if (d.pilot && (!S.pilot || (d.pilot.updatedAt || 0) >= (S.pilot.updatedAt || 0))) S.pilot = d.pilot;
         if (d.errTags) { if (!S.errTags) S.errTags = {}; for (var ek in d.errTags) S.errTags[ek] = Math.max(S.errTags[ek] || 0, d.errTags[ek] || 0); }
+        if (d.attempts) { if (!S.attempts) S.attempts = {}; for (var ak in d.attempts) if (!S.attempts[ak] || (d.attempts[ak].ts || 0) > (S.attempts[ak].ts || 0)) S.attempts[ak] = d.attempts[ak]; }
+        if (d.kpStats) { if (!S.kpStats) S.kpStats = {}; for (var kk in d.kpStats) { var cur = S.kpStats[kk]; if (!cur || (d.kpStats[kk].attempts || 0) > (cur.attempts || 0)) S.kpStats[kk] = d.kpStats[kk]; } }
+        if (d.essayDue) S.essayDue = d.essayDue;
         /* 闭环导入：试点备份包 {shared:{...}} 或 {app:{...}} 也能直接导入 */
         if (d.shared && d.shared.schema === 1) ingestSharedData(d.shared);
         if (d.app && typeof d.app === "object" && d.app !== d) applyState(d.app);
@@ -9191,6 +9348,34 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
             var nowClosed = blk.classList.toggle("closed");
             blk.classList.toggle("open", !nowClosed);
             t.setAttribute("aria-expanded", nowClosed ? "false" : "true");
+          }
+        }
+        else if (act === "err-tag") {
+          var ep = String(arg).split("|");
+          tagWrongErr(ep[0], ep[1]);
+          var chips = document.querySelectorAll('[data-act="err-tag"][data-arg^="' + ep[0] + '|"]');
+          for (var ci2 = 0; ci2 < chips.length; ci2++) chips[ci2].classList.toggle("on", chips[ci2].getAttribute("data-arg") === arg);
+          showQToast("已记错因：" + (ERR_CN_ALL[ep[1]] || ep[1]));
+        }
+        else if (act === "teach-opt") {
+          var tp = String(arg).split("|"), tl = lessonById(tp[0]);
+          if (tl) {
+            var tq = tp[1] === "ex" ? tl.ex : (tl.quiz || [])[parseInt(tp[1].slice(4), 10)];
+            if (tq) {
+              var tpicked = parseInt(tp[2], 10), tok = tpicked === tq.a;
+              var tcfg = { kind: "lesson", id: tl.id, title: tl.title, mod: tl.mod };
+              var tq2 = { s: tq.s, o: tq.o, a: tq.a, w: tq.w, mod: tl.mod, kpId: kpIdForLesson(tl.id), qid: "app:lesson:" + tl.id + ":" + tp[1] };
+              recordAttempt(tcfg, tq2, 0, tpicked, null);
+              if (!tok) recordWrong(tq2, tpicked, tl.title + " · " + (tp[1] === "ex" ? "例题带做" : "微诊断"), tl.mod, null);
+              else removeWrong(qKey(tq2));
+              saveState();
+              var fb = $("teachFb-" + tl.id + "-" + tp[1]);
+              if (fb) {
+                fb.className = "why show";
+                fb.innerHTML = '<div class="verdict ' + (tok ? "good" : "no") + '">' + (tok ? "✓ 答对了" : "✗ 答错了 · 正确答案 " + LETTERS[tq.a]) + "</div>" + tq.w +
+                  (!tok ? errRowHtml(qKey(tq2), (findWrong(qKey(tq2)) || {}).errTag) : "");
+              }
+            }
           }
         }
         else if (act === "wrong-filter") { wrongFilter = arg; renderWrong(); }
