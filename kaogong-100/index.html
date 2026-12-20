@@ -1112,6 +1112,23 @@
       .opt,.option{min-height:52px;padding:12px 14px;margin:8px 0;border-radius:12px;text-align:left;width:100%}
       img{max-width:100%;height:auto}
       @media(max-width:480px){.wrap{padding-left:12px;padding-right:12px}.card{padding:14px}.stat-mini .num{font-size:20px}}
+
+      /* v43 三方审查收口 2026-12-20: 底栏真实高度预留/长选项/长题干表格/键盘/蓝分层/平板 */
+      :root{--action-bar-h:0px;--brand-soft:#e8eefb;--tint-ink:#1d4ed8}
+      html,body{overflow-x:clip}
+      .wrap{padding-bottom:calc(max(110px, var(--action-bar-h) + 16px) + env(safe-area-inset-bottom,0px))}
+      .opt,.rev-opt{height:auto;min-height:52px;line-height:1.55}
+      .opt>span:not(.ol),.rev-opt .ot{flex:1 1 auto;min-width:0;overflow-wrap:break-word}
+      .opts{gap:10px}
+      .qstem,.qdata,.why,.rev-q,.essay-prompt{overflow-wrap:break-word;max-width:100%}
+      .qstem table,.qdata table,.why table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+      .opt.picked{background:var(--brand-soft);border-color:var(--brand)}
+      .btn.ghost,.btn.tint{background:var(--brand-soft);color:var(--tint-ink);border-color:transparent}
+      .tabs.appnav button[aria-selected="true"]{background:var(--brand-soft);color:var(--tint-ink)}
+      .essay-area{max-height:60dvh;overflow-y:auto;scroll-margin-bottom:calc(var(--action-bar-h) + 24px)}
+      textarea,input{scroll-margin-bottom:calc(var(--action-bar-h) + 24px)}
+      @media(min-width:700px) and (max-width:1023px) and (orientation:portrait){.wrap{max-width:720px}}
+      @media(min-width:900px) and (orientation:landscape){.wrap{max-width:860px}}
     </style>
   </head>
   <body>
@@ -7294,6 +7311,32 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
       /* v30：思路拆解（145KB）预加载挪到空闲时，不抢首屏；全卷解析取用前仍有 loadSiyilu 兜底 */
       if ("requestIdleCallback" in window) requestIdleCallback(function () { loadSiyilu(function () {}); }, { timeout: 6000 });
       else setTimeout(function () { loadSiyilu(function () {}); }, 3000);
+
+      /* v43: 吸底栏真实高度 -> --action-bar-h; 键盘 visualViewport 聚焦避让 */
+      (function(){
+        function measure(){
+          var h=0, els=document.querySelectorAll('.tabs.appnav,.quiz-foot,.stepper');
+          for(var i=0;i<els.length;i++){var e=els[i],cs=getComputedStyle(e);
+            if(cs.position!=='fixed'||cs.display==='none'||cs.visibility==='hidden')continue;
+            var r=e.getBoundingClientRect(); if(r.height===0)continue;
+            h=Math.max(h, window.innerHeight-r.top);}
+          document.documentElement.style.setProperty('--action-bar-h', Math.max(0,Math.round(h))+'px');
+        }
+        var t; function soon(){clearTimeout(t);t=setTimeout(measure,60);}
+        window.addEventListener('resize',soon); window.addEventListener('orientationchange',soon);
+        if(window.MutationObserver) new MutationObserver(soon).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style']});
+        measure(); setTimeout(measure,500);
+        document.addEventListener('focusin',function(ev){
+          var el=ev.target; if(!el||!/^(TEXTAREA|INPUT)$/.test(el.tagName))return;
+          setTimeout(function(){ try{el.scrollIntoView({block:'center',behavior:'smooth'});}catch(e){el.scrollIntoView();} measure(); },320);
+        });
+        if(window.visualViewport){ visualViewport.addEventListener('resize',function(){
+          var kb=Math.max(0,window.innerHeight-visualViewport.height-visualViewport.offsetTop);
+          document.documentElement.style.setProperty('--kb-h',Math.round(kb)+'px'); soon();
+          var a=document.activeElement;
+          if(kb>80&&a&&/^(TEXTAREA|INPUT)$/.test(a.tagName)) setTimeout(function(){try{a.scrollIntoView({block:'center'});}catch(e){}},80);
+        });}
+      })();
 </script>
   </body>
 </html>

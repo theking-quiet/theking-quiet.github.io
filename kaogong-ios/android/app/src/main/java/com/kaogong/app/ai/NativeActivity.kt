@@ -71,7 +71,7 @@ import java.util.Locale
 // 三版界面（我的→目标分与数据切换）：A 清爽青（默认） B 粉笔蓝 C 专注墨；与 iOS 同步（安卓无输入法外一致）
 var Teal by mutableStateOf(Color(0xFF0D9488))
 fun applyUiVersion(v: Int) {
-    Teal = when (v) { 1 -> Color(0xFF2563EB); 2 -> Color(0xFFB45309); else -> Color(0xFF0D9488) }
+    Teal = when (v) { 1 -> Color(0xFF1D4ED8); 2 -> Color(0xFFB45309); else -> Color(0xFF0D9488) }
 }
 const val DATA_BASE = "https://theking-quiet.github.io/kaogong-100/data/"
 const val SUPABASE_URL = "https://gnvvqutyssoornkscpiu.supabase.co"
@@ -1451,7 +1451,7 @@ fun RootView() {
             }
         }
     ) { padding ->
-        Box(Modifier.padding(padding)) {
+        Box(Modifier.padding(padding).imePadding()) {
             when (current) {
                 is Screen.Quiz -> QuizView(current.catKey, current.title, current.count, store) { pop() }
                 is Screen.Tools -> ToolsView(store, { push(it) }) { pop() }
@@ -1749,7 +1749,7 @@ fun RoundHeaderCard(store: Store, openLesson: (Lesson) -> Unit) {
         }
         if (store.roundComplete) {
             Button(onClick = { store.startNewRound() },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text("一键开新一轮（第 ${store.lessonRound + 1} 轮）", fontSize = 16.sp)
@@ -1819,7 +1819,7 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
                 StatCard("错题", "${store.wrong.size} 道", Modifier.weight(1f))
             }
             Button(onClick = { store.checkinToday() }, enabled = !store.checkedToday,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text(if (store.checkedToday) "今日已打卡 ✓" else "今日打卡", fontSize = 16.sp)
@@ -2253,7 +2253,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                         "总用时 ${times.sum()} 秒 · 平均 ${if (times.isEmpty()) 0 else times.sum() / times.size} 秒/题 · " +
                         "错题 ${questions.size - score} 道已进错题本",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = { load() }, Modifier.fillMaxWidth().height(52.dp),
+                    Button(onClick = { load() }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                         Text("再来一组", fontSize = 16.sp)
@@ -2358,7 +2358,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                                 finished = true
                                 if (!reportedFinish) { reportedFinish = true; onFinish(score, questions.size) }
                             } else idx += 1
-                        }, Modifier.fillMaxWidth().height(52.dp),
+                        }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                             Text(if (idx + 1 >= questions.size) "看结果" else "下一题", fontSize = 16.sp)
@@ -2511,7 +2511,7 @@ fun CustomQuizView(store: Store, openQuiz: (String, String, Int) -> Unit, onBack
                 }
             }
             Button(onClick = { openQuiz(cat, "自定义组卷 · $cat", n) },
-                Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
+                Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text("开始组卷（$cat · $n 题）", fontSize = 16.sp)
             }
@@ -2599,7 +2599,7 @@ fun ReciteView(store: Store, onBack: () -> Unit) {
                 Button(onClick = {
                     if (revealed) { revealed = false; idx = (idx + 1) % pool.size }
                     else revealed = true
-                }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
+                }, Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                     Text(if (revealed) "下一题" else "看答案", fontSize = 16.sp)
                 }
@@ -3361,7 +3361,7 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
             }?.name
             if (similarCat != null) {
                 Button(onClick = { openQuiz(similarCat, "相似题 · $similarCat") },
-                    Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                     Text("练相似题（$similarCat）", fontSize = 16.sp)
                 }
@@ -3495,7 +3495,7 @@ fun InstantQuizView(
                         fontWeight = FontWeight.Bold)
                     Text("$score / ${questions.size}", fontSize = 36.sp,
                         fontWeight = FontWeight.Bold, color = Teal)
-                    Button(onClick = onBack, Modifier.fillMaxWidth().height(52.dp),
+                    Button(onClick = onBack, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                         Text("返回", fontSize = 16.sp)
@@ -3572,7 +3572,7 @@ fun InstantQuizView(
                             if (idx + 1 >= questions.size) {
                                 finished = true; onFinish(score, questions.size)
                             } else idx += 1
-                        }, Modifier.fillMaxWidth().height(52.dp),
+                        }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                             Text(if (idx + 1 >= questions.size) "看结果" else "下一题", fontSize = 16.sp)
@@ -3618,7 +3618,7 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (store.roundComplete) {
                         Button(onClick = { store.startNewRound() },
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                             Text("一键开新一轮（第 ${store.lessonRound + 1} 轮）", fontSize = 16.sp)
@@ -3894,7 +3894,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                         fontSize = 13.sp, lineHeight = 20.sp)
                 }
             }
-            Button(onClick = startQuiz, Modifier.fillMaxWidth().height(52.dp),
+            Button(onClick = startQuiz, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text("开始随堂测（$total 道 · ≥$pass 分过关）", fontSize = 16.sp)
@@ -3903,7 +3903,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                 val (drillKey, drillName) = drill
                 OutlinedButton(
                     onClick = { openQuiz(drillKey, "学完直达 · $drillName", 10) },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(16.dp)) {
                     Text("学完直达刷题 · $drillName（10 题）", fontSize = 16.sp, color = Teal)
                 }
@@ -4260,7 +4260,7 @@ fun ShizhengView(store: Store, openMonth: (SzMonth) -> Unit,
                         }
                         Button(onClick = {
                             startQuiz(d.questions.shuffled().take(10), false)
-                        }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
+                        }, Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                             Text("开始刷题（10 道）", fontSize = 16.sp)
                         }
@@ -4438,7 +4438,7 @@ fun MockListView(store: Store, startMock: (MockInfo) -> Unit, resumeMock: () -> 
             }
             if (store.fullReviewJson != null) {
                 item {
-                    Button(onClick = openReview, Modifier.fillMaxWidth().height(52.dp)
+                    Button(onClick = openReview, Modifier.fillMaxWidth().heightIn(min = 52.dp)
                         .padding(top = 8.dp), shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                         Text("复盘最近一次模考（逐题解析）", fontSize = 15.sp)
@@ -4613,7 +4613,7 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                         Text("${st.first} / ${st.second}", fontWeight = FontWeight.SemiBold)
                     }
                 }
-                Button(onClick = openReview, Modifier.fillMaxWidth().height(52.dp),
+                Button(onClick = openReview, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                     Text("逐题复盘解析", fontSize = 16.sp)
@@ -4630,7 +4630,7 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                 Button(onClick = {
                     deadline = System.currentTimeMillis() + remaining * 1000L
                     paused = false
-                }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
+                }, Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                     Text("▶ 继续考试", fontSize = 16.sp)
                 }
@@ -5063,7 +5063,7 @@ gradeHint = "网络不通或请求失败：请检查网络后重试"
 }
 grading = false
 }
-}, enabled =!grading, modifier = Modifier.fillMaxWidth().height(52.dp),
+}, enabled =!grading, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
 shape = RoundedCornerShape(16.dp),
 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
 Text(if (grading) "批改中…" else "AI 批改（DeepSeek）", fontSize = 16.sp)

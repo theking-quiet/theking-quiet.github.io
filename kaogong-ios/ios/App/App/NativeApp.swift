@@ -12,7 +12,7 @@ import Security
 // A 清爽青 #0D9488（iOS27 液态玻璃感、默认） B 粉笔蓝 #2563EB（对标粉笔） C 专注墨 #B45309（暖橙、护眼专注）
 var kTeal: Color {
     switch UserDefaults.standard.integer(forKey: "uiVersion") {
-    case 1: return Color(red: 0.145, green: 0.388, blue: 0.922)
+    case 1: return Color(red: 0.114, green: 0.306, blue: 0.847) // v43 品牌蓝 #1d4ed8
     case 2: return Color(red: 0.706, green: 0.325, blue: 0.035)
     default: return Color(red: 0.051, green: 0.580, blue: 0.533)
     }
