@@ -1540,13 +1540,6 @@ struct QuizView: View {
                                 .font(.subheadline).foregroundColor(.orange)
                                 .padding().background(Color.orange.opacity(0.12)).cornerRadius(12)
                         }
-                        if picked != q.answer {
-                            ErrTagRow(selected: $pickedErr)
-                        } else if lastSecs > timeLimitSecs(q.module) {
-                            Text("⚠️ 答对但超时（\(lastSecs)秒），算「假会」：已排进 1/3/7 天复测。")
-                                .font(.subheadline).foregroundColor(.orange)
-                                .padding().background(Color.orange.opacity(0.12)).cornerRadius(12)
-                        }
                         Button(action: next) {
                             Text(idx + 1 >= questions.count ? "看结果" : "下一题")
                                 .frame(maxWidth: .infinity).padding()
@@ -2731,6 +2724,13 @@ struct InstantQuizView: View {
                                     .font(.headline).foregroundColor(picked == q.answer ? .green : .red)
                                 RichText(html: q.explain, font: .subheadline)
                             }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                        }
+                        if picked != q.answer {
+                            ErrTagRow(selected: $pickedErr)
+                        } else if lastSecs > timeLimitSecs(q.module) {
+                            Text("⚠️ 答对但超时（\(lastSecs)秒），算「假会」：已排进 1/3/7 天复测。")
+                                .font(.subheadline).foregroundColor(.orange)
+                                .padding().background(Color.orange.opacity(0.12)).cornerRadius(12)
                         }
                         Button(action: next) {
                             Text(idx + 1 >= questions.count ? "看结果" : "下一题")
