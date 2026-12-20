@@ -1,0 +1,89 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>考公试点 · 3知识点教学链</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f4f6f8;color:#17202a;line-height:1.65}
+header{background:#12355b;color:#fff;padding:28px 18px}header h1{margin:0 0 6px;font-size:26px}header p{margin:0;opacity:.88}
+main{max-width:860px;margin:auto;padding:16px}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 16px}
+button{border:1px solid #b9c6d3;background:#fff;border-radius:10px;padding:9px 14px;font-size:15px;cursor:pointer}button.on{background:#12355b;color:#fff}
+.card{background:#fff;border-radius:16px;padding:20px;margin:14px 0;box-shadow:0 2px 12px #0001}.tag{display:inline-block;background:#e8f0f8;color:#12355b;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:700}
+.q{margin:16px 0;padding:14px;border:1px solid #e1e8ef;border-radius:12px}.opt{display:block;width:100%;text-align:left;margin:8px 0}.opt.right{background:#e6f6ec;border-color:#2e9e5b}.opt.wrong{background:#fdecec;border-color:#d9534f}
+.fb{display:none;margin-top:10px;padding:10px 12px;background:#f7f9fb;border-radius:10px}.fb.show{display:block}
+textarea{width:100%;min-height:130px;font-size:16px;padding:12px;border-radius:12px;border:1px solid #b9c6d3}
+.grid{font-size:30px;letter-spacing:14px;text-align:center;padding:14px;background:#f7f9fb;border-radius:12px}
+table{width:100%;border-collapse:collapse}td,th{border:1px solid #dbe4ec;padding:8px;text-align:left}.small{color:#5b6b7a;font-size:14px}
+.progress{height:10px;background:#dbe4ec;border-radius:99px;overflow:hidden}.bar{height:100%;width:0;background:#2e9e5b;transition:.3s}
+</style></head><body>
+<header><h1>考公试点 · 先学会，再刷题</h1><p>3个知识点完整教学链：诊断 → 导入 → 带做 → 模仿 → 变式 → 独立做 → 错因 → 1/3/7天复测。看解析答对不算掌握，复测答对才算。</p></header>
+<main>
+<div class="card"><b>我的进度</b><div class="progress"><div class="bar" id="bar"></div></div><p class="small" id="prog">还没开始。先选一课，每课约15分钟。</p></div>
+<div class="tabs"><button class="on" onclick="show(0,this)">① 资料·增长率</button><button onclick="show(1,this)">② 图形·位置类</button><button onclick="show(2,this)">③ 申论·归纳概括</button></div>
+<div id="lessons"></div>
+<div class="card"><span class="tag">错因闭环</span><h2>错了别只看答案，先选错因</h2>
+<p>概念不清 / 审题漏条件 / 步骤漏一步 / 计算错 / 选项陷阱。选完自动记到本机，下次复测先看自己最常错哪类。</p>
+<div id="errs"></div><p class="small" id="errStat"></p></div>
+</main>
+<script>
+const L=[
+{title:"资料分析 · 增长率",goal:"看到“增长了百分之几”，能分清基期、现期、增长量，不再拿现期去除。",
+diag:[["去年100，今年120，增长率是？",["20%","16.7%","120%"],0,"增长量20，除以基期100。16.7%是错拿现期120去除。"],
+["“增长量”和“增长率”一样吗？",["一样","不一样：一个是数，一个是比例"],1,"增长量带单位，增长率是百分数。"]],
+intro:"<b>30秒钩子：</b>工资从8000涨到9200，涨了1200元，这是增长量；涨幅15%，这是增长率。<br><b>只记一条：</b>增长率＝增长量÷基期。基期就是“比的那个旧数”，题目说“比去年”，去年就是基期。",
+example:["例题带做：某市2024年收入800亿，2025年920亿。先别算，增长率应该除以谁？",["920","800","120"],1,"“比2024年”，基期是800。增长量=920-800=120，120÷800=15%。三步：找基期→算增长量→相除。"],
+mimic:["模仿：500涨到575，增长率？",["13%","15%","75%"],1,"增长量75，75÷500=15%。"],
+variants:[["变式1·换数字：600涨到690",["15%","13%","90%"],0,"90÷600=15%。"],
+["变式2·换条件（倒推）：今年920，增长率15%，去年多少？",["782","800","805"],1,"920÷1.15=800。"],
+["变式3·换问法：800涨到920，增长量多少？",["15","120","920"],1,"问量不问率，920-800=120。"],
+["变式4·综合：800先涨15%再涨10%，最后多少？",["1000","1012","920"],1,"800×1.15=920，920×1.10=1012。不能15+10直接加。"]],
+final:["独立做（计时90秒）：1200降到1020，下降率？",["18%","15%","17.6%"],1,"减少180，180÷1200=15%。下降也除基期。"],
+retest:"复测题（到日子再做）：①400→460增长率 ②今年575、涨15%求去年 ③900→765下降率。答案：15%、500、15%。"},
+{title:"图形推理 · 位置类",goal:"图形在动，先分清是旋转、平移还是翻转，再数步数，不靠感觉。",
+diag:[["箭头↑顺时针转90°，变成？",["→","←","↓"],0,"顺时针：上→右→下→左。"],
+["一个点沿格子每次右移1格，这叫？",["旋转","平移","翻转"],1,"位置变、方向不变是平移。"]],
+intro:"<b>30秒钩子：</b>看图形先问三句：谁在动？往哪动？每次动多少？<br><b>口诀：</b>方向变看旋转，位置变看平移，镜像变看翻转。两个元素就分开追踪，别混在一起看。",
+example:["例题带做：↑ → ↓，下一个是？",["↑","←","→"],1,"每次顺时针90°：上→右→下→左。"],
+mimic:["模仿：●在第1格，每次右移2格，3次后在第几格？",["第5格","第7格","第6格"],1,"1+2×3=7。"],
+variants:[["变式1·换步数：↑每次顺时针180°，转1次？",["→","↓","←"],1,"上转180°到下。"],
+["变式2·换方向：→每次逆时针90°，下一个？",["↓","↑","←"],1,"逆时针：右→上。"],
+["变式3·双元素：▲顺时针90°、●右移1格，▲从↑开始转1次？",["→","←","↓"],0,"只追踪▲：上→右，●的位置是干扰。"],
+["变式4·综合：点在第2格，每次右移1、左移?规律为+2、+1、+2、+1，两步后？",["第4格","第5格","第6格"],1,"2+2+1=5。"]],
+final:["独立做（计时60秒）：← 每次逆时针90°，连转2次后？",["↑","↓","→"],2,"左→下→右。"],
+retest:"复测题：①↓顺时针90° ②点第3格每次右移2格、2次后 ③→逆时针180°。答案：←、第7格、←。"},
+{title:"申论 · 归纳概括",goal:"不抄材料、不自己发挥：定位→提取→归纳→组织，四步写出要点。",
+diag:[["概括题能写自己的感想吗？",["能，越深刻越好","不能，只概括材料"],1,"概括题考提取，不是议论。"],
+["材料里同一意思出现3次，写几次？",["3次","合并成1条"],1,"同类合并，这叫归纳。"]],
+intro:"<b>30秒钩子：</b>概括就是把材料的话，换成自己的短句，分条摆好。<br><b>四步：</b>①定位：问题问什么就圈什么 ②提取：划关键词 ③归纳：同类合并 ④组织：总括句+分条，每条先写小标题。",
+material:"【自编练习材料】某社区老年人多，买菜要走二十分钟；社区食堂开业后，一荤一素只要十元，还能送餐上门。起初老人担心不卫生，社区公布食材来源、请老人代表监督，吃饭的人越来越多。食堂还招了附近待业居民当帮厨，既解决了人手，也让他们有了收入。",
+example:["例题带做：概括食堂受欢迎的原因。第一步先圈哪类词？",["价格、送餐、监督、帮厨","社区、老人、食堂"],0,"问原因，就圈原因类信息：便宜、方便、放心。帮厨是另一层好处，可单列。"],
+mimic:null,variants:[],final:null,
+write:"独立写（150字内）：概括材料中社区食堂的做法与效果。写完对照清单自查：□便宜方便 □送餐上门 □公开监督赢得信任 □吸纳居民就业 □分条、有小标题 □没抄整句、没加感想。",
+retest:"复测：1天后重写本题不看答案；3天后换一篇材料只练圈词；7天后限时15分钟完整写一遍。对照清单≥5项才算过。"}
+];
+let done=JSON.parse(localStorage.getItem('pilotDone')||'{}');
+function qhtml(q,id){return `<div class="q"><p><b>${q[0]}</b></p>${q[1].map((o,i)=>`<button class="opt" onclick="ans(this,${i},${q[2]},'${id}')">${'ABCD'[i]}. ${o}</button>`).join('')}<div class="fb">${q[3]}</div></div>`}
+function render(){
+ document.getElementById('lessons').innerHTML=L.map((x,li)=>`<section class="card lesson" style="display:${li?'none':'block'}">
+ <span class="tag">试点课 ${li+1}/3</span><h2>${x.title}</h2><p><b>学完能做到：</b>${x.goal}</p>
+ <h3>1. 微诊断（不会没关系，错了正好知道补哪）</h3>${x.diag.map((q,i)=>qhtml(q,li+'d'+i)).join('')}
+ <h3>2. 认知导入</h3><p>${x.intro}</p>${x.material?`<div class="q">${x.material}</div>`:''}
+ <h3>3. 例题带做（先选下一步，再看拆解）</h3>${qhtml(x.example,li+'e')}
+ ${x.mimic?`<h3>4. 模仿一题</h3>${qhtml(x.mimic,li+'m')}`:''}
+ ${x.variants.length?`<h3>5. 变式四级：换数字→换条件→换问法→综合</h3>${x.variants.map((q,i)=>qhtml(q,li+'v'+i)).join('')}`:''}
+ ${x.final?`<h3>6. 独立做</h3>${qhtml(x.final,li+'f')}`:''}
+ ${x.write?`<h3>4. 独立写</h3><p>${x.write}</p><textarea id="essay" placeholder="在这里写，自动存本机"></textarea>`:''}
+ <h3>7. 延迟复测</h3><p>${x.retest}</p><table><tr><th>时间</th><th>做什么</th><th>过关线</th></tr>
+ <tr><td>今天</td><td>学完本课</td><td>独立题做对</td></tr><tr><td>1天后</td><td>复测题</td><td>不看解析做对</td></tr>
+ <tr><td>3天后</td><td>同类新题2道</td><td>对1道以上</td></tr><tr><td>7天后</td><td>混入错题本重做</td><td>对了才标掌握</td></tr></table>
+ </section>`).join('');
+ const e=document.getElementById('essay'); if(e){e.value=localStorage.getItem('pilotEssay')||'';e.oninput=()=>localStorage.setItem('pilotEssay',e.value)}
+ upd();
+}
+function ans(btn,i,right,id){const box=btn.parentNode;[...box.querySelectorAll('.opt')].forEach((b,j)=>{b.classList.toggle('right',j===right);b.classList.toggle('wrong',j===i&&i!==right)});box.querySelector('.fb').classList.add('show');done[id]=i===right;localStorage.setItem('pilotDone',JSON.stringify(done));upd()}
+function upd(){const total=21,ok=Object.values(done).filter(Boolean).length;document.getElementById('bar').style.width=Math.min(100,ok/total*100)+'%';document.getElementById('prog').textContent=`已答对 ${ok} 题（共${total}个互动点）。答对≠掌握，1/3/7天复测过了才算。`}
+function show(i,btn){document.querySelectorAll('.lesson').forEach((s,j)=>s.style.display=j===i?'block':'none');document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on')}
+const ERR=['概念不清','审题漏条件','步骤漏一步','计算错','选项陷阱'];
+let errs=JSON.parse(localStorage.getItem('pilotErr')||'{}');
+document.getElementById('errs').innerHTML=ERR.map(e=>`<button onclick="err('${e}')">${e}</button>`).join(' ');
+function err(e){errs[e]=(errs[e]||0)+1;localStorage.setItem('pilotErr',JSON.stringify(errs));estat()}
+function estat(){document.getElementById('errStat').textContent='我的错因统计：'+(Object.entries(errs).map(([k,v])=>k+' '+v+'次').join('；')||'暂无')}
+render();estat();
+</script></body></html>
