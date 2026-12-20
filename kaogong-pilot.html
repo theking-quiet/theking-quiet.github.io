@@ -15,7 +15,7 @@ table{width:100%;border-collapse:collapse}td,th{border:1px solid #dbe4ec;padding
 </style></head><body>
 <header><h1>考公试点 · 先学会，再刷题</h1><p>3个知识点完整教学链：诊断 → 导入 → 带做 → 模仿 → 变式 → 独立做 → 错因 → 1/3/7天复测。看解析答对不算掌握，复测答对才算。</p></header>
 <main>
-<div class="card"><b>我的进度</b><div class="progress"><div class="bar" id="bar"></div></div><p class="small" id="prog">还没开始。先选一课，每课约15分钟。</p></div>
+<div class="card"><b>我的进度</b><div class="progress"><div class="bar" id="bar"></div></div><p class="small" id="prog">还没开始。先选一课，每课约20分钟，含进阶4题。</p></div>
 <div class="tabs"><button class="on" onclick="show(0,this)">① 资料·增长率</button><button onclick="show(1,this)">② 图形·位置类</button><button onclick="show(2,this)">③ 申论·归纳概括</button></div>
 <div id="lessons"></div>
 <div class="card"><span class="tag">错因闭环</span><h2>错了别只看答案，先选错因</h2>
@@ -58,6 +58,21 @@ mimic:null,variants:[],final:null,
 write:"独立写（150字内）：概括材料中社区食堂的做法与效果。写完对照清单自查：□便宜方便 □送餐上门 □公开监督赢得信任 □吸纳居民就业 □分条、有小标题 □没抄整句、没加感想。",
 retest:"复测：1天后重写本题不看答案；3天后换一篇材料只练圈词；7天后限时15分钟完整写一遍。对照清单≥5项才算过。"}
 ];
+const ADV=[
+[["进阶1·真题难度（90秒）：2023年某市规上工业增加值4560亿元，2024年同比增长12.5%。2024年约为？",["5016亿元","5130亿元","5472亿元","5700亿元"],1,"4560×(1+12.5%)=4560+570=5130。陷阱：12.5%=1/8，增长量570不是现期。"],
+["进阶2·真题难度（90秒）：2025年上半年某县电商零售额864万元，同比增长20%。上年同期及增长量分别是？",["720万元、144万元","691.2万元、172.8万元","720万元、172.8万元","691.2万元、144万元"],0,"基期=864÷1.2=720，增长量=864-720=144。不能864×20%当增长量。"],
+["进阶3·综合（2分钟）：某产品销量2023年增长10%，2024年增长20%。2024年比2022年增长？",["30%","31%","32%","33%"],2,"间隔增长率：10%+20%+10%×20%=32%。不能直接相加。"],
+["压轴·易错（2分钟）：某企业利润2022年800万元，2023年增长25%，2024年下降20%。2024年比2022年？",["增长5%","下降5%","不变","增长1%"],2,"800×1.25=1000，1000×0.8=800。涨跌基期不同，25%与20%正好抵消。"]],
+[["进阶1·真题难度（60秒）：箭头依次为↑、↗、→、↘，下一个是？",["↓","↙","←","↖"],0,"每次顺时针45°：上→右上→右→右下→下。"],
+["进阶2·双元素（90秒）：8格环形轨道上黑白点同格出发。黑点顺时针每次2格，白点逆时针每次1格。移动3次后两点相距几格（沿环最短距离）？",["1格","2格","3格","4格"],0,"黑点顺移6格，白点逆移3格即顺移5格，相差1格。分开追踪再比较。"],
+["进阶3·步数递增（90秒）：箭头顺时针依次转45°、60°、75°，下一次转？",["80°","85°","90°","105°"],2,"转角每次增加15°，下一次90°。位置类也可能考步数规律。"],
+["压轴·综合（2分钟）：▲每次顺时针90°，●每次顺时针移动1格。▲初始朝上，●初始在第1格。3次后▲朝向和●位置是？",["←、第4格","→、第4格","←、第3格","↓、第4格"],0,"▲：上→右→下→左；●：1+3=第4格。两个元素各记各的。"]],
+[["进阶1·真题难度：材料讲老旧小区加装电梯，居民出资、政府补贴、后续维保由物业负责。概括“资金与管理机制”，最全面的是？",["只写政府补贴","居民出资+政府补贴+物业维保","只写居民同意","写电梯品牌和工期"],1,"问机制就抓主体+分工，漏一项扣一项；品牌工期与问题无关。"],
+["进阶2·小标题（真题常考）：材料一段讲“线上预约、错峰办理、材料容缺受理”，小标题最准的是？",["加强宣传","优化办事流程","增加工作人员","完善监督机制"],1,"三件事共同指向流程优化。小标题要能罩住整段，不能只罩一句。"],
+["进阶3·取舍（限200字）：材料有5个要点，其中2个是同一意思的例子。正确处理是？",["5个全抄","合并同类、例子只留关键词，腾字数给其他要点","删掉最长的要点","只写例子更生动"],1,"概括题按要点给分：同类合并、例子压缩，先保覆盖面。"],
+["压轴·题型辨析：题目“概括问题并提出对策”，材料只写了问题没写对策。对策部分应？",["不写，材料没有","结合问题逐条提出可落地的对策","抄材料问题当对策","写感想表态"],1,"概括部分忠于材料，对策部分允许结合问题推导，但要一一对应、可落地。"]]
+];
+
 let done=JSON.parse(localStorage.getItem('pilotDone')||'{}');
 function qhtml(q,id){return `<div class="q"><p><b>${q[0]}</b></p>${q[1].map((o,i)=>`<button class="opt" onclick="ans(this,${i},${q[2]},'${id}')">${'ABCD'[i]}. ${o}</button>`).join('')}<div class="fb">${q[3]}</div></div>`}
 function render(){
@@ -70,6 +85,7 @@ function render(){
  ${x.variants.length?`<h3>5. 变式四级：换数字→换条件→换问法→综合</h3>${x.variants.map((q,i)=>qhtml(q,li+'v'+i)).join('')}`:''}
  ${x.final?`<h3>6. 独立做</h3>${qhtml(x.final,li+'f')}`:''}
  ${x.write?`<h3>4. 独立写</h3><p>${x.write}</p><textarea id="essay" placeholder="在这里写，自动存本机"></textarea>`:''}
+ <h3>6.5 进阶梯度：真题难度→综合→压轴（自编仿真题，限时做）</h3>${ADV[li].map((q,i)=>qhtml(q,li+'a'+i)).join('')}
  <h3>7. 延迟复测</h3><p>${x.retest}</p><table><tr><th>时间</th><th>做什么</th><th>过关线</th></tr>
  <tr><td>今天</td><td>学完本课</td><td>独立题做对</td></tr><tr><td>1天后</td><td>复测题</td><td>不看解析做对</td></tr>
  <tr><td>3天后</td><td>同类新题2道</td><td>对1道以上</td></tr><tr><td>7天后</td><td>混入错题本重做</td><td>对了才标掌握</td></tr></table>
@@ -78,7 +94,7 @@ function render(){
  upd();
 }
 function ans(btn,i,right,id){const box=btn.parentNode;[...box.querySelectorAll('.opt')].forEach((b,j)=>{b.classList.toggle('right',j===right);b.classList.toggle('wrong',j===i&&i!==right)});box.querySelector('.fb').classList.add('show');done[id]=i===right;localStorage.setItem('pilotDone',JSON.stringify(done));upd()}
-function upd(){const total=21,ok=Object.values(done).filter(Boolean).length;document.getElementById('bar').style.width=Math.min(100,ok/total*100)+'%';document.getElementById('prog').textContent=`已答对 ${ok} 题（共${total}个互动点）。答对≠掌握，1/3/7天复测过了才算。`}
+function upd(){const total=33,ok=Object.values(done).filter(Boolean).length;document.getElementById('bar').style.width=Math.min(100,ok/total*100)+'%';document.getElementById('prog').textContent=`已答对 ${ok} 题（共${total}个互动点）。答对≠掌握，1/3/7天复测过了才算。`}
 function show(i,btn){document.querySelectorAll('.lesson').forEach((s,j)=>s.style.display=j===i?'block':'none');document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on')}
 const ERR=['概念不清','审题漏条件','步骤漏一步','计算错','选项陷阱'];
 let errs=JSON.parse(localStorage.getItem('pilotErr')||'{}');
