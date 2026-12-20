@@ -7542,5 +7542,110 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         });}
       })();
 </script>
-  </body>
+  <!-- v50 第二批+新功能 -->
+<style id="v50css">
+:root{--accent:#1d4ed8!important;--brand:#1d4ed8!important;--accent-soft:#e8eefb!important;--brand-soft:#e8eefb!important;--bg:#f4f5f7!important}
+.chip,.tag,.badge,.pill{background:#eef2f7!important;color:#334155!important;border-color:#dbe3ee!important}
+.chip.gold,.chip.ok,.chip.now{background:#e8eefb!important;color:#1d4ed8!important}
+.hub-item,.res-item,.mat-item{background:#fff;border:1px solid #e2e8f0;border-radius:14px}
+.v50-banner{background:#1d4ed8;color:#fff;border-radius:16px;padding:16px;margin:12px 0}
+.v50-banner b{font-size:18px}.v50-banner p{margin:6px 0;opacity:.92}
+.v50-row{display:flex;gap:8px;overflow-x:auto;padding:8px 0;scrollbar-width:none}
+.v50-chip{flex:0 0 auto;border:1px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:999px;padding:7px 12px}
+.v50-chip.on{background:#1d4ed8;color:#fff;border-color:#1d4ed8}
+.v50-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.v50-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px;text-align:left}
+.v50-card b{display:block;margin:4px 0}.v50-card span{color:#64748b;font-size:13px}
+.v50-video{min-width:220px;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px}
+.v50-grid{display:grid;grid-template-columns:repeat(20,1fr);gap:2px;margin:8px 0}
+.v50-cell{aspect-ratio:1;border:1px solid #dbe3ee;display:flex;align-items:center;justify-content:center;font-size:13px;background:#fff}
+.v50-input{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin:6px 0}
+@media(max-width:480px){.v50-cards{grid-template-columns:1fr 1fr}}
+</style>
+<script>
+(function(){
+function esc(s){return String(s||'').replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function go(v){if(window.showView)showView(v)}
+window.V50={go:go,
+filter:function(){
+ var y=document.getElementById('v50Year').value,r=document.getElementById('v50Region').value,k=document.getElementById('v50Kw').value.trim(),out=document.getElementById('v50FilterOut');
+ out.innerHTML='正在筛已有元数据的 3571 道真题…';
+ fetch('data/manifest.json').then(function(x){return x.json()}).then(function(m){
+  var files=[];Object.keys(m.modules).forEach(function(mod){m.modules[mod].chunks.forEach(function(c){files.push(c.file)})});
+  return Promise.all(files.map(function(f){return fetch('data/'+f).then(function(x){return x.json()}).catch(function(){return[]})}));
+ }).then(function(chunks){
+  var all=[];chunks.forEach(function(c){var a=Array.isArray(c)?c:(c.items||c.questions||[]);all=all.concat(a)});
+  var hit=all.filter(function(q){return (!y||String(q.year)===y)&&(!r||q.region===r)&&(!k||(q.s||'').indexOf(k)>=0)});
+  var meta=hit.filter(function(q){return q.year}).length;
+  out.innerHTML='<p><b>筛到 '+hit.length+' 道</b>（其中带年份/地区 '+meta+' 道；难度无数据，未标注不编造）</p>'+
+   hit.slice(0,10).map(function(q){return '<div class="v50-card" style="margin:8px 0"><span>'+esc(q.year||'年份未标注')+' · '+esc(q.region||'地区未标注')+' · '+esc(q.paper||'')+'</span><b>'+esc((q.s||'').slice(0,90))+'…</b></div>'}).join('')+
+   (hit.length?'<button class="btn accent" onclick="V50.startFiltered()">练这组前10道</button>':'<p>没筛到，换个条件。</p>');
+  window.__v50hit=hit;
+ }).catch(function(e){out.innerHTML='筛选加载失败，联网后重试。'});
+},
+startFiltered:function(){var h=(window.__v50hit||[]).slice(0,10);if(!h.length)return;
+ var items=h.map(function(q){return window.toBankItem?toBankItem(q,'筛选练习'):q});
+ if(window.startQuiz)startQuiz(items,'多维筛选练习');},
+fsrs:function(g){try{var q=JSON.parse(localStorage.getItem('v50-fsrs')||'{}');var now=Date.now();
+ q.last=g;q.next=now+[1,3,7,14][g]*864e5;q.count=(q.count||0)+1;localStorage.setItem('v50-fsrs',JSON.stringify(q));
+ document.getElementById('v50FsrsOut').textContent='已排下次复习：约 '+[1,3,7,14][g]+' 天后（只管错题/收藏，不与1/3/7双轨）';}catch(e){}},
+norm:function(){var t=document.getElementById('v50NormIn').value;
+ var map=[['老百姓','群众'],['搞好','推进'],['很多','诸多'],['不好','有待提升'],['管一管','加强监管'],['想办法','探索路径']];
+ var out=t,notes=[];map.forEach(function(p){if(out.indexOf(p[0])>=0){out=out.split(p[0]).join(p[1]);notes.push(p[0]+'→'+p[1])}});
+ document.getElementById('v50NormOut').innerHTML='<b>规范版：</b>'+esc(out)+'<br><span>'+esc(notes.join('；')||'未命中口语词，再检查主谓宾是否完整')+'</span>';},
+grid:function(){var t=(document.getElementById('essayText')||{}).value||'';var box=document.getElementById('v50Grid');if(!box)return;
+ var chars=t.replace(/\s/g,'').split('').slice(0,400);
+ box.innerHTML='<p>申论格子占格：已占 '+chars.length+' 格（每行20格，标点占一格）</p><div class="v50-grid">'+chars.map(function(c){return '<span class="v50-cell">'+esc(c)+'</span>'}).join('')+'</div>';},
+flash:function(el){el.querySelector('.v50-back').style.display=el.querySelector('.v50-back').style.display==='block'?'none':'block';},
+printWrong:function(){window.print();}
+};
+function home(){
+ var panel=document.getElementById('learnPanel-today');if(!panel||document.getElementById('v50Home'))return;
+ var d=document.createElement('div');d.id='v50Home';
+ d.innerHTML='<div class="v50-banner"><b>本月时政 · 12月 55条</b><p>按月看、先记考点再刷题，全年198条。</p><button class="btn" onclick="V50.go(\'shizheng\')">看本月时政</button></div>'+
+ '<div class="card"><h3>B站先总结，后看视频</h3><p class="muted">先读一句话总结，复述一遍，最后去B站看原视频。</p><div class="v50-row">'+
+ ['逻辑填空：先看语境再辨词','资料分析：先判题型再列式','申论概括：圈词→抄要点→拼字'].map(function(t){return '<div class="v50-video"><b>'+t+'</b><p class="muted">总结卡 · 点开资料库看视频</p><button class="btn ghost sm" onclick="V50.go(\'resources\')">看总结+视频</button></div>'}).join('')+'</div></div>'+
+ '<div class="card"><h3>资料库精选</h3><div class="v50-cards">'+
+ [['零基础先看','66微课顺序+每日2小时','learn'],['申论短卡','素材金句+思路公式','essay'],['公式小抄','资料分析速算一页纸','resources'],['规范词闪卡','口语→申论规范词','essay']].map(function(x){return '<button class="v50-card" onclick="V50.go(\''+x[2]+'\')"><b>'+x[0]+'</b><span>'+x[1]+'</span></button>'}).join('')+'</div></div>';
+ panel.insertBefore(d,panel.firstChild);
+}
+function practice(){
+ var box=document.getElementById('practiceBody');if(!box||document.getElementById('v50Filter'))return;
+ var d=document.createElement('div');d.className='card';d.id='v50Filter';
+ d.innerHTML='<h3>多维筛选刷题</h3><p class="muted">用已有年份/地区元数据3571道；河南59道单独可筛；难度无数据不编造。</p>'+
+ '<div class="v50-row">'+['全部年份','2026','2025','2024','2023','2022','2021','2020'].map(function(y){return '<button class="v50-chip" onclick="document.getElementById(\'v50Year\').value=\''+(y==='全部年份'?'':y)+'\';V50.filter()">'+y+'</button>'}).join('')+'</div>'+
+ '<select id="v50Year" class="v50-input"><option value="">全部年份</option>'+[2026,2025,2024,2023,2022,2021,2020,2019,2018,2017,2016].map(function(y){return '<option>'+y+'</option>'}).join('')+'</select>'+
+ '<select id="v50Region" class="v50-input"><option value="">全部地区</option><option>河南</option><option>国考</option><option>广东</option><option>江苏</option><option>浙江</option><option>山东</option></select>'+
+ '<input id="v50Kw" class="v50-input" placeholder="关键词，如：增长率">'+
+ '<button class="btn accent" onclick="V50.filter()">筛选</button><div id="v50FilterOut"></div>'+
+ '<h4 style="margin-top:14px">FSRS复习（错题/收藏）</h4><p class="muted">忘了/模糊/记住，系统排下次，不与1/3/7双轨。</p>'+
+ '<div class="v50-row"><button class="v50-chip" onclick="V50.fsrs(0)">忘了</button><button class="v50-chip" onclick="V50.fsrs(1)">模糊</button><button class="v50-chip" onclick="V50.fsrs(2)">记住了</button></div><p id="v50FsrsOut"></p>';
+ box.insertBefore(d,box.firstChild);
+}
+function essay(){
+ var box=document.getElementById('essayMaterials');
+ if(box&&!document.getElementById('v50EssayTools')){
+  var d=document.createElement('div');d.className='card';d.id='v50EssayTools';
+  d.innerHTML='<h3>申论素材库 · 短卡</h3><div class="v50-row">'+['乡村振兴','基层治理','高质量发展','青年','文化'].map(function(t){return '<button class="v50-chip">'+t+'</button>'}).join('')+'</div>'+
+  '<div class="v50-cards">'+[['金句卡','适用：大作文开头','用法：点题后接河南案例'],['案例卡','河南基层治理','用法：对策题举例'],['思路卡','概括题公式','圈词→分条→前置词'],['思路卡','对策题公式','问题→主体→措施']].map(function(x){return '<div class="v50-card"><b>'+x[0]+'</b><span>'+x[1]+'<br>'+x[2]+'</span></div>'}).join('')+'</div>'+
+  '<h4>规范词转换</h4><input id="v50NormIn" class="v50-input" placeholder="如：要搞好老百姓的生活"><button class="btn accent" onclick="V50.norm()">转规范词</button><p id="v50NormOut"></p>'+
+  '<h4>闪卡小抄</h4><div class="v50-card" onclick="V50.flash(this)"><b>概括题先做什么？点开看</b><span class="v50-back" style="display:none">审题圈词→回材料抄要点→前置词拼字</span></div>';
+  box.insertBefore(d,box.firstChild);
+ }
+ var ta=document.getElementById('essayText');
+ if(ta&&!document.getElementById('v50GridBtn')){
+  var b=document.createElement('div');b.innerHTML='<button class="btn ghost" id="v50GridBtn" onclick="V50.grid()">申论格子占格预览</button><div id="v50Grid"></div>';
+  ta.parentNode.insertBefore(b,ta.nextSibling);
+ }
+}
+function wrong(){
+ var box=document.getElementById('wrongBody');if(!box||document.getElementById('v50Print'))return;
+ var d=document.createElement('div');d.innerHTML='<button class="btn ghost" id="v50Print" onclick="V50.printWrong()">导出/打印错题（PDF）</button>';
+ box.insertBefore(d,box.firstChild);
+}
+function tick(){try{home();practice();essay();wrong()}catch(e){}}
+document.addEventListener('DOMContentLoaded',tick);setInterval(tick,1200);tick();
+})();
+</script>
+</body>
 </html>
