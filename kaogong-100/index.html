@@ -1098,6 +1098,20 @@
       @media (prefers-color-scheme: dark){ :root{ --brand:#6ea8fe; --accent:#6ea8fe; --brand-soft:#1d2b45; --tint-ink:#6ea8fe; } }
       html[data-theme="light"]{ --brand:#0e6bff; --accent:#0e6bff; --brand-soft:#ecf3ff; --tint-ink:#0056de; }
       html[data-theme="dark"]{ --brand:#6ea8fe; --accent:#6ea8fe; --brand-soft:#1d2b45; --tint-ink:#6ea8fe; }
+
+      /* v42 UI布局优化 2026-12-20: 统一配色/紧凑卡片/层级 */
+      :root{--brand:#1d4ed8;--accent:#b03a2a;--radius:16px}
+      body{font-size:15.5px}
+      .wrap{max-width:860px;padding:12px 14px calc(110px + env(safe-area-inset-bottom,0px))}
+      .card{padding:16px;border-radius:16px;margin-bottom:12px}
+      .sec-head h2{font-size:22px}
+      .tabs{border-radius:14px}
+      .tabs button{min-height:48px;font-size:15px}
+      .chip{padding:6px 12px;font-size:13.5px}
+      .btn{min-height:48px;padding:10px 18px;font-weight:700}
+      .opt,.option{min-height:52px;padding:12px 14px;margin:8px 0;border-radius:12px;text-align:left;width:100%}
+      img{max-width:100%;height:auto}
+      @media(max-width:480px){.wrap{padding-left:12px;padding-right:12px}.card{padding:14px}.stat-mini .num{font-size:20px}}
     </style>
   </head>
   <body>

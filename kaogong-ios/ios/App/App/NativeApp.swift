@@ -798,7 +798,7 @@ struct StartNewRoundButton: View {
         Button(action: { confirm = true }) {
             Text("🎉 本轮学完,一键开启第\(store.lessonRound + 1)轮")
                 .frame(maxWidth: .infinity).padding()
-                .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                .background(kTeal).foregroundColor(.white).cornerRadius(16)
         }
         .confirmationDialog("开启第\(store.lessonRound + 1)轮?", isPresented: $confirm, titleVisibility: .visible) {
             Button("开启新一轮") { store.startNewRound() }
@@ -839,7 +839,7 @@ struct RoundHeaderCard: View {
             Text(statsText).font(.caption).foregroundColor(.secondary)
             footer
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
-         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+         .background(Color(.secondarySystemBackground)).cornerRadius(16)
     }
     private var headerRow: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -893,7 +893,7 @@ struct WeakSpotCard: View {
                 }
             }
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
-         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+         .background(Color(.secondarySystemBackground)).cornerRadius(16)
     }
 }
 // CI#137:行内容独立成View,两种目的地用 AnyView 切断分支类型推断(原 let row 复用+双NavigationLink)
@@ -1048,7 +1048,7 @@ struct TodayTasksView: View {
             taskList(list)
             footer
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
-         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+         .background(Color(.secondarySystemBackground)).cornerRadius(16)
     }
     private func header(_ list: [TodayTaskItem]) -> some View {
         let totalMins: Int = list.reduce(0) { $0 + $1.minutes }
@@ -1240,7 +1240,7 @@ struct HomeView: View {
             Text(store.checkedToday ? "今日已打卡 ✓" : "今日打卡")
                 .frame(maxWidth: .infinity).padding()
                 .background(store.checkedToday ? Color.gray.opacity(0.3) : kTeal)
-                .foregroundColor(.white).cornerRadius(12)
+                .foregroundColor(.white).cornerRadius(16)
         }.disabled(store.checkedToday)
     }
     private var videoSection: some View {
@@ -1273,7 +1273,7 @@ struct HomeView: View {
                 Text(title).foregroundColor(.primary)
                 Spacer()
                 Image(systemName: "chevron.right").foregroundColor(.secondary)
-            }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+            }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
         }
     }
     func statCard(_ t: String, _ v: String) -> some View {
@@ -1281,7 +1281,7 @@ struct HomeView: View {
             Text(v).font(.title3).bold()
             Text(t).font(.caption).foregroundColor(.secondary)
         }.frame(maxWidth: .infinity).padding(.vertical, 12)
-         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+         .background(Color(.secondarySystemBackground)).cornerRadius(16)
     }
 }
 
@@ -1328,7 +1328,7 @@ struct RepeatView: View {
             reviewStatus
             wrongStatus
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
-         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+         .background(Color(.secondarySystemBackground)).cornerRadius(16)
     }
     @ViewBuilder private var reviewStatus: some View {
         if store.reviewDue.isEmpty {
@@ -1362,7 +1362,7 @@ struct RepeatView: View {
                 }
             }
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
-         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+         .background(Color(.secondarySystemBackground)).cornerRadius(16)
     }
     func lessonStateText(_ l: Lesson) -> String {
         guard let r = store.lessonProg[l.id], r.attempts > 0 else { return "未学 · \(l.mod)" }
@@ -1393,7 +1393,7 @@ struct RepeatView: View {
             Text("模考只练节奏:超时标记跳过,复盘时间≥做题时间一半。")
                 .font(.caption).foregroundColor(.secondary)
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
-         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+         .background(Color(.secondarySystemBackground)).cornerRadius(16)
     }
     @ViewBuilder private var lastMockLine: some View {
         if let last = store.mockHistory.last {
@@ -1461,7 +1461,7 @@ struct PracticeView: View {
                 Text(title).font(.subheadline).foregroundColor(.primary).lineLimit(1)
                 Spacer()
             }.padding(.vertical, 14).padding(.horizontal, 12)
-             .background(Color(.secondarySystemBackground)).cornerRadius(12)
+             .background(Color(.secondarySystemBackground)).cornerRadius(16)
         }
     }
 }
@@ -1613,7 +1613,7 @@ struct QuizView: View {
                             .multilineTextAlignment(.center)
                         Button("再来一组") { Task { await load() } }
                             .padding().frame(maxWidth: .infinity)
-                            .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                            .background(kTeal).foregroundColor(.white).cornerRadius(16)
                     }.padding(.top, 60)
                 } else if questions.isEmpty {
                     Text("这一组没有题，先去刷题或收藏几道再来。").foregroundColor(.secondary)
@@ -1634,7 +1634,7 @@ struct QuizView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("材料").font(.headline).foregroundColor(kTeal)
                             RichText(html: mat, font: .subheadline)
-                        }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                        }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                     }
                     RichText(html: q.s)
                     if picked != nil { FavNoteBar(q: QuizQ(question: q, module: catKey == "__daily__" ? "每日一练" : catKey)) }
@@ -1650,7 +1650,7 @@ struct QuizView: View {
                                 }
                             }.padding()
                              .background(bg(i, q))
-                             .cornerRadius(12)
+                             .cornerRadius(16)
                              .foregroundColor(.primary)
                         }.disabled(picked != nil)
                     }
@@ -1662,19 +1662,19 @@ struct QuizView: View {
                         if let w = q.w, !w.isEmpty {
                             DisclosureGroup("解析（点开看）") {
                                 RichText(html: w, font: .subheadline).padding(.top, 6)
-                            }.font(.subheadline).padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                            }.font(.subheadline).padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                         }
                         if picked != q.a {
                             ErrTagRow(selected: $pickedErr)
                         } else if let t = times.last, t > timeLimitSecs(catKey) {
                             Text("⚠️ 答对但超时（\(t)秒），算「假会」：已排进 1/3/7 天复测。")
                                 .font(.subheadline).foregroundColor(.orange)
-                                .padding().background(Color.orange.opacity(0.12)).cornerRadius(12)
+                                .padding().background(Color.orange.opacity(0.12)).cornerRadius(16)
                         }
                         Button(action: next) {
                             Text(idx + 1 >= questions.count ? "看结果" : "下一题")
                                 .frame(maxWidth: .infinity).padding()
-                                .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                                .background(kTeal).foregroundColor(.white).cornerRadius(16)
                         }
                     }
                 }
@@ -1971,19 +1971,19 @@ struct ReciteView: View {
                             }
                         }.padding()
                          .background(revealed && i == q.answer ? Color.green.opacity(0.18) : Color(.secondarySystemBackground))
-                         .cornerRadius(12)
+                         .cornerRadius(16)
                     }
                     if revealed && !q.explain.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("解析").font(.headline).foregroundColor(kTeal)
                             RichText(html: q.explain, font: .subheadline)
-                        }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                        }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                     }
                     Button(revealed ? "下一题" : "看答案") {
                         if revealed { revealed = false; idx = (idx + 1) % pool.count }
                         else { revealed = true }
                     }.frame(maxWidth: .infinity).padding()
-                     .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                     .background(kTeal).foregroundColor(.white).cornerRadius(16)
                     Text("背题不计成绩、不进错题本，先想再看答案。")
                         .font(.caption).foregroundColor(.secondary)
                 }
@@ -2642,7 +2642,7 @@ struct WrongDetailView: View {
                         if i == item.answer { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
                     }.padding()
                      .background(i == item.answer ? Color.green.opacity(0.18) : Color(.secondarySystemBackground))
-                     .cornerRadius(12)
+                     .cornerRadius(16)
                 }
                 if !item.explain.isEmpty {
                     Text("解析").font(.headline).foregroundColor(kTeal)
@@ -2663,7 +2663,7 @@ struct WrongDetailView: View {
                     if let e = store.wrong.first(where: { $0.qid == item.qid })?.exp, !e.isEmpty {
                         Text("已挂经验:\(e)").font(.caption).foregroundColor(.secondary)
                     }
-                }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                 .onAppear {
                     if !expLoaded {
                         expText = store.wrong.first(where: { $0.qid == item.qid })?.exp ?? item.exp ?? ""
@@ -2674,7 +2674,7 @@ struct WrongDetailView: View {
                     NavigationLink(destination: QuizView(catKey: cat, title: "相似题 · \(cat)").environmentObject(store)) {
                         Text("练相似题（\(cat)）")
                             .frame(maxWidth: .infinity).padding()
-                            .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                            .background(kTeal).foregroundColor(.white).cornerRadius(16)
                     }
                 }
             }.padding()
@@ -2852,7 +2852,7 @@ struct InstantQuizView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("材料").font(.headline).foregroundColor(kTeal)
                             RichText(html: mat, font: .subheadline)
-                        }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                        }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                     }
                     RichText(html: q.stem)
                     FavNoteBar(q: q)
@@ -2875,19 +2875,19 @@ struct InstantQuizView: View {
                                 Text(picked == q.answer ? "答对了 · 解析" : "答错了 · 解析")
                                     .font(.headline).foregroundColor(picked == q.answer ? .green : .red)
                                 RichText(html: q.explain, font: .subheadline)
-                            }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                            }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                         }
                         if picked != q.answer {
                             ErrTagRow(selected: $pickedErr)
                         } else if lastSecs > timeLimitSecs(q.module) {
                             Text("⚠️ 答对但超时（\(lastSecs)秒），算「假会」：已排进 1/3/7 天复测。")
                                 .font(.subheadline).foregroundColor(.orange)
-                                .padding().background(Color.orange.opacity(0.12)).cornerRadius(12)
+                                .padding().background(Color.orange.opacity(0.12)).cornerRadius(16)
                         }
                         Button(action: next) {
                             Text(idx + 1 >= questions.count ? "看结果" : "下一题")
                                 .frame(maxWidth: .infinity).padding()
-                                .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                                .background(kTeal).foregroundColor(.white).cornerRadius(16)
                         }
                     }
                 }
@@ -3297,7 +3297,7 @@ struct LessonDetailView: View {
                     }) {
                         Text("进入随堂测（\(qs.count) 道）")
                             .frame(maxWidth: .infinity).padding()
-                            .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                            .background(kTeal).foregroundColor(.white).cornerRadius(16)
                     }
                     Button("换一组题") { Task { await loadQuiz() } }
                         .frame(maxWidth: .infinity)
@@ -3305,20 +3305,20 @@ struct LessonDetailView: View {
                     Button(action: { Task { await loadQuiz() } }) {
                         Text(loadingQuiz ? "正在抽题…" : "开始随堂测（\(lessonQuizTotal(lesson)) 道）")
                             .frame(maxWidth: .infinity).padding()
-                            .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                            .background(kTeal).foregroundColor(.white).cornerRadius(16)
                     }.disabled(loadingQuiz)
                 }
                 if let target = lessonPracticeTarget {
                     NavigationLink(destination: QuizView(catKey: target.0, title: target.1, count: 10).environmentObject(store)) {
                         Text("学完直达刷题：\(target.1) · 10题")
                             .frame(maxWidth: .infinity).padding()
-                            .background(kTeal.opacity(0.12)).foregroundColor(kTeal).cornerRadius(12)
+                            .background(kTeal.opacity(0.12)).foregroundColor(kTeal).cornerRadius(16)
                     }
                 } else if lesson.mod == "申论" {
                     Text("申论课不跳行测：去底部「申论」页签，按题型练本课的\(shenlunTypeText)，再对照要点复盘。")
                         .font(.subheadline).foregroundColor(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading).padding()
-                        .background(Color(.secondarySystemBackground)).cornerRadius(12)
+                        .background(Color(.secondarySystemBackground)).cornerRadius(16)
                 }
                 Text(lesson.mod == "申论"
                      ? "申论课用本课累计内置题（与网页版一致，L13 为 5 道）。"
@@ -3338,7 +3338,7 @@ struct LessonDetailView: View {
             Text(title).font(.headline).foregroundColor(kTeal)
             content()
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
-         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+         .background(Color(.secondarySystemBackground)).cornerRadius(16)
     }
     func exampleView(_ ex: LessonExample, picked: Binding<Int?>) -> some View {
         // 0基础例题:先自己选再看解析,选错立刻知道错在哪,不许只看不做
@@ -3701,7 +3701,7 @@ struct SZItemView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("考点").font(.headline).foregroundColor(kTeal)
                     Text(item.p).font(.subheadline)
-                }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                 if let c = item.c, !c.isEmpty {
                     Text("⚠ \(c)").font(.caption).foregroundColor(.orange)
                 }
@@ -3917,7 +3917,7 @@ struct MockExamView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("材料").font(.headline).foregroundColor(kTeal)
                             RichText(html: mat, font: .subheadline)
-                        }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                        }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                     }
                     RichText(html: q.s)
                     ForEach(Array(q.o.enumerated()), id: \.offset) { i, opt in
@@ -3931,7 +3931,7 @@ struct MockExamView: View {
                                 }
                             }.padding()
                              .background(prog.picked[prog.idx] == i ? kTeal.opacity(0.18) : Color(.secondarySystemBackground))
-                             .cornerRadius(12).foregroundColor(.primary)
+                             .cornerRadius(16).foregroundColor(.primary)
                         }
                     }
                     HStack(spacing: 12) {
@@ -3948,15 +3948,15 @@ struct MockExamView: View {
                     HStack(spacing: 12) {
                         Button("上一题") { move(-1) }.disabled(prog.idx == 0)
                             .frame(maxWidth: .infinity).padding()
-                            .background(Color(.secondarySystemBackground)).cornerRadius(12)
+                            .background(Color(.secondarySystemBackground)).cornerRadius(16)
                         if prog.idx + 1 < prog.items.count {
                             Button("下一题") { move(1) }
                                 .frame(maxWidth: .infinity).padding()
-                                .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                                .background(kTeal).foregroundColor(.white).cornerRadius(16)
                         }
                         Button("交卷") { confirmSubmit = true }
                             .frame(maxWidth: .infinity).padding()
-                            .background(Color.orange).foregroundColor(.white).cornerRadius(12)
+                            .background(Color.orange).foregroundColor(.white).cornerRadius(16)
                     }
                 }
             }.padding()
@@ -3970,7 +3970,7 @@ struct MockExamView: View {
                 .multilineTextAlignment(.center).foregroundColor(.secondary)
             Button("▶ 继续考试") { resume() }
                 .padding().frame(maxWidth: 240)
-                .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                .background(kTeal).foregroundColor(.white).cornerRadius(16)
         }.frame(maxWidth: .infinity, maxHeight: .infinity).padding()
     }
 
@@ -4044,7 +4044,7 @@ struct MockExamView: View {
                                 Text("解析").font(.headline).foregroundColor(kTeal)
                                 RichText(html: w, font: .subheadline)
                             }
-                        }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                        }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                     }
                 }
             }.padding()
@@ -4239,7 +4239,7 @@ struct EssayDetailView: View {
                         Button(action: { Task { await grade()}}) {
                             Text(grading ? "批改中…（约 10–30 秒）" : "AI 批改")
                                 .frame(maxWidth:.infinity).padding()
-                                .background(grading ? Color.gray : kTeal).foregroundColor(.white).cornerRadius(12)
+                                .background(grading ? Color.gray : kTeal).foregroundColor(.white).cornerRadius(16)
                         }.disabled(grading)
                         if !gradeHint.isEmpty {
                             Text(gradeHint).font(.caption).foregroundColor(.secondary)
@@ -4293,7 +4293,7 @@ struct EssayDetailView: View {
             Text(title).font(.headline).foregroundColor(kTeal)
             content()
         }.padding().frame(maxWidth:.infinity, alignment:.leading)
-            .background(Color(.secondarySystemBackground)).cornerRadius(12)
+            .background(Color(.secondarySystemBackground)).cornerRadius(16)
     }
     func gradeView(_ g: EssayGrade) -> some View {
         VStack(alignment:.leading, spacing: 8) {
@@ -4489,7 +4489,7 @@ struct FavDetailView: View {
                     VStack(alignment:.leading, spacing: 6) {
                         Text("我的笔记").font(.headline).foregroundColor(kTeal)
                         Text(note).font(.subheadline)
-                    }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                    }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                 }
                 ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
                     HStack(alignment:.top) {
@@ -4499,7 +4499,7 @@ struct FavDetailView: View {
                         if i == q.answer { Image(systemName: "checkmark.circle.fill").foregroundColor(.green)}
                     }.padding()
                         .background(i == q.answer ? Color.green.opacity(0.18) : Color(.secondarySystemBackground))
-                        .cornerRadius(12)
+                        .cornerRadius(16)
                 }
                 if !q.explain.isEmpty {
                     Text("解析").font(.headline).foregroundColor(kTeal)

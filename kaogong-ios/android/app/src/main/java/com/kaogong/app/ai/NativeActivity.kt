@@ -1325,7 +1325,7 @@ fun NetImage(url: String, widthPx: Int, formula: Boolean = false) {
                         scale = (scale * zoomChange).coerceIn(1f, 5f)
                         offX += panChange.x; offY += panChange.y
                     }
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(Color.White).padding(8.dp)) {
                         Image(b.asImageBitmap(), contentDescription = "题目图片放大",
                             modifier = Modifier.fillMaxWidth().aspectRatio(ratio)
@@ -1648,7 +1648,7 @@ fun TodayTasksCard(store: Store, openLesson: (Lesson) -> Unit,
     val due = store.reviewDue.size
     val flags = redFlags(store)
     val fresh = store.doneCount == 0 && store.roundPassed.isEmpty() && store.wrong.isEmpty()
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("今日任务 · 按进度生成", fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -1706,7 +1706,7 @@ fun RoundHeaderCard(store: Store, openLesson: (Lesson) -> Unit) {
     val flags = redFlags(store)
     val next = nextUnpassedLesson(store.roundPassed)
     val fresh = store.doneCount == 0 && store.roundPassed.isEmpty() && store.wrong.isEmpty()
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(Teal.copy(alpha = 0.10f)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("第 ${store.lessonRound} 轮 · 本轮 ${store.roundPassedCount}/22 课 · 掌握度 ${store.roundMastery}%",
@@ -1750,7 +1750,7 @@ fun RoundHeaderCard(store: Store, openLesson: (Lesson) -> Unit) {
         if (store.roundComplete) {
             Button(onClick = { store.startNewRound() },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text("一键开新一轮（第 ${store.lessonRound + 1} 轮）", fontSize = 16.sp)
             }
@@ -1820,7 +1820,7 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
             }
             Button(onClick = { store.checkinToday() }, enabled = !store.checkedToday,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text(if (store.checkedToday) "今日已打卡 ✓" else "今日打卡", fontSize = 16.sp)
             }
@@ -1843,7 +1843,7 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
 
 @Composable
 fun EntryRow(icon: String, title: String, sub: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .clickable { onClick() }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -1859,7 +1859,7 @@ fun EntryRow(icon: String, title: String, sub: String, onClick: () -> Unit) {
 
 @Composable
 fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(12.dp))
+    Column(modifier.clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1870,7 +1870,7 @@ fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun ModuleRow(m: ModuleInfo, store: Store, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .clickable { onClick() }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -2254,7 +2254,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                         "错题 ${questions.size - score} 道已进错题本",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = { load() }, Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                         Text("再来一组", fontSize = 16.sp)
                     }
@@ -2274,7 +2274,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                         progress = { (idx + if (picked == null) 0 else 1).toFloat() / questions.size },
                         modifier = Modifier.fillMaxWidth(), color = Teal)
                     if (q.d.isNotEmpty()) {
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("材料", fontWeight = FontWeight.Bold, color = Teal)
@@ -2290,7 +2290,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                             i == p -> Color(0xFFC62828).copy(alpha = 0.20f)
                             else -> MaterialTheme.colorScheme.surfaceVariant
                         }
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(bg)
                             .clickable(enabled = p == null) {
                                 if (picked != null) return@clickable
@@ -2337,12 +2337,12 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                         } else if ((times.lastOrNull() ?: 0) > timeLimitSecs(catKey)) {
                             Text("⚠️ 答对但超时（${times.last()}秒），算「假会」：已排进 1/3/7 天复测。",
                                 color = MaterialTheme.colorScheme.error, fontSize = 14.sp,
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                                     .background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f))
                                     .padding(14.dp))
                         }
                         if (q.w.isNotEmpty()) {
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(if (showExplain) "解析 ⌃" else "解析（点开看）⌄", fontWeight = FontWeight.Bold, color = Teal,
@@ -2359,7 +2359,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                                 if (!reportedFinish) { reportedFinish = true; onFinish(score, questions.size) }
                             } else idx += 1
                         }, Modifier.fillMaxWidth().height(52.dp),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                             Text(if (idx + 1 >= questions.size) "看结果" else "下一题", fontSize = 16.sp)
                         }
@@ -2382,7 +2382,7 @@ fun TargetExportRow(store: Store) {
     var xz by remember { mutableIntStateOf(store.targetXz) }
     var sl by remember { mutableIntStateOf(store.targetSl) }
     var hint by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("目标分与数据", fontWeight = FontWeight.Bold)
@@ -2492,7 +2492,7 @@ fun CustomQuizView(store: Store, openQuiz: (String, String, Int) -> Unit, onBack
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("选大类", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             FENBI_CATS.forEach { c ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { cat = c.name }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -2511,7 +2511,7 @@ fun CustomQuizView(store: Store, openQuiz: (String, String, Int) -> Unit, onBack
                 }
             }
             Button(onClick = { openQuiz(cat, "自定义组卷 · $cat", n) },
-                Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp),
+                Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text("开始组卷（$cat · $n 题）", fontSize = 16.sp)
             }
@@ -2532,7 +2532,7 @@ fun WeakView(store: Store, openQuiz: (String, String) -> Unit, onBack: () -> Uni
             Text("按错题数排序，点大类直接练", fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             rows.forEach { (name, done, wrong) ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { openQuiz(name, "弱项练习 · $name") }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -2576,7 +2576,7 @@ fun ReciteView(store: Store, onBack: () -> Unit) {
                 if (q.d.isNotEmpty()) RichText(q.d, 15)
                 RichText(q.s)
                 q.o.forEachIndexed { i, opt ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(if (revealed && i == q.a)
                             Color(0xFF2E7D32).copy(alpha = 0.20f)
                             else MaterialTheme.colorScheme.surfaceVariant)
@@ -2589,7 +2589,7 @@ fun ReciteView(store: Store, onBack: () -> Unit) {
                     }
                 }
                 if (revealed && q.w.isNotEmpty()) {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("解析", fontWeight = FontWeight.Bold, color = Teal)
@@ -2599,7 +2599,7 @@ fun ReciteView(store: Store, onBack: () -> Unit) {
                 Button(onClick = {
                     if (revealed) { revealed = false; idx = (idx + 1) % pool.size }
                     else revealed = true
-                }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp),
+                }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                     Text(if (revealed) "下一题" else "看答案", fontSize = 16.sp)
                 }
@@ -2672,7 +2672,7 @@ fun BiliPathView(store: Store, openQuiz: (String, String) -> Unit, onBack: () ->
                     }
                 }
                 items(stage.items) { v ->
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("${v.n}. ${v.title}", fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -2739,7 +2739,7 @@ fun ShenlunTutorialView(onBack: () -> Unit) {
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(SHENLUN_TUTORIAL) { sec ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { openTitle = if (openTitle == sec.title) "" else sec.title }
                     .padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2794,7 +2794,7 @@ fun StudyPackView(title: String, intro: String, sections: List<ShenlunSection>, 
         LazyColumn(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text(intro, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(sections) { sec ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { openTitle = if (openTitle == sec.title) "" else sec.title }
                     .padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2846,7 +2846,7 @@ fun ResourcesView(store: Store, openDetail: (ResourceEntry) -> Unit, onBack: () 
                 }
             }
             items(entries) { e ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { openDetail(e) }.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -2925,7 +2925,7 @@ fun MaterialsView(store: Store, onBack: () -> Unit) {
                 }
             }
             items(shown) { m ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(m.optString("text"), fontSize = 15.sp)
@@ -2980,7 +2980,7 @@ fun CiyuView(store: Store, onBack: () -> Unit) {
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(shown) { w ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable {
                         openId = if (openId == w.optString("t")) "" else w.optString("t")
@@ -3051,7 +3051,7 @@ fun SiyiluView(store: Store, onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(shown) { e ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(e.optString("key"), fontSize = 14.sp, maxLines = 3,
@@ -3122,7 +3122,7 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit) {
                         modifier = Modifier.padding(vertical = 6.dp))
                 }
                 items(cats) { (cat, count) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable { openList(cat, entries.filter { it.cat == cat }) }
                         .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -3149,7 +3149,7 @@ fun EssayListView(cat: String, entries: List<EssayEntry>, openEntry: (EssayEntry
         LazyColumn(Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(shown) { e ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { openEntry(e) }.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -3178,7 +3178,7 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
                     modifier = Modifier.padding(vertical = 4.dp))
             }
             item {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { openWrongCats() }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -3188,7 +3188,7 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { openFavs() }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -3198,7 +3198,7 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
                 }
             }
             item {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("知识点掌握图谱 · 错因分布", fontWeight = FontWeight.Bold)
@@ -3249,7 +3249,7 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
 
 @Composable
 fun InfoRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp)) {
         Text(label, modifier = Modifier.weight(1f))
         Text(value, fontWeight = FontWeight.SemiBold)
@@ -3271,7 +3271,7 @@ fun WrongCategoryView(store: Store, openCat: (String) -> Unit, onBack: () -> Uni
                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             items(cats) { (cat, n) ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { openCat(cat) }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -3297,7 +3297,7 @@ fun WrongListView(cat: String, store: Store, openWrong: (WrongItem) -> Unit, onB
                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             items(shown) { w ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { openWrong(w) }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -3329,7 +3329,7 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
             }
             RichText(item.stem)
             item.options.forEachIndexed { i, opt ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(if (i == item.answer) Color(0xFF2E7D32).copy(alpha = 0.20f)
                                 else MaterialTheme.colorScheme.surfaceVariant)
                     .padding(16.dp)) {
@@ -3361,7 +3361,7 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
             }?.name
             if (similarCat != null) {
                 Button(onClick = { openQuiz(similarCat, "相似题 · $similarCat") },
-                    Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp),
+                    Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                     Text("练相似题（$similarCat）", fontSize = 16.sp)
                 }
@@ -3496,7 +3496,7 @@ fun InstantQuizView(
                     Text("$score / ${questions.size}", fontSize = 36.sp,
                         fontWeight = FontWeight.Bold, color = Teal)
                     Button(onClick = onBack, Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                         Text("返回", fontSize = 16.sp)
                     }
@@ -3513,7 +3513,7 @@ fun InstantQuizView(
                         progress = { (idx + if (picked == null) 0 else 1).toFloat() / questions.size },
                         modifier = Modifier.fillMaxWidth(), color = Teal)
                     if (q.d.isNotEmpty()) {
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("材料", fontWeight = FontWeight.Bold, color = Teal)
@@ -3529,7 +3529,7 @@ fun InstantQuizView(
                             i == p -> Color(0xFFC62828).copy(alpha = 0.20f)
                             else -> MaterialTheme.colorScheme.surfaceVariant
                         }
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(bg)
                             .clickable(enabled = p == null) {
                                 if (picked != null) return@clickable
@@ -3558,7 +3558,7 @@ fun InstantQuizView(
                             }
                         }
                         if (q.w.isNotEmpty()) {
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("解析", fontWeight = FontWeight.Bold, color = Teal)
@@ -3573,7 +3573,7 @@ fun InstantQuizView(
                                 finished = true; onFinish(score, questions.size)
                             } else idx += 1
                         }, Modifier.fillMaxWidth().height(52.dp),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                             Text(if (idx + 1 >= questions.size) "看结果" else "下一题", fontSize = 16.sp)
                         }
@@ -3619,7 +3619,7 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                     if (store.roundComplete) {
                         Button(onClick = { store.startNewRound() },
                             modifier = Modifier.fillMaxWidth().height(52.dp),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                             Text("一键开新一轮（第 ${store.lessonRound + 1} 轮）", fontSize = 16.sp)
                         }
@@ -3630,7 +3630,7 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                 item { Text("课程数据加载失败，请更新到最新版。", color = MaterialTheme.colorScheme.error) }
             }
             item {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(Teal.copy(alpha = 0.10f)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("0基础路线", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
@@ -3661,7 +3661,7 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                         val passed = l.id in store.roundPassed
                         val everPassed = l.id in store.lessonPassed
                         val best = store.roundBest[l.id]
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                             .clickable { openLesson(l) }.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically) {
@@ -3696,7 +3696,7 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
 fun LessonExample(q: Question, label: String) {
     // 0基础例题：先自己选再看解析（picked=-2未选，-1直接看解析）
     var picked by rememberSaveable(q.s) { mutableIntStateOf(-2) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, fontWeight = FontWeight.Bold, color = Teal)
@@ -3782,7 +3782,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                     else -> ""
                 }),
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                 .background(Teal.copy(alpha = 0.10f)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 LoopStepsBar()
@@ -3791,7 +3791,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                     "${store.reviewQueue.count { it.kpId == kpIdForLesson(lesson.id) }} 道",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("这节课学完能做到", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
@@ -3806,7 +3806,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
             }
             var stepsDone by rememberSaveable(lesson.id) { mutableStateOf("") }
             val doneSet = stepsDone.split(",").mapNotNull { it.toIntOrNull() }.toSet()
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("五步清单 · 照着走（已完成 ${doneSet.size}/${ZERO_STEPS.size}）",
@@ -3840,7 +3840,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
             }
             lesson.intro.forEach { Text(it, fontSize = 16.sp, lineHeight = 25.sp) }
             if (lesson.data.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp)) {
                     RichText(lesson.data, 15)
                 }
@@ -3858,7 +3858,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
             Text("易错点", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
             lesson.traps.forEach { Text("· $it", fontSize = 15.sp, lineHeight = 24.sp) }
             if (lesson.sum.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(Teal.copy(alpha = 0.10f)).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("一句话记住 · 本课小结", fontWeight = FontWeight.Bold, color = Teal)
@@ -3867,7 +3867,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
             }
             val bestRec = store.roundBest[lesson.id]
             if (bestRec != null && lesson.id !in store.roundPassed) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("没过关怎么办", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
@@ -3876,7 +3876,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                         fontSize = 13.sp, lineHeight = 20.sp)
                 }
             } else if (lesson.id in store.roundPassed) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(Teal.copy(alpha = 0.10f)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("本轮已过关 · 下一步", fontWeight = FontWeight.Bold, color = Teal)
@@ -3885,7 +3885,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                         fontSize = 13.sp, lineHeight = 20.sp)
                 }
             } else if (lesson.id in store.lessonPassed) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(Teal.copy(alpha = 0.10f)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("历史已过关 · 本轮重学", fontWeight = FontWeight.Bold, color = Teal)
@@ -3895,7 +3895,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                 }
             }
             Button(onClick = startQuiz, Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text("开始随堂测（$total 道 · ≥$pass 分过关）", fontSize = 16.sp)
             }
@@ -3904,11 +3904,11 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                 OutlinedButton(
                     onClick = { openQuiz(drillKey, "学完直达 · $drillName", 10) },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(12.dp)) {
+                    shape = RoundedCornerShape(16.dp)) {
                     Text("学完直达刷题 · $drillName（10 题）", fontSize = 16.sp, color = Teal)
                 }
             } else if (lesson.mod == "申论") {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(Teal.copy(alpha = 0.10f)).padding(14.dp)) {
                     Text("申论课不跳行测：学完返回后点底部「申论」页签，按题型选真题练习。",
                         fontSize = 13.sp, color = Teal)
@@ -4018,7 +4018,7 @@ fun FavListView(store: Store, openFav: (FavItem) -> Unit, onBack: () -> Unit) {
         LazyColumn(Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(store.favs) { f ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { openFav(f) }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -4054,7 +4054,7 @@ fun FavDetailView(item: FavItem, store: Store, onBack: () -> Unit) {
             }
             RichText(current.stem)
             current.options.forEachIndexed { i, opt ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(if (i == current.answer) Color(0xFF2E7D32).copy(alpha = 0.20f)
                                 else MaterialTheme.colorScheme.surfaceVariant)
                     .padding(16.dp)) {
@@ -4075,12 +4075,12 @@ fun FavDetailView(item: FavItem, store: Store, onBack: () -> Unit) {
                 placeholder = { Text("把要点、易错处或自己的理解记下来…") })
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = { store.updateFavNote(item.key, noteText.trim()) },
-                    Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(12.dp),
+                    Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                     Text("保存笔记")
                 }
                 OutlinedButton(onClick = { store.removeFav(item.key); onBack() },
-                    Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(12.dp)) {
+                    Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
                     Text("取消收藏", color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -4260,14 +4260,14 @@ fun ShizhengView(store: Store, openMonth: (SzMonth) -> Unit,
                         }
                         Button(onClick = {
                             startQuiz(d.questions.shuffled().take(10), false)
-                        }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp),
+                        }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                             Text("开始刷题（10 道）", fontSize = 16.sp)
                         }
                         if (store.szWrongs.isNotEmpty()) {
                             OutlinedButton(onClick = {
                                 startQuiz(d.questions.filter { it.id in store.szWrongs }, true)
-                            }, Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp)) {
+                            }, Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(16.dp)) {
                                 Text("错题重做（${store.szWrongs.size} 道）", color = Teal)
                             }
                             Text("清空时政错题", fontSize = 13.sp,
@@ -4277,7 +4277,7 @@ fun ShizhengView(store: Store, openMonth: (SzMonth) -> Unit,
                     }
                 }
                 items(d.months.filter { it.items.isNotEmpty() }.reversed()) { m ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable { openMonth(m) }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -4299,7 +4299,7 @@ fun SzMonthView(month: SzMonth, onBack: () -> Unit) {
         LazyColumn(Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(month.items) { it ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -4370,7 +4370,7 @@ fun MockListView(store: Store, startMock: (MockInfo) -> Unit, resumeMock: () -> 
             if (store.mockProgressJson != null) {
                 item {
                     val p = try { JSONObject(store.mockProgressJson!!) } catch (e: Exception) { null }
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(Teal.copy(alpha = 0.12f)).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("有未交卷的模考：${p?.optString("title") ?: ""}",
@@ -4381,12 +4381,12 @@ fun MockListView(store: Store, startMock: (MockInfo) -> Unit, resumeMock: () -> 
                             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Button(onClick = resumeMock, Modifier.weight(1f).height(48.dp),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                                 Text("继续考试")
                             }
                             OutlinedButton(onClick = { store.saveMockProgress(null) },
-                                Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(12.dp)) {
+                                Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
                                 Text("放弃这次", color = MaterialTheme.colorScheme.error)
                             }
                         }
@@ -4395,7 +4395,7 @@ fun MockListView(store: Store, startMock: (MockInfo) -> Unit, resumeMock: () -> 
             }
             items(MOCKS) { m ->
                 val best = store.mockHistory.filter { it.id == m.id }.maxOfOrNull { it.score }
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { startMock(m) }.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -4415,7 +4415,7 @@ fun MockListView(store: Store, startMock: (MockInfo) -> Unit, resumeMock: () -> 
                         modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
                 }
                 items(store.mockHistory.reversed()) { h ->
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row {
@@ -4439,7 +4439,7 @@ fun MockListView(store: Store, startMock: (MockInfo) -> Unit, resumeMock: () -> 
             if (store.fullReviewJson != null) {
                 item {
                     Button(onClick = openReview, Modifier.fillMaxWidth().height(52.dp)
-                        .padding(top = 8.dp), shape = RoundedCornerShape(12.dp),
+                        .padding(top = 8.dp), shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                         Text("复盘最近一次模考（逐题解析）", fontSize = 15.sp)
                     }
@@ -4614,12 +4614,12 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                     }
                 }
                 Button(onClick = openReview, Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                     Text("逐题复盘解析", fontSize = 16.sp)
                 }
                 OutlinedButton(onClick = onBack, Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(12.dp)) { Text("回模考列表", color = Teal) }
+                    shape = RoundedCornerShape(16.dp)) { Text("回模考列表", color = Teal) }
             }
             paused -> Column(Modifier.fillMaxWidth().padding(16.dp).padding(top = 60.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -4630,7 +4630,7 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                 Button(onClick = {
                     deadline = System.currentTimeMillis() + remaining * 1000L
                     paused = false
-                }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp),
+                }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                     Text("▶ 继续考试", fontSize = 16.sp)
                 }
@@ -4661,7 +4661,7 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                         progress = { (idx + 1).toFloat() / items.size },
                         modifier = Modifier.fillMaxWidth(), color = Teal)
                     if (q.d.isNotEmpty()) {
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("材料", fontWeight = FontWeight.Bold, color = Teal)
@@ -4671,7 +4671,7 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                     RichText(q.s)
                     q.o.forEachIndexed { i, opt ->
                         val sel = picked.getOrNull(idx) == i
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(if (sel) Teal.copy(alpha = 0.18f)
                                         else MaterialTheme.colorScheme.surfaceVariant)
                             .clickable {
@@ -4819,7 +4819,7 @@ fun MockReviewView(store: Store, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(shown) { (i, q, my) ->
                 val ok = my == q.a
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { expanded = if (expanded == i) -1 else i }.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -5064,7 +5064,7 @@ gradeHint = "网络不通或请求失败：请检查网络后重试"
 grading = false
 }
 }, enabled =!grading, modifier = Modifier.fillMaxWidth().height(52.dp),
-shape = RoundedCornerShape(12.dp),
+shape = RoundedCornerShape(16.dp),
 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
 Text(if (grading) "批改中…" else "AI 批改（DeepSeek）", fontSize = 16.sp)
 }
@@ -5115,7 +5115,7 @@ fun AiGradeBox(gradeJson: String) {
 val g = remember(gradeJson) {
 try { JSONObject(gradeJson)} catch (e: Exception) { null}
 }?: return
-Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
 .background(Teal.copy(alpha = 0.08f)).padding(16.dp),
 verticalArrangement = Arrangement.spacedBy(8.dp)) {
 Text("AI 批改 · ${g.optString("providerName")} · ${g.optString("day")}",
