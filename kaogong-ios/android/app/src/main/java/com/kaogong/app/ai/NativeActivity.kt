@@ -77,7 +77,7 @@ fun applyUiVersion(v: Int) {
 }
 // 间隔复习说明：借 FSRS 的到期复测思路，当前是 1/3/7 固定档位，不冒充完整 FSRS 参数模型
 const val FSRS_NOTE = "间隔复习（FSRS 思路）：错题与收藏按 1/3/7 天到期复测，答对且不超时才拉长间隔，再错回到 1 天。当前是固定档位，不是完整 FSRS 参数模型。"
-const val FILTER_NOTE = "多维筛选：申论列表可按年份 / 地区 / 关键词多词搜索（如「2025 河南」），行测先按模块树选题。题库暂无难度标注，难度筛选无数据、暂不提供，不按假难度排题。"
+const val FILTER_NOTE = "多维筛选：申论按年份/地区/关键词搜索（如「2025 河南」），行测按模块树。河南标注59道覆盖有限已标注；申论索引3562条（与3566差4待核）；难度无数据不提供。"
 const val DATA_BASE = "https://theking-quiet.github.io/kaogong-100/data/"
 const val SUPABASE_URL = "https://gnvvqutyssoornkscpiu.supabase.co"
 // anon/publishable key 由 CI 构建时从 GitHub 机密 SUPABASE_ANON_KEY 注入替换占位（与网页版/iOS 同款）；
@@ -1765,7 +1765,7 @@ fun RootView() {
                 is Screen.Materials -> MaterialsView(store) { pop() }
                 is Screen.Ciyu -> CiyuView(store) { pop() }
                 is Screen.Siyilu -> SiyiluView(store) { pop() }
-                is Screen.NormWords -> StudyPackView("申论规范词短卡", "把材料原话换成规范表述：按概括提炼 / 对策动词 / 分析连接 / 公文套语四类短卡记，写作时先想规范词再下笔。原创整理。", NORM_WORDS) { pop() }
+                is Screen.NormWords -> NormWordsView { pop() }
                 is Screen.Instant -> InstantQuizView(current.title, current.questions, store,
                     moduleOf = { it.mod.ifEmpty { current.title } }, src = current.title,
                     recordMain = !current.removeWrong,
@@ -2330,7 +2330,7 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(top = 8.dp)) {
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(88.dp))
                 }
             }
         }
@@ -3018,7 +3018,9 @@ fun ReciteView(store: Store, onBack: () -> Unit) {
 }
 
 // B站精选视频学习路径(2026-12-17):24条外链,数据同 data/bilibili-path.json,内置保离线
-data class BiliVideo(val n: Int, val bv: String, val title: String, val up: String, val url: String, val cat: String, val summary: String)
+data class BiliVideo(val n: Int, val bv: String, val title: String, val up: String, val url: String, val cat: String, val summary: String) {
+    val shortTitle: String get() = mapOf(1 to "零基础系统课·行测+申论", 2 to "图形推理四类", 3 to "逻辑判断四类", 4 to "论证推理", 5 to "类比推理", 6 to "定义判断", 7 to "立体图形推理", 8 to "图推刷题·以练代背", 9 to "省考图推刷题", 10 to "言语选词真题串讲", 11 to "言语错题复盘", 12 to "工程问题口诀", 13 to "数量复盘秒杀法", 14 to "资料速算5法", 15 to "花生资料深度复盘", 16 to "半月谈常识课", 17 to "党史口诀88条", 18 to "地理口诀88条", 19 to "文学科技常识", 20 to "历史朝代口诀歌", 21 to "常识快问快答", 22 to "申论一口气学完", 23 to "申论大作文", 24 to "国考大作文带写")[n] ?: title
+}
 data class BiliStage(val name: String, val goal: String, val items: List<BiliVideo>)
 val BILI_STAGES = listOf(
     BiliStage("第1组 · 零基础总览", "先摸清行测+申论全貌，再分模块学", listOf(
@@ -3062,62 +3064,78 @@ val BILI_STAGES = listOf(
 fun BiliPathView(store: Store, openQuiz: (String, String) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     var watched by remember { mutableStateOf(store.biliWatched) }
+    var expanded by remember { mutableStateOf(setOf<String>()) }
     Column(Modifier.fillMaxSize()) {
         TopBar("B站视频学习路径", onBack)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
-                Text("先总结后视频：先读每条的方法总结，带着问题去 B 站看原视频，再回 App 练对应题。只做外链跳转，不下载、不内嵌播放。已看 ${watched.size}/24",
+                Text("先总结后视频：点「展开总结」看完整方法，再去B站看原视频，看完练10题。已看 ${watched.size}/24",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             BILI_STAGES.forEach { stage ->
                 item {
-                    Column(Modifier.padding(top = 10.dp)) {
-                        Text(stage.name, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Column(Modifier.padding(top = 8.dp)) {
+                        Text(stage.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         Text(stage.goal, fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 items(stage.items) { v ->
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${v.n}. ${v.title}", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text("UP主：${v.up}", fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("总结：" + v.summary, fontSize = 12.sp, maxLines = 4,
+                        Text("${v.n}. ${v.shortTitle}", fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("UP主：${v.up}" + if (watched.contains(v.bv)) " · ✓ 已看" else "",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("总结：" + v.summary, fontSize = 13.sp, lineHeight = 19.sp,
+                            maxLines = if (expanded.contains(v.bv)) Int.MAX_VALUE else 3,
                             overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        if (expanded.contains(v.bv)) {
+                            Text("原标题：${v.title}", fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(if (expanded.contains(v.bv)) "收起总结" else "展开总结",
+                            fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal,
+                            modifier = Modifier.clickable {
+                                expanded = if (expanded.contains(v.bv)) expanded - v.bv else expanded + v.bv
+                            }.padding(vertical = 2.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Text("去B站看 ↗", fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                color = Teal, modifier = Modifier.clickable {
-                                    try {
-                                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(v.url)))
-                                    } catch (e: Exception) {
-                                        Toast.makeText(ctx, "打不开链接", Toast.LENGTH_SHORT).show()
-                                    }
-                                })
+                                color = Color.White,
+                                modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                                    .background(Teal).clickable {
+                                        try {
+                                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(v.url)))
+                                        } catch (e: Exception) {
+                                            Toast.makeText(ctx, "打不开链接", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }.padding(horizontal = 12.dp, vertical = 12.dp))
                             if (v.cat.isNotEmpty()) Text("看完练10题", fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold, color = Teal,
-                                modifier = Modifier.clickable {
-                                    openQuiz(v.cat, "看完练 · ${v.cat}")
-                                })
+                                modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                                    .background(Teal.copy(alpha = 0.14f))
+                                    .clickable { openQuiz(v.cat, "看完练 · ${v.cat}") }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp))
                             Spacer(Modifier.weight(1f))
                             Text(if (watched.contains(v.bv)) "✓ 已看" else "标已看",
-                                fontSize = 13.sp,
+                                fontSize = 13.sp, fontWeight = FontWeight.Bold,
                                 color = if (watched.contains(v.bv)) Color(0xFF2E7D32)
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.clickable {
-                                    watched = if (watched.contains(v.bv)) watched - v.bv
-                                        else watched + v.bv
-                                    store.biliWatched = watched
-                                })
+                                modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .clickable {
+                                        watched = if (watched.contains(v.bv)) watched - v.bv
+                                            else watched + v.bv
+                                        store.biliWatched = watched
+                                    }.padding(horizontal = 12.dp, vertical = 12.dp))
                         }
                     }
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -3166,7 +3184,7 @@ fun ShenlunTutorialView(onBack: () -> Unit) {
                     if (openTitle == sec.title) Text(sec.body, fontSize = 14.sp)
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -3219,7 +3237,72 @@ fun StudyPackView(title: String, intro: String, sections: List<ShenlunSection>, 
                     if (openTitle == sec.title) Text(sec.body, fontSize = 14.sp)
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
+        }
+    }
+}
+
+val NORM_CARDS: List<Pair<String, List<Triple<String,String,String>>>> = listOf(
+    "概括提炼" to listOf(
+        Triple("老百姓办事要跑好几趟", "办事流程繁琐、群众跑腿多", "政务服务办事流程繁琐、群众跑腿多，亟待推进一网通办。"),
+        Triple("没人管、互相推", "职责不清、推诿扯皮", "基层治理职责不清、推诿扯皮，导致小事拖大、难事拖炸。"),
+        Triple("东西卖不出去", "产销对接不畅、销路受阻", "农产品产销对接不畅、销路受阻，丰产不丰收问题突出。"),
+        Triple("钱不够用", "资金保障不足", "基层公共服务资金保障不足，难以满足群众日益增长的需求。"),
+        Triple("大家不愿意参加", "群众参与度低、积极性不高", "社区活动群众参与度低、积极性不高，治理合力尚未形成。"),
+        Triple("网上骂声一片", "舆情发酵、社会反响强烈", "事件经网络传播后舆情发酵、社会反响强烈，须及时回应关切。"),
+    ),
+    "对策动词" to listOf(
+        Triple("把制度建起来", "完善……机制 / 健全……制度", "完善基层治理机制，健全矛盾纠纷多元化解制度。"),
+        Triple("管严一点", "强化……监管 / 加大……投入", "强化食品安全监管，加大基层执法力量投入。"),
+        Triple("路子打开", "畅通……渠道 / 拓宽……路径", "畅通群众诉求表达渠道，拓宽农民增收致富路径。"),
+        Triple("谁负责说清", "压实……责任 / 明确……分工", "压实属地管理责任，明确部门职责分工。"),
+        Triple("好经验推广", "推广……经验 / 打造……品牌", "推广试点成功经验，打造具有本地特色的治理品牌。"),
+        Triple("乱象治一治", "整治……乱象 / 规范……秩序", "整治市场乱象，规范行业经营秩序。"),
+    ),
+    "分析连接" to listOf(
+        Triple("表面是…其实是…", "表层看……深层看……", "表层看是办事难，深层看是体制机制不顺。"),
+        Triple("一头…另一头…", "一方面……另一方面……", "一方面要稳增长，另一方面要防风险。"),
+        Triple("两个都要", "既要……也要……", "既要金山银山，也要绿水青山。"),
+        Triple("说到底", "归根结底 / 究其原因", "归根结底，是发展不平衡不充分的问题。"),
+        Triple("这说明", "由此可见 / 这说明", "由此可见，群众满意是检验工作的根本标准。"),
+        Triple("往远看", "长远来看 / 从根本上", "长远来看，必须靠改革创新激发内生动力。"),
+    ),
+    "公文套语" to listOf(
+        Triple("通知开头", "为……现将有关事项通知如下", "为做好防汛工作，现将有关事项通知如下。"),
+        Triple("倡议开头", "为此，我们倡议……", "为此，我们倡议广大市民绿色出行、低碳生活。"),
+        Triple("汇报开头", "现将……情况汇报如下", "现将我市基层治理工作情况汇报如下。"),
+        Triple("讲话开头", "借此机会，我讲三点意见", "借此机会，我讲三点意见，与大家共勉。"),
+        Triple("通知结尾", "特此通知", "以上事项，请遵照执行，特此通知。"),
+        Triple("汇报结尾", "以上汇报，请审阅", "以上汇报，请审阅，不当之处请批评指正。"),
+    ),
+)
+@Composable
+fun NormWordsView(onBack: () -> Unit) {
+    var cat by remember { mutableStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("申论规范词短卡", onBack)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NORM_CARDS.forEachIndexed { i, c ->
+                Text(c.first, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    color = if (cat == i) Color.White else Teal,
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(if (cat == i) Teal else Teal.copy(alpha = 0.14f))
+                        .clickable { cat = i }.padding(horizontal = 14.dp, vertical = 8.dp))
+            }
+        }
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(NORM_CARDS[cat].second) { r ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${r.first} → ${r.second}", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("完整句：${r.third}", fontSize = 13.sp, lineHeight = 19.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -3275,7 +3358,7 @@ fun ResourcesView(store: Store, openDetail: (ResourceEntry) -> Unit, onBack: () 
                         overflow = TextOverflow.Ellipsis)
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -3367,13 +3450,18 @@ fun MaterialsView(store: Store, onBack: () -> Unit) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(m.optString("text"), fontSize = 15.sp)
+                    Text(m.optString("text"), fontSize = 14.sp, lineHeight = 20.sp)
                     Text(m.optString("theme") + " · " + m.optString("type") + " · " +
-                        m.optString("source"), fontSize = 12.sp,
+                        m.optString("source"), fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("适用：" + when (m.optString("type")) {
+                        "案例" -> "对策/分析题举例，写清主体做法成效"
+                        "名言" -> "大作文开头结尾点题，后接河南案例"
+                        else -> "大作文开头/分论点，点题后接材料分析"
+                    }, fontSize = 11.sp, color = Teal)
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -3384,6 +3472,8 @@ fun CiyuView(store: Store, onBack: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var openId by remember { mutableStateOf("") }
+    var theme by remember { mutableStateOf("全部主题") }
+    var ciyuLimit by remember { mutableStateOf(20) }
     val scope = rememberCoroutineScope()
     fun load() {
         scope.launch {
@@ -3394,15 +3484,29 @@ fun CiyuView(store: Store, onBack: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { if (words.isEmpty()) load() }
+    val themes = listOf("全部主题") + words.map { it.optString("theme") }
+        .filter { it.isNotEmpty() }.distinct().sorted()
     val shown = words.filter {
-        query.isEmpty() || it.optString("t").contains(query) ||
-            it.optString("def").contains(query) || it.optString("theme").contains(query)
-    }.take(120)
+        (theme == "全部主题" || it.optString("theme") == theme) &&
+        (query.isEmpty() || it.optString("t").contains(query) ||
+            it.optString("def").contains(query) || it.optString("theme").contains(query))
+    }.take(ciyuLimit)
     Column(Modifier.fillMaxSize()) {
         TopBar("成语词语手册", onBack)
         OutlinedTextField(query, { query = it },
             label = { Text("搜成语 / 释义 / 主题") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true)
+        Row(Modifier.horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            themes.forEach { t ->
+                Text(t, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    color = if (theme == t) Color.White else Teal,
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(if (theme == t) Teal else Teal.copy(alpha = 0.14f))
+                        .clickable { theme = t }.padding(horizontal = 12.dp, vertical = 12.dp))
+            }
+        }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (words.isEmpty()) item {
@@ -3434,17 +3538,33 @@ fun CiyuView(store: Store, onBack: () -> Unit) {
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    Text(w.optString("def"), fontSize = 13.sp, lineHeight = 19.sp,
+                        maxLines = if (openId == w.optString("t")) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (openId == w.optString("t")) "收起" else "点开例句 · 易错 · 辨析",
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Teal)
                     if (openId == w.optString("t")) {
-                        Text(w.optString("def"), fontSize = 14.sp)
                         if (w.optString("ex").isNotEmpty())
-                            Text("例：" + w.optString("ex"), fontSize = 14.sp,
+                            Text("例：" + w.optString("ex"), fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (w.optString("col").isNotEmpty())
+                            Text("搭配：" + w.optString("col"), fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (w.optString("pit").isNotEmpty())
+                            Text("易错：" + w.optString("pit"), fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.error)
                         if (w.optString("diff").isNotEmpty())
                             Text("辨析：" + w.optString("diff"), fontSize = 12.sp, color = Teal)
                     }
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            if (shown.size >= ciyuLimit) item {
+                Text("加载更多（每页20条）", fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    color = Teal, modifier = Modifier.clickable { ciyuLimit += 20 }
+                        .padding(vertical = 12.dp))
+            }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -3519,7 +3639,7 @@ fun SiyiluView(store: Store, onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -3585,7 +3705,7 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit) {
                         Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                     }
                 }
-                item { Spacer(Modifier.height(16.dp)) }
+                item { Spacer(Modifier.height(88.dp)) }
             }
         }
     }
@@ -3617,7 +3737,7 @@ fun EssayListView(cat: String, entries: List<EssayEntry>, openEntry: (EssayEntry
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -3739,7 +3859,7 @@ fun WrongCategoryView(store: Store, openCat: (String) -> Unit, onBack: () -> Uni
                     Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -3770,7 +3890,7 @@ fun WrongListView(cat: String, store: Store, openWrong: (WrongItem) -> Unit, onB
                         modifier = Modifier.clickable { store.removeWrong(w) }.padding(8.dp))
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -4192,7 +4312,7 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                     }
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -4545,7 +4665,7 @@ fun FavListView(store: Store, openFav: (FavItem) -> Unit, onBack: () -> Unit) {
                         modifier = Modifier.clickable { store.removeFav(f.key) }.padding(8.dp))
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -4724,6 +4844,10 @@ fun ShizhengView(store: Store, openMonth: (SzMonth) -> Unit,
                  startQuiz: (List<Question>, Boolean) -> Unit, onBack: () -> Unit) {
     var data by remember { mutableStateOf<SzData?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var selMonth by remember { mutableStateOf<Int?>(null) }
+    var szQuery by remember { mutableStateOf("") }
+    var starOnly by remember { mutableStateOf(false) }
+    var szLimit by remember { mutableStateOf(20) }
     val scope = rememberCoroutineScope()
     fun load() {
         error = null
@@ -4786,17 +4910,72 @@ fun ShizhengView(store: Store, openMonth: (SzMonth) -> Unit,
                         }
                     }
                 }
-                items(d.months.filter { it.items.isNotEmpty() }.reversed()) { m ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable { openMonth(m) }.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("2026 年 ${m.label}", fontSize = 16.sp, modifier = Modifier.weight(1f))
-                        Text("${m.items.size} 条", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+                item {
+                    val curIdx = selMonth ?: d.months.indexOfLast { it.items.isNotEmpty() }.coerceAtLeast(0)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            d.months.forEachIndexed { idx, m ->
+                                if (m.items.isNotEmpty()) {
+                                    val sel = idx == curIdx && szQuery.isEmpty()
+                                    Text("${m.label} ${m.items.size}", fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (sel) Color.White else Teal,
+                                        modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                                            .background(if (sel) Teal else Teal.copy(alpha = 0.14f))
+                                            .clickable { selMonth = idx; szQuery = ""; szLimit = 20 }
+                                            .padding(horizontal = 12.dp, vertical = 12.dp))
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(value = szQuery, onValueChange = { szQuery = it },
+                                placeholder = { Text("搜索时政关键词") }, singleLine = true,
+                                modifier = Modifier.weight(1f))
+                            Text(if (starOnly) "★ 只看星标" else "只看星标", fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (starOnly) Color.White else Teal,
+                                modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                                    .background(if (starOnly) Teal else Teal.copy(alpha = 0.14f))
+                                    .clickable { starOnly = !starOnly }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp))
+                        }
+                        val cur = d.months.getOrNull(curIdx)
+                        val shown: List<Pair<String, SzItem>> = run {
+                            val base = if (szQuery.isBlank()) {
+                                cur?.items?.map { cur.label to it } ?: emptyList()
+                            } else {
+                                d.months.flatMap { m -> m.items.filter {
+                                    (it.t + it.s + it.p).contains(szQuery.trim())
+                                }.map { m.label to it } }
+                            }
+                            if (starOnly) base.filter { it.second.star } else base
+                        }
+                        Text(if (szQuery.isBlank()) "2026 年 ${cur?.label ?: ""} · ${shown.size} 条"
+                             else "搜索结果 · ${shown.size} 条",
+                            fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        if (shown.size > szLimit) Text("加载更多（已显示 $szLimit/${shown.size}）",
+                            fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Teal,
+                            modifier = Modifier.clickable { szLimit += 20 }.padding(vertical = 10.dp))
+                        if (shown.isEmpty()) Text("没有符合的条目", fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        shown.take(szLimit).forEach { (label, it) ->
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { openMonth(SzMonth("", label, listOf(it))) }
+                                .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("$label ${it.d} 日 · ${it.t}" + if (it.star) " ★" else "",
+                                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                if (it.s.isNotEmpty()) Text(it.s, fontSize = 13.sp, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
-                item { Spacer(Modifier.height(16.dp)) }
+                item { Spacer(Modifier.height(88.dp)) }
             }
         }
     }
@@ -4828,7 +5007,7 @@ fun SzMonthView(month: SzMonth, onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -4955,7 +5134,7 @@ fun MockListView(store: Store, startMock: (MockInfo) -> Unit, resumeMock: () -> 
                     }
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -5380,7 +5559,7 @@ fun MockReviewView(store: Store, onBack: () -> Unit) {
                     }
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
@@ -5782,7 +5961,8 @@ modifier = Modifier.padding(top = 8.dp))
 Text("状态：${store.syncStatus}" +
 (if (store.syncNote.isNotEmpty()) " · ${store.syncNote}" else ""),
 fontSize = 13.sp, color = Teal)
-Text("与网页版共用 kaogong_progress（id=main），换设备自动拉取较新进度。anon key 只存在这台设备上。",
+Text("本机同步码：${store.syncCode()}（1个App1条记录，每台不同码隔离，同码才互通）", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal)
+Text("题库说明：行测39276道，河南标注59道覆盖有限已标注；申论索引3562条，与3566差4待核。anon key 只存在这台设备上。",
 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 OutlinedTextField(sbInput, { sbInput = it}, Modifier.fillMaxWidth(),
 placeholder = { Text(if (store.supabaseKey.isEmpty()) "粘贴 Supabase anon key（eyJ 开头）" else "已内置 anon key，粘贴可更换")}, singleLine = true)

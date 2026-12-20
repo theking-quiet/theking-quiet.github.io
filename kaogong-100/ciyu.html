@@ -94,8 +94,8 @@ select.sel{padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;b
 
 /* bank */
 .bank-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:12px}
-.word-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}
-.word-card h3{font-family:"Noto Serif SC",serif;font-size:24px;margin:0}
+.word-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px}
+.word-card h3{font-family:"Noto Serif SC",serif;font-size:19px;margin:0}
 .word-card .py{color:var(--muted);font-size:13px}
 .word-card p{font-size:14px;margin:8px 0 0}
 .word-card .ex{font-size:13px;color:var(--muted);border-top:1px dashed var(--line);margin-top:10px;padding-top:10px}
@@ -130,6 +130,7 @@ th{color:var(--red);white-space:nowrap}
 .section-title{font-family:"Noto Serif SC",serif;font-size:22px;margin:22px 0 4px}
 .footer-note{color:var(--muted);font-size:13px;margin-top:28px;border-top:1px solid var(--line);padding-top:14px}
 .empty{padding:36px;text-align:center;color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:14px}
+body{padding-bottom:88px}
 </style>
 </head>
 <body>
@@ -217,6 +218,7 @@ th{color:var(--red);white-space:nowrap}
       <button class="chip" data-f="5">★★★★★ 超高频</button>
       <button class="chip" data-f="weak">我还不熟的</button>
     </div>
+    <div class="controls" id="bankThemes"></div>
     <p class="mini" id="bankCount"></p>
     <div class="bank-grid" id="bankGrid"></div>
   </section>
@@ -357,7 +359,7 @@ var CONFUSE = [
 
 /* ---------- state (persisted in localStorage; same approach as the study system) ---------- */
 var CIYU_LS_KEY = "ciyu-study-v1";
-var state = { mastered:{}, weak:{}, masteredDay:{}, deck:[], idx:0, revealed:false, bankFilter:"all", lastQuiz:null, bankLimit:120 };
+var state = { mastered:{}, weak:{}, masteredDay:{}, deck:[], idx:0, revealed:false, bankFilter:"all", bankTheme:"全部主题", lastQuiz:null, bankLimit:120 };
 function todayKey(){ var d=new Date(); return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate(); }
 function saveCiyuState(){ try{ localStorage.setItem(CIYU_LS_KEY, JSON.stringify({mastered:state.mastered, weak:state.weak, masteredDay:state.masteredDay, lastQuiz:state.lastQuiz})); }catch(e){ /* localStorage unavailable: falls back to this session only */ } }
 (function loadCiyuState(){ try{ var raw=localStorage.getItem(CIYU_LS_KEY); if(!raw) return; var d=JSON.parse(raw); if(d.mastered) state.mastered=d.mastered; if(d.weak) state.weak=d.weak; if(d.masteredDay) state.masteredDay=d.masteredDay; if(d.lastQuiz) state.lastQuiz=d.lastQuiz; }catch(e){ /* unreadable: start fresh */ } })();
@@ -449,6 +451,7 @@ function renderBank(){
     if(state.bankFilter==="实词" && w.type!=="实词") return false;
     if(state.bankFilter==="5" && w.freq!==5) return false;
     if(state.bankFilter==="weak" && !state.weak[w.t]) return false;
+    if(state.bankTheme!=="全部主题" && w.theme!==state.bankTheme) return false;
     if(q && (w.t+w.py+w.def+w.theme).toLowerCase().indexOf(q)===-1) return false;
     return true;
   });
@@ -457,7 +460,7 @@ function renderBank(){
   $("bankGrid").innerHTML = list.length ? list.map(function(w){
     return '<article class="word-card'+(state.mastered[w.t]?' mastered':'')+'"><div style="display:flex;justify-content:space-between"><h3>'+w.t+'</h3><span style="color:var(--gold);font-size:12px">'+stars(w.freq)+'</span></div>'
     +'<span class="py">'+w.py+' · '+w.type+' · '+w.theme+' · '+w.emo+'</span><p>'+w.def+'</p>'
-    +'<p class="ex">'+w.ex.replace(/\{(.+?)\}/g,"<b>$1</b>")+'<br><span style="color:var(--red)">易错：</span>'+w.pit+'</p></article>';
+    +'<details><summary style="cursor:pointer;color:var(--brand,#1d4ed8);font-weight:700;font-size:13px">点开例句 · 易错 · 辨析</summary><p class="ex">'+w.ex.replace(/\{(.+?)\}/g,"<b>$1</b>")+'<br><span style="color:var(--red)">易错：</span>'+w.pit+(w.diff?'<br>辨析：'+w.diff:'')+(w.col?'<br>搭配：'+w.col:'')+'</p></details></article>';
   }).join("") : '<div class="empty">没有找到匹配的词条，换个关键词试试。</div>';
   if(totalBank>state.bankLimit){ $("bankGrid").innerHTML += '<div style="grid-column:1/-1;text-align:center"><button class="btn" id="bankMore" style="min-width:220px">显示更多（再 +120 条）</button></div>'; var bm=$("bankMore"); if(bm) bm.addEventListener("click", function(){ state.bankLimit+=120; renderBank(); }); }
 }
@@ -562,6 +565,7 @@ function renderResult(){
 }
 
 /* init */
+(function(){var ts=["全部主题"].concat(Array.from(new Set(WORDS.map(function(w){return w.theme}))));document.getElementById("bankThemes").innerHTML=ts.map(function(t){return '<button class="chip'+(t==="全部主题"?' active':'')+'" data-theme="'+t+'">'+t+'</button>'}).join("");document.querySelectorAll("#bankThemes .chip").forEach(function(c){c.addEventListener("click",function(){document.querySelectorAll("#bankThemes .chip").forEach(function(x){x.classList.remove("active")});c.classList.add("active");state.bankTheme=c.dataset.theme;state.bankLimit=120;renderBank();});});})();
 buildDeck(); renderBank(); renderQuizHome(); updateStats();
 </script>
 </body>

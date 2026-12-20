@@ -19,7 +19,7 @@ var kTeal: Color {
 }
 // 间隔复习说明：借 FSRS 的到期复测思路，当前是 1/3/7 固定档位，不冒充完整 FSRS 参数模型
 let kFsrsNote = "间隔复习（FSRS 思路）：错题与收藏按 1/3/7 天到期复测，答对且不超时才拉长间隔，再错回到 1 天。当前是固定档位，不是完整 FSRS 参数模型。"
-let kFilterNote = "多维筛选：申论列表可按年份 / 地区 / 关键词多词搜索（如「2025 河南」），行测先按模块树选题。题库暂无难度标注，难度筛选无数据、暂不提供，不按假难度排题。"
+let kFilterNote = "多维筛选：申论列表可按年份 / 地区 / 关键词多词搜索（如「2025 河南」），行测先按模块树选题。河南标注59道，覆盖有限已标注；申论索引3562条（与3566差4待核）。题库暂无难度标注，难度筛选无数据、暂不提供。"
 struct UiVersionPicker: View {
     @AppStorage("uiVersion") var v = 0
     var body: some View {
@@ -2117,7 +2117,7 @@ struct ToolsView: View {
                 NavigationLink(destination: SiyiluView().environmentObject(store)) {
                     Label("解题思路短卡（200 条 · 按题型分类）", systemImage: "lightbulb")
                 }
-                NavigationLink(destination: StudyPackView(title: "申论规范词短卡", intro: "把材料原话换成规范表述：按概括提炼 / 对策动词 / 分析连接 / 公文套语四类短卡记，写作时先想规范词再下笔。原创整理。", sections: kNormWords)) {
+                NavigationLink(destination: NormWordsView()) {
                     Label("申论规范词短卡（四类）", systemImage: "textformat")
                 }
             }
@@ -2266,7 +2266,8 @@ struct ReciteView: View {
 }
 
 // B站精选视频学习路径(2026-12-17):24条外链,数据同 data/bilibili-path.json,内置保离线
-struct BiliVideo: Identifiable { let n: Int; let bv: String; let title: String; let up: String; let url: String; let cat: String; let summary: String; var id: String { bv } }
+struct BiliVideo: Identifiable { let n: Int; let bv: String; let title: String; let up: String; let url: String; let cat: String; let summary: String; var id: String { bv }
+    var shortTitle: String { [1: "零基础系统课·行测+申论", 2: "图形推理四类", 3: "逻辑判断四类", 4: "论证推理", 5: "类比推理", 6: "定义判断", 7: "立体图形推理", 8: "图推刷题·以练代背", 9: "省考图推刷题", 10: "言语选词真题串讲", 11: "言语错题复盘", 12: "工程问题口诀", 13: "数量复盘秒杀法", 14: "资料速算5法", 15: "花生资料深度复盘", 16: "半月谈常识课", 17: "党史口诀88条", 18: "地理口诀88条", 19: "文学科技常识", 20: "历史朝代口诀歌", 21: "常识快问快答", 22: "申论一口气学完", 23: "申论大作文", 24: "国考大作文带写"][n] ?? title } }
 struct BiliGroup: Identifiable { let name: String; let goal: String; let items: [BiliVideo]; var id: String { name } }
 let kBiliGroups: [BiliGroup] = [
     .init(name: "模块1 · 零基础总览", goal: "先摸清行测+申论全貌，再分模块学", items: [
@@ -2308,7 +2309,9 @@ let kBiliGroups: [BiliGroup] = [
 ]
 struct BiliPathView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
     @AppStorage("native.biliWatched") var watchedRaw = ""
+    @State private var expanded: Set<String> = []
     var watched: Set<String> { Set(watchedRaw.split(separator: ",").map(String.init)) }
     func toggle(_ bv: String) {
         var w = watched
@@ -2318,7 +2321,7 @@ struct BiliPathView: View {
     var body: some View {
         List {
             Section {
-                Text("先总结后视频：先读每条的方法总结，带着问题去 B 站看原视频，再回 App 练对应题。只做外链跳转，不下载、不内嵌播放。已看 \(watched.count)/24")
+                Text("先总结后视频：点「展开总结」看完整方法，再去B站看原视频，看完练10题。已看 \(watched.count)/24")
                     .font(.caption).foregroundColor(.secondary)
             }
             ForEach(kBiliGroups) { stage in
@@ -2327,28 +2330,49 @@ struct BiliPathView: View {
                     Text(stage.goal).font(.caption2).foregroundColor(.secondary)
                 }) {
                     ForEach(stage.items) { v in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("\(v.n). \(v.title)").font(.subheadline).bold()
-                            Text("UP主：\(v.up)").font(.caption).foregroundColor(.secondary)
-                            Text("总结：\(v.summary)").font(.caption).foregroundColor(.secondary).lineLimit(4)
-                            HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("\(v.n). \(v.shortTitle)").font(.subheadline).bold().lineLimit(2)
+                            Text("UP主：\(v.up)\(watched.contains(v.bv) ? " · ✓ 已看" : "")").font(.caption).foregroundColor(.secondary)
+                            Text("总结：\(v.summary)").font(.caption).foregroundColor(.secondary)
+                                .lineLimit(expanded.contains(v.bv) ? nil : 3)
+                            if expanded.contains(v.bv) {
+                                Text("原标题：\(v.title)").font(.caption).foregroundColor(.secondary)
+                            }
+                            Button(expanded.contains(v.bv) ? "收起总结" : "展开总结") {
+                                if expanded.contains(v.bv) { expanded.remove(v.bv) } else { expanded.insert(v.bv) }
+                            }.font(.caption).bold().foregroundColor(kTeal)
+                            HStack(spacing: 8) {
                                 if let url = URL(string: v.url) {
-                                    Link("去B站看 ↗", destination: url).font(.system(size: 12, weight: .bold)).foregroundColor(kTeal)
+                                    Link("去B站看 ↗", destination: url)
+                                        .font(.caption).bold().foregroundColor(.white)
+                                        .padding(.horizontal, 12).padding(.vertical, 12)
+                                        .background(kTeal).cornerRadius(999)
                                 }
                                 if !v.cat.isEmpty {
                                     NavigationLink(destination: QuizView(catKey: v.cat, title: "看完练 · \(v.cat)").environmentObject(store)) {
                                         Text("看完练10题").font(.caption).bold().foregroundColor(kTeal)
-                                    }
+                                            .padding(.horizontal, 12).padding(.vertical, 12)
+                                            .background(kTeal.opacity(0.14)).cornerRadius(999)
+                                    }.buttonStyle(.plain)
                                 }
                                 Spacer()
                                 Button(watched.contains(v.bv) ? "✓ 已看" : "标已看") { toggle(v.bv) }
-                                    .font(.caption).foregroundColor(watched.contains(v.bv) ? .green : .secondary)
+                                    .font(.caption).bold()
+                                    .foregroundColor(watched.contains(v.bv) ? .green : .secondary)
+                                    .padding(.horizontal, 12).padding(.vertical, 12)
+                                    .background(Color(.secondarySystemBackground)).cornerRadius(999)
+                                    .buttonStyle(.plain)
                             }
-                        }.padding(.vertical, 4)
+                        }.padding(.vertical, 2)
                     }
                 }
             }
-        }.navigationTitle("B站视频学习路径")
+        }
+        .navigationTitle("B站视频学习路径")
+        .navigationBarBackButtonHidden(true)
+        .toolbar { ToolbarItem(placement: .navigationBarLeading) {
+            Button { dismiss() } label: { Label("返回", systemImage: "chevron.left") }
+        } }
     }
 }
 
@@ -2359,6 +2383,74 @@ let kNormWords: [ShenlunSection] = [
     .init(title: "分析连接（逻辑词）", body: "表层看……深层看……\n一方面……另一方面……\n既要……也要……\n归根结底 / 究其原因\n由此可见 / 这说明\n长远来看 / 从根本上"),
     .init(title: "公文套语（按文种）", body: "通知：为……现将有关事项通知如下\n倡议：为此，我们倡议……\n汇报：现将……情况汇报如下\n讲话：借此机会，我讲三点意见\n结尾：特此通知 / 以上汇报，请审阅"),
 ]
+let kNormCards: [(String, [(String,String,String)])] = [
+    ("概括提炼", [
+        ("老百姓办事要跑好几趟", "办事流程繁琐、群众跑腿多", "政务服务办事流程繁琐、群众跑腿多，亟待推进一网通办。"),
+        ("没人管、互相推", "职责不清、推诿扯皮", "基层治理职责不清、推诿扯皮，导致小事拖大、难事拖炸。"),
+        ("东西卖不出去", "产销对接不畅、销路受阻", "农产品产销对接不畅、销路受阻，丰产不丰收问题突出。"),
+        ("钱不够用", "资金保障不足", "基层公共服务资金保障不足，难以满足群众日益增长的需求。"),
+        ("大家不愿意参加", "群众参与度低、积极性不高", "社区活动群众参与度低、积极性不高，治理合力尚未形成。"),
+        ("网上骂声一片", "舆情发酵、社会反响强烈", "事件经网络传播后舆情发酵、社会反响强烈，须及时回应关切。"),
+    ]),
+    ("对策动词", [
+        ("把制度建起来", "完善……机制 / 健全……制度", "完善基层治理机制，健全矛盾纠纷多元化解制度。"),
+        ("管严一点", "强化……监管 / 加大……投入", "强化食品安全监管，加大基层执法力量投入。"),
+        ("路子打开", "畅通……渠道 / 拓宽……路径", "畅通群众诉求表达渠道，拓宽农民增收致富路径。"),
+        ("谁负责说清", "压实……责任 / 明确……分工", "压实属地管理责任，明确部门职责分工。"),
+        ("好经验推广", "推广……经验 / 打造……品牌", "推广试点成功经验，打造具有本地特色的治理品牌。"),
+        ("乱象治一治", "整治……乱象 / 规范……秩序", "整治市场乱象，规范行业经营秩序。"),
+    ]),
+    ("分析连接", [
+        ("表面是…其实是…", "表层看……深层看……", "表层看是办事难，深层看是体制机制不顺。"),
+        ("一头…另一头…", "一方面……另一方面……", "一方面要稳增长，另一方面要防风险。"),
+        ("两个都要", "既要……也要……", "既要金山银山，也要绿水青山。"),
+        ("说到底", "归根结底 / 究其原因", "归根结底，是发展不平衡不充分的问题。"),
+        ("这说明", "由此可见 / 这说明", "由此可见，群众满意是检验工作的根本标准。"),
+        ("往远看", "长远来看 / 从根本上", "长远来看，必须靠改革创新激发内生动力。"),
+    ]),
+    ("公文套语", [
+        ("通知开头", "为……现将有关事项通知如下", "为做好防汛工作，现将有关事项通知如下。"),
+        ("倡议开头", "为此，我们倡议……", "为此，我们倡议广大市民绿色出行、低碳生活。"),
+        ("汇报开头", "现将……情况汇报如下", "现将我市基层治理工作情况汇报如下。"),
+        ("讲话开头", "借此机会，我讲三点意见", "借此机会，我讲三点意见，与大家共勉。"),
+        ("通知结尾", "特此通知", "以上事项，请遵照执行，特此通知。"),
+        ("汇报结尾", "以上汇报，请审阅", "以上汇报，请审阅，不当之处请批评指正。"),
+    ]),
+]
+struct NormWordsView: View {
+    @Environment(\.dismiss) var dismiss
+    @State var cat = 0
+    var body: some View {
+        VStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(kNormCards.enumerated()), id: \.offset) { i, c in
+                        Button(c.0) { cat = i }
+                            .font(.caption).bold()
+                            .foregroundColor(cat == i ? .white : kTeal)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(cat == i ? kTeal : kTeal.opacity(0.14))
+                            .cornerRadius(999).buttonStyle(.plain)
+                    }
+                }.padding(.horizontal)
+            }
+            List {
+                ForEach(Array(kNormCards[cat].1.enumerated()), id: \.offset) { _, r in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(r.0) → \(r.1)").font(.subheadline).bold()
+                        Text("完整句：\(r.2)").font(.caption).foregroundColor(.secondary)
+                    }.padding(.vertical, 3)
+                }
+                Section { Color.clear.frame(height: 72).listRowBackground(Color.clear) }
+            }
+        }
+        .navigationTitle("申论规范词短卡")
+        .navigationBarBackButtonHidden(true)
+        .toolbar { ToolbarItem(placement: .navigationBarLeading) {
+            Button { dismiss() } label: { Label("返回", systemImage: "chevron.left") }
+        } }
+    }
+}
 // 申论弱项教程(2026-12-17):8节,数据同 data/shenlun-tutorial.json,内置保离线
 struct ShenlunSection: Identifiable { let title: String; let body: String; var id: String { title } }
 let kShenlunTutorial: [ShenlunSection] = [
@@ -2548,12 +2640,17 @@ struct MaterialsView: View {
             Text("素材短卡：一张只记一句，按主题 + 类型分类筛选，写作时按题型挑。共 \(shown.count) 张")
                 .font(.caption).foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
-            List(shown) { m in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(m.text)
-                    Text("\(m.theme ?? "") · \(m.type ?? "") · \(m.source ?? "")")
-                        .font(.caption).foregroundColor(.secondary)
-                }.padding(.vertical, 4)
+            List {
+                ForEach(shown) { m in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(m.text).font(.subheadline).lineSpacing(2)
+                        Text("\(m.theme ?? "") · \(m.type ?? "") · \(m.source ?? "")")
+                            .font(.caption2).foregroundColor(.secondary)
+                        Text("适用：\(m.type == "案例" ? "对策/分析题举例，写清主体做法成效" : m.type == "名言" ? "大作文开头结尾点题，后接河南案例" : "大作文开头/分论点，点题后接材料分析")")
+                            .font(.caption2).foregroundColor(kTeal)
+                    }.padding(.vertical, 3)
+                }
+                Color.clear.frame(height: 88).listRowBackground(Color.clear)
             }
             if items.isEmpty {
                 Text(failed ? "加载失败，首次需联网" : "加载素材库…").foregroundColor(.secondary)
@@ -2574,7 +2671,7 @@ struct MaterialsView: View {
 struct CiyuWord: Codable, Identifiable {
     var id: String { t }
     let t: String; let py: String?; let type: String?; let freq: Int?; let theme: String?
-    let def: String?; let ex: String?; let diff: String?
+    let def: String?; let ex: String?; let diff: String?; let pit: String?; let col: String?
 }
 struct CiyuFile: Codable { let words: [CiyuWord] }
 struct CiyuView: View {
@@ -2583,16 +2680,32 @@ struct CiyuView: View {
     @State var failed = false
     @State var query = ""
     @State var openId = ""
+    @State var theme = "全部主题"
+    @State var ciyuLimit = 20
+    var themes: [String] { ["全部主题"] + Array(Set(words.compactMap { $0.theme })).sorted() }
     var shown: [CiyuWord] {
-        let base = query.isEmpty ? words : words.filter {
-            $0.t.contains(query) || ($0.def ?? "").contains(query) || ($0.theme ?? "").contains(query)
+        let base = words.filter {
+            (theme == "全部主题" || $0.theme == theme) &&
+            (query.isEmpty || $0.t.contains(query) || ($0.def ?? "").contains(query) || ($0.theme ?? "").contains(query))
         }
-        return Array(base.prefix(120))
+        return Array(base.prefix(ciyuLimit))
     }
     var body: some View {
         VStack(spacing: 0) {
             TextField("搜成语 / 释义 / 主题", text: $query)
-                .textFieldStyle(.roundedBorder).padding()
+                .textFieldStyle(.roundedBorder).padding(.horizontal).padding(.top, 10)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(themes, id: \.self) { t in
+                        Button(t) { theme = t }
+                            .font(.caption).bold()
+                            .foregroundColor(theme == t ? .white : kTeal)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .background(theme == t ? kTeal : kTeal.opacity(0.14))
+                            .cornerRadius(999).buttonStyle(.plain)
+                    }
+                }.padding(.horizontal).padding(.vertical, 8)
+            }
             List {
                 if words.isEmpty {
                     Text(failed ? "加载失败，首次需联网" : "加载成语手册…").foregroundColor(.secondary)
@@ -2604,22 +2717,36 @@ struct CiyuView: View {
                 ForEach(shown) { w in
                     VStack(alignment: .leading, spacing: 4) {
                         Button(action: { openId = openId == w.t ? "" : w.t }) {
-                            HStack {
-                                Text(w.t).bold().foregroundColor(.primary)
-                                Text(w.py ?? "").font(.caption).foregroundColor(.secondary)
-                                Spacer()
-                                Text("\(w.theme ?? "") ★\(w.freq ?? 0)").font(.caption).foregroundColor(.secondary)
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Text(w.t).bold().foregroundColor(.primary)
+                                    Text(w.py ?? "").font(.caption).foregroundColor(.secondary)
+                                    Spacer()
+                                    Text("\(w.theme ?? "") ★\(w.freq ?? 0)").font(.caption).foregroundColor(kTeal)
+                                }
+                                if let d = w.def {
+                                    Text(d).font(.caption).foregroundColor(.secondary)
+                                        .lineLimit(openId == w.t ? nil : 2)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Text(openId == w.t ? "收起" : "点开例句 · 易错 · 辨析")
+                                    .font(.caption2).bold().foregroundColor(kTeal)
                             }
-                        }
+                        }.buttonStyle(.plain)
                         if openId == w.t {
-                            if let d = w.def { Text(d).font(.subheadline) }
-                            if let e = w.ex { Text("例：\(e)").font(.subheadline).foregroundColor(.secondary) }
+                            if let e = w.ex { Text("例：\(e)").font(.caption).foregroundColor(.secondary) }
+                            if let c = w.col, !c.isEmpty { Text("搭配：\(c)").font(.caption).foregroundColor(.secondary) }
+                            if let pit = w.pit, !pit.isEmpty { Text("易错：\(pit)").font(.caption).foregroundColor(.red) }
                             if let df = w.diff, !df.isEmpty {
                                 Text("辨析：\(df)").font(.caption).foregroundColor(kTeal)
                             }
                         }
                     }.padding(.vertical, 2)
                 }
+                if shown.count >= ciyuLimit {
+                    Button("加载更多（每页20条）") { ciyuLimit += 20 }.foregroundColor(kTeal).bold()
+                }
+                Color.clear.frame(height: 88).listRowBackground(Color.clear)
             }
         }.navigationTitle("成语词语手册")
         .task { if words.isEmpty { await load() } }
@@ -2854,6 +2981,10 @@ struct MineView: View {
                                else { store.syncStatus = "同步已关闭（仅本机）" } }))
                     HStack { Text("状态"); Spacer()
                         Text(store.syncStatus).foregroundColor(.secondary).font(.subheadline) }
+                    HStack { Text("本机同步码"); Spacer()
+                        Text(store.syncCode).foregroundColor(kTeal).font(.subheadline).bold() }
+                    Text("1个App1条云端记录，每台默认不同码隔离，同码才互通。题库说明：行测39276道，河南标注59道（覆盖有限、已标注不冒充全覆盖）；申论索引3562条，与宣传3566差4条待核对，已标注。")
+                        .font(.caption).foregroundColor(.secondary)
                     if let e = store.saveError {
                         Text(e).foregroundColor(.red).font(.caption)
                     }
@@ -3874,12 +4005,18 @@ func mergeShizhengCloud(_ snap: SZData, items: [SZItemRow], questions: [SZQuesti
 
 struct ShizhengView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    func dismissSZ() { dismiss() }
     @State private var data: SZData? = nil
     @State private var source = ""
     @State private var loading = true
     @State private var failed = false
     @State private var quiz: [QuizQ]? = nil
     @State private var quizMode = "random"
+    @State private var selMonth: Int? = nil
+    @State private var szQuery = ""
+    @State private var starOnly = false
+    @State private var szLimit = 20
 
     var totalItems: Int { data?.months.reduce(0) { $0 + $1.items.count } ?? 0 }
     var body: some View {
@@ -3928,19 +4065,57 @@ struct ShizhengView: View {
                             }
                         }.padding(.vertical, 4)
                     }
-                    ForEach(Array(d.months.enumerated()), id: \.offset) { _, mo in
-                        if !mo.items.isEmpty {
-                            Section(header: Text("2026 年 \(mo.label) · \(mo.items.count) 条")) {
-                                ForEach(Array(mo.items.enumerated()), id: \.offset) { _, it in
-                                    NavigationLink(destination: SZItemView(month: mo.label, item: it)) {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text("\(it.d) 日 · \(it.t)\(it.star ? " ★" : "")").font(.subheadline)
-                                            Text(it.s).font(.caption).foregroundColor(.secondary).lineLimit(2)
-                                        }
+                    Section {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(Array(d.months.enumerated()), id: \.offset) { idx, mo in
+                                    if !mo.items.isEmpty {
+                                        Button("\(mo.label) \(mo.items.count)") { selMonth = idx; szQuery = ""; szLimit = 20 }
+                                            .font(.caption).bold()
+                                            .foregroundColor((selMonth ?? (d.months.lastIndex(where: { !$0.items.isEmpty }) ?? 0)) == idx ? .white : kTeal)
+                                            .padding(.horizontal, 12).padding(.vertical, 7)
+                                            .background((selMonth ?? (d.months.lastIndex(where: { !$0.items.isEmpty }) ?? 0)) == idx ? kTeal : kTeal.opacity(0.14))
+                                            .cornerRadius(999).buttonStyle(.plain)
                                     }
+                                }
+                            }.padding(.vertical, 2)
+                        }
+                        HStack(spacing: 8) {
+                            TextField("搜索时政关键词", text: $szQuery)
+                                .textFieldStyle(.roundedBorder).font(.subheadline)
+                            Button(starOnly ? "★ 只看星标" : "只看星标") { starOnly.toggle() }
+                                .font(.caption).bold()
+                                .foregroundColor(starOnly ? .white : kTeal)
+                                .padding(.horizontal, 10).padding(.vertical, 7)
+                                .background(starOnly ? kTeal : kTeal.opacity(0.14))
+                                .cornerRadius(999).buttonStyle(.plain)
+                        }
+                    }
+                    let curIdx = selMonth ?? (d.months.lastIndex(where: { !$0.items.isEmpty }) ?? 0)
+                    let cur = d.months.indices.contains(curIdx) ? d.months[curIdx] : nil
+                    let shown: [(String, SZItem)] = {
+                        var base: [(String, SZItem)] = []
+                        if szQuery.trimmingCharacters(in: .whitespaces).isEmpty {
+                            if let cur { base = cur.items.map { (cur.label, $0) } }
+                        } else {
+                            for mo in d.months { for it in mo.items where (it.t + it.s + it.p).contains(szQuery) { base.append((mo.label, it)) } }
+                        }
+                        return starOnly ? base.filter { $0.1.star } : base
+                    }()
+                    Section(header: Text(szQuery.isEmpty ? "2026 年 \(cur?.label ?? "") · \(shown.count) 条" : "搜索结果 · \(shown.count) 条")) {
+                        if shown.isEmpty { Text("没有符合的条目").font(.caption).foregroundColor(.secondary) }
+                        ForEach(Array(shown.prefix(szLimit).enumerated()), id: \.offset) { _, pair in
+                            NavigationLink(destination: SZItemView(month: pair.0, item: pair.1)) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("\(pair.0) \(pair.1.d) 日 · \(pair.1.t)\(pair.1.star ? " ★" : "")").font(.subheadline)
+                                    Text(pair.1.s).font(.caption).foregroundColor(.secondary).lineLimit(2)
                                 }
                             }
                         }
+                    }
+                    if shown.count > szLimit {
+                        Section { Button("加载更多（已显示 \(szLimit)/\(shown.count)）") { szLimit += 20 }
+                            .foregroundColor(kTeal).bold() }
                     }
                     if !store.szWrong.isEmpty {
                         Section(header: Text("时政错题本（\(store.szWrong.count) 道）")) {
@@ -3960,6 +4135,10 @@ struct ShizhengView: View {
             }
         }
         .navigationTitle("每月时政")
+        .navigationBarBackButtonHidden(true)
+        .toolbar { ToolbarItem(placement: .navigationBarLeading) {
+            Button { dismissSZ() } label: { Label("返回", systemImage: "chevron.left") }
+        } }
         .task { if data == nil { await load() } }
     }
     func startQuiz(redo: Bool) {

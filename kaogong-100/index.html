@@ -1129,7 +1129,8 @@
       textarea,input{scroll-margin-bottom:calc(var(--action-bar-h) + 24px)}
       @media(min-width:700px) and (max-width:1023px) and (orientation:portrait){.wrap{max-width:720px}}
       @media(min-width:900px) and (orientation:landscape){.wrap{max-width:860px}}
-    </style>
+    body{padding-bottom:88px}
+</style>
   </head>
   <body>
     <div class="wrap">
@@ -2798,25 +2799,29 @@ function renderDistilledSection(z) {
 function biliWatched() {
   try { return JSON.parse(localStorage.getItem("kaogong-bili-watched") || "[]"); } catch (e) { return []; }
 }
+var BILI_SHORT = {1:"零基础系统课·行测+申论",2:"图形推理四类",3:"逻辑判断四类",4:"论证推理",5:"类比推理",6:"定义判断",7:"立体图形推理",8:"图推刷题·以练代背",9:"省考图推刷题",10:"言语选词真题串讲",11:"言语错题复盘",12:"工程问题口诀",13:"数量复盘秒杀法",14:"资料速算5法",15:"花生资料深度复盘",16:"半月谈常识课",17:"党史口诀88条",18:"地理口诀88条",19:"文学科技常识",20:"历史朝代口诀歌",21:"常识快问快答",22:"申论一口气学完",23:"申论大作文",24:"国考大作文带写"};
 function renderBiliPathSection() {
   var bp = BILI_CACHE;
   if (!bp || !bp.stages) return "";
   var watched = biliWatched(), total = 0;
   for (var i = 0; i < bp.stages.length; i++) total += bp.stages[i].items.length;
-  var h = '<div class="card"><h3>B站精选视频学习路径 · ' + total + ' 条</h3><p class="set-note">先看总结、最后看视频：每条先读方法总结，复述一遍，再去B站看原视频，看完回来练对应题、错题写一句话汇总。只做外链跳转，去 B 站看原视频，不下载、不内嵌播放。已看 ' + watched.length + '/' + total + '。</p></div>';
+  var h = '<div class="card"><h3>B站视频学习路径 · ' + total + ' 条</h3><p class="set-note">先总结后视频：点「展开总结」看完整方法，再去B站看原视频，看完练10题。已看 ' + watched.length + '/' + total + '。</p></div>';
   for (var s2 = 0; s2 < bp.stages.length; s2++) {
     var st = bp.stages[s2];
     h += '<details class="more-stages res-mod"' + (s2 === 0 ? " open" : "") + '><summary><span class="ms-title">' + esc(st.name) + ' · ' + st.items.length + ' 条</span><span class="ms-chev">▸</span></summary>' +
-      '<div class="res-item"><div class="res-sum">' + esc(st.goal) + '</div></div>';
+      '<div class="res-item" style="padding:8px 12px;margin-bottom:6px"><div class="res-sum">' + esc(st.goal) + '</div></div>';
     for (var j = 0; j < st.items.length; j++) {
       var it = st.items[j], seen = watched.indexOf(it.bv) >= 0;
-      h += '<div class="res-item"><div class="res-up">' + it.n + '. UP主：' + esc(it.up) + (seen ? ' · ✓ 已看' : '') + '</div>' +
-        '<div class="res-title">' + esc(it.title) + '</div>' +
-        '<div class="res-sum">' + esc(it.summary) + '</div>' +
-        '<a class="res-link" href="' + esc(it.url) + '" target="_blank" rel="noopener">去 B 站看原视频 ↗</a>' +
-        '<div style="margin-top:8px;">' +
-        (it.subs && it.subs.length ? '<button type="button" class="btn ghost sm" data-act="res-practice" data-arg="' + it.subs[0] + '">看完练相关题 · ' + it.subs[0].split("/")[1] + '</button> ' : "") +
-        '<button type="button" class="btn ghost sm" data-act="bili-watched" data-arg="' + it.bv + '">' + (seen ? "取消已看" : "标已看") + '</button></div></div>';
+      var shortT = BILI_SHORT[it.n] || it.title;
+      h += '<div class="res-item" style="padding:10px 12px;margin-bottom:6px"><div class="res-up">' + it.n + '. UP主：' + esc(it.up) + (seen ? ' · ✓ 已看' : '') + '</div>' +
+        '<div class="res-title">' + esc(shortT) + '</div>' +
+        '<details><summary style="cursor:pointer;color:var(--brand);font-weight:700;font-size:14px">展开总结</summary>' +
+        '<div class="res-sum" style="margin-top:6px">原标题：' + esc(it.title) + '</div>' +
+        '<div class="res-sum" style="margin-top:6px">总结：' + esc(it.summary) + '</div></details>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">' +
+        '<a class="btn sm" style="text-decoration:none" href="' + esc(it.url) + '" target="_blank" rel="noopener">去B站看 ↗</a>' +
+        (it.subs && it.subs.length ? '<button type="button" class="btn ghost sm" data-act="res-practice" data-arg="' + it.subs[0] + '">看完练10题</button>' : "") +
+        '<button type="button" class="btn ghost sm" data-act="bili-watched" data-arg="' + it.bv + '">' + (seen ? "✓ 已看" : "标已看") + '</button></div></div>';
     }
     h += '</details>';
   }
@@ -7612,7 +7617,7 @@ function home(){
 function practice(){
  var box=document.getElementById('practiceBody');if(!box||document.getElementById('v50Filter'))return;
  var d=document.createElement('div');d.className='card';d.id='v50Filter';
- d.innerHTML='<h3>多维筛选刷题</h3><p class="muted">用已有年份/地区元数据3571道；河南59道单独可筛；难度无数据不编造。</p>'+
+ d.innerHTML='<h3>多维筛选刷题</h3><p class="muted">用已有年份/地区元数据3571道；河南标注59道单独可筛，覆盖有限已标注不冒充全覆盖；申论索引3562条（与3566差4待核）；难度无数据不编造。</p>'+
  '<div class="v50-row">'+['全部年份','2026','2025','2024','2023','2022','2021','2020'].map(function(y){return '<button class="v50-chip" onclick="document.getElementById(\'v50Year\').value=\''+(y==='全部年份'?'':y)+'\';V50.filter()">'+y+'</button>'}).join('')+'</div>'+
  '<select id="v50Year" class="v50-input"><option value="">全部年份</option>'+[2026,2025,2024,2023,2022,2021,2020,2019,2018,2017,2016].map(function(y){return '<option>'+y+'</option>'}).join('')+'</select>'+
  '<select id="v50Region" class="v50-input"><option value="">全部地区</option><option>河南</option><option>国考</option><option>广东</option><option>江苏</option><option>浙江</option><option>山东</option></select>'+
@@ -7628,9 +7633,17 @@ function essay(){
   var d=document.createElement('div');d.className='card';d.id='v50EssayTools';
   d.innerHTML='<h3>申论素材库 · 短卡</h3><div class="v50-row">'+['乡村振兴','基层治理','高质量发展','青年','文化'].map(function(t){return '<button class="v50-chip">'+t+'</button>'}).join('')+'</div>'+
   '<div class="v50-cards">'+[['金句卡','适用：大作文开头','用法：点题后接河南案例'],['案例卡','河南基层治理','用法：对策题举例'],['思路卡','概括题公式','圈词→分条→前置词'],['思路卡','对策题公式','问题→主体→措施']].map(function(x){return '<div class="v50-card"><b>'+x[0]+'</b><span>'+x[1]+'<br>'+x[2]+'</span></div>'}).join('')+'</div>'+
-  '<h4>规范词转换</h4><input id="v50NormIn" class="v50-input" placeholder="如：要搞好老百姓的生活"><button class="btn accent" onclick="V50.norm()">转规范词</button><p id="v50NormOut"></p>'+
+  '<h4>解题思路库</h4><div class="v50-cards">'+[['概括题','圈词→分条→前置词','漏点先查材料'],['分析题','表态→理由→对策','词句先本义后深层'],['对策题','主体+手段+内容','与问题一一对应'],['公文题','文种骨架先行','格式分先拿稳']].map(function(x){return '<div class="v50-card"><b>'+x[0]+'</b><br>'+x[1]+'<br><span>'+x[2]+'</span></div>'}).join('')+'</div>'+'<h4>规范词转换</h4><input id="v50NormIn" class="v50-input" placeholder="如：要搞好老百姓的生活"><button class="btn accent" onclick="V50.norm()">转规范词</button><p id="v50NormOut"></p>'+
   '<h4>闪卡小抄</h4><div class="v50-card" onclick="V50.flash(this)"><b>概括题先做什么？点开看</b><span class="v50-back" style="display:none">审题圈词→回材料抄要点→前置词拼字</span></div>';
   box.insertBefore(d,box.firstChild);
+
+  var nd=document.createElement('div');nd.id='v51NormCards';
+  var NORM51=[["概括提炼", [["老百姓办事要跑好几趟", "办事流程繁琐、群众跑腿多", "政务服务办事流程繁琐、群众跑腿多，亟待推进一网通办。"], ["没人管、互相推", "职责不清、推诿扯皮", "基层治理职责不清、推诿扯皮，导致小事拖大、难事拖炸。"], ["东西卖不出去", "产销对接不畅、销路受阻", "农产品产销对接不畅、销路受阻，丰产不丰收问题突出。"], ["钱不够用", "资金保障不足", "基层公共服务资金保障不足，难以满足群众日益增长的需求。"], ["大家不愿意参加", "群众参与度低、积极性不高", "社区活动群众参与度低、积极性不高，治理合力尚未形成。"], ["网上骂声一片", "舆情发酵、社会反响强烈", "事件经网络传播后舆情发酵、社会反响强烈，须及时回应关切。"]]], ["对策动词", [["把制度建起来", "完善……机制 / 健全……制度", "完善基层治理机制，健全矛盾纠纷多元化解制度。"], ["管严一点", "强化……监管 / 加大……投入", "强化食品安全监管，加大基层执法力量投入。"], ["路子打开", "畅通……渠道 / 拓宽……路径", "畅通群众诉求表达渠道，拓宽农民增收致富路径。"], ["谁负责说清", "压实……责任 / 明确……分工", "压实属地管理责任，明确部门职责分工。"], ["好经验推广", "推广……经验 / 打造……品牌", "推广试点成功经验，打造具有本地特色的治理品牌。"], ["乱象治一治", "整治……乱象 / 规范……秩序", "整治市场乱象，规范行业经营秩序。"]]], ["分析连接", [["表面是…其实是…", "表层看……深层看……", "表层看是办事难，深层看是体制机制不顺。"], ["一头…另一头…", "一方面……另一方面……", "一方面要稳增长，另一方面要防风险。"], ["两个都要", "既要……也要……", "既要金山银山，也要绿水青山。"], ["说到底", "归根结底 / 究其原因", "归根结底，是发展不平衡不充分的问题。"], ["这说明", "由此可见 / 这说明", "由此可见，群众满意是检验工作的根本标准。"], ["往远看", "长远来看 / 从根本上", "长远来看，必须靠改革创新激发内生动力。"]]], ["公文套语", [["通知开头", "为……现将有关事项通知如下", "为做好防汛工作，现将有关事项通知如下。"], ["倡议开头", "为此，我们倡议……", "为此，我们倡议广大市民绿色出行、低碳生活。"], ["汇报开头", "现将……情况汇报如下", "现将我市基层治理工作情况汇报如下。"], ["讲话开头", "借此机会，我讲三点意见", "借此机会，我讲三点意见，与大家共勉。"], ["通知结尾", "特此通知", "以上事项，请遵照执行，特此通知。"], ["汇报结尾", "以上汇报，请审阅", "以上汇报，请审阅，不当之处请批评指正。"]]]];
+  nd.innerHTML='<h4>规范词短卡（原话→规范词）</h4><div class="v50-row">'+NORM51.map(function(c,i){return '<button class="v50-chip" data-nc="'+i+'">'+c[0]+'</button>'}).join('')+'</div><div id="v51NormList"></div>';
+  box.insertBefore(nd,box.firstChild);
+  function showNorm(i){document.getElementById('v51NormList').innerHTML=NORM51[i][1].map(function(r){return '<div class="v50-card" style="margin:6px 0"><b>'+r[0]+' → '+r[1]+'</b><br><span>完整句：'+r[2]+'</span></div>'}).join('');}
+  nd.querySelectorAll('[data-nc]').forEach(function(b){b.addEventListener('click',function(){showNorm(+b.dataset.nc)})});
+  showNorm(0);
  }
  var ta=document.getElementById('essayText');
  if(ta&&!document.getElementById('v50GridBtn')){
