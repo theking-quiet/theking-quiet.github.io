@@ -6816,6 +6816,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<p class="set-note" id="targetNote" style="margin-top:10px;">' + (S.targetScore && (S.targetScore.xzz || S.targetScore.sl) ? '当前目标：行测 ' + (S.targetScore.xzz || "未设") + ' 分 · 申论 ' + (S.targetScore.sl || "未设") + ' 分。' : '还没设目标分。') + '</p></div>' +
           '<div class="card" style="margin-top:16px;"><h3>进度云同步 · Supabase</h3>' +
           '<p class="set-note">把本机进度同步到你自己的 Supabase（表 kaogong_progress）。打开 App 时若在线，会自动拉取云端较新的进度；进度变化后几秒内自动上传；离线时只用本机进度，不影响刷题。</p>' +
+          '<p class="set-note">本机同步码（每台设备不同、默认隔离，同码才互通）：<b>' + syncRowId() + '</b></p>' +
           '<form onsubmit="return false" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="sbKeyInput" placeholder="粘贴 Supabase anon public key（eyJ 开头）" style="flex:1;min-width:200px;" autocomplete="off" /><button type="button" class="btn" data-act="sb-key-save">保存并同步</button></form>' +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;"><button class="btn" data-act="sync-now">立即同步</button><span class="set-note" id="syncState">未同步</span></div>' +
           '<p class="set-note" id="syncNote" style="margin-top:10px;"></p></div>' +
