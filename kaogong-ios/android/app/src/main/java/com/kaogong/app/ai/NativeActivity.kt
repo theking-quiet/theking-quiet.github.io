@@ -2143,10 +2143,10 @@ fun EntryRow(icon: String, title: String, sub: String, onClick: () -> Unit) {
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .clickable { onClick() }.padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 18.sp,
-            modifier = Modifier.width(32.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 16.sp)
+        Text(icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Teal.copy(alpha = 0.10f)).padding(top = 8.dp))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
@@ -2170,10 +2170,10 @@ fun ModuleRow(m: ModuleInfo, store: Store, onClick: () -> Unit) {
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .clickable { onClick() }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(m.icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 18.sp,
-            modifier = Modifier.width(32.dp))
-        Column(Modifier.weight(1f)) {
-            Text(m.name, fontSize = 16.sp)
+        Text(m.icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Teal.copy(alpha = 0.10f)).padding(top = 8.dp))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(m.name, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Text("${m.count} 道" + if (m.chunks.any { store.cached(it) }) " · 已下载可离线" else "",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
