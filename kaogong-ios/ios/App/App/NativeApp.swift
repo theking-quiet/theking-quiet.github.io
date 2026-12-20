@@ -809,57 +809,84 @@ struct StartNewRoundButton: View {
     }
 }
 // 首屏轮次掌握卡:第几轮/本轮过关/还剩/复测/错题/红标,一眼看清
+// CI#137:拆子View+显式String,避免整卡一个表达式类型检查超时
 struct RoundHeaderCard: View {
     @EnvironmentObject var store: Store
+    private var totalLessons: Int { max(kLessons.count, 22) }
+    private var passedText: String {
+        let passed: Int = store.roundPassedCount
+        return "本轮过关 \(passed)/\(totalLessons) 课"
+    }
+    private var statsText: String {
+        let remain: Int = max(kLessons.count - store.roundPassedCount, 0)
+        let due: Int = store.reviewDue.count
+        let wrongN: Int = store.wrong.count
+        let doneRounds: Int = store.lessonRound - 1
+        let history: Int = store.historyPassedCount
+        return "还剩 \(remain) 课 · 到期复测 \(due) 道 · 错题 \(wrongN) 道 · 已完成 \(doneRounds) 轮 · 历史过关 \(history)/\(totalLessons)"
+    }
+    private var allPassedText: String {
+        if store.redSpotCount > 0 {
+            return "本轮22课学完。轮回经验树:先攻下面红标弱项+错题,再开新轮。"
+        }
+        return "本轮22课学完,无红标。可以开新一轮了。"
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("第\(store.lessonRound)轮").font(.largeTitle).bold()
-                Text("本轮过关 \(store.roundPassedCount)/\(max(kLessons.count, 22)) 课")
-                    .font(.headline).foregroundColor(kTeal)
-                Spacer()
-                if store.redSpotCount > 0 {
-                    Text("🔴 红标 \(store.redSpotCount)")
-                        .font(.caption.bold()).foregroundColor(.white)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(Color.red).cornerRadius(99)
-                }
-            }
+            headerRow
             ProgressView(value: Double(store.roundPassedCount), total: Double(max(kLessons.count, 1)))
                 .accentColor(kTeal)
-            Text("还剩 \(max(kLessons.count - store.roundPassedCount, 0)) 课 · 到期复测 \(store.reviewDue.count) 道 · 错题 \(store.wrong.count) 道 · 已完成 \(store.lessonRound - 1) 轮 · 历史过关 \(store.historyPassedCount)/\(max(kLessons.count, 22))")
-                .font(.caption).foregroundColor(.secondary)
-            if store.roundAllPassed {
-                Text(store.redSpotCount > 0
-                     ? "本轮22课学完。轮回经验树:先攻下面红标弱项+错题,再开新轮。"
-                     : "本轮22课学完,无红标。可以开新一轮了。")
-                    .font(.subheadline.bold()).foregroundColor(.green)
-                StartNewRoundButton()
-            } else if let nx = store.nextRoundLesson {
-                Text("下一课:\(nx.id) \(nx.title)(约\(nx.mins)分钟)")
-                    .font(.subheadline).foregroundColor(kTeal)
-            } else if kLessons.isEmpty {
-                Text("课程数据加载失败,请重装最新版。").font(.subheadline).foregroundColor(.red)
-            }
+            Text(statsText).font(.caption).foregroundColor(.secondary)
+            footer
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
          .background(Color(.secondarySystemBackground)).cornerRadius(12)
+    }
+    private var headerRow: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("第\(store.lessonRound)轮").font(.largeTitle).bold()
+            Text(passedText).font(.headline).foregroundColor(kTeal)
+            Spacer()
+            if store.redSpotCount > 0 { redBadge }
+        }
+    }
+    private var redBadge: some View {
+        Text("🔴 红标 \(store.redSpotCount)")
+            .font(.caption.bold()).foregroundColor(.white)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Color.red).cornerRadius(99)
+    }
+    @ViewBuilder private var footer: some View {
+        if store.roundAllPassed {
+            Text(allPassedText).font(.subheadline.bold()).foregroundColor(.green)
+            StartNewRoundButton()
+        } else if let nx = store.nextRoundLesson {
+            Text("下一课:\(nx.id) \(nx.title)(约\(nx.mins)分钟)")
+                .font(.subheadline).foregroundColor(kTeal)
+        } else if kLessons.isEmpty {
+            Text("课程数据加载失败,请重装最新版。").font(.subheadline).foregroundColor(.red)
+        }
     }
 }
 // 红标弱项卡(首屏+反复学页共用);空状态明确报清零,不留空白猜测
 struct WeakSpotCard: View {
     @EnvironmentObject var store: Store
     var limit: Int = 5
+    private var emptyText: String {
+        if store.doneCount == 0 {
+            return "还没做题,暂无红标。先学一课或刷一组题摸底,弱项会自动标红。"
+        }
+        return "✓ 无红标弱项,保持复测不断线。"
+    }
     var body: some View {
-        let spots = store.weakSpots()
+        let spots: [WeakSpot] = store.weakSpots()
         VStack(alignment: .leading, spacing: 8) {
             Text("红标弱项 · 经验树").font(.headline)
             if spots.isEmpty {
-                Text(store.doneCount == 0
-                     ? "还没做题,暂无红标。先学一课或刷一组题摸底,弱项会自动标红。"
-                     : "✓ 无红标弱项,保持复测不断线。")
-                    .font(.subheadline).foregroundColor(.secondary)
+                Text(emptyText).font(.subheadline).foregroundColor(.secondary)
             } else {
-                ForEach(Array(spots.prefix(limit))) { sp in spotRow(sp) }
+                ForEach(Array(spots.prefix(limit))) { sp in
+                    WeakSpotRowView(sp: sp)
+                }
                 if spots.count > limit {
                     Text("还有 \(spots.count - limit) 项,在「反复学」页看全。")
                         .font(.caption).foregroundColor(.secondary)
@@ -868,8 +895,20 @@ struct WeakSpotCard: View {
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
          .background(Color(.secondarySystemBackground)).cornerRadius(12)
     }
-    @ViewBuilder func spotRow(_ sp: WeakSpot) -> some View {
-        let row = HStack(alignment: .top, spacing: 8) {
+}
+// CI#137:行内容独立成View,两种目的地用 AnyView 切断分支类型推断(原 let row 复用+双NavigationLink)
+struct WeakSpotRowView: View {
+    @EnvironmentObject var store: Store
+    let sp: WeakSpot
+    var body: some View {
+        if sp.kind == "lesson", let l = kLessons.first(where: { $0.id == sp.ref }) {
+            AnyView(NavigationLink(destination: LessonDetailView(lesson: l).environmentObject(store)) { rowContent })
+        } else {
+            AnyView(NavigationLink(destination: WrongCategoryView().environmentObject(store)) { rowContent })
+        }
+    }
+    private var rowContent: some View {
+        HStack(alignment: .top, spacing: 8) {
             Text(sp.level == 2 ? "🔴" : "🟡")
             VStack(alignment: .leading, spacing: 2) {
                 Text(sp.title).font(.subheadline.bold()).foregroundColor(.primary)
@@ -878,154 +917,235 @@ struct WeakSpotCard: View {
             Spacer()
             Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
         }.padding(.vertical, 2)
-        if sp.kind == "lesson", let l = kLessons.first(where: { $0.id == sp.ref }) {
-            NavigationLink(destination: LessonDetailView(lesson: l).environmentObject(store)) { row }
-        } else {
-            NavigationLink(destination: WrongCategoryView().environmentObject(store)) { row }
-        }
     }
 }
 // 今日任务:按轮次进度/复测到期/错题/申论二稿/模考间隔生成,不是固定日历表
+// CI#137:tasks 拆单项构造函数,body 拆 header/list/footer,行拆 TodayTaskRowView
 struct TodayTasksView: View {
     @EnvironmentObject var store: Store
     @AppStorage("native.todayDone") var todayDoneRaw = ""
     var doneIds: Set<String> {
-        Set(todayDoneRaw.split(separator: ",").map(String.init)
-            .filter { $0.hasPrefix(todayString() + ":") }
-            .map { String($0.dropFirst(todayString().count + 1)) })
+        let prefix: String = todayString() + ":"
+        var out: Set<String> = []
+        for part in todayDoneRaw.split(separator: ",") {
+            let item: String = String(part)
+            if item.hasPrefix(prefix) { out.insert(String(item.dropFirst(prefix.count))) }
+        }
+        return out
     }
     func toggle(_ id: String) {
-        var set = doneIds
+        var set: Set<String> = doneIds
         if set.contains(id) { set.remove(id) } else { set.insert(id) }
         // 只留今天的打勾,旧日期自动清掉
-        todayDoneRaw = set.sorted().map { todayString() + ":" + $0 }.joined(separator: ",")
+        let today: String = todayString()
+        todayDoneRaw = set.sorted().map { today + ":" + $0 }.joined(separator: ",")
+    }
+    private func reviewTask() -> TodayTaskItem? {
+        let due: Int = store.reviewDue.count
+        guard due > 0 else { return nil }
+        let mins: Int = min(30, max(5, due * 2))
+        return TodayTaskItem(id: "review", label: "复测", title: "到期复测 \(due) 道",
+            detail: "1/3/7天空白重做,不看答案;对且不超时才进阶,假会标黄明天再测",
+            minutes: mins, kind: "review", ref: "")
+    }
+    private func roundEndTasks() -> [TodayTaskItem] {
+        var t: [TodayTaskItem] = []
+        if store.redSpotCount > 0 {
+            t.append(TodayTaskItem(id: "weak", label: "攻红标",
+                title: "轮末只攻红标 \(store.redSpotCount) 项 + 错题",
+                detail: "攻完红标再开新一轮,轮次比掌握度不比速度",
+                minutes: 30, kind: "weak", ref: ""))
+        }
+        t.append(TodayTaskItem(id: "newround", label: "新一轮",
+            title: "开启第\(store.lessonRound + 1)轮",
+            detail: "22课重新过关一遍,历史成绩与错题保留",
+            minutes: 0, kind: "newround", ref: ""))
+        return t
+    }
+    private func lessonTasks(_ nx: Lesson) -> [TodayTaskItem] {
+        var t: [TodayTaskItem] = []
+        let rounds: Int = store.passRounds(nx.id)
+        let again: Bool = rounds > 0
+        let passLine: Int = lessonPassLine(nx)
+        let quizTotal: Int = lessonQuizTotal(nx)
+        var detail: String = "微诊断→带做→随堂测过关(\(passLine)/\(quizTotal))"
+        if again { detail += ";已掌握\(rounds)轮,本轮再过关一次" }
+        t.append(TodayTaskItem(id: "lesson-\(nx.id)",
+            label: again ? "轮回重学" : "学课",
+            title: "\(nx.id) \(nx.title)", detail: detail,
+            minutes: nx.mins, kind: "lesson", ref: nx.id))
+        if let target = lessonPracticeTargetFor(nx.id) {
+            let catKey: String = target.0
+            let catTitle: String = target.1
+            t.append(TodayTaskItem(id: "practice-\(nx.id)", label: "对口刷题",
+                title: "\(catTitle) 10题", detail: "课后即练,错题自动进错题本并排复测",
+                minutes: 20, kind: "practice", ref: catKey, destTitle: catTitle))
+        }
+        return t
+    }
+    private func wrongTask() -> TodayTaskItem? {
+        guard !store.wrong.isEmpty else { return nil }
+        let n: Int = min(store.wrong.count, 5)
+        return TodayTaskItem(id: "wrong", label: "错题", title: "错题重做 \(n) 道",
+            detail: "每道写一句经验(错因+一句话),挂到知识点经验树",
+            minutes: 15, kind: "wrong", ref: "")
+    }
+    private func essayTask() -> TodayTaskItem? {
+        let today: String = todayString()
+        let essayDueN: Int = store.essayDue.filter { $0.due <= today }.count
+        if essayDueN > 0 {
+            return TodayTaskItem(id: "essay", label: "申论",
+                title: "申论二稿到期 \(essayDueN) 篇",
+                detail: "去底部「申论」页签改二稿,对照要点命中率",
+                minutes: 30, kind: "essay", ref: "")
+        }
+        let nextMod: String = store.nextRoundLesson?.mod ?? ""
+        if nextMod != "申论" && !store.roundAllPassed {
+            return TodayTaskItem(id: "essay", label: "申论",
+                title: "申论框架 1 节 + 小题 1 道",
+                detail: "先看弱项教程一节,再去「申论」页签练对应题型",
+                minutes: 30, kind: "essay", ref: "")
+        }
+        return nil
+    }
+    private func mockTask(existingCount: Int) -> TodayTaskItem? {
+        let lastMockDay: String = store.mockHistory.last?.day ?? ""
+        let weekAgo: String = addDaysString(-7)
+        guard existingCount < 5 && (store.mockHistory.isEmpty || lastMockDay < weekAgo) else { return nil }
+        let title: String = store.mockHistory.isEmpty ? "摸底模考 1 套(不计时先定位弱项)" : "本周模考 1 套"
+        return TodayTaskItem(id: "mock", label: "模考", title: title,
+            detail: "模考只练节奏:超时标记跳过,复盘时间≥做题时间一半",
+            minutes: 90, kind: "mock", ref: "")
     }
     var tasks: [TodayTaskItem] {
         var t: [TodayTaskItem] = []
-        let due = store.reviewDue.count
-        if due > 0 {
-            t.append(TodayTaskItem(id: "review", label: "复测", title: "到期复测 \(due) 道",
-                detail: "1/3/7天空白重做,不看答案;对且不超时才进阶,假会标黄明天再测",
-                minutes: min(30, max(5, due * 2)), kind: "review", ref: ""))
-        }
+        if let r = reviewTask() { t.append(r) }
         if store.roundAllPassed {
-            if store.redSpotCount > 0 {
-                t.append(TodayTaskItem(id: "weak", label: "攻红标", title: "轮末只攻红标 \(store.redSpotCount) 项 + 错题",
-                    detail: "攻完红标再开新一轮,轮次比掌握度不比速度",
-                    minutes: 30, kind: "weak", ref: ""))
-            }
-            t.append(TodayTaskItem(id: "newround", label: "新一轮", title: "开启第\(store.lessonRound + 1)轮",
-                detail: "22课重新过关一遍,历史成绩与错题保留",
-                minutes: 0, kind: "newround", ref: ""))
+            t.append(contentsOf: roundEndTasks())
         } else if let nx = store.nextRoundLesson {
-            let again = store.passRounds(nx.id) > 0
-            t.append(TodayTaskItem(id: "lesson-\(nx.id)", label: again ? "轮回重学" : "学课",
-                title: "\(nx.id) \(nx.title)",
-                detail: "微诊断→带做→随堂测过关(\(lessonPassLine(nx))/\(lessonQuizTotal(nx)))" +
-                        (again ? ";已掌握\(store.passRounds(nx.id))轮,本轮再过关一次" : ""),
-                minutes: nx.mins, kind: "lesson", ref: nx.id))
-            if let target = lessonPracticeTargetFor(nx.id) {
-                t.append(TodayTaskItem(id: "practice-\(nx.id)", label: "对口刷题",
-                    title: "\(target.1) 10题", detail: "课后即练,错题自动进错题本并排复测",
-                    minutes: 20, kind: "practice", ref: target.0, destTitle: target.1))
-            }
+            t.append(contentsOf: lessonTasks(nx))
         }
-        if !store.wrong.isEmpty {
-            t.append(TodayTaskItem(id: "wrong", label: "错题", title: "错题重做 \(min(store.wrong.count, 5)) 道",
-                detail: "每道写一句经验(错因+一句话),挂到知识点经验树",
-                minutes: 15, kind: "wrong", ref: ""))
-        }
-        let essayDueN = store.essayDue.filter { $0.due <= todayString() }.count
-        if essayDueN > 0 {
-            t.append(TodayTaskItem(id: "essay", label: "申论", title: "申论二稿到期 \(essayDueN) 篇",
-                detail: "去底部「申论」页签改二稿,对照要点命中率",
-                minutes: 30, kind: "essay", ref: ""))
-        } else if store.nextRoundLesson?.mod != "申论" && !store.roundAllPassed {
-            t.append(TodayTaskItem(id: "essay", label: "申论", title: "申论框架 1 节 + 小题 1 道",
-                detail: "先看弱项教程一节,再去「申论」页签练对应题型",
-                minutes: 30, kind: "essay", ref: ""))
-        }
-        let lastMockDay = store.mockHistory.last?.day ?? ""
-        if t.count < 5 && (store.mockHistory.isEmpty || lastMockDay < addDaysString(-7)) {
-            t.append(TodayTaskItem(id: "mock", label: "模考",
-                title: store.mockHistory.isEmpty ? "摸底模考 1 套(不计时先定位弱项)" : "本周模考 1 套",
-                detail: "模考只练节奏:超时标记跳过,复盘时间≥做题时间一半",
-                minutes: 90, kind: "mock", ref: ""))
-        }
+        if let w = wrongTask() { t.append(w) }
+        if let e = essayTask() { t.append(e) }
+        if let m = mockTask(existingCount: t.count) { t.append(m) }
         return Array(t.prefix(5))
     }
+    private var emptyText: String {
+        if kLessons.isEmpty {
+            return "课程数据未加载,今日任务生成不了,请重装最新版。"
+        }
+        return "✓ 今天没有待办:复测清零、错题清零。刷一组题保持手感即可。"
+    }
+    private func allDone(_ list: [TodayTaskItem]) -> Bool {
+        if store.roundAllPassed { return false }
+        let done: Set<String> = doneIds
+        return list.allSatisfy { $0.kind == "newround" || done.contains($0.id) }
+    }
     var body: some View {
-        let list = tasks
+        let list: [TodayTaskItem] = tasks
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("今日任务").font(.headline)
-                Spacer()
-                Text("按进度生成 · 约\(list.reduce(0) { $0 + $1.minutes })分钟")
-                    .font(.caption).foregroundColor(.secondary)
-            }
-            if list.isEmpty {
-                Text(kLessons.isEmpty
-                     ? "课程数据未加载,今日任务生成不了,请重装最新版。"
-                     : "✓ 今天没有待办:复测清零、错题清零。刷一组题保持手感即可。")
-                    .font(.subheadline).foregroundColor(.secondary)
-            } else {
-                ForEach(list) { task in taskRow(task) }
-                if list.allSatisfy({ $0.kind == "newround" || doneIds.contains($0.id) }) && !store.roundAllPassed {
-                    Text("✓ 今日任务已全部打勾,明天复测见。")
-                        .font(.subheadline.bold()).foregroundColor(.green)
-                }
-            }
-            if let top = store.topErr, top.1 > 0 {
-                Text("最常错因「\(errName(top.0))」\(top.1) 次,今天先盯这类。")
-                    .font(.caption).foregroundColor(.secondary)
-            }
-            Text("忙日保底 3 分钟:只做到期复测,没到期就重做 3 道错题,不断线。")
-                .font(.caption).foregroundColor(.secondary)
+            header(list)
+            taskList(list)
+            footer
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
          .background(Color(.secondarySystemBackground)).cornerRadius(12)
     }
-    @ViewBuilder func taskRow(_ task: TodayTaskItem) -> some View {
+    private func header(_ list: [TodayTaskItem]) -> some View {
+        let totalMins: Int = list.reduce(0) { $0 + $1.minutes }
+        return HStack {
+            Text("今日任务").font(.headline)
+            Spacer()
+            Text("按进度生成 · 约\(totalMins)分钟")
+                .font(.caption).foregroundColor(.secondary)
+        }
+    }
+    @ViewBuilder private func taskList(_ list: [TodayTaskItem]) -> some View {
+        if list.isEmpty {
+            Text(emptyText).font(.subheadline).foregroundColor(.secondary)
+        } else {
+            ForEach(list) { task in
+                TodayTaskRowView(task: task, isDone: doneIds.contains(task.id),
+                                 onToggle: { toggle(task.id) })
+            }
+            if allDone(list) {
+                Text("✓ 今日任务已全部打勾,明天复测见。")
+                    .font(.subheadline.bold()).foregroundColor(.green)
+            }
+        }
+    }
+    @ViewBuilder private var footer: some View {
+        if let top = store.topErr, top.1 > 0 {
+            Text("最常错因「\(errName(top.0))」\(top.1) 次,今天先盯这类。")
+                .font(.caption).foregroundColor(.secondary)
+        }
+        Text("忙日保底 3 分钟:只做到期复测,没到期就重做 3 道错题,不断线。")
+            .font(.caption).foregroundColor(.secondary)
+    }
+}
+// CI#137:单行独立View;6种目的地用 AnyView 切断 switch 分支类型推断
+struct TodayTaskRowView: View {
+    @EnvironmentObject var store: Store
+    let task: TodayTaskItem
+    let isDone: Bool
+    let onToggle: () -> Void
+    private var labelText: String {
+        var text: String = "\(task.label) · \(task.title)"
+        if task.minutes > 0 { text += " · \(task.minutes)分钟" }
+        return text
+    }
+    private var label: some View {
+        Text(labelText).font(.subheadline.bold()).foregroundColor(kTeal)
+    }
+    private func reviewQuestions() -> [QuizQ] {
+        var out: [QuizQ] = []
+        for r in store.reviewDue {
+            var q = QuizQ(key: r.qid, stem: r.stem, options: r.options, answer: r.answer,
+                          explain: r.explain, material: r.material, module: r.module, qid: r.qid)
+            q.kpId = r.kpId
+            out.append(q)
+        }
+        return out
+    }
+    var body: some View {
         if task.kind == "newround" {
             StartNewRoundButton()
         } else {
             HStack(alignment: .top, spacing: 10) {
-                Button(action: { toggle(task.id) }) {
-                    Image(systemName: doneIds.contains(task.id) ? "checkmark.circle.fill" : "circle")
-                        .foregroundColor(doneIds.contains(task.id) ? kTeal : .secondary).font(.title3)
-                }.buttonStyle(.plain)
+                checkButton
                 VStack(alignment: .leading, spacing: 3) {
-                    taskTitleLink(task)
+                    titleLink
                     Text(task.detail).font(.caption).foregroundColor(.secondary)
                 }
                 Spacer()
             }.padding(.vertical, 2)
         }
     }
-    @ViewBuilder func taskTitleLink(_ task: TodayTaskItem) -> some View {
-        let label = Text("\(task.label) · \(task.title)\(task.minutes > 0 ? " · \(task.minutes)分钟" : "")")
-            .font(.subheadline.bold()).foregroundColor(kTeal)
+    private var checkButton: some View {
+        Button(action: onToggle) {
+            Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+                .foregroundColor(isDone ? kTeal : .secondary).font(.title3)
+        }.buttonStyle(.plain)
+    }
+    private var titleLink: some View {
         switch task.kind {
         case "review":
-            Button(action: {
+            return AnyView(Button(action: {
                 store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
-                    questions: store.reviewDue.map { r in
-                        var q = QuizQ(key: r.qid, stem: r.stem, options: r.options, answer: r.answer,
-                                      explain: r.explain, material: r.material, module: r.module, qid: r.qid)
-                        q.kpId = r.kpId; return q
-                    })
-            }) { label }.buttonStyle(.plain)
+                                            questions: reviewQuestions())
+            }) { label }.buttonStyle(.plain))
         case "lesson":
             if let l = kLessons.first(where: { $0.id == task.ref }) {
-                NavigationLink(destination: LessonDetailView(lesson: l).environmentObject(store)) { label }
-            } else { label }
+                return AnyView(NavigationLink(destination: LessonDetailView(lesson: l).environmentObject(store)) { label })
+            }
+            return AnyView(label)
         case "practice":
-            NavigationLink(destination: QuizView(catKey: task.ref, title: task.destTitle, count: 10).environmentObject(store)) { label }
+            return AnyView(NavigationLink(destination: QuizView(catKey: task.ref, title: task.destTitle, count: 10).environmentObject(store)) { label })
         case "essay":
-            NavigationLink(destination: ShenlunTutorialView()) { label }
+            return AnyView(NavigationLink(destination: ShenlunTutorialView()) { label })
         case "mock":
-            NavigationLink(destination: MockListView().environmentObject(store)) { label }
+            return AnyView(NavigationLink(destination: MockListView().environmentObject(store)) { label })
         default: // wrong / weak
-            NavigationLink(destination: WrongCategoryView().environmentObject(store)) { label }
+            return AnyView(NavigationLink(destination: WrongCategoryView().environmentObject(store)) { label })
         }
     }
 }
@@ -1085,43 +1205,65 @@ struct RootView: View {
 
 struct HomeView: View {
     @EnvironmentObject var store: Store
+    // CI#137:首屏拆 statsRow/checkinButton/各分区,body 只做拼装
+    private var accuracyText: String {
+        if store.doneCount == 0 { return "—" }
+        let pct: Int = store.rightCount * 100 / max(store.doneCount, 1)
+        return "\(pct)%"
+    }
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     RoundHeaderCard()
-                    HStack(spacing: 12) {
-                        statCard("已做", "\(store.doneCount) 题")
-                        statCard("正确率", store.doneCount == 0 ? "—" : "\(store.rightCount * 100 / max(store.doneCount,1))%")
-                        statCard("错题", "\(store.wrong.count) 道")
-                    }
-                    Button(action: { store.checkinToday() }) {
-                        Text(store.checkedToday ? "今日已打卡 ✓" : "今日打卡")
-                            .frame(maxWidth: .infinity).padding()
-                            .background(store.checkedToday ? Color.gray.opacity(0.3) : kTeal)
-                            .foregroundColor(.white).cornerRadius(12)
-                    }.disabled(store.checkedToday)
-
+                    statsRow
+                    checkinButton
                     TodayTasksView()
                     WeakSpotCard(limit: 5)
-                    Text("视频与申论").font(.headline)
-                    Group {
-                        homeLink("B站精选视频学习路径（24条）", "play.rectangle", BiliPathView().environmentObject(store))
-                        homeLink("申论弱项教程（8节）", "pencil.and.list.clipboard", ShenlunTutorialView())
-                    }
-                    Text("课程与考试").font(.headline)
-                    Group {
-                        homeLink("22课讲解 + 随堂测", "book", LessonListView().environmentObject(store))
-                        homeLink("模拟考试（120题）", "timer", MockListView().environmentObject(store))
-                        homeLink("每月时政", "newspaper", ShizhengView().environmentObject(store))
-                    }
-                    Text("行测刷题").font(.headline)
-                    homeLink("行测分类刷题", "list.bullet.indent", CategoryPageView().environmentObject(store))
-                    Text("题库 39,276 道 · 申论 3,562 道 · 首次下载分片后离线可用")
-                        .font(.caption).foregroundColor(.secondary)
+                    videoSection
+                    courseSection
+                    practiceSection
                 }.padding().frame(maxWidth: 860).frame(maxWidth: .infinity)
             }
             .navigationTitle("考公学习·反复学")
+        }
+    }
+    private var statsRow: some View {
+        HStack(spacing: 12) {
+            statCard("已做", "\(store.doneCount) 题")
+            statCard("正确率", accuracyText)
+            statCard("错题", "\(store.wrong.count) 道")
+        }
+    }
+    private var checkinButton: some View {
+        Button(action: { store.checkinToday() }) {
+            Text(store.checkedToday ? "今日已打卡 ✓" : "今日打卡")
+                .frame(maxWidth: .infinity).padding()
+                .background(store.checkedToday ? Color.gray.opacity(0.3) : kTeal)
+                .foregroundColor(.white).cornerRadius(12)
+        }.disabled(store.checkedToday)
+    }
+    private var videoSection: some View {
+        Group {
+            Text("视频与申论").font(.headline)
+            homeLink("B站精选视频学习路径（24条）", "play.rectangle", BiliPathView().environmentObject(store))
+            homeLink("申论弱项教程（8节）", "pencil.and.list.clipboard", ShenlunTutorialView())
+        }
+    }
+    private var courseSection: some View {
+        Group {
+            Text("课程与考试").font(.headline)
+            homeLink("22课讲解 + 随堂测", "book", LessonListView().environmentObject(store))
+            homeLink("模拟考试（120题）", "timer", MockListView().environmentObject(store))
+            homeLink("每月时政", "newspaper", ShizhengView().environmentObject(store))
+        }
+    }
+    private var practiceSection: some View {
+        Group {
+            Text("行测刷题").font(.headline)
+            homeLink("行测分类刷题", "list.bullet.indent", CategoryPageView().environmentObject(store))
+            Text("题库 39,276 道 · 申论 3,562 道 · 首次下载分片后离线可用")
+                .font(.caption).foregroundColor(.secondary)
         }
     }
     func homeLink<D: View>(_ title: String, _ icon: String, _ dest: D) -> some View {
@@ -1158,36 +1300,56 @@ struct RepeatView: View {
             }.padding().frame(maxWidth: 860).frame(maxWidth: .infinity)
         }.navigationTitle("反复学 · 第\(store.lessonRound)轮")
     }
+    // CI#137:reviewCard 拆状态行/复测按钮/错题链接,文案先算成显式String
+    private var reviewEmptyText: String {
+        if store.reviewQueue.isEmpty {
+            return "✓ 复测队列为空:错题改对或假会后会自动排进 1/3/7 天复测。"
+        }
+        let nextDay: String = store.reviewQueue.map { $0.next }.min() ?? ""
+        return "✓ 今天没有到期复测,下一批 \(nextDay) 到期(共\(store.reviewQueue.count)道)。"
+    }
+    private var wrongLinkText: String {
+        let noExp: Int = store.wrong.filter { ($0.exp ?? "").isEmpty }.count
+        return "错题本 \(store.wrong.count) 道 · 未写一句话经验 \(noExp) 道 ›"
+    }
+    private func dueQuestions() -> [QuizQ] {
+        var out: [QuizQ] = []
+        for r in store.reviewDue {
+            var q = QuizQ(key: r.qid, stem: r.stem, options: r.options, answer: r.answer,
+                          explain: r.explain, material: r.material, module: r.module, qid: r.qid)
+            q.kpId = r.kpId
+            out.append(q)
+        }
+        return out
+    }
     var reviewCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("复测与错题闭环").font(.headline)
-            if store.reviewDue.isEmpty {
-                Text(store.reviewQueue.isEmpty
-                     ? "✓ 复测队列为空:错题改对或假会后会自动排进 1/3/7 天复测。"
-                     : "✓ 今天没有到期复测,下一批 \(store.reviewQueue.map { $0.next }.min() ?? "") 到期(共\(store.reviewQueue.count)道)。")
-                    .font(.subheadline).foregroundColor(.secondary)
-            } else {
-                Text("到期复测 \(store.reviewDue.count) 道 · 队列共 \(store.reviewQueue.count) 道")
-                    .font(.subheadline)
-                Button("开始到期复测(\(store.reviewDue.count) 道)") {
-                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
-                        questions: store.reviewDue.map { r in
-                            var q = QuizQ(key: r.qid, stem: r.stem, options: r.options, answer: r.answer,
-                                          explain: r.explain, material: r.material, module: r.module, qid: r.qid)
-                            q.kpId = r.kpId; return q
-                        })
-                }.font(.subheadline.bold()).foregroundColor(kTeal)
-            }
-            if store.wrong.isEmpty {
-                Text("✓ 错题本已清零。").font(.subheadline).foregroundColor(.secondary)
-            } else {
-                NavigationLink(destination: WrongCategoryView().environmentObject(store)) {
-                    Text("错题本 \(store.wrong.count) 道 · 未写一句话经验 \(store.wrong.filter { ($0.exp ?? "").isEmpty }.count) 道 ›")
-                        .font(.subheadline.bold()).foregroundColor(kTeal)
-                }
-            }
+            reviewStatus
+            wrongStatus
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
          .background(Color(.secondarySystemBackground)).cornerRadius(12)
+    }
+    @ViewBuilder private var reviewStatus: some View {
+        if store.reviewDue.isEmpty {
+            Text(reviewEmptyText).font(.subheadline).foregroundColor(.secondary)
+        } else {
+            Text("到期复测 \(store.reviewDue.count) 道 · 队列共 \(store.reviewQueue.count) 道")
+                .font(.subheadline)
+            Button("开始到期复测(\(store.reviewDue.count) 道)") {
+                store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
+                                            questions: dueQuestions())
+            }.font(.subheadline.bold()).foregroundColor(kTeal)
+        }
+    }
+    @ViewBuilder private var wrongStatus: some View {
+        if store.wrong.isEmpty {
+            Text("✓ 错题本已清零。").font(.subheadline).foregroundColor(.secondary)
+        } else {
+            NavigationLink(destination: WrongCategoryView().environmentObject(store)) {
+                Text(wrongLinkText).font(.subheadline.bold()).foregroundColor(kTeal)
+            }
+        }
     }
     var lessonsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1196,23 +1358,7 @@ struct RepeatView: View {
                 Text("课程数据加载失败,请重装最新版。").foregroundColor(.red)
             } else {
                 ForEach(lessonSequence()) { l in
-                    NavigationLink(destination: LessonDetailView(lesson: l).environmentObject(store)) {
-                        HStack(spacing: 8) {
-                            Text(store.isRoundPassed(l.id) ? "✓" : "○")
-                                .foregroundColor(store.isRoundPassed(l.id) ? .green : .secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(l.id) \(l.title)").font(.subheadline).foregroundColor(.primary)
-                                Text(lessonStateText(l)).font(.caption).foregroundColor(.secondary)
-                            }
-                            Spacer()
-                            if store.passRounds(l.id) > 0 {
-                                Text("掌握\(store.passRounds(l.id))轮")
-                                    .font(.caption2.bold()).foregroundColor(kTeal)
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(kTeal.opacity(0.12)).cornerRadius(6)
-                            }
-                        }
-                    }
+                    LessonRoundRowView(lesson: l, stateText: lessonStateText(l))
                 }
             }
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
@@ -1224,23 +1370,23 @@ struct RepeatView: View {
         if r.passed { return "历史已过关,本轮待轮回 · 最高\(r.best)/\(r.total)" }
         return "未过关 · 最高\(r.best)/\(r.total) · 过关线\(lessonPassLine(l))"
     }
+    // CI#137:essayDueN 原为 ViewBuilder 内 let,移出为显式计算属性
+    private var essayLineText: String {
+        let today: String = todayString()
+        let essayDueN: Int = store.essayDue.filter { $0.due <= today }.count
+        if essayDueN > 0 {
+            return "申论二稿到期 \(essayDueN) 篇,去底部「申论」页签改。"
+        }
+        return "申论无到期二稿,按今日任务练小题即可。"
+    }
     var essayMockCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("申论与模考").font(.headline)
-            let essayDueN = store.essayDue.filter { $0.due <= todayString() }.count
-            Text(essayDueN > 0 ? "申论二稿到期 \(essayDueN) 篇,去底部「申论」页签改。"
-                               : "申论无到期二稿,按今日任务练小题即可。")
-                .font(.subheadline).foregroundColor(.secondary)
+            Text(essayLineText).font(.subheadline).foregroundColor(.secondary)
             NavigationLink(destination: ShenlunTutorialView()) {
                 Text("申论弱项教程(8节) ›").font(.subheadline.bold()).foregroundColor(kTeal)
             }
-            if let last = store.mockHistory.last {
-                Text("上次模考:\(last.title) \(last.score)/\(last.total)(\(last.day))")
-                    .font(.subheadline).foregroundColor(.secondary)
-            } else {
-                Text("还没模考过:先摸底一套定位弱项,不计时也行。")
-                    .font(.subheadline).foregroundColor(.secondary)
-            }
+            lastMockLine
             NavigationLink(destination: MockListView().environmentObject(store)) {
                 Text("模拟考试 ›").font(.subheadline.bold()).foregroundColor(kTeal)
             }
@@ -1248,6 +1394,43 @@ struct RepeatView: View {
                 .font(.caption).foregroundColor(.secondary)
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
          .background(Color(.secondarySystemBackground)).cornerRadius(12)
+    }
+    @ViewBuilder private var lastMockLine: some View {
+        if let last = store.mockHistory.last {
+            Text("上次模考:\(last.title) \(last.score)/\(last.total)(\(last.day))")
+                .font(.subheadline).foregroundColor(.secondary)
+        } else {
+            Text("还没模考过:先摸底一套定位弱项,不计时也行。")
+                .font(.subheadline).foregroundColor(.secondary)
+        }
+    }
+}
+// CI#137:22课单行独立View
+struct LessonRoundRowView: View {
+    @EnvironmentObject var store: Store
+    let lesson: Lesson
+    let stateText: String
+    var body: some View {
+        NavigationLink(destination: LessonDetailView(lesson: lesson).environmentObject(store)) {
+            rowContent
+        }
+    }
+    private var rowContent: some View {
+        HStack(spacing: 8) {
+            Text(store.isRoundPassed(lesson.id) ? "✓" : "○")
+                .foregroundColor(store.isRoundPassed(lesson.id) ? .green : .secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(lesson.id) \(lesson.title)").font(.subheadline).foregroundColor(.primary)
+                Text(stateText).font(.caption).foregroundColor(.secondary)
+            }
+            Spacer()
+            if store.passRounds(lesson.id) > 0 {
+                Text("掌握\(store.passRounds(lesson.id))轮")
+                    .font(.caption2.bold()).foregroundColor(kTeal)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(kTeal.opacity(0.12)).cornerRadius(6)
+            }
+        }
     }
 }
 
