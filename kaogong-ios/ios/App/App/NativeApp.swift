@@ -89,20 +89,26 @@ func errName(_ code: String?) -> String { kErrDef.first { $0.0 == code }?.1 ?? (
 func kpIdForLesson(_ id: String) -> String { "kp-" + id.lowercased() }
 func kpIdForModule(_ mod: String) -> String { "kp-mod-" + mod }
 func timeLimitSecs(_ mod: String) -> Int {
-    ["言语理解":50,"判断推理":60,"数量关系":90,"资料分析":90,"常识判断":30,"图形推理":60][mod] ?? 60
+    // catKey/module 可能是"大类/小类"(如 言语理解与表达/逻辑填空),先取大类再查表,
+    // 否则整串查不到全落默认60:数量/资料假会误判、常识漏判
+    let head = mod.split(separator: "/").first.map(String.init) ?? mod
+    return ["言语理解":50,"言语理解与表达":50,"判断推理":60,"数量关系":90,"资料分析":90,
+            "常识判断":30,"政治理论":30,"图形推理":60][head] ?? 60
 }
 struct ReviewItem: Codable, Identifiable {
     var id: String { key }
     var key: String; var qid: Int; var module: String; var stem: String
     var options: [String]; var answer: Int; var explain: String; var material: String?
     var step: Int; var next: String; var errTag: String? = nil; var kpId: String? = nil
+    var exp: String? = nil      // v45 一句话经验随复测保留,改对移出错题本不丢(旧数据 nil)
+    var updatedAt: Double? = nil // v45 云合并取新/墓碑比较 ms(旧数据 nil=0)
 }
 struct KpStat: Codable { var attempts: Int = 0; var correct: Int = 0; var lastDay: String = ""; var title: String = "" }
-struct EssayDue: Codable, Identifiable { var id: String; var title: String; var step: Int; var due: String }
+struct EssayDue: Codable, Identifiable { var id: String; var title: String; var step: Int; var due: String; var weak: String? = nil } // weak=v45批改弱项标签,旧数据 nil
 func addDaysString(_ n: Int) -> String {
     let d = Calendar.current.date(byAdding: .day, value: n, to: Date()) ?? Date()
     let c = Calendar.current.dateComponents([.year,.month,.day], from: d)
-    return "\(c.year!)-\(c.month!)-\(c.day!)"
+    return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0) // 与 todayString 同格式,字符串比较才成立
 }
 
 // MARK: - 通用题目模型（刷题/随堂测/模考/错题/收藏共用）
@@ -144,6 +150,7 @@ struct QuizQ: Codable, Identifiable {
     init(wrong w: WrongItem) {
         self.init(key: w.qid, stem: w.stem, options: w.options, answer: w.answer,
                   explain: w.explain, material: w.material, module: w.module, qid: w.qid > 0 ? w.qid : nil)
+        self.kpId = w.kpId // v45:错题重练不丢知识点归属
     }
     init(fav f: FavItem) {
         self.init(key: f.key, stem: f.stem, options: f.options, answer: f.answer,
@@ -225,6 +232,7 @@ struct EssayGrade: Codable {
     var scores: [GradeScore]?; var total: Double; var max: Double
     var feedback: String; var rewrite: String; var raw: String?
     var day: String; var providerName: String
+    var updatedAt: Double? = nil // v45 云合并取新 ms,旧数据 nil=0
 }
 struct LogEntry: Codable { var name: String; var score: Int; var total: Int; var day: String }
 
@@ -253,7 +261,18 @@ struct NativeState: Codable {
     var kpStats: [String: KpStat]? = nil
     var essayDue: [EssayDue]? = nil
     var lessonRound: Int? = nil // 反复学当前轮次(旧数据 nil=第1轮)
+    var reviewDeleted: [String: Double]? = nil // v45 复测掌握移出墓碑 key->ms,防云同步复活
+    var flushedSessionIds: [String]? = nil // v45 已落盘会话答题 id,防杀进程恢复重复计分
 }
+// v45 逐题会话缓冲:答题中只写独立文件(不碰@Published,不触发导航弹回),
+// 正常离开时 flush;杀进程则下次启动恢复 flush,已 flush 的靠 flushedSessionIds 跳过
+struct PendingAnswer: Codable {
+    var id: String; var q: QuizQ; var correct: Bool; var secs: Int
+    var errTag: String? = nil
+    var kind: String // record=直接recordQuizQ / sz=时政错题收集 / custom=自定义onAnswer(仅当场可回放)
+}
+struct MockPendingRecord: Codable { var id: String; var history: MockHistoryItem; var wrong: [QuizQ] }
+struct EssayDraftDisk: Codable { var text: String; var ts: Double }
 
 // DeepSeek Key 存 Keychain（只在本机，不进进度同步、不进代码）
 enum KeychainStore {
@@ -298,6 +317,7 @@ struct QuizCover: Identifiable {
     var passLine: Int? = nil
     var onAnswer: ((QuizQ, Bool) -> Void)? = nil
     var onFinish: ((Int, Int) -> Void)? = nil
+    var sessionKind: String? = nil // v45 会话缓冲回放方式,见 PendingAnswer.kind
 }
 final class Store: ObservableObject {
     @Published var quizCover: QuizCover? = nil
@@ -333,6 +353,12 @@ final class Store: ObservableObject {
     func setAutoNext(_ v: Bool) { autoNext = v; UserDefaults.standard.set(v, forKey: "native.autoNext") }
     func preload(_ files: [String]) { for f in files.prefix(2) { Task { _ = try? await fetchData(f) } } }
     var log: [LogEntry] = []
+    var reviewDeleted: [String: Double] = [:]
+    var flushedSessionIds: [String] = []
+    var saveError: String? = nil // v45 saveAll失败可见提示(「我的」设置区显示;非@Published防答题导航弹回)
+    var dirtyGen = 0 // v45 本机变更代次:同步期间又有变更则同步完再跑一轮,防旧覆新/丢脏
+    var latestMockProgress: MockProgress? = nil // 磁盘模考进度最新值(非@Published),云合并用它而非可能过期的mockProgress
+    var hasLatestMockProgress = false
     var syncBusy = false
     var syncPending = false
     var applyingCloud = false
@@ -357,7 +383,16 @@ final class Store: ObservableObject {
     init() { load() }
     func load() {
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
-        if let data = try? Data(contentsOf: dir.appendingPathComponent("state.json")),
+        let stateFile = dir.appendingPathComponent("state.json")
+        var stateData = try? Data(contentsOf: stateFile)
+        if let d = stateData, (try? dec.decode(NativeState.self, from: d)) == nil {
+            // v45 state.json 损坏:先备份 .corrupt-<时间戳> 再走旧迁移,绝不让后续 saveAll 直接覆盖掉原件
+            let bak = dir.appendingPathComponent("state.json.corrupt-\(Int(Date().timeIntervalSince1970))")
+            try? d.write(to: bak, options: .atomic)
+            saveError = "本机进度文件损坏，已备份为 \(bak.lastPathComponent)，并按旧数据迁移恢复。"
+            stateData = nil
+        }
+        if let data = stateData,
            let st = try? dec.decode(NativeState.self, from: data) {
             wrong = st.wrong ?? []; doneCount = st.done ?? 0; rightCount = st.right ?? 0
             checkins = st.checkins ?? []; fav = st.fav ?? []; favDeleted = st.favDeleted ?? [:]; wrongDeleted = st.wrongDeleted ?? [:]; lessonProg = st.lessonProg ?? [:]
@@ -368,6 +403,7 @@ final class Store: ObservableObject {
             syncEnabled = st.syncEnabled ?? true
             errTags = st.errTags ?? [:]; reviewQueue = st.reviewQueue ?? []
             kpStats = st.kpStats ?? [:]; essayDue = st.essayDue ?? []
+            reviewDeleted = st.reviewDeleted ?? [:]; flushedSessionIds = st.flushedSessionIds ?? []
             lessonRound = max(1, st.lessonRound ?? 1)
         } else {
             // 早期旧数据迁移：wrong.json + UserDefaults 计数
@@ -378,10 +414,27 @@ final class Store: ObservableObject {
             rightCount = ud.integer(forKey: "native.right")
             checkins = ud.stringArray(forKey: "native.checkins") ?? []
         }
+        // 旧版 addDaysString 未补零的日期归一,字符串比较到期才准
+        for i in reviewQueue.indices { reviewQueue[i].next = nativeDayString(reviewQueue[i].next) }
+        for i in essayDue.indices { essayDue[i].due = nativeDayString(essayDue[i].due) }
         // 磁盘上的模考进度比state.json新(答题中只写磁盘),优先恢复
         if let data = try? Data(contentsOf: dir.appendingPathComponent("mock-progress.json")),
            let mp = try? JSONDecoder().decode(MockProgress.self, from: data) {
-            mockProgress = mp
+            mockProgress = mp; latestMockProgress = mp; hasLatestMockProgress = true
+        }
+        // v45 申论草稿独立磁盘文件比 state.json 新(打字即写),优先恢复
+        if let data = try? Data(contentsOf: dir.appendingPathComponent("essay-drafts.json")),
+           let drafts = try? JSONDecoder().decode([String: EssayDraftDisk].self, from: data) {
+            for (id, d) in drafts where d.ts > (essayDraftUpdated[id] ?? 0) {
+                essayDrafts[id] = d.text; essayDraftUpdated[id] = d.ts
+            }
+        }
+        // v45 杀进程恢复:会话缓冲里未 flush 的逐题答案 + 已交卷未落盘的模考记录
+        let pendingAnswers = readSessionAnswers()
+        if !pendingAnswers.isEmpty { applyPendingAnswers(pendingAnswers) }
+        if let data = try? Data(contentsOf: dir.appendingPathComponent("mock-pending.json")),
+           let rec = try? JSONDecoder().decode(MockPendingRecord.self, from: data) {
+            applyMockPending(rec)
         }
         deepseekSaved = !deepseekKey.isEmpty
         if syncKey.isEmpty { syncStatus = "未配置（去「我的」粘贴 anon key）" }
@@ -394,11 +447,20 @@ final class Store: ObservableObject {
                              szHistory: szHistory, szWrong: szWrong, doneByMod: doneByMod, rightByMod: rightByMod,
                              log: Array(log.prefix(200)), syncEnabled: syncEnabled,
                              errTags: errTags, reviewQueue: reviewQueue, kpStats: kpStats, essayDue: essayDue,
-                             lessonRound: lessonRound)
+                             lessonRound: lessonRound, reviewDeleted: reviewDeleted,
+                             flushedSessionIds: Array(flushedSessionIds.suffix(500)))
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
-        if let data = try? enc.encode(st) {
-            try? data.write(to: dir.appendingPathComponent("state.json"), options: .atomic)
+        do {
+            let data = try enc.encode(st)
+            try data.write(to: dir.appendingPathComponent("state.json"), options: .atomic)
+            if saveError != nil { saveError = nil }
+            if syncStatus.hasPrefix("⚠️ 本机保存失败") { syncStatus = "未同步" }
+        } catch {
+            // v45 不再静默:「我的」设置区常显 saveError,并借已有 syncStatus 文案即时可见
+            saveError = "本机保存失败（\(error.localizedDescription)），进度可能未落盘，请检查存储空间后重开 App。"
+            syncStatus = "⚠️ 本机保存失败，详见「我的」设置区"
         }
+        if !applyingCloud { dirtyGen += 1 } // markDirty:所有经 saveAll 的变更路径统一记脏
         let ud = UserDefaults.standard
         ud.set(doneCount, forKey: "native.done"); ud.set(rightCount, forKey: "native.right")
         ud.set(checkins, forKey: "native.checkins")
@@ -423,11 +485,80 @@ final class Store: ObservableObject {
         }
     }
 
+    // MARK: v45 逐题会话缓冲(独立文件,与UI/@Published解耦)
+    var sessionFile: URL { dir.appendingPathComponent("session-pending.json") }
+    func readSessionAnswers() -> [PendingAnswer] {
+        guard let data = try? Data(contentsOf: sessionFile),
+              let v = try? JSONDecoder().decode([PendingAnswer].self, from: data) else { return [] }
+        return v
+    }
+    func writeSessionAnswers(_ v: [PendingAnswer]) {
+        if v.isEmpty { try? FileManager.default.removeItem(at: sessionFile); return }
+        if let data = try? JSONEncoder().encode(v) { try? data.write(to: sessionFile, options: .atomic) }
+    }
+    @discardableResult
+    func appendSessionAnswer(q: QuizQ, correct: Bool, secs: Int, kind: String) -> String {
+        let item = PendingAnswer(id: UUID().uuidString, q: q, correct: correct, secs: secs, kind: kind)
+        var v = readSessionAnswers(); v.append(item); writeSessionAnswers(v)
+        dirtyGen += 1 // 只记脏不触发同步:答题中同步会发布 syncStatus,有导航弹回风险
+        return item.id
+    }
+    func updateSessionErr(id: String, code: String) {
+        var v = readSessionAnswers()
+        if let i = v.firstIndex(where: { $0.id == id }) { v[i].errTag = code; writeSessionAnswers(v) }
+    }
+    // flush:先把 id 记入 flushedSessionIds 再 record,record 的 saveAll 把"计分+已flush"原子落盘;
+    // 杀在 saveAll 前则启动重放一次,杀在之后则靠 id 跳过,不重复计分
+    func applyPendingAnswers(_ items: [PendingAnswer], custom: ((PendingAnswer) -> Void)? = nil) {
+        for item in items where !flushedSessionIds.contains(item.id) {
+            flushedSessionIds.append(item.id)
+            if flushedSessionIds.count > 500 { flushedSessionIds = Array(flushedSessionIds.suffix(500)) }
+            if item.kind == "record" {
+                recordQuizQ(item.q, correct: item.correct, secs: item.secs, errTag: item.errTag)
+            } else if let custom = custom {
+                custom(item); saveAll() // 自定义 onAnswer 当场回放,并落盘 flushed 标记
+            } else if item.kind == "sz" {
+                if !item.correct, let qid = item.q.qid { szWrong[String(qid), default: 0] += 1 }
+                saveAll()
+            } else {
+                saveAll() // custom 闭包杀进程后无法回放:只清标记,不臆造计分
+            }
+        }
+        let done = Set(items.map { $0.id })
+        writeSessionAnswers(readSessionAnswers().filter { !done.contains($0.id) })
+    }
+    func writeMockPending(_ rec: MockPendingRecord) {
+        if let data = try? JSONEncoder().encode(rec) {
+            try? data.write(to: dir.appendingPathComponent("mock-pending.json"), options: .atomic)
+        }
+        dirtyGen += 1
+    }
+    func applyMockPending(_ rec: MockPendingRecord) {
+        if !flushedSessionIds.contains(rec.id) {
+            flushedSessionIds.append(rec.id)
+            for q in rec.wrong { addWrong(q) }
+            recordMock(rec.history) // saveAll 原子落盘:成绩+错题+flushed标记
+        }
+        saveMockProgressDisk(nil)
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent("mock-pending.json"))
+    }
+    func writeEssayDraftDisk(id: String, text: String) {
+        // 打字即写独立文件(非@Published):杀进程最多丢当前按键,不等0.8秒防抖的 saveAll
+        var drafts: [String: EssayDraftDisk] = [:]
+        if let data = try? Data(contentsOf: dir.appendingPathComponent("essay-drafts.json")),
+           let v = try? JSONDecoder().decode([String: EssayDraftDisk].self, from: data) { drafts = v }
+        drafts[id] = EssayDraftDisk(text: text, ts: Date().timeIntervalSince1970)
+        if let data = try? JSONEncoder().encode(drafts) {
+            try? data.write(to: dir.appendingPathComponent("essay-drafts.json"), options: .atomic)
+        }
+        dirtyGen += 1
+    }
+
     // MARK: 答题记录
     func record(module: String, q: Question, correct: Bool, secs: Int? = nil) {
         recordQuizQ(QuizQ(question: q, module: module), correct: correct, secs: secs)
     }
-    func recordQuizQ(_ q: QuizQ, correct: Bool, countStats: Bool = true, secs: Int? = nil) {
+    func recordQuizQ(_ q: QuizQ, correct: Bool, countStats: Bool = true, secs: Int? = nil, errTag: String? = nil) {
         if countStats {
             doneCount += 1
             doneByMod[q.module, default: 0] += 1
@@ -440,63 +571,107 @@ final class Store: ObservableObject {
         let key = qKeyString(q.stem, q.options, q.answer)
         if !correct {
             addWrong(q)
-            // 复测又错:间隔重置回第1关,明天空白重做
+            if let code = errTag { // 与计分同一次 saveAll 落盘,杀进程恢复不丢错因
+                if let wi = wrong.firstIndex(where: { $0.qid == q.key }) {
+                    if let prev = wrong[wi].errTag, prev != code, let n = errTags[prev] { errTags[prev] = max(0, n - 1) }
+                    if wrong[wi].errTag != code { errTags[code, default: 0] += 1 }
+                    wrong[wi].errTag = code
+                }
+            }
             if let ri = reviewQueue.firstIndex(where: { $0.key == key }) {
+                // 复测又错:间隔重置回第1关,明天空白重做;错因/知识点同步更新
                 reviewQueue[ri].step = 0; reviewQueue[ri].next = addDaysString(1)
+                if let code = errTag ?? wrong.first(where: { $0.qid == q.key })?.errTag { reviewQueue[ri].errTag = code }
+                reviewQueue[ri].kpId = q.kpId ?? reviewQueue[ri].kpId ?? kpIdForModule(q.module)
+                if let e = wrong.first(where: { $0.qid == q.key })?.exp, !e.isEmpty { reviewQueue[ri].exp = e }
+                reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
+            } else {
+                // v45 首错即进 1/3/7 复测(此前只在改对/假会时才排,首错不在队列)
+                scheduleReview(q, errTag: errTag)
             }
         } else {
             // 错题改对 / 答对超时(假会) → 移出错题本并进 1/3/7 复测
             let prevErr = wrong.first { $0.qid == q.key }?.errTag
+            let prevExp = wrong.first { $0.qid == q.key }?.exp
             let wasWrong = wrong.contains { $0.qid == q.key }
             let fake = secs != nil && secs! > timeLimitSecs(q.module)
             if wasWrong { wrong.removeAll { $0.qid == q.key } }
             if let ri = reviewQueue.firstIndex(where: { $0.key == key }) {
+                if let e = prevExp, !e.isEmpty { reviewQueue[ri].exp = e }
                 if fake {
-                    // 假会标黄:不进阶,缩短间隔明天再测
+                    // 假会标黄:不进阶,缩短间隔明天再测(不算错、不进错题本)
                     reviewQueue[ri].step = 0; reviewQueue[ri].next = addDaysString(1)
+                    reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
                 } else {
                     // 1/3/7 三关:答对且不超时才进阶,过完第7天关移出=掌握
                     let ns = reviewQueue[ri].step + 1
-                    if ns >= 3 { reviewQueue.remove(at: ri) }
-                    else { reviewQueue[ri].step = ns; reviewQueue[ri].next = addDaysString(ns == 1 ? 3 : 7) }
+                    if ns >= 3 {
+                        reviewQueue.remove(at: ri)
+                        reviewDeleted[key] = Date().timeIntervalSince1970 * 1000 // 墓碑防云端旧队列复活
+                    } else {
+                        reviewQueue[ri].step = ns; reviewQueue[ri].next = addDaysString(ns == 1 ? 3 : 7)
+                        reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
+                    }
                 }
-            } else if wasWrong || fake { scheduleReview(q, errTag: prevErr) }
+            } else if wasWrong || fake { scheduleReview(q, errTag: prevErr, exp: prevExp) }
         }
         saveAll()
     }
-    func scheduleReview(_ q: QuizQ, errTag: String? = nil) {
+    func scheduleReview(_ q: QuizQ, errTag: String? = nil, exp: String? = nil) {
         let key = qKeyString(q.stem, q.options, q.answer)
-        if reviewQueue.contains(where: { $0.key == key }) { return }
+        reviewDeleted.removeValue(forKey: key) // 重新入队即撤销掌握墓碑
+        if let ri = reviewQueue.firstIndex(where: { $0.key == key }) {
+            if let code = errTag { reviewQueue[ri].errTag = code }
+            if let kp = q.kpId { reviewQueue[ri].kpId = kp }
+            if let e = exp ?? wrong.first(where: { $0.qid == q.key })?.exp, !e.isEmpty { reviewQueue[ri].exp = e }
+            return
+        }
         reviewQueue.append(ReviewItem(key: key, qid: q.key, module: q.module, stem: q.stem,
             options: q.options, answer: q.answer, explain: q.explain, material: q.material,
             step: 0, next: addDaysString(1),
-            errTag: errTag ?? wrong.first { $0.qid == q.key }?.errTag, kpId: q.kpId ?? kpIdForModule(q.module)))
+            errTag: errTag ?? wrong.first { $0.qid == q.key }?.errTag,
+            kpId: q.kpId ?? wrong.first { $0.qid == q.key }?.kpId ?? kpIdForModule(q.module),
+            exp: exp ?? wrong.first { $0.qid == q.key }?.exp,
+            updatedAt: Date().timeIntervalSince1970 * 1000))
     }
     func setWrongExp(qid: Int, text: String) {
-        if let i = wrong.firstIndex(where: { $0.qid == qid }) {
-            wrong[i].exp = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            saveAll()
-        }
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let i = wrong.firstIndex(where: { $0.qid == qid }) { wrong[i].exp = t }
+        if let ri = reviewQueue.firstIndex(where: { $0.qid == qid }) { reviewQueue[ri].exp = t }
+        saveAll()
     }
-    var reviewDue: [ReviewItem] { reviewQueue.filter { $0.next <= todayString() } }
+    var reviewDue: [ReviewItem] { reviewQueue.filter { nativeDayString($0.next) <= todayString() } }
     func tagErr(qid: Int, code: String) {
         if let i = wrong.firstIndex(where: { $0.qid == qid }) {
-            if let prev = wrong[i].errTag, errTags[prev] != nil { errTags[prev]! -= 1 }
+            if let prev = wrong[i].errTag, prev != code, let n = errTags[prev] { errTags[prev] = max(0, n - 1) }
+            if wrong[i].errTag != code { errTags[code, default: 0] += 1 }
             wrong[i].errTag = code
+        } else {
+            errTags[code, default: 0] += 1
         }
-        errTags[code, default: 0] += 1
+        // v45 错因回流复测队列(此前只改错题本,复测项 errTag 停留在入队时)
+        if let ri = reviewQueue.firstIndex(where: { $0.qid == qid }) {
+            reviewQueue[ri].errTag = code
+            reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
+        }
         saveAll()
     }
     var topErr: (String, Int)? { errTags.max { $0.value < $1.value }.map { ($0.key, $0.value) } }
     func addWrong(_ q: QuizQ) {
-        wrongDeleted.removeValue(forKey: qKeyString(q.stem, q.options, q.answer))
+        let key = qKeyString(q.stem, q.options, q.answer)
+        wrongDeleted.removeValue(forKey: key)
         if let i = wrong.firstIndex(where: { $0.qid == q.key }) {
             wrong[i].wrongCount += 1; wrong[i].lastWrong = Date()
+            if let kp = q.kpId { wrong[i].kpId = kp }
+            if (wrong[i].exp ?? "").isEmpty, let e = reviewQueue.first(where: { $0.key == key })?.exp { wrong[i].exp = e }
         } else {
+            // v45 改对移出后又错:一句话经验/错因从复测队列带回来,不清零
+            let ri = reviewQueue.first { $0.key == key }
             wrong.insert(WrongItem(qid: q.key, module: q.module, stem: q.stem, options: q.options,
                                    answer: q.answer, explain: q.explain, material: q.material,
-                                   wrongCount: 1, lastWrong: Date(), errTag: nil,
-                                   kpId: q.kpId ?? kpIdForModule(q.module)), at: 0)
+                                   wrongCount: 1, lastWrong: Date(), errTag: ri?.errTag,
+                                   kpId: q.kpId ?? ri?.kpId ?? kpIdForModule(q.module),
+                                   exp: ri?.exp), at: 0)
         }
     }
     func removeWrong(_ item: WrongItem) {
@@ -616,6 +791,11 @@ final class Store: ObservableObject {
                 title: "错因·\(errName(top.0))", reason: "重复错\(top.1)次,经验树修剪这一枝",
                 kind: "err", ref: top.0))
         }
+        for d in essayDue where nativeDayString(d.due) <= todayString() {
+            out.append(WeakSpot(id: "essay-\(d.id)", level: 1, title: "申论二稿·\(d.title)",
+                reason: (d.weak.map { "批改弱项:\($0),到期重写" } ?? "批改后到期重写"),
+                kind: "essay", ref: d.id))
+        }
         let noExp = wrong.filter { ($0.exp ?? "").isEmpty }.count
         if noExp >= 3 {
             out.append(WeakSpot(id: "exp-none", level: 1, title: "一句话经验未写",
@@ -636,6 +816,9 @@ final class Store: ObservableObject {
     // 模考答题中只写磁盘文件、不动@Published mockProgress:
     // 每选一题就发布变化会让祖先List重建、导航弹回上一级
     func saveMockProgressDisk(_ p: MockProgress?) {
+        // 只写磁盘+记脏,不触发同步(答题中同步发布 syncStatus 有导航弹回风险);
+        // 下一次 saveAll/启动同步时 mergedCloudState 用 latestMockProgress 推送
+        latestMockProgress = p; hasLatestMockProgress = true; dirtyGen += 1
         let f = dir.appendingPathComponent("mock-progress.json")
         if let p = p, let data = try? JSONEncoder().encode(p) {
             try? data.write(to: f, options: .atomic)
@@ -659,9 +842,26 @@ final class Store: ObservableObject {
         if essayDrafts[id] == text { return }
         essayDrafts[id] = text
         essayDraftUpdated[id] = Date().timeIntervalSince1970
+        writeEssayDraftDisk(id: id, text: text)
         saveAll()
     }
-    func saveEssayGrade(id: String, grade: EssayGrade) { essayGrades[id] = grade; saveAll() }
+    // v45 批改回流最小版:弱项维度标签 + 二稿复测提醒(essayDue 此前从未被写入) + 知识点统计
+    func saveEssayGrade(id: String, grade: EssayGrade, title: String = "", type: String = "") {
+        var g = grade; g.updatedAt = Date().timeIntervalSince1970 * 1000
+        essayGrades[id] = g
+        let weakDims = (g.scores ?? []).filter { $0.max > 0 && $0.score / $0.max < 0.6 }.map { $0.name }
+        let ratio = g.max > 0 ? g.total / g.max : 0
+        let dueIn = (g.scores == nil || ratio < 0.6) ? 1 : (ratio < 0.8 ? 3 : 7)
+        essayDue.removeAll { $0.id == id }
+        essayDue.append(EssayDue(id: id, title: title.isEmpty ? id : title, step: 0,
+                                 due: addDaysString(dueIn),
+                                 weak: weakDims.isEmpty ? nil : weakDims.joined(separator: "、")))
+        let kp = "kp-essay-" + (type.isEmpty ? "申论" : type)
+        var st = kpStats[kp] ?? KpStat(title: "申论·" + (type.isEmpty ? "综合" : type))
+        st.attempts += 1; if ratio >= 0.6 { st.correct += 1 }; st.lastDay = todayString()
+        kpStats[kp] = st
+        saveAll()
+    }
 
     // MARK: Key（本机）
     var syncKey: String {
@@ -692,7 +892,10 @@ final class Store: ObservableObject {
             remember(file, d); return d
         }
         do {
-            let url = URL(string: kDataBase + file)!
+            guard let url = URL(string: kDataBase + file) else {
+                throw NSError(domain: "kaogong", code: 5,
+                              userInfo: [NSLocalizedDescriptionKey: "数据地址无效，请重试"])
+            }
             var req = URLRequest(url: url); req.timeoutInterval = 30
             let (data, resp) = try await URLSession.shared.data(for: req)
             guard let http = resp as? HTTPURLResponse, http.statusCode == 200, Self.looksJSON(data) else {
@@ -1195,7 +1398,7 @@ struct RootView: View {
         .fullScreenCover(item: $store.quizCover) { c in
             NavigationStack {
                 InstantQuizView(title: c.title, questions: c.questions, passLine: c.passLine,
-                                onAnswer: c.onAnswer, onFinish: c.onFinish)
+                                onAnswer: c.onAnswer, onFinish: c.onFinish, sessionKind: c.sessionKind)
                     .environmentObject(store)
             }
         }
@@ -1589,7 +1792,7 @@ struct QuizView: View {
     @State var finished = false
     // 答题中不写store(@Published变化会让祖先页重建、导航弹回上一级,
     // 与InstantQuizView同因):先缓冲,离开本页/再来一组时一次性落盘
-    @State var pending: [(Question, Bool, Int)] = [] // 含每题秒数,落盘判假会
+    @State var pending: [(String, Question, Bool, Int)] = [] // 会话id+含每题秒数,逐题写会话文件防杀进程
     @State var pendingErr: [Int: String] = [:]
     @State var pickedErr: String? = nil
 
@@ -1682,14 +1885,21 @@ struct QuizView: View {
         }
         .navigationTitle(title)
         .task { if questions.isEmpty { await load() } }
+        .onChange(of: pickedErr) { code in
+            if let code = code, idx < questions.count,
+               let item = pending.last(where: { $0.1.id == questions[idx].id }) {
+                store.updateSessionErr(id: item.0, code: code)
+            }
+        }
         .onDisappear { flushPending() }
     }
     func flushPending() {
         if pending.isEmpty && !finished { return }
-        for (q, ok, secs) in pending {
-            store.record(module: catKey == "__daily__" ? "每日一练" : catKey, q: q, correct: ok, secs: secs)
-            if !ok, let code = pendingErr[q.id] { store.tagErr(qid: q.id, code: code) }
-        }
+        let mod = catKey == "__daily__" ? "每日一练" : catKey
+        store.applyPendingAnswers(pending.map {
+            PendingAnswer(id: $0.0, q: QuizQ(question: $0.1, module: mod),
+                          correct: $0.2, secs: $0.3, errTag: pendingErr[$0.1.id], kind: "record")
+        })
         pending = []; pendingErr = [:]
         if finished && !reportedFinish { reportedFinish = true; onFinish?(score, questions.count) }
     }
@@ -1707,7 +1917,11 @@ struct QuizView: View {
         UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
         if ok { score += 1 }
         times.append(max(1, Int(Date().timeIntervalSince(startAt))))
-        pending.append((q, ok, times.last ?? 0))
+        let secs = times.last ?? 0
+        let sid = store.appendSessionAnswer(
+            q: QuizQ(question: q, module: catKey == "__daily__" ? "每日一练" : catKey),
+            correct: ok, secs: secs, kind: "record") // 只写文件,不碰@Published
+        pending.append((sid, q, ok, secs))
         pickedErr = nil
         if ok && store.autoNext {
             let at = idx
@@ -1721,7 +1935,12 @@ struct QuizView: View {
         next()
     }
     func next() {
-        if let code = pickedErr, idx < questions.count { pendingErr[questions[idx].id] = code }
+        if let code = pickedErr, idx < questions.count {
+            pendingErr[questions[idx].id] = code
+            if let item = pending.last(where: { $0.1.id == questions[idx].id }) {
+                store.updateSessionErr(id: item.0, code: code)
+            }
+        }
         pickedErr = nil
         picked = nil
         startAt = Date()
@@ -1811,7 +2030,7 @@ struct ToolsView: View {
                             if ok, let w = store.wrong.first(where: { $0.qid == q.key }) {
                                 store.removeWrong(w)
                             }
-                        })
+                        }, sessionKind: "record") // 与直接record等价,杀进程可回放
                 }) {
                     Label("遗忘复习 · 错题重练（\(store.wrong.count) 道，答对移出）", systemImage: "arrow.counterclockwise")
                 }
@@ -2528,6 +2747,9 @@ struct MineView: View {
                                else { store.syncStatus = "同步已关闭（仅本机）" } }))
                     HStack { Text("状态"); Spacer()
                         Text(store.syncStatus).foregroundColor(.secondary).font(.subheadline) }
+                    if let e = store.saveError {
+                        Text(e).foregroundColor(.red).font(.caption)
+                    }
                     SecureField(store.syncKey.isEmpty ? "粘贴 Supabase anon key" : "已保存 anon key（粘贴可更换）",
                                 text: $sbKeyInput)
                         .autocapitalization(.none).disableAutocorrection(true)
@@ -2810,6 +3032,7 @@ struct InstantQuizView: View {
     var passLine: Int? = nil
     var onAnswer: ((QuizQ, Bool) -> Void)? = nil
     var onFinish: ((Int, Int) -> Void)? = nil
+    var sessionKind: String? = nil // v45 会话缓冲回放方式
     @EnvironmentObject var store: Store
     @Environment(\.presentationMode) var presentationMode
     @State private var idx = 0
@@ -2819,7 +3042,7 @@ struct InstantQuizView: View {
     @State private var reported = false
     // 答题中不写 store:改 @Published 会触发祖先 List 重建并弹回详情页,
     // 先缓冲,交卷/关闭时一次性落盘
-    @State private var pending: [(QuizQ, Bool, Int)] = [] // 含每题秒数,落盘判假会
+    @State private var pending: [(String, QuizQ, Bool, Int)] = [] // 会话id+含每题秒数,逐题写会话文件防杀进程
     @State private var pendingErr: [Int: String] = [:]
     @State private var pickedErr: String? = nil
     @State private var startAt = Date()
@@ -2895,6 +3118,12 @@ struct InstantQuizView: View {
         }
         .navigationTitle(title)
         .navigationBarItems(leading: Button("关闭") { presentationMode.wrappedValue.dismiss() }) // 落盘在onDisappear,先dismiss防store变化干扰cover
+        .onChange(of: pickedErr) { code in
+            if let code = code, idx < questions.count,
+               let item = pending.last(where: { $0.1.key == questions[idx].key }) {
+                store.updateSessionErr(id: item.0, code: code)
+            }
+        }
         .onDisappear { flush() }
     }
     func bg(_ i: Int, _ q: QuizQ) -> Color {
@@ -2911,21 +3140,36 @@ struct InstantQuizView: View {
         UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
         if ok { score += 1 }
         lastSecs = max(1, Int(Date().timeIntervalSince(startAt)))
-        pending.append((q, ok, lastSecs))
+        let kind = sessionKind ?? (onAnswer == nil ? "record" : "custom")
+        let sid = store.appendSessionAnswer(q: q, correct: ok, secs: lastSecs, kind: kind)
+        pending.append((sid, q, ok, lastSecs))
         pickedErr = nil
     }
     func flush() {
-        // 幂等:pending清空即防重复;笔记sheet等引起的onDisappear后还能继续答、再落盘
-        for (q, ok, secs) in pending {
-            if let onAnswer = onAnswer { onAnswer(q, ok) }
-            else { store.recordQuizQ(q, correct: ok, secs: secs) }
-            if !ok, let code = pendingErr[q.key] { store.tagErr(qid: q.key, code: code) }
+        // 幂等:flushedSessionIds防重复;笔记sheet等引起的onDisappear后还能继续答、再落盘
+        let kind = sessionKind ?? (onAnswer == nil ? "record" : "custom")
+        let items = pending.map {
+            PendingAnswer(id: $0.0, q: $0.1, correct: $0.2, secs: $0.3,
+                          errTag: pendingErr[$0.1.key], kind: kind)
+        }
+        if kind == "record" {
+            store.applyPendingAnswers(items) // errTag 与计分同事务落盘,不再单独 tagErr
+        } else {
+            store.applyPendingAnswers(items) { item in
+                onAnswer?(item.q, item.correct)
+                if !item.correct, let code = item.errTag { store.tagErr(qid: item.q.key, code: code) }
+            }
         }
         pending = []; pendingErr = [:]
         if finished && !reported { reported = true; onFinish?(score, questions.count) }
     }
     func next() {
-        if let code = pickedErr, idx < questions.count { pendingErr[questions[idx].key] = code }
+        if let code = pickedErr, idx < questions.count {
+            pendingErr[questions[idx].key] = code
+            if let item = pending.last(where: { $0.1.key == questions[idx].key }) {
+                store.updateSessionErr(id: item.0, code: code)
+            }
+        }
         pickedErr = nil
         picked = nil
         startAt = Date()
@@ -3568,7 +3812,8 @@ struct ShizhengView: View {
                                         title: quizMode == "redo" ? "时政错题重做" : "时政刷题",
                                         questions: qs,
                                         onAnswer: { q, ok in if !ok, let id = q.qid { szPendingWrong.append(id) } },
-                                        onFinish: { score, total in finishQuiz(score: score, total: total, qs: qs) })
+                                        onFinish: { score, total in finishQuiz(score: score, total: total, qs: qs) },
+                                        sessionKind: "sz") // 杀进程恢复时错题 id 进 szWrong
                                 }) {
                                     Text("进入刷题（\(qs.count) 道）").foregroundColor(kTeal).bold()
                                 }
@@ -3665,7 +3910,8 @@ struct ShizhengView: View {
         let key = store.syncKey
         guard !key.isEmpty else { return nil }
         func get(_ path: String) async throws -> Data {
-            var req = URLRequest(url: URL(string: kSupabaseURL + path)!)
+            guard let url = URL(string: kSupabaseURL + path) else { throw NSError(domain: "sz", code: -1) }
+            var req = URLRequest(url: url)
             req.timeoutInterval = 6
             req.setValue(key, forHTTPHeaderField: "apikey")
             req.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
@@ -3838,6 +4084,7 @@ struct MockExamView: View {
     @State private var pendingWrong: [QuizQ] = []
     @State private var pendingHistory: MockHistoryItem? = nil
     @State private var pendingClearOnly = false
+    @State private var pendingRecordId = UUID().uuidString
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     init(progress: MockProgress) {
@@ -4089,14 +4336,13 @@ struct MockExamView: View {
         if !finished { store.saveMockProgressDisk(prog) }
     }
     func applyPendingRecord() {
-        // 交卷落盘延到离开成绩页:在成绩页写store(@Published)会把导航弹回列表
+        // 交卷落盘延到离开成绩页:在成绩页写store(@Published)会把导航弹回列表;
+        // 交卷时已写 mock-pending.json,杀在成绩页则启动恢复 apply,不丢不重
         if pendingClearOnly { pendingClearOnly = false; store.saveMockProgress(nil); return }
         guard let h = pendingHistory else { return }
         pendingHistory = nil
-        for q in pendingWrong { store.addWrong(q) }
+        store.applyMockPending(MockPendingRecord(id: pendingRecordId, history: h, wrong: pendingWrong))
         pendingWrong = []
-        store.recordMock(h)
-        store.saveMockProgressDisk(nil)
     }
     func submit(auto: Bool) {
         guard !finished else { return }
@@ -4115,6 +4361,9 @@ struct MockExamView: View {
         }
         pendingHistory = MockHistoryItem(day: todayString(), id: prog.id, title: prog.title,
                                          score: score, total: prog.items.count, perMod: perMod)
+        if let h = pendingHistory { // 只写文件,不碰@Published
+            store.writeMockPending(MockPendingRecord(id: pendingRecordId, history: h, wrong: pendingWrong))
+        }
         UINotificationFeedbackGenerator().notificationOccurred(auto ? .warning : .success)
     }
 }
@@ -4215,6 +4464,7 @@ struct EssayDetailView: View {
                             .frame(minHeight: 200)
                             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator)))
                             .onChange(of: draft) { v in
+                            store.writeEssayDraftDisk(id: entry.id, text: v) // 即时落盘,防杀进程丢草稿
                             draftSaveTask?.cancel()
                             draftSaveTask = Task {
                                 try? await Task.sleep(nanoseconds: 800_000_000)
@@ -4365,7 +4615,7 @@ struct EssayDetailView: View {
         grading = true; gradeHint = ""
         do {
             let g = try await deepseekGrade(detail: d, materials: materials, answer: answer, key: key)
-            store.saveEssayGrade(id: entry.id, grade: g)
+            store.saveEssayGrade(id: entry.id, grade: g, title: entry.title, type: entry.type ?? "")
             gradeHint = g.scores != nil ? "批改完成，结果已保存。" : "批改完成，但 AI 返回格式不标准，已显示原文。"
         } catch {
             gradeHint = (error as NSError).localizedDescription
@@ -4384,7 +4634,10 @@ func deepseekGrade(detail d: EssayDetail, materials: String, answer: String, key
     "model": "deepseek-v4-flash", "temperature": 0.3, "max_tokens": 1600,
     "messages": [["role": "system", "content": system], ["role": "user", "content": user]],
     ]
-    var req = URLRequest(url: URL(string: "https://api.deepseek.com/v1/chat/completions")!)
+    guard let gradeURL = URL(string: "https://api.deepseek.com/v1/chat/completions") else {
+        throw NSError(domain: "ai", code: -1, userInfo: [NSLocalizedDescriptionKey: "批改地址无效"])
+    }
+    var req = URLRequest(url: gradeURL)
     req.httpMethod = "POST"
     req.timeoutInterval = 60
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -4558,17 +4811,24 @@ extension Store {
         guard syncEnabled else { syncStatus = "同步已关闭（仅本机）"; return }
         let key = syncKey
         guard !key.isEmpty else { syncStatus = "未配置（去「我的」粘贴 anon key）"; return }
-        guard !syncBusy else { syncPending = true; return } // 忙时排队,别丢这批进度
+        guard !syncBusy else { syncPending = true; return } // 单飞:忙时排队,别丢这批进度
         syncBusy = true
+        let genAtStart = dirtyGen
         syncStatus = "同步中…"
         defer {
             syncBusy = false
-            if syncPending { syncPending = false; Task { await self.syncNow() } }
+            // 同步期间本机又有变更(markDirty 代次变化):再跑一轮,防旧合并结果覆新
+            if syncPending || dirtyGen != genAtStart {
+                syncPending = false; Task { await self.syncNow() }
+            }
         }
         do {
             // 1) 拉取云端
             var cloud: [String: JSONValue] = [:]
-            var req = URLRequest(url: URL(string: kSupabaseURL + "/rest/v1/kaogong_progress?id=eq.\(syncRowId)&select=state,updated_at")!)
+            guard let getURL = URL(string: kSupabaseURL + "/rest/v1/kaogong_progress?id=eq.\(syncRowId)&select=state,updated_at") else {
+                syncStatus = "同步地址无效，本机进度不受影响"; return
+            }
+            var req = URLRequest(url: getURL)
             req.timeoutInterval = 15
             req.setValue(key, forHTTPHeaderField: "apikey")
             req.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
@@ -4592,7 +4852,10 @@ extension Store {
             let now = ISO8601DateFormatter().string(from: Date())
             let payload: [String: JSONValue] = ["id": .string(syncRowId), "state": .object(merged),
                                                 "updated_at": .string(now)]
-            var post = URLRequest(url: URL(string: kSupabaseURL + "/rest/v1/kaogong_progress?on_conflict=id")!)
+            guard let postURL = URL(string: kSupabaseURL + "/rest/v1/kaogong_progress?on_conflict=id") else {
+                syncStatus = "同步地址无效，本机进度不受影响"; return
+            }
+            var post = URLRequest(url: postURL)
             post.httpMethod = "POST"
             post.timeoutInterval = 15
             post.setValue(key, forHTTPHeaderField: "apikey")
@@ -4623,7 +4886,11 @@ extension Store {
             if let ts = v.num { wrongDeleted[k] = max(wrongDeleted[k] ?? 0, ts) }
         }
         fav.removeAll { (favDeleted[qKeyString($0.stem, $0.options, $0.answer)] ?? 0) >= ($0.updatedAt ?? 0) && favDeleted[qKeyString($0.stem, $0.options, $0.answer)] != nil }
-        wrong.removeAll { wrongDeleted[qKeyString($0.stem, $0.options, $0.answer)] != nil }
+        // 错题墓碑只删"删除时刻之前"的错:删除后又答错(lastWrong更新)不被旧墓碑吞掉
+        wrong.removeAll { w in
+            guard let del = wrongDeleted[qKeyString(w.stem, w.options, w.answer)] else { return false }
+            return del >= w.lastWrong.timeIntervalSince1970 * 1000
+        }
         if let passed = cloud["passed"]?.obj {
             for (lid, v) in passed where v.boolean == true {
                 if var r = lessonProg[lid] { r.passed = true; lessonProg[lid] = r }
@@ -4668,15 +4935,21 @@ extension Store {
             guard let s = o["s"]?.str, let a = o["a"]?.num else { continue }
             let opts = (o["o"]?.arr ?? []).compactMap { $0.str }
             let qid = o["qid"]?.num.map { Int($0) } ?? stableIntKey(s, opts, Int(a))
-            if wrongDeleted[o["key"]?.str ?? qKeyString(s, opts, Int(a))] != nil { continue }
+            let wKey = o["key"]?.str ?? qKeyString(s, opts, Int(a))
+            if let del = wrongDeleted[wKey], del >= (o["lastWrongMs"]?.num ?? 0) { continue }
+            if wrongDeleted[wKey] != nil { wrongDeleted.removeValue(forKey: wKey) } // 删除后又错,墓碑失效
             if let i = wrong.firstIndex(where: { $0.qid == qid }) {
                 wrong[i].wrongCount = max(wrong[i].wrongCount, Int(o["wrongCount"]?.num ?? 1))
                 if (wrong[i].exp ?? "").isEmpty, let e = o["exp"]?.str, !e.isEmpty { wrong[i].exp = e }
+                if wrong[i].errTag == nil { wrong[i].errTag = o["errTag"]?.str }
+                if wrong[i].kpId == nil { wrong[i].kpId = o["kpId"]?.str }
             } else {
                 wrong.append(WrongItem(qid: qid, module: o["mod"]?.str ?? "综合", stem: s, options: opts,
                                        answer: Int(a), explain: o["w"]?.str ?? "",
                                        material: o["d"]?.str,
-                                       wrongCount: Int(o["wrongCount"]?.num ?? 1), lastWrong: Date(),
+                                       wrongCount: Int(o["wrongCount"]?.num ?? 1),
+                                       lastWrong: (o["lastWrongMs"]?.num).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date(),
+                                       errTag: o["errTag"]?.str, kpId: o["kpId"]?.str,
                                        exp: o["exp"]?.str))
             }
         }
@@ -4723,10 +4996,11 @@ extension Store {
             }
         }
         if let grades = cloud["aiGrades"]?.obj {
-            for (eid, v) in grades where essayGrades[eid] == nil {
+            for (eid, v) in grades {
                 if let d = try? JSONEncoder().encode(v),
-                   let g = try? JSONDecoder().decode(EssayGrade.self, from: d) {
-                    essayGrades[eid] = g
+                   let g = try? JSONDecoder().decode(EssayGrade.self, from: d),
+                   (g.updatedAt ?? 0) > (essayGrades[eid]?.updatedAt ?? -1) {
+                    essayGrades[eid] = g // 按 updatedAt 取新,旧批改不覆新批改
                 }
             }
         }
@@ -4750,6 +5024,57 @@ extension Store {
         }
         if let rbm = cloud["rightByMod"]?.obj {
             for (k, v) in rbm { rightByMod[k] = max(rightByMod[k] ?? 0, Int(v.num ?? 0)) }
+        }
+        // v45:复测队列/错因/知识点/申论二稿/时政 上云合并(此前只存本机,换设备全丢)
+        for (k, v) in cloud["reviewDeleted"]?.obj ?? [:] {
+            if let ts = v.num { reviewDeleted[k] = max(reviewDeleted[k] ?? 0, ts) }
+        }
+        if let v = cloud["reviewQueue"], let d = try? JSONEncoder().encode(v),
+           let items = try? JSONDecoder().decode([ReviewItem].self, from: d) {
+            for item in items {
+                if let del = reviewDeleted[item.key], del >= (item.updatedAt ?? 0) { continue }
+                if let i = reviewQueue.firstIndex(where: { $0.key == item.key }) {
+                    if (item.updatedAt ?? 0) > (reviewQueue[i].updatedAt ?? 0) { reviewQueue[i] = item }
+                } else { reviewQueue.append(item) }
+            }
+            reviewQueue.removeAll { r in
+                guard let del = reviewDeleted[r.key] else { return false }
+                return del >= (r.updatedAt ?? 0)
+            }
+            for i in reviewQueue.indices { reviewQueue[i].next = nativeDayString(reviewQueue[i].next) }
+        }
+        for (k, v) in cloud["errTags"]?.obj ?? [:] {
+            errTags[k] = max(errTags[k] ?? 0, Int(v.num ?? 0))
+        }
+        if let v = cloud["kpStats"], let d = try? JSONEncoder().encode(v),
+           let stats = try? JSONDecoder().decode([String: KpStat].self, from: d) {
+            for (kp, st) in stats {
+                var cur = kpStats[kp] ?? KpStat(title: st.title)
+                cur.attempts = max(cur.attempts, st.attempts)
+                cur.correct = min(cur.attempts, max(cur.correct, st.correct))
+                if cur.title.isEmpty { cur.title = st.title }
+                cur.lastDay = max(cur.lastDay, st.lastDay)
+                kpStats[kp] = cur
+            }
+        }
+        if let v = cloud["essayDue"], let d = try? JSONEncoder().encode(v),
+           let dues = try? JSONDecoder().decode([EssayDue].self, from: d) {
+            for due in dues {
+                if let i = essayDue.firstIndex(where: { $0.id == due.id }) {
+                    if nativeDayString(due.due) > nativeDayString(essayDue[i].due) { essayDue[i] = due }
+                } else { essayDue.append(due) }
+            }
+        }
+        for (k, v) in cloud["szWrong"]?.obj ?? [:] {
+            szWrong[k] = max(szWrong[k] ?? 0, Int(v.num ?? 0))
+        }
+        if let v = cloud["szHistory"], let d = try? JSONEncoder().encode(v),
+           let hist = try? JSONDecoder().decode([SZHistoryItem].self, from: d) {
+            for h in hist where !szHistory.contains(where: { $0.ts == h.ts && $0.mode == h.mode }) {
+                szHistory.append(h)
+            }
+            szHistory.sort { $0.ts < $1.ts }
+            if szHistory.count > 50 { szHistory = Array(szHistory.suffix(50)) }
         }
     }
 
@@ -4816,6 +5141,9 @@ extension Store {
             o["lastPicked"] = o["lastPicked"] ?? .number(-1)
             o["lastDay"] = .string(webDayString(todayString()))
             if let e = w.exp, !e.isEmpty { o["exp"] = .string(e) }
+            if let t = w.errTag { o["errTag"] = .string(t) }
+            if let kp = w.kpId { o["kpId"] = .string(kp) }
+            o["lastWrongMs"] = .number(max(o["lastWrongMs"]?.num ?? 0, w.lastWrong.timeIntervalSince1970 * 1000))
             o["qid"] = w.qid > 0 ? .number(Double(w.qid)) : (o["qid"] ?? .null)
             wrongByKey[k] = .object(o)
         }
@@ -4866,9 +5194,12 @@ extension Store {
             essays[eid] = .object(o)
         }
         s["essays"] = .object(essays)
-        // aiGrades 并集（本机优先覆盖同题）
+        // aiGrades 并集（按 updatedAt 取新,旧设备不覆新批改）
         var grades = s["aiGrades"]?.obj ?? [:]
-        for (eid, g) in essayGrades { grades[eid] = JSONValue.from(g) }
+        for (eid, g) in essayGrades {
+            let cloudTs = grades[eid]?.obj["updatedAt"]?.num ?? -1
+            if (g.updatedAt ?? 0) >= cloudTs { grades[eid] = JSONValue.from(g) }
+        }
         s["aiGrades"] = .object(grades)
         // mockHistory 并集
         var histKeys = Set<String>()
@@ -4891,8 +5222,9 @@ extension Store {
             }
         }
         s["mockHistory"] = .array(Array(hist.suffix(50)))
-        // mockProgress：本机有未交卷才覆盖，云端有而本机没有时保留云端
-        if let p = mockProgress {
+        // mockProgress：本机有未交卷才覆盖，云端有而本机没有时保留云端;
+        // 用磁盘最新值(latestMockProgress),@Published 版在答题中不更新、可能过期
+        if let p = (hasLatestMockProgress ? latestMockProgress : mockProgress) {
             let items: [JSONValue] = p.items.map { q in
                 var o: [String: JSONValue] = ["s": .string(q.s), "o": .array(q.o.map { .string($0) }),
                                               "a": .number(Double(q.a)), "w": .string(q.w ?? ""),
@@ -4936,6 +5268,14 @@ extension Store {
         if !lessonProg.isEmpty { flags["learned"] = .bool(true) }
         if doneCount > 0 || !mockHistory.isEmpty { flags["quizzed"] = .bool(true) }
         s["flags"] = .object(flags)
+        // v45 字段上云(applyCloudToLocal 已先并集,此处写合并结果;墓碑随行防复活)
+        s["reviewQueue"] = JSONValue.from(reviewQueue)
+        s["reviewDeleted"] = .object(reviewDeleted.mapValues { .number($0) })
+        s["errTags"] = .object(errTags.mapValues { .number(Double($0)) })
+        s["kpStats"] = JSONValue.from(kpStats)
+        s["essayDue"] = JSONValue.from(essayDue)
+        s["szWrong"] = .object(szWrong.mapValues { .number(Double($0)) })
+        s["szHistory"] = JSONValue.from(szHistory)
         return s
     }
 }
