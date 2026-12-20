@@ -3067,30 +3067,14 @@ fun BiliPathView(store: Store, openQuiz: (String, String) -> Unit, onBack: () ->
 // 申论弱项教程(2026-12-17):8节,数据同 data/shenlun-tutorial.json,内置保离线
 data class ShenlunSection(val title: String, val body: String)
 val SHENLUN_TUTORIAL = listOf(
-    ShenlunSection("1 先诊断", "拿最近2套题对答案
-每题只标一类：漏要点 / 没归类 / 抄原话 / 格式字数错
-先补丢分最多的一类"),
-    ShenlunSection("2 审题勾画 · 3分钟", "圈：题型、对象、范围、字数
-只勾：问题词、对策词、成效词
-草稿先分组，再动笔"),
-    ShenlunSection("3 归纳概括", "总起一句 + 分条写
-每条：提炼词 + 材料依据
-宁多勿少，同义合并"),
-    ShenlunSection("4 综合分析", "先表态，再分条给理由
-词句：本义 → 深层含义 → 问题/意义 → 对策
-原因：直接 + 深层"),
-    ShenlunSection("5 对策建议", "问题与对策一一对应
-每条：主体 + 手段 + 内容 + 目的
-不写空话「加强重视」"),
-    ShenlunSection("6 公文贯彻", "先分文种：通知/倡议/汇报/讲话稿
-骨架：标题+称谓+开头+主体分条+结尾+落款
-语言按对象切换"),
-    ShenlunSection("7 大作文", "立意一句话写清
-3个分论点从材料提炼，不重叠
-每段：分论点+材料例子+分析；不编数据"),
-    ShenlunSection("8 限时训练", "每天1小题：概括15′/分析20′/对策20′/公文25′
-每周1大作文60′
-复盘：数漏点→抄提炼词→隔3天重写"),
+    ShenlunSection("1 先诊断", "拿最近2套题对答案\n每题只标一类：漏要点 / 没归类 / 抄原话 / 格式字数错\n先补丢分最多的一类"),
+    ShenlunSection("2 审题勾画 · 3分钟", "圈：题型、对象、范围、字数\n只勾：问题词、对策词、成效词\n草稿先分组，再动笔"),
+    ShenlunSection("3 归纳概括", "总起一句 + 分条写\n每条：提炼词 + 材料依据\n宁多勿少，同义合并"),
+    ShenlunSection("4 综合分析", "先表态，再分条给理由\n词句：本义 → 深层含义 → 问题/意义 → 对策\n原因：直接 + 深层"),
+    ShenlunSection("5 对策建议", "问题与对策一一对应\n每条：主体 + 手段 + 内容 + 目的\n不写空话「加强重视」"),
+    ShenlunSection("6 公文贯彻", "先分文种：通知/倡议/汇报/讲话稿\n骨架：标题+称谓+开头+主体分条+结尾+落款\n语言按对象切换"),
+    ShenlunSection("7 大作文", "立意一句话写清\n3个分论点从材料提炼，不重叠\n每段：分论点+材料例子+分析；不编数据"),
+    ShenlunSection("8 限时训练", "每天1小题：概括15′/分析20′/对策20′/公文25′\n每周1大作文60′\n复盘：数漏点→抄提炼词→隔3天重写"),
 )
 @Composable
 fun ShenlunTutorialView(onBack: () -> Unit) {
@@ -5293,6 +5277,17 @@ fun MockReviewView(store: Store, onBack: () -> Unit) {
 
 // ================= 申论全文 + 写作 + DeepSeek 批改 =================
 data class Rubric(val name: String, val max: Int, val desc: String)
+
+// 申论材料按题给:只展示题干关联材料,识别不出标注待核不乱给
+fun filterEssayMaterials(prompt: String, mats: String): String {
+    val m = Regex("^关联材料：([^\n]+)").find(prompt) ?: return mats
+    val refs = Regex("材料\\s*(\\d+)").findAll(m.groupValues[1]).map { it.groupValues[1].toInt() }.toList()
+    if (refs.isEmpty()) return "【材料范围待核】题干未标明用哪几则材料，已隐藏整套材料，避免给错。"
+    val parts = mats.split(Regex("(?=材料\\s*\\d+\\s*[\n：:])"))
+    val picked = parts.filter { p -> Regex("^材料\\s*(\\d+)").find(p)?.groupValues?.get(1)?.toIntOrNull() in refs }
+    if (picked.isEmpty()) return "【材料范围待核】本题需材料" + refs.joinToString("、") + "，但材料文本未按则拆分，已隐藏整套材料，避免给错。"
+    return "本题只给：材料" + refs.joinToString("、材料") + "\n\n" + picked.joinToString("\n\n") { it.trim() }
+}
 data class EssayFull(val id: String, val title: String, val type: String, val mins: Int,
 val materials: String, val prompt: String, val points: List<String>,
 val model: String, val rubric: List<Rubric>)
@@ -5448,8 +5443,8 @@ Text(f.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp
 Text("${f.type} · 建议 ${f.mins} 分钟 · 满分 ${f.rubric.sumOf { it.max}} 分",
 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 if (f.materials.isNotEmpty()) {
-Text("给定材料", fontWeight = FontWeight.Bold, color = Teal, fontSize = 16.sp)
-Text(f.materials, fontSize = 15.sp, lineHeight = 24.sp)
+Text("给定材料（按题给）", fontWeight = FontWeight.Bold, color = Teal, fontSize = 16.sp)
+Text(filterEssayMaterials(f.prompt, f.materials), fontSize = 15.sp, lineHeight = 24.sp)
 }
 Text("作答要求", fontWeight = FontWeight.Bold, color = Teal, fontSize = 16.sp)
 Text(f.prompt, fontSize = 15.sp, lineHeight = 24.sp)

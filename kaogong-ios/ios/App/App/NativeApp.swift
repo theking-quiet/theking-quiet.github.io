@@ -2292,30 +2292,14 @@ struct BiliPathView: View {
 // 申论弱项教程(2026-12-17):8节,数据同 data/shenlun-tutorial.json,内置保离线
 struct ShenlunSection: Identifiable { let title: String; let body: String; var id: String { title } }
 let kShenlunTutorial: [ShenlunSection] = [
-    .init(title: "1 先诊断", body: "拿最近2套题对答案
-每题只标一类：漏要点 / 没归类 / 抄原话 / 格式字数错
-先补丢分最多的一类"),
-    .init(title: "2 审题勾画 · 3分钟", body: "圈：题型、对象、范围、字数
-只勾：问题词、对策词、成效词
-草稿先分组，再动笔"),
-    .init(title: "3 归纳概括", body: "总起一句 + 分条写
-每条：提炼词 + 材料依据
-宁多勿少，同义合并"),
-    .init(title: "4 综合分析", body: "先表态，再分条给理由
-词句：本义 → 深层含义 → 问题/意义 → 对策
-原因：直接 + 深层"),
-    .init(title: "5 对策建议", body: "问题与对策一一对应
-每条：主体 + 手段 + 内容 + 目的
-不写空话「加强重视」"),
-    .init(title: "6 公文贯彻", body: "先分文种：通知/倡议/汇报/讲话稿
-骨架：标题+称谓+开头+主体分条+结尾+落款
-语言按对象切换"),
-    .init(title: "7 大作文", body: "立意一句话写清
-3个分论点从材料提炼，不重叠
-每段：分论点+材料例子+分析；不编数据"),
-    .init(title: "8 限时训练", body: "每天1小题：概括15′/分析20′/对策20′/公文25′
-每周1大作文60′
-复盘：数漏点→抄提炼词→隔3天重写"),
+    .init(title: "1 先诊断", body: "拿最近2套题对答案\n每题只标一类：漏要点 / 没归类 / 抄原话 / 格式字数错\n先补丢分最多的一类"),
+    .init(title: "2 审题勾画 · 3分钟", body: "圈：题型、对象、范围、字数\n只勾：问题词、对策词、成效词\n草稿先分组，再动笔"),
+    .init(title: "3 归纳概括", body: "总起一句 + 分条写\n每条：提炼词 + 材料依据\n宁多勿少，同义合并"),
+    .init(title: "4 综合分析", body: "先表态，再分条给理由\n词句：本义 → 深层含义 → 问题/意义 → 对策\n原因：直接 + 深层"),
+    .init(title: "5 对策建议", body: "问题与对策一一对应\n每条：主体 + 手段 + 内容 + 目的\n不写空话「加强重视」"),
+    .init(title: "6 公文贯彻", body: "先分文种：通知/倡议/汇报/讲话稿\n骨架：标题+称谓+开头+主体分条+结尾+落款\n语言按对象切换"),
+    .init(title: "7 大作文", body: "立意一句话写清\n3个分论点从材料提炼，不重叠\n每段：分论点+材料例子+分析；不编数据"),
+    .init(title: "8 限时训练", body: "每天1小题：概括15′/分析20′/对策20′/公文25′\n每周1大作文60′\n复盘：数漏点→抄提炼词→隔3天重写"),
 ]
 struct ShenlunTutorialView: View {
     @State var openTitle = ""
@@ -4463,7 +4447,7 @@ struct EssayDetailView: View {
                     Button("重试") { Task { await load()}}
                 } else if let d = detail {
                     if !materials.isEmpty {
-                        section("给定材料") { Text(materials).font(.subheadline)}
+                        section("给定材料（按题给）") { Text(filterEssayMaterials(prompt: detail?.prompt ?? "", mats: materials)).font(.subheadline)}
                     }
                     section("作答要求") { Text(d.prompt)}
                     section("我的作答") {
@@ -4632,6 +4616,24 @@ struct EssayDetailView: View {
 }
 
 // 与网页版 aiGradeEssay 相同的 prompt 与解析（parseAiGrade 钳分）
+
+// 申论材料按题给:只展示题干关联材料,识别不出标注待核不乱给
+func filterEssayMaterials(prompt: String, mats: String) -> String {
+    guard let r = prompt.range(of: "^关联材料：[^\n]+", options: .regularExpression) else { return mats }
+    let head = String(prompt[r])
+    let refs = head.matches(of: /材料\s*(\d+)/).map { Int($0.1) ?? 0 }
+    if refs.isEmpty { return "【材料范围待核】题干未标明用哪几则材料，已隐藏整套材料，避免给错。" }
+    let parts = mats.split(separator: "\n", omittingEmptySubsequences: false)
+    var picked: [String] = []; var cur: [String] = []; var curN = -1
+    func flush() { if refs.contains(curN) { picked.append(cur.joined(separator: "\n")) } }
+    for line in parts {
+        if let mm = line.firstMatch(of: /^材料\s*(\d+)\s*[:：]?\s*$/) { flush(); curN = Int(mm.1) ?? -1; cur = [String(line)] }
+        else { cur.append(String(line)) }
+    }
+    flush()
+    if picked.isEmpty { return "【材料范围待核】本题需材料" + refs.map(String.init).joined(separator: "、") + "，但材料文本未按则拆分，已隐藏整套材料，避免给错。" }
+    return "本题只给：材料" + refs.map(String.init).joined(separator: "、材料") + "\n\n" + picked.joined(separator: "\n\n")
+}
 func deepseekGrade(detail d: EssayDetail, materials: String, answer: String, key: String) async throws -> EssayGrade {
     let rubricText = d.rubric.map { "\($0.name)（\(Int($0.max)) 分）：\($0.desc)"}.joined(separator: "\n")
     let pointsText = d.points.enumerated().map { "\($0.offset + 1). \($0.element)"}.joined(separator: "\n")

@@ -6753,6 +6753,17 @@ function fillEssayFullBox(id) {
     b.innerHTML = html;
   });
 }
+function filterEssayMaterials(prompt, mats) {
+  var m = String(prompt || "").match(/^关联材料：([^\n]+)/);
+  if (!m) return mats; // 内置题无关联行,材料即本题材料
+  var refs = (m[1].match(/材料\s*(\d+)/g) || []).map(function (x) { return parseInt(x.replace(/[^0-9]/g, ""), 10); });
+  if (!refs.length) return "【材料范围待核】题干未标明用哪几则材料，已隐藏整套材料，避免给错。";
+  var parts = String(mats || "").split(/(?=材料\s*\d+\s*[\n：:])/);
+  var picked = [];
+  parts.forEach(function (p) { var h = p.match(/^材料\s*(\d+)/); if (h && refs.indexOf(parseInt(h[1], 10)) >= 0) picked.push(p.trim()); });
+  if (!picked.length) return "【材料范围待核】本题需材料" + refs.join("、") + "，但材料文本未按则拆分，已隐藏整套材料，避免给错。";
+  return "本题只给：材料" + refs.join("、材料") + "\n\n" + picked.join("\n\n");
+}
 function openEssay(id) {
 var es = essayById(id); if (!es) return;
 if (es._stub) {
@@ -6783,7 +6794,7 @@ for (var j = 0; j < es.points.length; j++) pts += "<li>" + es.points[j] + "</li>
 $("playerBody").innerHTML =
 '<div class="crumb"><button class="back" data-act="tab" data-arg="' + (id === "EXAMESSAY"? "exam": "essay") + '">← ' + (id === "EXAMESSAY"? "模拟考试": "申论写作") + '</button><span class="where">' + es.type + " · 建议用时 " + es.mins + " 分钟 · 满分 " + rubricTotal(es) + " 分</span></div>" +
 '<div class="teach"><h2>' + es.title + '</h2><div class="t-meta">写完对照参考要点自评 · 草稿自动保存</div>' +
-'<div class="t-block"><h3><span class="dot"></span>给定材料</h3><div class="essay-mat">' + es.materials + "</div>" +
+'<div class="t-block"><h3><span class="dot"></span>给定材料（按题给）</h3><div class="essay-mat">' + esc(filterEssayMaterials(es.prompt, es.materials)).replace(/\n/g,'<br>') + "</div>" +
 '<h3 style="margin-top:16px;"><span class="dot"></span>作答要求</h3><div class="essay-prompt">' + es.prompt + "</div></div>" +
 '<div class="t-block"><h3><span class="dot"></span>我的作答</h3>' +
 '<textarea class="essay-area" id="essayText" placeholder="在这里写你的答案……">' + (st.text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</textarea>" +
