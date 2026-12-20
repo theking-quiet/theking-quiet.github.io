@@ -1703,6 +1703,12 @@ struct PracticeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    NavigationLink(destination: CategoryPageView().environmentObject(store)) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("题库 39,276 道").font(.title3.bold()).foregroundColor(.white)
+                            Text("行测分类刷题 · 点大类展开小类 · 首次下载后离线").font(.caption).foregroundColor(.white.opacity(0.9))
+                        }.padding().frame(maxWidth: .infinity, alignment: .leading).background(kTeal).cornerRadius(16)
+                    }
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                         practiceLink("学习工具", "wrench.and.screwdriver", ToolsView().environmentObject(store))
                     }
@@ -2069,6 +2075,11 @@ struct ToolsView: View {
     // 进入时快照题目:isActive常驻链接,答题改store不再重建destination跳题/空白
     var body: some View {
         List {
+            Section(header: Text("题库")) {
+                NavigationLink(destination: CategoryPageView().environmentObject(store)) {
+                    Label("题库 39,276 道 · 行测分类刷题", systemImage: "books.vertical.fill")
+                }
+            }
             Section(header: Text("练")) {
                 NavigationLink(destination: DailyView().environmentObject(store)) {
                     Label(dailyDay == todayString() ? "每日一练（今日已做 \(dailyScore)）" : "每日一练（10 道混合）", systemImage: "sun.max")
@@ -2314,6 +2325,7 @@ let kBiliGroups: [BiliGroup] = [
 struct BiliPathView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
+    @Environment(\.openURL) var openURL
     @AppStorage("native.biliWatched") var watchedRaw = ""
     @State private var expanded: Set<String> = []
     var watched: Set<String> { Set(watchedRaw.split(separator: ",").map(String.init)) }
@@ -2325,7 +2337,7 @@ struct BiliPathView: View {
     var body: some View {
         List {
             Section {
-                Text("先总结后视频：点「展开总结」看完整方法，再去B站看原视频，看完练10题。已看 \(watched.count)/24")
+                Text("点卡片直接去B站看视频；点「展开总结」只看总结不跳转，看完练10题。已看 \(watched.count)/24")
                     .font(.caption).foregroundColor(.secondary)
             }
             ForEach(kBiliGroups) { stage in
@@ -2368,6 +2380,8 @@ struct BiliPathView: View {
                                     .buttonStyle(.plain)
                             }
                         }.padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                        .onTapGesture { if let url = URL(string: v.url) { openURL(url) } }
                     }
                 }
             }

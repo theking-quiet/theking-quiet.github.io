@@ -1762,7 +1762,7 @@ function renderPractice() {
   for (var dk in S.doneByMod) totalDone += S.doneByMod[dk];
   var rs = 0, rt = 0;
   for (var k in S.results) { rs += S.results[k].score; rt += S.results[k].total; }
-  var head = '<div class="card prac-head"><div><b>按知识点练</b><span class="muted">先学课，再练 10 道检验学会了没有。点开大类看小类，点开小类看学什么、去上课；答错自动进错题本。</span></div>' +
+  var head = '<div class="card prac-head"><div><b>题库 39,276 道 · 按知识点练</b><span class="muted">先学课，再练 10 道检验学会了没有。点开大类看小类，点开小类看学什么、去上课；答错自动进错题本。</span></div>' +
     '<div class="prac-overall">' + (rt ? "总体正确率 " + Math.round(rs / rt * 100) + "% · 已做 " + totalDone + " 道" : "还没有答题记录，先学一课再来检验") + "</div></div>";
   box.innerHTML = head + '<div class="card"><p class="muted">正在加载题库清单……</p></div>' + customPickerHtml();
   bankManifest(function (m) {
@@ -2799,13 +2799,23 @@ function renderDistilledSection(z) {
 function biliWatched() {
   try { return JSON.parse(localStorage.getItem("kaogong-bili-watched") || "[]"); } catch (e) { return []; }
 }
+/* 整卡点跳视频：展开总结/练题/标已看/去B站链接本身不误触 */
+document.addEventListener("click", function (e) {
+  var card = e.target.closest ? e.target.closest(".bili-card") : null;
+  if (!card) return;
+  var inner = e.target.closest("details,button,a,summary,input,select,textarea");
+  if (inner && card.contains(inner)) return; /* 外层阶段折叠details不算，只拦卡内展开/按钮 */
+  if (window.getSelection && String(window.getSelection()).length) return;
+  var url = card.getAttribute("data-bili-url");
+  if (url) window.open(url, "_blank", "noopener");
+});
 var BILI_SHORT = {1:"零基础系统课·行测+申论",2:"图形推理四类",3:"逻辑判断四类",4:"论证推理",5:"类比推理",6:"定义判断",7:"立体图形推理",8:"图推刷题·以练代背",9:"省考图推刷题",10:"言语选词真题串讲",11:"言语错题复盘",12:"工程问题口诀",13:"数量复盘秒杀法",14:"资料速算5法",15:"花生资料深度复盘",16:"半月谈常识课",17:"党史口诀88条",18:"地理口诀88条",19:"文学科技常识",20:"历史朝代口诀歌",21:"常识快问快答",22:"申论一口气学完",23:"申论大作文",24:"国考大作文带写"};
 function renderBiliPathSection() {
   var bp = BILI_CACHE;
   if (!bp || !bp.stages) return "";
   var watched = biliWatched(), total = 0;
   for (var i = 0; i < bp.stages.length; i++) total += bp.stages[i].items.length;
-  var h = '<div class="card"><h3>B站视频学习路径 · ' + total + ' 条</h3><p class="set-note">先总结后视频：点「展开总结」看完整方法，再去B站看原视频，看完练10题。已看 ' + watched.length + '/' + total + '。</p></div>';
+  var h = '<div class="card"><h3>B站视频学习路径 · ' + total + ' 条</h3><p class="set-note">点卡片直接去B站看视频；点「展开总结」只看总结不跳转，看完练10题。已看 ' + watched.length + '/' + total + '。</p></div>';
   for (var s2 = 0; s2 < bp.stages.length; s2++) {
     var st = bp.stages[s2];
     h += '<details class="more-stages res-mod"' + (s2 === 0 ? " open" : "") + '><summary><span class="ms-title">' + esc(st.name) + ' · ' + st.items.length + ' 条</span><span class="ms-chev">▸</span></summary>' +
@@ -2813,7 +2823,7 @@ function renderBiliPathSection() {
     for (var j = 0; j < st.items.length; j++) {
       var it = st.items[j], seen = watched.indexOf(it.bv) >= 0;
       var shortT = BILI_SHORT[it.n] || it.title;
-      h += '<div class="res-item" style="padding:10px 12px;margin-bottom:6px"><div class="res-up">' + it.n + '. UP主：' + esc(it.up) + (seen ? ' · ✓ 已看' : '') + '</div>' +
+      h += '<div class="res-item bili-card" data-bili-url="' + esc(it.url) + '" title="点卡片去B站看视频" style="padding:10px 12px;margin-bottom:6px;cursor:pointer"><div class="res-up">' + it.n + '. UP主：' + esc(it.up) + (seen ? ' · ✓ 已看' : '') + ' · ▶ 点卡片看视频</div>' +
         '<div class="res-title">' + esc(shortT) + '</div>' +
         '<details><summary style="cursor:pointer;color:var(--brand);font-weight:700;font-size:14px">展开总结</summary>' +
         '<div class="res-sum" style="margin-top:6px">原标题：' + esc(it.title) + '</div>' +

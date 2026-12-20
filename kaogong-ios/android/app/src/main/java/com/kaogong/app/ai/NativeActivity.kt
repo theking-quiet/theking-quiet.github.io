@@ -2346,6 +2346,7 @@ fun PracticeView(store: Store, openQuiz: (String, String, Int) -> Unit, openLess
         TopBar("刷题")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            EntryRow("题", "题库 39,276 道", "行测分类刷题 · 点大类展开小类 · 首次下载后离线") { }
             EntryRow("具", "学习工具", "每日一练 / 组卷 / 背题 / 资料库 / 成语") { openTools() }
             Text("行测分类", fontWeight = FontWeight.Bold, fontSize = 17.sp,
                 modifier = Modifier.padding(top = 6.dp))
@@ -2843,6 +2844,8 @@ fun ToolsView(store: Store, push: (Screen) -> Unit, onBack: () -> Unit) {
         TopBar("学习工具", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("题库", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            EntryRow("题", "题库 39,276 道", "行测分类刷题 · 点大类展开小类") { push(Screen.Cats) }
             Text("练", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             EntryRow("日", "每日一练",
                 if (store.dailyDay == todayStr()) "今日已做 ${store.dailyScore}"
@@ -3072,7 +3075,7 @@ fun BiliPathView(store: Store, openQuiz: (String, String) -> Unit, onBack: () ->
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
-                Text("先总结后视频：点「展开总结」看完整方法，再去B站看原视频，看完练10题。已看 ${watched.size}/24",
+                Text("点卡片直接去B站看视频；点「展开总结」只看总结不跳转，看完练10题。已看 ${watched.size}/24",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             BILI_STAGES.forEach { stage ->
@@ -3085,7 +3088,11 @@ fun BiliPathView(store: Store, openQuiz: (String, String) -> Unit, onBack: () ->
                 }
                 items(stage.items) { v ->
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable {
+                            try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(v.url))) }
+                            catch (e: Exception) { Toast.makeText(ctx, "打不开链接", Toast.LENGTH_SHORT).show() }
+                        }.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("${v.n}. ${v.shortTitle}", fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("UP主：${v.up}" + if (watched.contains(v.bv)) " · ✓ 已看" else "",
