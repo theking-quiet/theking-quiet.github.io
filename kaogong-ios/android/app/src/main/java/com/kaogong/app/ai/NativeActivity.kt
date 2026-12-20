@@ -63,7 +63,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-// 考公学习·反复学 安卓原生版：首页/反复（轮回经验树）/22课讲解+随堂测/6模块刷题/收藏笔记/
+// 考公学习·反复学 安卓原生版：首页/反复（轮回经验树）/66课讲解+随堂测/6模块刷题/收藏笔记/
 // 时政/模考/申论全文+写作+DeepSeek批改/错题本/Supabase同步（兼容网页版 kaogong_progress）。
 // 数据：题库分片从用户自己的 GitHub Pages 按需下载，缓存本地，之后离线可用。
 // 进度：本地存储 + Supabase 同步（state 结构与网页版 snapshotState/applyState 一致，
@@ -192,23 +192,23 @@ class Store(ctx: Context) {
     var lessonRound by mutableIntStateOf(prefs.getInt("lesson-round", 1).coerceAtLeast(1))
     var roundPassed by mutableStateOf(loadRoundPassed())
     var roundBest by mutableStateOf(loadRoundBest())
-    val roundPassedCount: Int get() = (1..22).count { "L$it" in roundPassed }
-    val roundComplete: Boolean get() = roundPassedCount >= 22
-    // 本轮掌握度：22 课本轮随堂测最高分占比的平均（没测过的课按 0），0-100
+    val roundPassedCount: Int get() = (1..66).count { "L$it" in roundPassed }
+    val roundComplete: Boolean get() = roundPassedCount >= 66
+    // 本轮掌握度：66 微课本轮随堂测最高分占比的平均（没测过的课按 0），0-100
     val roundMastery: Int get() {
         var sum = 0.0
-        for (i in 1..22) {
+        for (i in 1..66) {
             val b = roundBest["L$i"]
             if (b != null && b.second > 0) sum += (b.first.toDouble() / b.second).coerceIn(0.0, 1.0)
         }
-        return (sum / 22.0 * 100).toInt()
+        return (sum / 66.0 * 100).toInt()
     }
     // 旧进度迁移：首次升级把历史已过关算作第 1 轮本轮进度、历史最高分算本轮最高分；
     // 之后以 lesson-round-passed 是否存在为准，开新轮清空不会被旧进度回填。
     private fun loadRoundPassed(): Set<String> {
         if (prefs.contains("lesson-round-passed"))
-            return loadStringSet("lesson-round-passed").filter { it.matches(Regex("L([1-9]|1[0-9]|2[0-2])")) }.toSet()
-        val migrated = lessonPassed.filter { it.matches(Regex("L([1-9]|1[0-9]|2[0-2])")) }.toSet()
+            return loadStringSet("lesson-round-passed").filter { it.matches(Regex("L([1-9]|[1-5][0-9]|6[0-6])")) }.toSet()
+        val migrated = lessonPassed.filter { it.matches(Regex("L([1-9]|[1-5][0-9]|6[0-6])")) }.toSet()
         prefs.edit().putStringSet("lesson-round-passed", migrated)
             .putInt("lesson-round", 1).apply()
         return migrated
@@ -1112,7 +1112,7 @@ class Store(ctx: Context) {
                 // 旧版云进度（只有 passed、没 repeat）算第 1 轮；已开新轮后不再回填本轮
                 if (lessonRound == 1) {
                     roundPassed = roundPassed + add.filter {
-                        it.matches(Regex("L([1-9]|1[0-9]|2[0-2])")) }
+                        it.matches(Regex("L([1-9]|[1-5][0-9]|6[0-6])")) }
                     saveRound()
                 }
             }
@@ -1865,7 +1865,7 @@ fun TopBar(title: String, onBack: (() -> Unit)? = null) {
 
 
 // ================= 反复学：轮回经验树法 =================
-// 22 课一轮反复学：摸底定位弱项 → 一课一概念 → 错题标错因挂经验树 →
+// 66 微课一轮反复学：摸底定位弱项 → 一课一概念 → 错题标错因挂经验树 →
 // 1/3/7 天空白复测 → 轮末只攻红标弱项+错题 → 一键开新轮比掌握度。
 // 今日任务按当前进度生成，不按日期排计划；没学完不赶、学完了开新轮。
 data class RedFlag(val title: String, val detail: String, val lesson: Lesson?, val severity: Int)
@@ -1955,7 +1955,7 @@ fun TodayTasksCard(store: Store, openLesson: (Lesson) -> Unit,
                     "约 ${next.mins} 分钟 · 微诊断→讲解→例题→随堂测，过关才进下一课",
                 "开始") { openLesson(next) }
         } else {
-            TodayRow("轮", "第 ${store.lessonRound} 轮 22 课已学完",
+            TodayRow("轮", "第 ${store.lessonRound} 轮 66 微课已学完",
                 if (flags.isEmpty()) "暂无红标弱项，清完到期复测和错题就可以开新一轮比掌握度"
                 else "轮末先攻红标弱项（${flags.size} 处）和错题，再开新一轮")
         }
@@ -2006,13 +2006,13 @@ fun RoundHeaderCard(store: Store, openLesson: (Lesson) -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(Teal.copy(alpha = 0.10f)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("第 ${store.lessonRound} 轮 · 本轮 ${store.roundPassedCount}/22 课 · 掌握度 ${store.roundMastery}%",
+        Text("第 ${store.lessonRound} 轮 · 本轮 ${store.roundPassedCount}/66 课 · 掌握度 ${store.roundMastery}%",
             fontSize = 22.sp, fontWeight = FontWeight.Bold)
         LinearProgressIndicator(
             progress = { store.roundPassedCount.toFloat() / 22f },
             modifier = Modifier.fillMaxWidth(), color = Teal)
         Text("到期复测 ${store.reviewDue.size} 道 · 错题 ${store.wrong.size} 道 · " +
-            "历史过关 ${store.lessonPassed.size}/22 课（旧进度已保留）",
+            "历史过关 ${store.lessonPassed.size}/66 课（旧进度已保留）",
             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (fresh) {
             Text("还没开始：先摸底不计时定位弱项，从第一课一课一概念往下学，学完一轮再开新一轮。",
@@ -2122,11 +2122,11 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
                 Text(if (store.checkedToday) "今日已打卡 ✓" else "今日打卡", fontSize = 16.sp)
             }
             Text("视频与申论", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            EntryRow("视", "B站精选视频学习路径", "24 条外链，按顺序看完练题") { openBili() }
+            EntryRow("视", "B站汇总 · 先总结后视频", "24 条：先读方法总结，再看原视频，看完练题") { openBili() }
             EntryRow("申", "申论弱项教程", "8 节：诊断/概括/分析/对策/公文/作文") { openShenlun() }
             Text("学习入口", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            EntryRow("课", "22 课讲解 + 随堂测",
-                "第 ${store.lessonRound} 轮 · 本轮 ${store.roundPassedCount}/22 课 · 掌握度 ${store.roundMastery}%") { openLessons() }
+            EntryRow("课", "66 微课讲解 + 随堂测（22专题）",
+                "第 ${store.lessonRound} 轮 · 本轮 ${store.roundPassedCount}/66 课 · 掌握度 ${store.roundMastery}%") { openLessons() }
             EntryRow("考", "模拟考试", "6 套完整卷 · 120 题 120 分钟" +
                 (store.mockHistory.lastOrNull()?.let { " · 最近 ${it.score} 分" } ?: "")) { openMock() }
             EntryRow("政", "每月时政", "2026 年条目 + 刷题 · 云端更新") { openShizheng() }
@@ -2205,7 +2205,7 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                     Text("轮回经验树法", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
                     Text("摸底不计时定位弱项 → 一课一概念（微诊断→带做→变式→独立限时）→ " +
                         "错题标错因挂经验树 → 1/3/7 天空白复测，对且不超时才算掌握 → " +
-                        "22 课一轮，轮末只攻红标+错题，再开新轮比掌握度 → " +
+                        "66 微课一轮，轮末只攻红标+错题，再开新轮比掌握度 → " +
                         "模考只练节奏，复盘时间至少是做题时间的一半。",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -2237,7 +2237,7 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
             item {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text("本轮 22 课清单", fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                    Text("本轮 66 微课清单", fontWeight = FontWeight.Bold, fontSize = 17.sp,
                         modifier = Modifier.weight(1f))
                     Text("全部课程 ›", color = Teal, fontSize = 13.sp,
                         modifier = Modifier.clickable { openLessons() }.padding(6.dp))
@@ -2278,8 +2278,6 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(top = 8.dp)) {
-                    EntryRow("视", "B站精选视频学习路径", "24 条外链，按顺序看完练题") { openBili() }
-                    EntryRow("申", "申论弱项教程", "8 节：诊断/概括/分析/对策/公文/作文") { openShenlun() }
                     Spacer(Modifier.height(16.dp))
                 }
             }
@@ -2770,9 +2768,9 @@ fun TargetExportRow(store: Store) {
                 sl = (sl + 1).coerceAtMost(100); store.targetSl = sl }.padding(8.dp))
         }
         Text("导出进度摘要（复制）", color = Teal, modifier = Modifier.clickable {
-            val text = "考公学习·反复学 第${store.lessonRound}轮 本轮${store.roundPassedCount}/22课 掌握度${store.roundMastery}% 已做${store.doneCount}题 正确${store.rightCount} " +
+            val text = "考公学习·反复学 第${store.lessonRound}轮 本轮${store.roundPassedCount}/66课 掌握度${store.roundMastery}% 已做${store.doneCount}题 正确${store.rightCount} " +
                 "错题${store.wrong.size} 收藏${store.favs.size} 打卡${store.checkins.size}天 " +
-                "历史过关${store.lessonPassed.size}/22 模考${store.mockHistory.size}次 目标行测$xz/申论$sl"
+                "历史过关${store.lessonPassed.size}/66 模考${store.mockHistory.size}次 目标行测$xz/申论$sl"
             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE)
                 as android.content.ClipboardManager
             cm.setPrimaryClip(android.content.ClipData.newPlainText("kaogong", text))
@@ -2812,8 +2810,6 @@ fun ToolsView(store: Store, push: (Screen) -> Unit, onBack: () -> Unit) {
                     }, false))
             }
             Text("资料", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            EntryRow("视", "B站精选视频学习路径", "24 条外链，按顺序看完练题") { push(Screen.BiliPath) }
-            EntryRow("申", "申论弱项教程", "8 节：诊断/概括/分析/对策/公文/作文") { push(Screen.ShenlunTutorial) }
             EntryRow("公", "公共基础知识速记", "五模块50卡+自编小测30题+21天打卡") { push(Screen.GongjiPack) }
             EntryRow("面", "事业单位面试结构化模板", "四类框架+8道自编逐字稿+7天计划") { push(Screen.InterviewPack) }
             EntryRow("库", "资料库", "40 条方法资料") { push(Screen.Resources) }
@@ -3528,7 +3524,7 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
             item {
                 Text("已做 ${store.doneCount} · 正确率 " +
                     (if (store.doneCount == 0) "—" else "${store.rightCount * 100 / store.doneCount}%") +
-                    " · 打卡 ${store.checkins.size} 天 · 第 ${store.lessonRound} 轮本轮 ${store.roundPassedCount}/22 · 掌握度 ${store.roundMastery}% · 历史过关 ${store.lessonPassed.size}/22 · 模考 ${store.mockHistory.size} 次",
+                    " · 打卡 ${store.checkins.size} 天 · 第 ${store.lessonRound} 轮本轮 ${store.roundPassedCount}/66 · 掌握度 ${store.roundMastery}% · 历史过关 ${store.lessonPassed.size}/66 · 模考 ${store.mockHistory.size} 次",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 4.dp))
             }
@@ -3590,7 +3586,7 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable { showSettings = !showSettings }.padding(vertical = 6.dp))
                     if (showSettings) {
-                    Text("安卓原生版：22课讲解+随堂测/刷题/收藏笔记/时政/模考/申论全文写作+AI批改/错题本/Supabase同步，与网页版共用进度。",
+                    Text("安卓原生版：66微课讲解+随堂测/刷题/收藏笔记/时政/模考/申论全文写作+AI批改/错题本/Supabase同步，与网页版共用进度。",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
                     SettingsSection(store)
@@ -3736,7 +3732,7 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
     }
 }
 
-// ================= 22 课讲解 + 随堂测 =================
+// ================= 66 微课讲解 + 随堂测 =================
 val ADV_LESSONS = setOf("L6", "L8", "L10", "L14", "L15", "L16", "L17", "L18", "L19", "L21", "L22")
 fun lessonPassLine(lesson: Lesson, total: Int): Int =
     kotlin.math.ceil(total * if (lesson.id in ADV_LESSONS) 0.8 else 0.7).toInt()
@@ -4003,19 +3999,19 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
     val passedCount = store.roundPassedCount
     val nextLesson = nextUnpassedLesson(store.roundPassed)
     Column(Modifier.fillMaxSize()) {
-        TopBar("22 课讲解", onBack)
+        TopBar("66 微课", onBack)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Column(Modifier.padding(vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("第 ${store.lessonRound} 轮：本轮已过关 $passedCount/22 课 · 掌握度 ${store.roundMastery}%",
+                    Text("第 ${store.lessonRound} 轮：本轮已过关 $passedCount/66 课 · 掌握度 ${store.roundMastery}%",
                         fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal)
                     LinearProgressIndicator(
                         progress = { passedCount.toFloat() / 22f },
                         modifier = Modifier.fillMaxWidth(), color = Teal)
                     Text("先教再考：按三层顺序学，学完一课做随堂测，过关再进下一课（申论课 L13 为 5 题，≥4 过关）。" +
-                        "历史过关 ${store.lessonPassed.size}/22 课已保留，开新轮只清本轮进度。",
+                        "历史过关 ${store.lessonPassed.size}/66 课已保留，开新轮只清本轮进度。",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (store.roundComplete) {
                         Button(onClick = { store.startNewRound() },
@@ -4042,7 +4038,7 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                             fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Teal,
                             modifier = Modifier.clickable { openLesson(nextLesson) }.padding(vertical = 4.dp))
                     } else if (LESSONS.isNotEmpty()) {
-                        Text("本轮22课全部过关 🎉 先攻红标弱项和错题，再一键开新一轮比掌握度。",
+                        Text("本轮66微课全部过关 🎉 先攻红标弱项和错题，再一键开新一轮比掌握度。",
                             fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Teal)
                     }
                 }

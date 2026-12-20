@@ -80,9 +80,22 @@
         background: var(--bg);
         border-bottom: 1px solid var(--line);
       }
-      nav.tabs { flex-wrap: wrap; }
+      nav.tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+      nav.tabs::-webkit-scrollbar{display:none}
+      .subtabs{display:flex;gap:8px;padding:0 0 10px}
+      .subtabs button{flex:1;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg-soft);color:var(--ink-2);font-size:14.5px}
+      .subtabs button.active{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+      .filterbar{display:flex;gap:8px;padding:10px 0 2px}
+      .filterbar input{flex:1;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:0 12px;font-size:16px;background:var(--card);color:var(--ink)}
+      .filterbar button{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink-2);padding:0 14px}
+      .filterbar button.on{background:var(--red-soft);border-color:var(--red);color:var(--red);font-weight:700}
+      .item{padding:12px 0}
+      .item h3{cursor:pointer;margin:0}
+      .item .fold-hint{color:var(--ink-3);font-size:12.5px;font-weight:400;margin-left:6px}
+      .item .item-body{display:none;margin-top:8px}
+      .item.open .item-body{display:block}
       nav.tabs button {
-        flex: 1 1 21%; min-height: 44px; border: 1px solid var(--line); border-radius: 8px;
+        flex: 0 0 auto; padding-left:14px; padding-right:14px; min-height: 44px; border: 1px solid var(--line); border-radius: 8px;
         background: var(--card); color: var(--ink-2); font-size: 14.5px; font-weight: 500;
         padding: 8px 2px; white-space: nowrap;
       }
@@ -228,12 +241,12 @@
           <span class="chip"><b>11 月 34 条</b>（截至 11 月 30 日）</span>
           <span class="chip"><b>12 月 55 条</b>（截至 12 月 16 日）</span>
           <span class="chip">题库 <b>62 题</b>随机组卷</span>
-          <span class="chip">内容核实于 2026-12-13</span>
+          <span class="chip">内容核实于 2026-12-16</span>
         </div>
       </header>
 
       <nav class="tabs" role="tablist">
-        <button type="button" class="active" data-view="jan">1 月</button>
+        <button type="button" data-view="jan">1 月</button>
         <button type="button" data-view="feb">2 月</button>
         <button type="button" data-view="mar">3 月</button>
         <button type="button" data-view="apr">4 月</button>
@@ -244,12 +257,16 @@
         <button type="button" data-view="sep">9 月</button>
         <button type="button" data-view="oct">10 月</button>
         <button type="button" data-view="nov">11 月</button>
-        <button type="button" data-view="dec">12 月</button>
-        <button type="button" data-view="themes">贯穿主题</button>
-        <button type="button" data-view="quiz">刷题巩固</button>
+        <button type="button" class="active" data-view="dec">12 月</button>
       </nav>
+      <div class="subtabs">
+        <button type="button" data-view="themes">贯穿主题</button>
+        <button type="button" data-view="quiz">刷题巩固 · 本月刷题</button>
+        <button type="button" data-view="bili">B站汇总</button>
+      </div>
+      <div class="filterbar"><input id="szSearch" type="search" placeholder="搜索本月条目…" aria-label="搜索本月条目"><button type="button" id="szStar">只看 ★</button></div>
 
-      <section class="view show" id="view-jan">
+      <section class="view" id="view-jan">
         <div class="view-head"><h2>2026 年 1 月</h2><span>12 条</span></div>
         <p class="view-intro">纪委五次全会为全面从严治党定调，省部级研讨班讲正确政绩观；2025 年 GDP 首次突破 140 万亿元是必考数字。</p>
         <div id="list-jan"></div>
@@ -315,7 +332,7 @@
         <div id="list-nov"></div>
       </section>
 
-      <section class="view" id="view-dec">
+      <section class="view show" id="view-dec">
         <div class="view-head"><h2>2026 年 12 月</h2><span>55 条 · 截至 12 月 16 日</span></div>
         <p class="view-intro">本月开篇：12 月 1 日纪念朱德诞辰 140 周年座谈会、习近平举行仪式欢迎金正恩访华；「中餐」列入人类非遗代表作名录、中国—东盟自贸区 3.0 版升级议定书生效。12 月 2 日习近平和彭丽媛同金正恩夫妇茶叙，李强在厦门同主要国际经济组织负责人举行「1+10」对话会，中办、国办印发深入推进基础教育高质量发展的意见。12 月 3 日中央军委印发选人用人《若干措施》，王毅在北京会见卢森堡副首相贝泰尔。</p>
         <div id="list-dec"></div>
@@ -370,9 +387,21 @@
         <div class="wrong-book" id="wrong-book"></div>
       </section>
 
+      <section class="view" id="view-bili">
+        <div class="view-head"><h2>B站考公汇总</h2><span>先总结 · 后视频</span></div>
+        <div class="theme"><h3>先看总结（方法）</h3>
+        <p><b>时政：</b>一条记五要素——时间、主体、核心表述、关键数字、意义；合上复述，再做2—3题，错的写一句话。考前按会议、政策、科技、人物、国际分类汇总。</p>
+        <p><b>行测：</b>零基础先体系后刷题，模块计时训练，复盘时间不少于做题一半；老名师方法论可看，但停更、搬运多，核UP活跃度与上传时间。</p>
+        <p><b>申论：</b>先框架后练题，忠于材料；五类题型归纳概括、综合分析、对策、公文、大作文，小题每天练，写完要批改反馈。</p>
+        <p><b>节奏：</b>短课一课一概念 → 例题带做 → 随堂测 → 错题当天复盘 → 1/3/7延迟复测。顺序固定：总结 → 复述 → 做题 → 最后看视频 → 汇总。</p></div>
+        <div class="theme"><h3>最后看视频（链接已验活）</h3>
+        <p><a href="https://www.bilibili.com/video/BV1Jm6eYgEdf/" target="_blank" rel="noopener">B站系统课合集（行测+申论）↗</a></p>
+        <p><a href="https://www.bilibili.com/opus/570493260319200985" target="_blank" rel="noopener">B站行测申论复盘经验帖 ↗</a></p>
+        <p>App「资料库」另有B站精选视频学习路径24条（已逐条验活），每条先读方法总结、再去B站看原视频、看完练相关题。</p></div>
+      </section>
       <footer>
         <p>来源说明：本页 198 条时政中，1—11 月条目于 2026 年 11 月 30 日核实，12 月 1 日条目于 2026 年 12 月 1 日、12 月 2 日条目于 2026 年 12 月 2 日、12 月 3 日条目于 2026 年 12 月 4 日、12 月 4 日条目于 2026 年 12 月 5 日、12 月 5 日条目及 12 月 2 日补录条目于 2026 年 12 月 6 日核实、12 月 6 日条目于 2026 年 12 月 7 日核实、12 月 7 日条目于 2026 年 12 月 8 日核实、12 月 8 日条目及 12 月 7 日补录条目于 2026 年 12 月 9 日核实、12 月 9 日条目于 2026 年 12 月 10 日核实、12 月 10 日条目于 2026 年 12 月 11 日核实、12 月 11 日条目于 2026 年 12 月 11 日核实、12 月 11 日补录条目于 2026 年 12 月 12 日核实、12 月 12 日条目及 12 月 10 日、11 日补录条目于 2026 年 12 月 13 日核实、12 月 13 日条目于 2026 年 12 月 14 日核实、12 月 14 日条目于 2026 年 12 月 15 日核实、12 月 15 日条目于 2026 年 12 月 15 日核实、12 月 16 日条目于 2026 年 12 月 16 日核实，来源为新华社、中国政府网、央视网、人民日报等官方或官方转载渠道，有原文链接的逐条附上；个别 1—9 月条目只有新华社电讯、未取得确切全文链接，只标注来源机构、不附链接；个别条目为引述新华社/外交部的二手报道，已在条目内注明。</p>
-        <p>未收录说明：12 月内容收录中，目前收到 12 月 14 日。11 月内容已收完，共 34 条。神舟二十三号已于 11 月 30 日平安返回，见 11 月 30 日条目。另有两处日期未完全核实，已在条目内标注：3 月 10 日政协闭幕日为按两会会期与惯例推断；6 月两部文选的出版日期按月末归集。</p>
+        <p>未收录说明：12 月内容收录中，目前收到 12 月 16 日。11 月内容已收完，共 34 条。神舟二十三号已于 11 月 30 日平安返回，见 11 月 30 日条目。另有两处日期未完全核实，已在条目内标注：3 月 10 日政协闭幕日为按两会会期与惯例推断；6 月两部文选的出版日期按月末归集。</p>
         <p>刷题成绩和错题本保存在本机浏览器里，关掉页面再打开还在；只在同一台设备、同一个浏览器里有效，清除浏览器数据会一并清掉。</p>
       </footer>
     </div>
@@ -1239,16 +1268,16 @@
       function renderList(el, items, monthLabel) {
         var html = "";
         items.forEach(function (it) {
-          html += '<article class="item">'
+          html += '<article class="item" data-star="' + (it.star ? '1' : '0') + '" data-search="' + esc(it.t + ' ' + it.p) + '">'
             + '<div class="date-rail"><div class="d">' + esc(it.d) + '</div><div class="m">' + monthLabel + '</div></div>'
-            + '<div><h3>' + esc(it.t) + (it.star ? '<span class="tag-star">★ 本月最重要</span>' : '') + '</h3>'
+            + '<div><h3 class="fold-title">' + esc(it.t) + (it.star ? '<span class="tag-star">★ 本月最重要</span>' : '') + '<span class="fold-hint">点开看考点 ▸</span></h3><div class="item-body">'
             + '<p class="sum">' + esc(it.s) + '</p>'
             + '<p class="point"><span class="lab">考点</span>' + esc(it.p) + '</p>'
             + (it.c ? '<p class="caveat">⚠ ' + esc(it.c) + '</p>' : '')
             + (it.url
               ? '<p class="src">来源：<a href="' + it.url + '" target="_blank" rel="noopener">' + esc(it.src) + ' ↗</a></p>'
               : '<p class="src">来源：' + esc(it.src) + '（未取得确切全文链接）</p>')
-            + '</div></article>';
+            + '</div></div></article>';
         });
         el.innerHTML = html;
       }
@@ -1266,16 +1295,17 @@
       renderList(document.getElementById("list-dec"), DEC, "12 月");
 
       /* ---------- 页签 ---------- */
-      var tabBtns = document.querySelectorAll("nav.tabs button");
+      var tabBtns = document.querySelectorAll("nav.tabs button, .subtabs button");
+      function showSzView(name){ tabBtns.forEach(function(b){b.classList.toggle("active",b.getAttribute("data-view")===name);}); document.querySelectorAll(".view").forEach(function(v){v.classList.remove("show");}); var el=document.getElementById("view-"+name); if(el)el.classList.add("show"); try{history.replaceState(null,"","#m-"+name);}catch(e){} applySzFilter(); }
       tabBtns.forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          tabBtns.forEach(function (b) { b.classList.remove("active"); });
-          btn.classList.add("active");
-          document.querySelectorAll(".view").forEach(function (v) { v.classList.remove("show"); });
-          document.getElementById("view-" + btn.getAttribute("data-view")).classList.add("show");
-          window.scrollTo({ top: 0 });
-        });
+        btn.addEventListener("click", function () { showSzView(btn.getAttribute("data-view")); window.scrollTo({ top: 0 }); });
       });
+      document.addEventListener("click",function(e){var t=e.target.closest?e.target.closest(".fold-title"):null;if(t){var it=t.closest(".item");if(it)it.classList.toggle("open");}});
+      var starOnly=false;
+      function applySzFilter(){var q=(document.getElementById("szSearch").value||"").trim();var view=document.querySelector(".view.show");if(!view)return;view.querySelectorAll(".item").forEach(function(it){var ok=(!q||it.getAttribute("data-search").indexOf(q)>=0)&&(!starOnly||it.getAttribute("data-star")==="1");it.style.display=ok?"":"none";});}
+      document.getElementById("szSearch").addEventListener("input",applySzFilter);
+      document.getElementById("szStar").addEventListener("click",function(){starOnly=!starOnly;this.classList.toggle("on",starOnly);applySzFilter();});
+      (function(){var m=(location.hash||"").match(/^#m-([a-z]+)$/);showSzView(m?m[1]:"dec");var a=document.querySelector("nav.tabs button.active");if(a&&a.scrollIntoView)a.scrollIntoView({inline:"center",block:"nearest"});})();
     </script>
     <script>
       /* ---------- 刷题巩固 ---------- */

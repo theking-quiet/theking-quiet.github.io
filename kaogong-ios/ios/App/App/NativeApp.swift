@@ -3,8 +3,8 @@ import UIKit
 import Combine
 import Security
 
-// 考公学习·反复学 原生版:首页/反复学(轮次+今日任务+红标弱项)/22课讲解+随堂测/刷题/模考/时政/申论全文写作+AI批改/收藏笔记/错题本
-// 教学法:轮回经验树法——22课一轮反复学,错题写一句话经验挂知识点,1/3/7天空白复测,轮末只攻红标再开新轮
+// 考公学习·反复学 原生版:首页/反复学(轮次+今日任务+红标弱项)/66微课讲解+随堂测/刷题/模考/时政/申论全文写作+AI批改/收藏笔记/错题本
+// 教学法:轮回经验树法——66微课一轮反复学,错题写一句话经验挂知识点,1/3/7天空白复测,轮末只攻红标再开新轮
 // 数据:题库分片从用户自己的 GitHub Pages 按需下载,缓存本地,之后离线可用。
 // 进度:本地 JSON + Supabase 云同步(与网页版同一张表 kaogong_progress,合并保留未知字段)。
 
@@ -1007,7 +1007,7 @@ struct StartNewRoundButton: View {
             Button("开启新一轮") { store.startNewRound() }
             Button("先攻红标,再等等", role: .cancel) {}
         } message: {
-            Text("22课本轮过关标记清零重新学;历史最高分、错题本、复测队列、一句话经验全部保留。")
+            Text("66微课本轮过关标记清零重新学;历史最高分、错题本、复测队列、一句话经验全部保留。")
         }
     }
 }
@@ -1030,9 +1030,9 @@ struct RoundHeaderCard: View {
     }
     private var allPassedText: String {
         if store.redSpotCount > 0 {
-            return "本轮22课学完。轮回经验树:先攻下面红标弱项+错题,再开新轮。"
+            return "本轮66微课学完。轮回经验树:先攻下面红标弱项+错题,再开新轮。"
         }
-        return "本轮22课学完,无红标。可以开新一轮了。"
+        return "本轮66微课学完,无红标。可以开新一轮了。"
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1161,7 +1161,7 @@ struct TodayTasksView: View {
         }
         t.append(TodayTaskItem(id: "newround", label: "新一轮",
             title: "开启第\(store.lessonRound + 1)轮",
-            detail: "22课重新过关一遍,历史成绩与错题保留",
+            detail: "66微课重新过关一遍,历史成绩与错题保留",
             minutes: 0, kind: "newround", ref: ""))
         return t
     }
@@ -1449,14 +1449,14 @@ struct HomeView: View {
     private var videoSection: some View {
         Group {
             Text("视频与申论").font(.headline)
-            homeLink("B站精选视频学习路径（24条）", "play.rectangle", BiliPathView().environmentObject(store))
+            homeLink("B站汇总 · 先总结后视频（24条）", "play.rectangle", BiliPathView().environmentObject(store))
             homeLink("申论弱项教程（8节）", "pencil.and.list.clipboard", ShenlunTutorialView())
         }
     }
     private var courseSection: some View {
         Group {
             Text("课程与考试").font(.headline)
-            homeLink("22课讲解 + 随堂测", "book", LessonListView().environmentObject(store))
+            homeLink("66微课讲解 + 随堂测（22专题）", "book", LessonListView().environmentObject(store))
             homeLink("模拟考试（120题）", "timer", MockListView().environmentObject(store))
             homeLink("每月时政", "newspaper", ShizhengView().environmentObject(store))
         }
@@ -1556,7 +1556,7 @@ struct RepeatView: View {
     }
     var lessonsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("22课本轮进度 · 掌握轮数").font(.headline)
+            Text("66微课本轮进度 · 掌握轮数").font(.headline)
             if kLessons.isEmpty {
                 Text("课程数据加载失败,请重装最新版。").foregroundColor(.red)
             } else {
@@ -1608,7 +1608,7 @@ struct RepeatView: View {
         }
     }
 }
-// CI#137:22课单行独立View
+// CI#137:微课单行独立View
 struct LessonRoundRowView: View {
     @EnvironmentObject var store: Store
     let lesson: Lesson
@@ -1644,9 +1644,6 @@ struct PracticeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
-                        practiceLink("22课讲解", "book", LessonListView().environmentObject(store))
-                        practiceLink("模拟考试", "timer", MockListView().environmentObject(store))
-                        practiceLink("每月时政", "newspaper", ShizhengView().environmentObject(store))
                         practiceLink("学习工具", "wrench.and.screwdriver", ToolsView().environmentObject(store))
                     }
                     Text("行测分类").font(.headline).padding(.top, 6)
@@ -1996,7 +1993,7 @@ struct TargetExportView: View {
         Stepper("行测目标分：\(targetXz)", value: $targetXz, in: 0...100)
         Stepper("申论目标分：\(targetSl)", value: $targetSl, in: 0...100)
         Button("导出进度摘要（复制）") {
-            let text = "考公学习·反复学 第\(store.lessonRound)轮 本轮过关\(store.roundPassedCount)/22 历史过关\(store.historyPassedCount)/22 红标\(store.redSpotCount) 已做\(store.doneCount)题 正确\(store.rightCount) 错题\(store.wrong.count) 待复测\(store.reviewQueue.count) 收藏\(store.fav.count) 打卡\(store.checkins.count)天 模考\(store.mockHistory.count)次 目标行测\(targetXz)/申论\(targetSl)"
+            let text = "考公学习·反复学 第\(store.lessonRound)轮 本轮过关\(store.roundPassedCount)/\(kLessons.count) 历史过关\(store.historyPassedCount)/\(kLessons.count) 红标\(store.redSpotCount) 已做\(store.doneCount)题 正确\(store.rightCount) 错题\(store.wrong.count) 待复测\(store.reviewQueue.count) 收藏\(store.fav.count) 打卡\(store.checkins.count)天 模考\(store.mockHistory.count)次 目标行测\(targetXz)/申论\(targetSl)"
             UIPasteboard.general.string = text
             hint = "已复制，可粘贴保存或分享。"
         }.foregroundColor(kTeal)
@@ -2045,12 +2042,6 @@ struct ToolsView: View {
                 }
             }
             Section(header: Text("资料")) {
-                NavigationLink(destination: BiliPathView().environmentObject(store)) {
-                    Label("B站精选视频学习路径（24 条）", systemImage: "play.rectangle")
-                }
-                NavigationLink(destination: ShenlunTutorialView()) {
-                    Label("申论弱项教程（8 节）", systemImage: "pencil.and.list.clipboard")
-                }
                 NavigationLink(destination: StudyPackView(title: "公共基础知识速记", intro: "五模块50张速记卡+自编小测30题+21天打卡。事业单位/三支一扶/社区工作者公基，也作公务员常识补充。原创整理，只借分类结构。", sections: kGongjiPack)) {
                     Label("公共基础知识速记（五模块）", systemImage: "list.bullet.rectangle")
                 }
@@ -2684,7 +2675,7 @@ struct MineView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("第\(store.lessonRound)轮 · 本轮过关 \(store.roundPassedCount)/22 · 历史过关 \(store.historyPassedCount)/22 · 红标 \(store.redSpotCount) · 已做 \(store.doneCount) · 正确率 \(store.doneCount == 0 ? "—" : "\(store.rightCount * 100 / max(store.doneCount,1))%") · 打卡 \(store.checkins.count) 天")
+                    Text("第\(store.lessonRound)轮 · 本轮过关 \(store.roundPassedCount)/\(kLessons.count) · 历史过关 \(store.historyPassedCount)/\(kLessons.count) · 红标 \(store.redSpotCount) · 已做 \(store.doneCount) · 正确率 \(store.doneCount == 0 ? "—" : "\(store.rightCount * 100 / max(store.doneCount,1))%") · 打卡 \(store.checkins.count) 天")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Section {
@@ -2704,7 +2695,7 @@ struct MineView: View {
                                 .foregroundColor(.secondary) }
                     }
                     NavigationLink(destination: LessonListView().environmentObject(store)) {
-                        Label("22课讲解 + 随堂测", systemImage: "book")
+                        Label("66微课讲解 + 随堂测", systemImage: "book")
                     }
                     NavigationLink(destination: ShizhengView().environmentObject(store)) {
                         Label("每月时政", systemImage: "newspaper")
@@ -2780,7 +2771,7 @@ struct MineView: View {
                         Text(keyHint).font(.caption).foregroundColor(.secondary)
                     }
                     Text("关于").font(.subheadline).bold()
-                    Text("原生版：22课讲解+随堂测、模块刷题、模考、时政、申论全文写作+AI批改、收藏笔记、错题本、云同步。数据首次按需下载缓存，之后离线可用。")
+                    Text("原生版：66微课讲解+随堂测、模块刷题、模考、时政、申论全文写作+AI批改、收藏笔记、错题本、云同步。数据首次按需下载缓存，之后离线可用。")
                         .font(.caption).foregroundColor(.secondary)
                     }
                 }
@@ -3179,7 +3170,7 @@ struct InstantQuizView: View {
     }
 }
 
-// MARK: - 22 课讲解 + 随堂测
+// MARK: - 66 微课讲解 + 随堂测
 struct LessonExample: Codable {
     let s: String; let o: [String]; let a: Int; let w: String
     enum CodingKeys: String, CodingKey { case s, o, a, w }
@@ -3214,7 +3205,7 @@ struct Lesson: Codable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, mod, title, mins, real, intro, method, ex, ex2, traps, sum, data, quiz
     }
-    // 容错解码:任一字段缺失/类型不符只降级该字段,绝不让整表22课变空白
+    // 容错解码:任一字段缺失/类型不符只降级该字段,绝不让整表微课变空白
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = (try? c.decode(String.self, forKey: .id)) ?? ""
@@ -3327,7 +3318,7 @@ struct LessonListView: View {
                     }
                     ProgressView(value: Double(passedCount), total: Double(max(kLessons.count, 1)))
                         .accentColor(kTeal)
-                    Text("三层走：基础打底 → 进阶提速 → 申论弱项专项；22课学完开新一轮,每轮重新过关,掌握轮数比进度。历史过关 \(store.historyPassedCount)/\(kLessons.count)。")
+                    Text("三层走：基础打底 → 进阶提速 → 申论弱项专项；66微课学完开新一轮,每轮重新过关,掌握轮数比进度。历史过关 \(store.historyPassedCount)/\(kLessons.count)。")
                         .font(.caption).foregroundColor(.secondary)
                 }.padding(.vertical, 4)
             }
@@ -3342,8 +3333,8 @@ struct LessonListView: View {
                         }
                     } else if !kLessons.isEmpty {
                         Text(store.redSpotCount > 0
-                             ? "本轮22课全部过关 🎉 先攻红标弱项 \(store.redSpotCount) 项+错题,再开新轮。"
-                             : "本轮22课全部过关 🎉 无红标,可以开新一轮了。")
+                             ? "本轮66微课全部过关 🎉 先攻红标弱项 \(store.redSpotCount) 项+错题,再开新轮。"
+                             : "本轮66微课全部过关 🎉 无红标,可以开新一轮了。")
                             .font(.subheadline.bold()).foregroundColor(.green)
                         StartNewRoundButton()
                     }
@@ -3361,7 +3352,7 @@ struct LessonListView: View {
                                          "目标：补申论弱项、按题型练 · 过关线按题数折算（基础7成/进阶8成）", shenlunLessons)) {
                 ForEach(shenlunLessons, id: \.offset) { i, l in lessonRow(i, l) }
             }
-        }.navigationTitle("22课讲解")
+        }.navigationTitle("66微课")
     }
     func lessonHeader(_ title: String, _ subtitle: String,
                       _ items: [(offset: Int, element: Lesson)]) -> some View {

@@ -1749,7 +1749,7 @@ function customPickerHtml() {
 }
 /* v17 教学优先：练习是检验学会了没有，不是主角——先学课，再练题。
    大类行点一下展开小类；小类行点一下展开「学什么」（对应课的一句话要点 +
-   去上课），练 10 道只是学完后的检验。学习页 22 节课、四模块教学主线不动，
+   去上课），练 10 道只是学完后的检验。学习页 66 微课（22 专题）、四模块教学主线不动，
    这里只是为「按知识点练」服务。 */
 function renderPractice() {
   var box = $("practiceBody");
@@ -2803,7 +2803,7 @@ function renderBiliPathSection() {
   if (!bp || !bp.stages) return "";
   var watched = biliWatched(), total = 0;
   for (var i = 0; i < bp.stages.length; i++) total += bp.stages[i].items.length;
-  var h = '<div class="card"><h3>B站精选视频学习路径 · ' + total + ' 条</h3><p class="set-note">按顺序看：先看视频学方法，再回来练对应题。只做外链跳转，去 B 站看原视频，不下载、不内嵌播放。已看 ' + watched.length + '/' + total + '。</p></div>';
+  var h = '<div class="card"><h3>B站精选视频学习路径 · ' + total + ' 条</h3><p class="set-note">先看总结、最后看视频：每条先读方法总结，复述一遍，再去B站看原视频，看完回来练对应题、错题写一句话汇总。只做外链跳转，去 B 站看原视频，不下载、不内嵌播放。已看 ' + watched.length + '/' + total + '。</p></div>';
   for (var s2 = 0; s2 < bp.stages.length; s2++) {
     var st = bp.stages[s2];
     h += '<details class="more-stages res-mod"' + (s2 === 0 ? " open" : "") + '><summary><span class="ms-title">' + esc(st.name) + ' · ' + st.items.length + ' 条</span><span class="ms-chev">▸</span></summary>' +
@@ -4066,7 +4066,7 @@ function renderCourseV11() {
     (rst.red.length ? '<div class="red-weak">' + rst.red.map(function (x) { return '<button type="button" class="red-chip" data-act="open-lesson" data-arg="' + x.lesson.id + '">🔴 ' + esc(x.lesson.title) + ' · ' + esc(x.reasons.join(" · ")) + '</button>'; }).join("") + '</div>'
       : '<p class="muted" style="margin:8px 0 0;">暂无红标弱项。</p>') +
     '<div class="repeat-cta"><button type="button" class="btn ' + (rst.complete ? "accent" : "tint") + '" data-act="round-new">' + (rst.complete ? "🎉 一键开第 " + (rst.round.n + 1) + " 轮" : "提前开第 " + (rst.round.n + 1) + " 轮") + '</button></div></div>' +
-    '<div class="stage"><h3>22 节课 · 按顺序反复学</h3><span class="stage-sub">上一课随堂测按难度过关（基础 ≥70%、进阶 ≥80%）解锁下一课；本轮过关打 ✓，累计过关可随时重学</span></div>';
+    '<div class="stage"><h3>66 微课 · 22 专题 · 按顺序反复学</h3><span class="stage-sub">上一课随堂测按难度过关（基础 ≥70%、进阶 ≥80%）解锁下一课；本轮过关打 ✓，累计过关可随时重学</span></div>';
   for (var i = 0; i < LESSONS.length; i++) {
     var l = LESSONS[i];
     if (!matchFilter(l)) continue;
@@ -4095,7 +4095,7 @@ function renderMaterials() {
   var box = $("materialsBody");
   if (!box) return;
   box.innerHTML = '<div class="card"><h3>学习资料</h3><p class="muted">课外再看这些，不占课程进度。</p><div class="hub-grid">' +
-    '<button class="hub-item" data-act="tab" data-arg="resources"><b>资料库</b><span>B站精选视频学习路径24条 + 方法要点，按阶段看完练题</span></button>' +
+    '<button class="hub-item" data-act="tab" data-arg="resources"><b>资料库</b><span>先总结后视频：B站精选24条方法总结 + 原视频链接，看完练题</span></button>' +
     '<button class="hub-item" data-act="tab" data-arg="shizheng"><b>每月时政</b><span>2026 年时政条目 · 按月分组 · 刷题巩固</span></button>' +
     '<button class="hub-item" data-act="study-ciyu"><b>背诵手册</b><span>考公高频成语词语：释义、例句与易错点（本页打开）</span></button>' +
     '<button class="hub-item" data-act="tab" data-arg="weak"><b>薄弱点</b><span>各模块正确率、最弱 3 个模块与针对性强化</span></button>' +
@@ -5591,7 +5591,7 @@ function renderMaterials() {
           fHtml += '<button class="wb-fbtn' + (courseFilter === mods[f] ? " on" : "") + '" data-act="course-filter" data-arg="' + mods[f] + '">' + mods[f] + "</button>";
         }
         html += '<div class="course-filter">' + fHtml + "</div>";
-        html += '<div class="stage"><h3>22 节课 · 轮回经验树法</h3><span class="stage-sub">' + LESSONS.length + ' 节课 · 随堂测按难度过关（基础 ≥70%、进阶 ≥80%）解锁下一课</span></div>';
+        html += '<div class="stage"><h3>66 微课 · 轮回经验树法</h3><span class="stage-sub">' + LESSONS.length + ' 节课 · 随堂测按难度过关（基础 ≥70%、进阶 ≥80%）解锁下一课</span></div>';
         for (var g = 0; g < mods.length; g++) {
           var gm = mods[g];
           if (filtering && gm !== courseFilter) continue;
@@ -6911,9 +6911,6 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<button class="hub-item" data-act="tab" data-arg="essay"><b>申论写作</b><span>3,566 道写作题，带参考要点与自评打分表</span></button>' +
           '<details class="more-stages hub-more"><summary><span class="ms-title">更多</span><span class="ms-chev">▸</span></summary>' +
           '<button class="hub-item" data-act="tab" data-arg="guide"><b>使用说明</b><span>轮回经验树法、课程、随堂测、练习、模考、错题本、打卡、离线与数据来源</span></button>' +
-          '<button class="hub-item" data-act="tab" data-arg="resources"><b>资料库</b><span>B站精选视频学习路径24条 + 方法要点，按阶段看完练题</span></button>' +
-          '<button class="hub-item" data-act="tab" data-arg="weak"><b>薄弱点</b><span>各模块正确率、最弱 3 个模块与针对性强化</span></button>' +
-          '<button class="hub-item" data-act="tab" data-arg="shizheng"><b>每月时政</b><span>2026 年时政条目 · 按月分组 · 刷题巩固</span></button>' +
           '<div class="set-note" id="reportedBox" style="margin-top:10px;"></div>' +
           '</details>' +
           '</div></div>' +
