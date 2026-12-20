@@ -7631,7 +7631,7 @@ function essay(){
  var box=document.getElementById('essayMaterials');
  if(box&&!document.getElementById('v50EssayTools')){
   var d=document.createElement('div');d.className='card';d.id='v50EssayTools';
-  d.innerHTML='<h3>申论素材库 · 短卡</h3><div class="v50-row">'+['乡村振兴','基层治理','高质量发展','青年','文化'].map(function(t){return '<button class="v50-chip">'+t+'</button>'}).join('')+'</div>'+
+  d.innerHTML='<h3>申论五大题型 · 今日一题微练5-8分钟 · 弱项先改二稿<br>归纳概括/综合分析/对策建议/贯彻执行/文章写作（24类）<br>申论素材库 · 短卡</h3><div class="v50-row">'+['乡村振兴','基层治理','高质量发展','青年','文化'].map(function(t){return '<button class="v50-chip">'+t+'</button>'}).join('')+'</div>'+
   '<div class="v50-cards">'+[['金句卡','适用：大作文开头','用法：点题后接河南案例'],['案例卡','河南基层治理','用法：对策题举例'],['思路卡','概括题公式','圈词→分条→前置词'],['思路卡','对策题公式','问题→主体→措施']].map(function(x){return '<div class="v50-card"><b>'+x[0]+'</b><span>'+x[1]+'<br>'+x[2]+'</span></div>'}).join('')+'</div>'+
   '<h4>解题思路库</h4><div class="v50-cards">'+[['概括题','圈词→分条→前置词','漏点先查材料'],['分析题','表态→理由→对策','词句先本义后深层'],['对策题','主体+手段+内容','与问题一一对应'],['公文题','文种骨架先行','格式分先拿稳']].map(function(x){return '<div class="v50-card"><b>'+x[0]+'</b><br>'+x[1]+'<br><span>'+x[2]+'</span></div>'}).join('')+'</div>'+'<h4>规范词转换</h4><input id="v50NormIn" class="v50-input" placeholder="如：要搞好老百姓的生活"><button class="btn accent" onclick="V50.norm()">转规范词</button><p id="v50NormOut"></p>'+
   '<h4>闪卡小抄</h4><div class="v50-card" onclick="V50.flash(this)"><b>概括题先做什么？点开看</b><span class="v50-back" style="display:none">审题圈词→回材料抄要点→前置词拼字</span></div>';

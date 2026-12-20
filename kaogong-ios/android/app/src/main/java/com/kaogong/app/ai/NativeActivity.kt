@@ -3692,18 +3692,35 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit) {
             else -> LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
-                    Text("共 ${entries.size} 道 · ${cats.size} 类 · 点类后可按年份/地区/关键词筛选", fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 6.dp))
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(Teal.copy(alpha = 0.12f)).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("今日一题：概括题微练5-8分钟，三句话公式", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("弱项：先改二稿扣分最多一项，再练新题 · 共 ${entries.size} 道 · 24类分五大题型 · 索引3562（与3566差4待核）",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                items(cats) { (cat, count) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable { openList(cat, entries.filter { it.cat == cat }) }
-                        .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(cat, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                        Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+                listOf(Triple("归纳概括","圈词分条，前置词拼字",listOf("概括举措","概括综合","概括成效","概括问题","概括原因")),
+Triple("综合分析","表态理由对策，词句拆本义",listOf("词句理解","分析综合","原因分析","启示分析","看法评价","变化分析","关系分析")),
+Triple("对策建议","问题对策一一对应",listOf("对策建议","提出对策")),
+Triple("贯彻执行","文种骨架，对象语气",listOf("发言讲话","贯彻其他","宣传简报","汇报报告","书信类","方案计划","通知公告")),
+Triple("文章写作","立意分论点，材料论证",listOf("大作文","短评评论","评论短文"))).forEach { g ->
+                    item { Text("${g.first} · ${g.second}", fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp, modifier = Modifier.padding(top = 10.dp)) }
+                    items(g.third) { cat ->
+                        val count = entries.count { it.cat == cat }
+                        if (count > 0) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { openList(cat, entries.filter { it.cat == cat }) }
+                            .padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(cat, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f))
+                                Text("$count 道 ›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(g.second + " · 点开按年份/地区筛选", fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
                 item { Spacer(Modifier.height(88.dp)) }

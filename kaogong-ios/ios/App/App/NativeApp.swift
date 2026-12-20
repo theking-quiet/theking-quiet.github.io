@@ -2863,13 +2863,33 @@ struct EssayView: View {
                     }
                 } else {
                     List {
-                        Section(header: Text("共 \(entries.count) 道 · 24 类 · 点类后可按年份/地区/关键词筛选")) {
-                            ForEach(cats, id: \.0) { c in
-                                NavigationLink(destination: EssayListView(cat: c.0, entries: entries.filter { ($0.cat ?? "其他") == c.0 })) {
-                                    HStack { Text(c.0); Spacer(); Text("\(c.1)").foregroundColor(.secondary) }
+                        Section(header: Text("今日一题 + 弱项")) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("今日一题：概括题微练5-8分钟，三句话公式").font(.subheadline).bold()
+                                Text("弱项：二稿到期 \(store.essayDue.count) 篇 · 先改扣分最多一项，再练新题").font(.caption).foregroundColor(.secondary)
+                                Text("共 \(entries.count) 道 · 24类分五大题型 · 索引3562（与3566差4待核）").font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                        ForEach([("归纳概括","圈词分条，前置词拼字",["概括举措","概括综合","概括成效","概括问题","概括原因"]),
+("综合分析","表态理由对策，词句拆本义",["词句理解","分析综合","原因分析","启示分析","看法评价","变化分析","关系分析"]),
+("对策建议","问题对策一一对应",["对策建议","提出对策"]),
+("贯彻执行","文种骨架，对象语气",["发言讲话","贯彻其他","宣传简报","汇报报告","书信类","方案计划","通知公告"]),
+("文章写作","立意分论点，材料论证",["大作文","短评评论","评论短文"])], id: \.0) { g in
+                            Section(header: Text("\(g.0) · \(g.1)")) {
+                                ForEach(g.2, id: \.self) { cat in
+                                    let n = entries.filter { ($0.cat ?? "") == cat }.count
+                                    if n > 0 {
+                                        NavigationLink(destination: EssayListView(cat: cat, entries: entries.filter { ($0.cat ?? "其他") == cat })) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                HStack { Text(cat); Spacer(); Text("\(n)道").foregroundColor(.secondary) }
+                                                Text("\(g.1) · 已批改二稿 \(store.essayDue.count) 篇（总）").font(.caption2).foregroundColor(.secondary)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
+                        Section { Color.clear.frame(height: 88).listRowBackground(Color.clear) }
                     }
                 }
             }.navigationTitle("申论")
