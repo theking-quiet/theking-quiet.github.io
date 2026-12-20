@@ -2654,8 +2654,8 @@ document.addEventListener("click", function (e) {
   else if (act === "sz-rm") { var _rid = parseInt(t.getAttribute("data-arg"), 10); var _str = szLoadStore(); _str.wrongs = _str.wrongs.filter(function (w) { return w.id !== _rid; }); szSaveStore(_str); renderShizheng(); }
   else if (act === "sb-key-save") {
     var sbin = $("sbKeyInput"), sv = sbin ? sbin.value.trim() : "";
-    if (!sv) { updateSyncUI("anon key 是空的，没保存。"); }
-    else if (sv.indexOf("eyJ") !== 0) { updateSyncUI("这个 key 看起来不对：Supabase anon key 以 eyJ 开头，请检查后重新粘贴。"); }
+    if (!sv) { updateSyncUI("不用填，云同步已内置。"); }
+    else if (sv.indexOf("eyJ") !== 0) { updateSyncUI("不用填，云同步已内置，请检查后重新粘贴。"); }
     else {
       try { localStorage.setItem(SB_KEY_LS, sv); } catch (e) {}
       SYNC.tableMissing = false;
@@ -7646,6 +7646,14 @@ function essay(){
   showNorm(0);
  }
  var ta=document.getElementById('essayText');
+ if(ta&&!document.getElementById('v51KbBtn')){
+  var kb=document.createElement('button');kb.id='v51KbBtn';kb.className='btn accent';kb.textContent='完成 · 收键盘';
+  kb.onclick=function(){ta.blur();};
+  ta.parentNode.insertBefore(kb,ta.nextSibling);
+  document.addEventListener('click',function(e){if(e.target!==ta&&document.activeElement===ta)ta.blur();});
+  var sy=0;ta.addEventListener('touchstart',function(e){sy=e.touches[0].clientY;});
+  ta.addEventListener('touchmove',function(e){if(e.touches[0].clientY-sy>60)ta.blur();});
+ }
  if(ta&&!document.getElementById('v50GridBtn')){
   var b=document.createElement('div');b.innerHTML='<button class="btn ghost" id="v50GridBtn" onclick="V50.grid()">申论格子占格预览</button><div id="v50Grid"></div>';
   ta.parentNode.insertBefore(b,ta.nextSibling);

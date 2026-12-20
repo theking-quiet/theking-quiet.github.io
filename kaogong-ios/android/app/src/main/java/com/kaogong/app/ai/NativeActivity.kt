@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1310,7 +1312,7 @@ class Store(ctx: Context) {
         "Accept" to "application/json")
 
     suspend fun cloudPull() {
-        if (supabaseKey.isEmpty()) { syncStatus = "未配置"; syncNote = "在「我的」里粘贴 Supabase anon key 后自动同步"; return }
+        if (supabaseKey.isEmpty()) { syncStatus = "未配置"; syncNote = "在「我的」里云同步已内置（一般不用填） 后自动同步"; return }
         if (!syncBusy.compareAndSet(false, true)) { markDirty(); return }
         syncStatus = "同步中…"
         try {
@@ -3182,7 +3184,11 @@ fun ShenlunTutorialView(onBack: () -> Unit) {
                         Text(if (openTitle == sec.title) "▾" else "▸",
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (openTitle == sec.title) Text(sec.body, fontSize = 14.sp)
+                    if (openTitle == sec.title) sec.body.split("\n").forEach { line ->
+                        Text(line, fontSize = 13.sp, lineHeight = 19.sp,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surface).padding(8.dp))
+                    }
                 }
             }
             item { Spacer(Modifier.height(88.dp)) }
@@ -3235,7 +3241,11 @@ fun StudyPackView(title: String, intro: String, sections: List<ShenlunSection>, 
                         Text(sec.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text(if (openTitle == sec.title) "▾" else "▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (openTitle == sec.title) Text(sec.body, fontSize = 14.sp)
+                    if (openTitle == sec.title) sec.body.split("\n").forEach { line ->
+                        Text(line, fontSize = 13.sp, lineHeight = 19.sp,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surface).padding(8.dp))
+                    }
                 }
             }
             item { Spacer(Modifier.height(88.dp)) }
@@ -3667,6 +3677,7 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit) {
     }
     LaunchedEffect(Unit) { if (entries.isEmpty()) load() }
 
+    var essayQuery by remember { mutableStateOf("") }
     val cats = remember(entries) {
         entries.groupingBy { it.cat }.eachCount().entries
             .sortedByDescending { it.value }.map { it.key to it.value }
@@ -3691,6 +3702,17 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit) {
             }
             else -> LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    OutlinedTextField(essayQuery, { essayQuery = it }, Modifier.fillMaxWidth(),
+                        placeholder = { Text("筛选：年份 / 地区 / 关键词，如 2025 河南") }, singleLine = true)
+                    if (essayQuery.isNotBlank()) {
+                        val toks = essayQuery.split(Regex("\\s+")).filter { it.isNotEmpty() }
+                        val hits = entries.filter { e -> toks.all { (e.title + e.type + e.cat).contains(it) } }
+                        Text("筛选结果 ${hits.size} 道（点类目进列表看）", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 6.dp))
+                    }
+                }
                 item {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(Teal.copy(alpha = 0.12f)).padding(14.dp),
@@ -5761,6 +5783,14 @@ fontSize = 16.sp, modifier = Modifier.weight(1f))
 Text("${essayWordCount(draft)} 字（汉字+数字）· 草稿自动保存",
 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
+val kb = LocalSoftwareKeyboardController.current
+val focusMgr = LocalFocusManager.current
+Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+    Text("完成 · 收键盘", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Teal,
+        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Teal.copy(alpha = 0.14f))
+            .clickable { kb?.hide(); focusMgr.clearFocus() }
+            .padding(horizontal = 14.dp, vertical = 10.dp))
+}
 OutlinedTextField(draft, { draft = it; draftEdited = true },
 Modifier.fillMaxWidth().height(260.dp),
 placeholder = { Text("在这里写作…")})
@@ -5983,13 +6013,13 @@ Text("本机同步码：${store.syncCode()}（1个App1条记录，每台不同�
 Text("题库说明：行测39276道，河南标注59道覆盖有限已标注；申论索引3562条，与3566差4待核。anon key 只存在这台设备上。",
 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 OutlinedTextField(sbInput, { sbInput = it}, Modifier.fillMaxWidth(),
-placeholder = { Text(if (store.supabaseKey.isEmpty()) "粘贴 Supabase anon key（eyJ 开头）" else "已内置 anon key，粘贴可更换")}, singleLine = true)
+placeholder = { Text(if (store.supabaseKey.isEmpty()) "云同步已内置（一般不用填）（eyJ 开头）" else "已内置 anon key，粘贴可更换")}, singleLine = true)
 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 Button(onClick = {
 val v = sbInput.trim()
 when {
-v.isEmpty() -> sbHint = "anon key 是空的，没保存。"
-!v.startsWith("eyJ") -> sbHint = "这个 key 看起来不对：Supabase anon key 以 eyJ 开头"
+v.isEmpty() -> sbHint = "不用填，云同步已内置。"
+!v.startsWith("eyJ") -> sbHint = "不用填，云同步已内置"
 else -> { store.saveSupabaseKey(v); sbHint = "已保存，正在同步…"; store.syncNow()}
 }
 }, shape = RoundedCornerShape(10.dp),

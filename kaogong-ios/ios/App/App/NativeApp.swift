@@ -440,7 +440,7 @@ final class Store: ObservableObject {
             applyMockPending(rec)
         }
         deepseekSaved = !deepseekKey.isEmpty
-        if syncKey.isEmpty { syncStatus = "未配置（去「我的」粘贴 anon key）" }
+        if syncKey.isEmpty { syncStatus = "云同步已内置" }
     }
     func saveAll() {
         let st = NativeState(wrong: wrong, done: doneCount, right: rightCount, checkins: checkins,
@@ -877,7 +877,7 @@ final class Store: ObservableObject {
     }
     func setSyncKey(_ k: String) {
         UserDefaults.standard.set(k.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "native.supabaseKey")
-        syncStatus = syncKey.isEmpty ? "未配置（去「我的」粘贴 anon key）" : "未同步"
+        syncStatus = syncKey.isEmpty ? "云同步已内置" : "未同步"
         objectWillChange.send()
     }
     var deepseekKey: String { KeychainStore.load(account: "deepseek") }
@@ -1519,7 +1519,6 @@ struct HomeView: View {
             Text("课程与考试").font(.headline)
             homeLink("66微课讲解 + 随堂测（22专题）", "book", LessonListView().environmentObject(store))
             homeLink("模拟考试（120题）", "timer", MockListView().environmentObject(store))
-            homeLink("每月时政（条目+刷题）", "newspaper", ShizhengView().environmentObject(store))
         }
     }
     private var practiceSection: some View {
@@ -2537,7 +2536,13 @@ struct StudyPackView: View {
                         HStack { Text(sec.title).font(.subheadline).bold().foregroundColor(.primary); Spacer()
                             Image(systemName: openTitle == sec.title ? "chevron.down" : "chevron.right").foregroundColor(.secondary) }
                     }
-                    if openTitle == sec.title { Text(sec.body).font(.subheadline) }
+                    if openTitle == sec.title {
+                        ForEach(Array(sec.body.split(separator: "\n").enumerated()), id: \.offset) { _, line in
+                            Text(String(line)).font(.caption)
+                                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(.secondarySystemBackground)).cornerRadius(10)
+                        }
+                    }
                 }
             }
         }.navigationTitle(title)
@@ -2863,6 +2868,20 @@ struct EssayView: View {
                     }
                 } else {
                     List {
+                        Section {
+                            TextField("筛选：年份 / 地区 / 关键词，如 2025 河南", text: $search)
+                                .textFieldStyle(.roundedBorder)
+                            if !search.isEmpty {
+                                let toks = search.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+                                let hits = entries.filter { e in toks.allSatisfy { (e.title + (e.type ?? "") + (e.cat ?? "")).contains($0) } }
+                                Text("筛选结果 \(hits.count) 道").font(.caption).foregroundColor(.secondary)
+                                ForEach(Array(hits.prefix(30))) { e in
+                                    NavigationLink(destination: EssayDetailView(entry: e)) {
+                                        Text(e.title).font(.subheadline).lineLimit(2)
+                                    }
+                                }
+                            }
+                        }
                         Section(header: Text("今日一题 + 弱项")) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("今日一题：概括题微练5-8分钟，三句话公式").font(.subheadline).bold()
@@ -3014,13 +3033,13 @@ struct MineView: View {
                     if let e = store.saveError {
                         Text(e).foregroundColor(.red).font(.caption)
                     }
-                    SecureField(store.syncKey.isEmpty ? "粘贴 Supabase anon key" : "已保存 anon key（粘贴可更换）",
+                    SecureField(store.syncKey.isEmpty ? "云同步已内置（一般不用填）" : "云同步已内置",
                                 text: $sbKeyInput)
                         .autocapitalization(.none).disableAutocorrection(true)
                     HStack(spacing: 16) {
                         Button("保存 key（本机）") {
                             store.setSyncKey(sbKeyInput); sbKeyInput = ""
-                            keyHint = store.syncKey.isEmpty ? "key 为空，未保存。" : "anon key 已存本机。"
+                            keyHint = store.syncKey.isEmpty ? "key 为空，未保存。" : "云同步已就绪。"
                         }
                         Button("立即同步") { Task { await store.syncNow() } }
                     }.foregroundColor(kTeal)
@@ -3748,9 +3767,11 @@ struct LessonDetailView: View {
                     if lesson.intro.isEmpty && lesson.method.isEmpty {
                         Text("本课讲解数据缺失，请更新到最新版。").foregroundColor(.red)
                     }
-                    ForEach(Array(lesson.intro.enumerated()), id: \.offset) { _, p in
-                        RichText(html: p)
-                    }
+                    DisclosureGroup("展开讲解（先看方法步骤）") {
+                        ForEach(Array(lesson.intro.enumerated()), id: \.offset) { _, p in
+                            RichText(html: p)
+                        }
+                    }.font(.subheadline)
                     ForEach(Array(lesson.method.enumerated()), id: \.offset) { i, p in
                         HStack(alignment: .top, spacing: 8) {
                             Text("\(i + 1).").bold().foregroundColor(kTeal)
@@ -4752,10 +4773,12 @@ struct EssayDetailView: View {
     @State private var gradeHint = ""
     @State private var keyInput = ""
     @State private var draftSaveTask: Task<Void, Never>? = nil
+    @FocusState private var draftFocused: Bool
 
     var wordCount: Int { draft.count}
     var body: some View {
         ScrollView {
+            Color.clear.frame(height: 1).onTapGesture { draftFocused = false }
             VStack(alignment:.leading, spacing: 16) {
                 VStack(alignment:.leading, spacing: 6) {
                     Text(entry.title).font(.title3).bold()
@@ -4774,6 +4797,7 @@ struct EssayDetailView: View {
                     section("作答要求") { Text(d.prompt)}
                     section("我的作答") {
                         TextEditor(text: $draft)
+                            .focused($draftFocused)
                             .frame(minHeight: 200)
                             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator)))
                             .onChange(of: draft) { v in
@@ -4846,7 +4870,9 @@ struct EssayDetailView: View {
             }.padding()
         }
             .navigationTitle("申论写作")
-            .task { if detail == nil { await load()}}
+            .scrollDismissesKeyboard(.interactively)
+        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("完成") { draftFocused = false } } }
+        .task { if detail == nil { await load()}}
             .onAppear { draft = store.essayDrafts[entry.id] ?? "" }
             .onDisappear { store.saveEssayDraft(id: entry.id, text: draft) }
     }
@@ -5143,7 +5169,7 @@ extension Store {
     func syncNow() async {
         guard syncEnabled else { syncStatus = "同步已关闭（仅本机）"; return }
         let key = syncKey
-        guard !key.isEmpty else { syncStatus = "未配置（去「我的」粘贴 anon key）"; return }
+        guard !key.isEmpty else { syncStatus = "云同步已内置"; return }
         guard !syncBusy else { syncPending = true; return } // 单飞:忙时排队,别丢这批进度
         syncBusy = true
         let genAtStart = dirtyGen
