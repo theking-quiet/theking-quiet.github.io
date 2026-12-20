@@ -18,6 +18,19 @@ table{width:100%;border-collapse:collapse}td,th{border:1px solid #dbe4ec;padding
 <div class="card"><b>我的进度</b><div class="progress"><div class="bar" id="bar"></div></div><p class="small" id="prog">还没开始。先选一课，每课约20分钟，含进阶4题。</p></div>
 <div class="tabs"><button class="on" onclick="show(0,this)">① 资料·增长率</button><button onclick="show(1,this)">② 图形·位置类</button><button onclick="show(2,this)">③ 申论·归纳概括</button></div>
 <div id="lessons"></div>
+<div class="card"><span class="tag">今日待复测</span><h2>复测队列（1 / 3 / 7 天）</h2>
+<p class="small">答对独立题/进阶题、或错题改对后自动排复测；到期先复测，答对再点「复测答对」推进，7 天过关才算掌握。与 App 错题复习共用同一队列数据。</p>
+<div id="reviewDue"></div></div>
+<div class="card"><span class="tag">数据闭环</span><h2>与 App 打通 · 导入 / 导出 / 备份</h2>
+<p class="small" id="syncStat">试点与 App 同域名，进度、错题、错因、复测自动互通（统一知识点/题目 ID）。</p>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<a href="kaogong-100/"><button>打开 App（错题本/今日任务）</button></a>
+<button onclick="exportAll()">导出全部进度 JSON</button>
+<label style="display:inline-flex"><button onclick="document.getElementById('impFile').click()">导入进度</button></label>
+<input type="file" id="impFile" accept="application/json,.json" style="display:none" onchange="importAll(this)">
+<button onclick="restoreBackup()">恢复自动备份</button>
+<button onclick="clearPilot()">清空试点进度</button>
+</div><p class="small" id="dataNote"></p></div>
 <div class="card"><span class="tag">错因闭环</span><h2>错了别只看答案，先选错因</h2>
 <p>概念不清 / 审题漏条件 / 步骤漏一步 / 计算错 / 选项陷阱。选完自动记到本机，下次复测先看自己最常错哪类。</p>
 <div id="errs"></div><p class="small" id="errStat"></p></div>
@@ -73,33 +86,189 @@ const ADV=[
 ["压轴·题型辨析：题目“概括问题并提出对策”，材料只写了问题没写对策。对策部分应？",["不写，材料没有","结合问题逐条提出可落地的对策","抄材料问题当对策","写感想表态"],1,"【审题】概括加对策复合题规则不同。【概括】忠于材料写问题。【对策】材料没写也要针对问题逐条提可落地措施，选B。【陷阱】不写漏一半，抄问题当对策不得分，感想不给分。对策写清谁做、做什么、怎么做。"]]
 ];
 
-let done=JSON.parse(localStorage.getItem('pilotDone')||'{}');
-function qhtml(q,id){return `<div class="q"><p><b>${q[0]}</b></p>${q[1].map((o,i)=>`<button class="opt" onclick="ans(this,${i},${q[2]},'${id}')">${'ABCD'[i]}. ${o}</button>`).join('')}<div class="fb">${q[3]}</div></div>`}
+
+/* ===== 四方共识闭环 v1：统一ID / 错因编码 / 复测队列 / 导入导出备份 / 与App互通 =====
+   试点与App同域名(theking-quiet.github.io)，localStorage直通：
+   - 共享键 kaogong-shared-v1：pilot进度+错因统计+复测队列+试点错题，App启动时摄入
+   - 试点错题直接写入App状态 kaogong100-v1 的 wrong[]（同一qKey指纹），App错题本可见可重做
+   - 改对后移出错题本并进App reviewQueue（1/3/7天复核），与试点复测队列同步 */
+const KP=[{id:'kp-data-growth',mod:'资料分析',name:'增长率'},{id:'kp-graph-position',mod:'判断推理',name:'图形·位置类'},{id:'kp-essay-summary',mod:'申论',name:'归纳概括'}];
+const ERRDEF=[['ERR_CONCEPT','概念不清'],['ERR_READ','审题漏条件'],['ERR_STEP','步骤漏一步'],['ERR_CALC','计算错'],['ERR_TRAP','选项陷阱']];
+const ERRNAME=Object.fromEntries(ERRDEF);
+const SHARED_KEY='kaogong-shared-v1', APP_KEY='kaogong100-v1', BACKUP_KEY='kaogong-backup-v1';
+function qid(li,stage,i){return 'pilot:'+KP[li].id+':'+stage+(i+1)}
+function kpOf(id){const m=String(id).match(/^pilot:([^:]+):/);return m?m[1]:null}
+function stageOf(id){const m=String(id).match(/:([a-z]+)\d+$/);return m?m[1]:''}
+function todayStr(d){d=d||new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()}
+function addDays(n){const d=new Date();d.setDate(d.getDate()+n);return todayStr(d)}
+function qKeyOf(s,o,a){const str=s+''+(o||[]).join('')+''+a;let hh=5381;for(let i=0;i<str.length;i++)hh=((hh<<5)+hh+str.charCodeAt(i))|0;return 'q'+(hh>>>0).toString(36)}
+function loadJSON(k,f){try{const v=JSON.parse(localStorage.getItem(k)||'null');return v==null?f:v}catch(e){return f}}
+let shared=loadJSON(SHARED_KEY,null);
+if(!shared||shared.schema!==1)shared={schema:1,updatedAt:0,pilot:{attempts:{},essay:'',startedAt:Date.now()},errTags:{},review:[],wrong:[]};
+if(!shared.pilot)shared.pilot={attempts:{},essay:''};
+if(!shared.pilot.attempts)shared.pilot.attempts={};
+if(!shared.errTags)shared.errTags={};
+if(!Array.isArray(shared.review))shared.review=[];
+if(!Array.isArray(shared.wrong))shared.wrong=[];
+/* 迁移旧试点数据 pilotDone/pilotErr/pilotEssay -> 统一ID */
+(function migrate(){
+  const legacy={d:'diag',e:'example',m:'mimic',v:'variant',f:'final',a:'adv'};
+  const old=loadJSON('pilotDone',{});
+  for(const k in old){const m=k.match(/^(\d)([demvfa])(\d*)$/);if(!m)continue;
+    const id=qid(+m[1],legacy[m[2]],m[3]===''?0:+m[3]);
+    if(!shared.pilot.attempts[id])shared.pilot.attempts[id]={picked:null,correct:!!old[k],ts:0,secs:null,errTag:null,migrated:true};}
+  const oe=loadJSON('pilotErr',{});
+  for(const name in oe){const def=ERRDEF.find(e=>e[1]===name);if(def&&!shared.errTags[def[0]])shared.errTags[def[0]]=oe[name];}
+  const essay=localStorage.getItem('pilotEssay');if(essay&&!shared.pilot.essay)shared.pilot.essay=essay;
+})();
+let done={};for(const id in shared.pilot.attempts)done[id]=shared.pilot.attempts[id].correct;
+const QREG={}; /* qid -> {s,o,a,w,li} 渲染时登记，供错题入App */
+const shownAt={};
+function qhtml(q,id){const li=KP.findIndex(k=>k.id===kpOf(id));QREG[id]={s:q[0],o:q[1],a:q[2],w:q[3],li:li};shownAt[id]=Date.now();
+  const at=shared.pilot.attempts[id];
+  return `<div class="q" data-qid="${id}"><p><b>${q[0]}</b></p><p class="small">${id}${at&&at.correct?' · 已答对':at?' · 已答错（进错题本）':''}</p>${q[1].map((o,i)=>`<button class="opt" onclick="ans(this,${i},${q[2]},'${id}')">${'ABCD'[i]}. ${o}</button>`).join('')}<div class="fb">${q[3]}<div class="errrow" style="display:none;margin-top:8px"><b>这题错在哪？</b> ${ERRDEF.map(e=>`<button onclick="tagErr('${id}','${e[0]}',this)">${e[1]}</button>`).join(' ')}</div></div></div>`}
 function render(){
  document.getElementById('lessons').innerHTML=L.map((x,li)=>`<section class="card lesson" style="display:${li?'none':'block'}">
- <span class="tag">试点课 ${li+1}/3</span><h2>${x.title}</h2><p><b>学完能做到：</b>${x.goal}</p>
- <h3>1. 微诊断（不会没关系，错了正好知道补哪）</h3>${x.diag.map((q,i)=>qhtml(q,li+'d'+i)).join('')}
+ <span class="tag">试点课 ${li+1}/3 · ${KP[li].id}</span><h2>${x.title}</h2><p><b>学完能做到：</b>${x.goal}</p>
+ <h3>1. 微诊断（不会没关系，错了正好知道补哪）</h3>${x.diag.map((q,i)=>qhtml(q,qid(li,'diag',i))).join('')}
  <h3>2. 认知导入</h3><p>${x.intro}</p>${x.material?`<div class="q">${x.material}</div>`:''}
- <h3>3. 例题带做（先选下一步，再看拆解）</h3>${qhtml(x.example,li+'e')}
- ${x.mimic?`<h3>4. 模仿一题</h3>${qhtml(x.mimic,li+'m')}`:''}
- ${x.variants.length?`<h3>5. 变式四级：换数字→换条件→换问法→综合</h3>${x.variants.map((q,i)=>qhtml(q,li+'v'+i)).join('')}`:''}
- ${x.final?`<h3>6. 独立做</h3>${qhtml(x.final,li+'f')}`:''}
- ${x.write?`<h3>4. 独立写</h3><p>${x.write}</p><textarea id="essay" placeholder="在这里写，自动存本机"></textarea>`:''}
- <h3>6.5 进阶梯度：真题难度→综合→压轴（自编仿真题，限时做）</h3>${ADV[li].map((q,i)=>qhtml(q,li+'a'+i)).join('')}
+ <h3>3. 例题带做（先选下一步，再看拆解）</h3>${qhtml(x.example,qid(li,'example',0))}
+ ${x.mimic?`<h3>4. 模仿一题</h3>${qhtml(x.mimic,qid(li,'mimic',0))}`:''}
+ ${x.variants.length?`<h3>5. 变式四级：换数字→换条件→换问法→综合</h3>${x.variants.map((q,i)=>qhtml(q,qid(li,'variant',i))).join('')}`:''}
+ ${x.final?`<h3>6. 独立做</h3>${qhtml(x.final,qid(li,'final',0))}`:''}
+ ${x.write?`<h3>4. 独立写</h3><p>${x.write}</p><textarea id="essay" placeholder="在这里写，自动存本机并同步App"></textarea>`:''}
+ <h3>6.5 进阶梯度：真题难度→综合→压轴（自编仿真题，限时做）</h3>${ADV[li].map((q,i)=>qhtml(q,qid(li,'adv',i))).join('')}
  <h3>7. 延迟复测</h3><p>${x.retest}</p><table><tr><th>时间</th><th>做什么</th><th>过关线</th></tr>
  <tr><td>今天</td><td>学完本课</td><td>独立题做对</td></tr><tr><td>1天后</td><td>复测题</td><td>不看解析做对</td></tr>
  <tr><td>3天后</td><td>同类新题2道</td><td>对1道以上</td></tr><tr><td>7天后</td><td>混入错题本重做</td><td>对了才标掌握</td></tr></table>
  </section>`).join('');
- const e=document.getElementById('essay'); if(e){e.value=localStorage.getItem('pilotEssay')||'';e.oninput=()=>localStorage.setItem('pilotEssay',e.value)}
- upd();
+ const e=document.getElementById('essay'); if(e){e.value=shared.pilot.essay||'';e.oninput=()=>{shared.pilot.essay=e.value;localStorage.setItem('pilotEssay',e.value);saveShared()}}
+ upd();renderReview();estat();
 }
-function ans(btn,i,right,id){const box=btn.parentNode;[...box.querySelectorAll('.opt')].forEach((b,j)=>{b.classList.toggle('right',j===right);b.classList.toggle('wrong',j===i&&i!==right)});box.querySelector('.fb').classList.add('show');done[id]=i===right;localStorage.setItem('pilotDone',JSON.stringify(done));upd()}
-function upd(){const total=33,ok=Object.values(done).filter(Boolean).length;document.getElementById('bar').style.width=Math.min(100,ok/total*100)+'%';document.getElementById('prog').textContent=`已答对 ${ok} 题（共${total}个互动点）。答对≠掌握，1/3/7天复测过了才算。`}
-function show(i,btn){document.querySelectorAll('.lesson').forEach((s,j)=>s.style.display=j===i?'block':'none');document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on')}
-const ERR=['概念不清','审题漏条件','步骤漏一步','计算错','选项陷阱'];
-let errs=JSON.parse(localStorage.getItem('pilotErr')||'{}');
-document.getElementById('errs').innerHTML=ERR.map(e=>`<button onclick="err('${e}')">${e}</button>`).join(' ');
-function err(e){errs[e]=(errs[e]||0)+1;localStorage.setItem('pilotErr',JSON.stringify(errs));estat()}
-function estat(){document.getElementById('errStat').textContent='我的错因统计：'+(Object.entries(errs).map(([k,v])=>k+' '+v+'次').join('；')||'暂无')}
-render();estat();
+function scheduleReview(id,source){
+  if(shared.review.some(r=>r.qid===id))return;
+  shared.review.push({id:'rev:'+id,kpId:kpOf(id),qid:id,step:0,due:addDays(1),source:source||'pilot',title:(QREG[id]?QREG[id].s.slice(0,40):id)});
+}
+function ans(btn,i,right,id){const box=btn.parentNode;[...box.querySelectorAll('.opt')].forEach((b,j)=>{b.classList.toggle('right',j===right);b.classList.toggle('wrong',j===i&&i!==right)});
+  box.querySelector('.fb').classList.add('show');
+  const ok=i===right, prev=shared.pilot.attempts[id];
+  const secs=shownAt[id]?Math.round((Date.now()-shownAt[id])/1000):null;
+  shared.pilot.attempts[id]={picked:i,correct:ok,ts:Date.now(),secs:secs,errTag:prev?prev.errTag:null,tries:(prev&&prev.tries||0)+1};
+  done[id]=ok;
+  const er=box.querySelector('.errrow');if(er)er.style.display=ok?'none':'block';
+  if(!ok)syncWrongToApp(id,i);
+  if(ok&&(stageOf(id)==='final'||stageOf(id)==='adv'||(prev&&!prev.correct))){scheduleReview(id,prev&&!prev.correct?'wrong-fixed':'pilot-pass');syncReviewToApp(id)}
+  if(ok)removeWrongFromApp(id);
+  saveShared();upd();renderReview();
+}
+function tagErr(id,code,btn){const at=shared.pilot.attempts[id];if(!at)return;
+  if(at.errTag&&shared.errTags[at.errTag])shared.errTags[at.errTag]--;
+  at.errTag=code;shared.errTags[code]=(shared.errTags[code]||0)+1;
+  if(btn)btn.textContent='✓ '+ERRNAME[code];
+  syncWrongToApp(id,at.picked);saveShared();estat();
+}
+function wrongEntry(id,picked){const q=QREG[id];if(!q)return null;const kp=KP[q.li]||{};
+  return {key:qKeyOf(q.s,q.o,q.a),s:q.s,o:q.o.slice(),a:q.a,w:q.w,f:null,d:null,mod:kp.mod||'综合',
+    src:'试点教学 · '+(kp.name||''),wrongCount:1,lastPicked:picked,lastDay:todayStr(),qid:id,kpId:kp.id||kpOf(id),
+    errTag:(shared.pilot.attempts[id]||{}).errTag||null,real:false,year:null,region:null};}
+function syncWrongToApp(id,picked){const en=wrongEntry(id,picked);if(!en)return;
+  const wi=shared.wrong.findIndex(w=>w.key===en.key);
+  if(wi>=0){en.wrongCount=(shared.wrong[wi].wrongCount||1)+ (picked==null?0:1);shared.wrong[wi]=en}else shared.wrong.push(en);
+  const app=loadJSON(APP_KEY,{});if(!Array.isArray(app.wrong))app.wrong=[];
+  const ai=app.wrong.findIndex(w=>w.key===en.key);
+  if(ai>=0){app.wrong[ai].lastPicked=picked;app.wrong[ai].lastDay=todayStr();app.wrong[ai].errTag=en.errTag;app.wrong[ai].qid=id;app.wrong[ai].kpId=en.kpId}
+  else app.wrong.push(en);
+  if(app.wrongDeleted)delete app.wrongDeleted[en.key];
+  mergeSummary(app);localStorage.setItem(APP_KEY,JSON.stringify(app));
+}
+function removeWrongFromApp(id){const q=QREG[id];if(!q)return;const key=qKeyOf(q.s,q.o,q.a);
+  shared.wrong=shared.wrong.filter(w=>w.key!==key);
+  const app=loadJSON(APP_KEY,null);if(!app)return;
+  if(Array.isArray(app.wrong))app.wrong=app.wrong.filter(w=>w.key!==key);
+  if(!app.wrongDeleted)app.wrongDeleted={};app.wrongDeleted[key]=Date.now();
+  mergeSummary(app);localStorage.setItem(APP_KEY,JSON.stringify(app));
+}
+function syncReviewToApp(id){const q=QREG[id];if(!q)return;const kp=KP[q.li]||{};const key=qKeyOf(q.s,q.o,q.a);
+  const app=loadJSON(APP_KEY,{});if(!Array.isArray(app.reviewQueue))app.reviewQueue=[];
+  if(!app.reviewQueue.some(r=>r.key===key))
+    app.reviewQueue.push({key:key,s:q.s,o:q.o.slice(),a:q.a,w:q.w,f:null,d:null,mod:kp.mod||'综合',src:'试点教学 · '+(kp.name||''),
+      step:0,next:addDays(1),qid:id,kpId:kp.id||kpOf(id),errTag:(shared.pilot.attempts[id]||{}).errTag||null,real:false,year:null,region:null});
+  mergeSummary(app);localStorage.setItem(APP_KEY,JSON.stringify(app));
+}
+function pilotSummary(){const ats=Object.values(shared.pilot.attempts);
+  return {schema:1,updatedAt:Date.now(),correct:ats.filter(a=>a.correct).length,total:33,
+    attempted:ats.length,essay:shared.pilot.essay||'',
+    reviewDue:shared.review.filter(r=>r.due<=todayStr()).length,reviewTotal:shared.review.length};}
+function mergeSummary(app){app.pilot=pilotSummary();app.errTags=Object.assign({},shared.errTags)}
+function saveShared(){shared.updatedAt=Date.now();
+  try{localStorage.setItem(SHARED_KEY,JSON.stringify(shared))}catch(e){}
+  const app=loadJSON(APP_KEY,null);if(app){mergeSummary(app);try{localStorage.setItem(APP_KEY,JSON.stringify(app))}catch(e){}}
+  const legacy={};for(const id in shared.pilot.attempts)legacy[id]=shared.pilot.attempts[id].correct;
+  try{localStorage.setItem('pilotDone',JSON.stringify(done))}catch(e){}
+  const ss=document.getElementById('syncStat');
+  if(ss)ss.textContent='已同步 App：答对 '+pilotSummary().correct+'/33 · 错题 '+shared.wrong.length+' 道在 App 错题本 · 待复测 '+shared.review.length+' 项 · '+new Date().toLocaleTimeString();
+}
+function upd(){const total=33,ok=Object.values(done).filter(Boolean).length;document.getElementById('bar').style.width=Math.min(100,ok/total*100)+'%';document.getElementById('prog').textContent=`已答对 ${ok} 题（共${total}个互动点）。答对≠掌握，1/3/7天复测过了才算。进度已与 App 打通。`}
+function show(i,btn){document.querySelectorAll('.lesson').forEach((s,j)=>s.style.display=j===i?'block':'none');document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');window.scrollTo({top:0,behavior:'smooth'})}
+function renderReview(){const box=document.getElementById('reviewDue');if(!box)return;
+  if(!shared.review.length){box.innerHTML='<p class="small">暂无复测项。答对独立题/进阶题，或把错题改对，就会自动排 1/3/7 天复测。</p>';return}
+  const sorted=shared.review.slice().sort((a,b)=>a.due<b.due?-1:1);
+  box.innerHTML=sorted.map(r=>{const due=r.due<=todayStr();const li=KP.findIndex(k=>k.id===r.kpId);
+    return `<div class="q"><b>${due?'🔴 今天到期':'⏳ '+r.due+' 到期'}</b> · 第${[1,3,7][r.step]||7}天复测 · ${(KP[li]||{}).name||r.kpId}<br><span class="small">${r.title}…</span><br>
+    <button onclick="show(${li<0?0:li},document.querySelectorAll('.tabs button')[${li<0?0:li}])">去复测这课</button>
+    ${due?`<button onclick="reviewPass('${r.id}')">复测答对 ✓</button><button onclick="reviewFail('${r.id}')">复测答错</button>`:''}</div>`}).join('');
+}
+function reviewPass(rid){const r=shared.review.find(x=>x.id===rid);if(!r)return;
+  if(r.step>=2){shared.review=shared.review.filter(x=>x.id!==rid);note('7 天复测过关，这题算掌握了 🎉')}
+  else{r.step++;r.due=addDays(r.step===1?3:7);note('已推进到第 '+[1,3,7][r.step]+' 天复测（'+r.due+'）')}
+  saveShared();renderReview();}
+function reviewFail(rid){const r=shared.review.find(x=>x.id===rid);if(!r)return;
+  r.step=0;r.due=addDays(1);const at=shared.pilot.attempts[r.qid];
+  if(at)syncWrongToApp(r.qid,at.picked);
+  note('已回炉：明天再测，题目已回 App 错题本');saveShared();renderReview();}
+function note(t){const n=document.getElementById('dataNote');if(n)n.textContent=t}
+function autoBackup(reason){const bak={ts:Date.now(),reason:reason||'',shared:shared,app:loadJSON(APP_KEY,null),
+  pilotDone:loadJSON('pilotDone',{}),pilotErr:loadJSON('pilotErr',{}),pilotEssay:localStorage.getItem('pilotEssay')||''};
+  try{localStorage.setItem(BACKUP_KEY,JSON.stringify(bak))}catch(e){}return bak}
+function download(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json;charset=utf-8'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(a.href)},400)}
+function exportAll(){const payload={schema:1,kind:'kaogong-closedloop-backup',exportedAt:new Date().toISOString(),
+  shared:shared,app:loadJSON(APP_KEY,null)};
+  download('考公进度备份-'+todayStr()+'.json',JSON.stringify(payload,null,2));
+  note('已导出：试点进度+错因+复测+App全部进度，换设备在试点或 App 里导入即可。')}
+function applyPayload(d){if(!d||typeof d!=='object')throw new Error('bad');
+  const sh=d.shared||(d.pilot&&d.errTags?d:null);
+  if(sh&&sh.schema===1){shared=sh;if(!shared.pilot)shared.pilot={attempts:{},essay:''};
+    if(!shared.pilot.attempts)shared.pilot.attempts={};if(!shared.errTags)shared.errTags={};
+    if(!Array.isArray(shared.review))shared.review=[];if(!Array.isArray(shared.wrong))shared.wrong=[];
+    done={};for(const id in shared.pilot.attempts)done[id]=shared.pilot.attempts[id].correct;}
+  if(d.app&&typeof d.app==='object'){mergeSummary(d.app);localStorage.setItem(APP_KEY,JSON.stringify(d.app))}
+  saveShared();render();}
+function importAll(input){const f=input.files&&input.files[0];if(!f)return;
+  const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result);
+    if(!d.shared&&!d.app&&!d.passed)throw new Error('bad');
+    autoBackup('import');
+    if(d.passed&&!d.app)applyPayload({app:d});else applyPayload(d);
+    note('导入完成（导入前已自动备份，可点「恢复自动备份」撤销）。');
+  }catch(e){note('导入失败：不是有效的进度备份文件，原进度未动。')}};rd.readAsText(f);input.value='';}
+function restoreBackup(){const bak=loadJSON(BACKUP_KEY,null);
+  if(!bak){note('暂无自动备份。导入/清空前会自动生成。');return}
+  if(!confirm('恢复 '+new Date(bak.ts).toLocaleString()+' 的自动备份？当前进度会被覆盖。'))return;
+  applyPayload({shared:bak.shared,app:bak.app});note('已恢复自动备份。');}
+function clearPilot(){if(!confirm('清空试点进度、错因和复测队列？App 错题本里的试点错题也会移除。'))return;
+  if(!confirm('再确认一次：清空前会自动备份，可恢复。确定清空？'))return;
+  autoBackup('clear-pilot');
+  const keys=shared.wrong.map(w=>w.key);
+  shared={schema:1,updatedAt:Date.now(),pilot:{attempts:{},essay:'',startedAt:Date.now()},errTags:{},review:[],wrong:[]};
+  done={};localStorage.removeItem('pilotDone');localStorage.removeItem('pilotErr');localStorage.removeItem('pilotEssay');
+  const app=loadJSON(APP_KEY,null);
+  if(app){if(Array.isArray(app.wrong))app.wrong=app.wrong.filter(w=>keys.indexOf(w.key)<0);
+    if(Array.isArray(app.reviewQueue))app.reviewQueue=app.reviewQueue.filter(r=>String(r.qid||'').indexOf('pilot:')!==0);
+    mergeSummary(app);localStorage.setItem(APP_KEY,JSON.stringify(app));}
+  saveShared();render();note('试点已清空（已自动备份，可恢复）。');}
+const ERR=ERRDEF.map(e=>e[1]);
+document.getElementById('errs').innerHTML=ERRDEF.map(e=>`<button onclick="err('${e[0]}')">${e[1]}</button>`).join(' ');
+function err(code){shared.errTags[code]=(shared.errTags[code]||0)+1;saveShared();estat()}
+function estat(){const items=ERRDEF.filter(e=>shared.errTags[e[0]]>0).sort((a,b)=>shared.errTags[b[0]]-shared.errTags[a[0]]);
+  document.getElementById('errStat').textContent='我的错因统计：'+(items.map(e=>e[1]+' '+shared.errTags[e[0]]+'次').join('；')||'暂无')+(items.length?'。最常错「'+items[0][1]+'」，复测先盯这类。':'')}
+render();saveShared();
 </script></body></html>

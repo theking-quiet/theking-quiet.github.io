@@ -2821,7 +2821,8 @@ function reviewQueueAdd(en) {
   for (var i = 0; i < S.reviewQueue.length; i++) if (S.reviewQueue[i].key === en.key) return;
   S.reviewQueue.push({ key: en.key, s: en.s, o: en.o.slice(), a: en.a, w: en.w, f: en.f || null,
     d: en.d || null, mod: en.mod, src: en.src || "", step: 0, next: addDaysStr(todayKey(), 1),
-    qid: en.qid || null, real: en.real === true, year: en.year || null, region: en.region || null });
+    qid: en.qid || null, real: en.real === true, year: en.year || null, region: en.region || null,
+    errTag: en.errTag || null, kpId: en.kpId || null }); // 闭环：复核队列带错因/知识点ID
 }
 function reviewDue() {
   var out = [], tk = todayKey();
@@ -6941,7 +6942,9 @@ function renderMaterials() {
         diagnosis: null, // L-7 新手诊断 {day,perMod:{模块名:{s,t}},weakSubs:[小类键],recommend:[课id]}
         daily: null, // P-5 每日一练 {day,score,total,done}
         reviewQueue: [], // P-6 遗忘曲线·待复核 [{key,s,o,a,w,f,d,mod,src,step,next,qid,real,year,region}]
-        customMocks: [] // P-2 我的卷 [{id,name,mods,n,mins,day}]
+        customMocks: [], // P-2 我的卷 [{id,name,mods,n,mins,day}]
+        pilot: null,     // 试点教学闭环摘要 {schema,updatedAt,correct,total,attempted,essay,reviewDue,reviewTotal}（与 kaogong-pilot.html 共用 kaogong-shared-v1）
+        errTags: {}      // 统一错因编码统计 {ERR_CONCEPT:次数,...}，试点与App共用
       };
       var checkinDates = {};   // "YYYY-M-D" -> true，全部历史打卡
       function saveState() {
@@ -7043,6 +7046,8 @@ function renderMaterials() {
           en.lastPicked = picked;
           en.lastDay = todayKey();
           en.src = srcTitle;
+          if (q.errTag) en.errTag = q.errTag;
+          if (q.kpId) en.kpId = q.kpId;
           return;
         }
         S.wrong.push({
@@ -7051,7 +7056,8 @@ function renderMaterials() {
           mod: q.mod || modFallback || "综合",
           src: srcTitle, wrongCount: 1, lastPicked: picked, lastDay: todayKey(),
           qid: q.qid || null, // v16：题库题带题号，供错题按考点（课）分组与抽同类题
-          real: q.real === true, year: q.year || null, region: q.region || null // v17：真题标记，供错题本分开统计与角标
+          real: q.real === true, year: q.year || null, region: q.region || null, // v17：真题标记，供错题本分开统计与角标
+          errTag: q.errTag || null, kpId: q.kpId || null // 闭环：统一错因编码 + 知识点ID（试点题带 pilot: 前缀 qid）
         });
       }
       var wrongFilter = "全部";
@@ -7080,7 +7086,9 @@ function renderMaterials() {
           if (i === en.lastPicked && en.lastPicked !== en.a) { cls += " is-mine-wrong"; otag = "你上次选的"; }
           opts += '<div class="' + cls + '"><span class="ol">' + LETTERS[i] + '</span><span class="ot">' + en.o[i] + "</span>" + (otag ? '<span class="tag">' + otag + "</span>" : "") + "</div>";
         }
+        var ERR_CN = { ERR_CONCEPT: "概念不清", ERR_READ: "审题漏条件", ERR_STEP: "步骤漏一步", ERR_CALC: "计算错", ERR_TRAP: "选项陷阱" };
         return '<div class="rev-opts">' + opts + "</div>" +
+          (en.errTag ? '<div class="rev-ans">错因：<b>' + (ERR_CN[en.errTag] || en.errTag) + "</b>" + (en.kpId ? " · 知识点 " + en.kpId : "") + "</div>" : "") +
           '<div class="rev-ans">你上次的答案：<b class="bad">' + (en.lastPicked >= 0 ? LETTERS[en.lastPicked] : "未作答") + '</b> · 正确答案：<b class="ok">' + LETTERS[en.a] + "</b></div>" +
           '<div class="rev-why"><b>解析</b>' + en.w + "</div>";
       }
@@ -7623,6 +7631,19 @@ function renderMaterials() {
         if (qTotal) h += '<p class="muted" style="margin-top:10px;">已掌握待复核 ' + qTotal + ' 道，今天到期 ' + due.length + ' 道（答对 1 天→3 天→7 天，全部通过才彻底消失；答错回错题本）。</p>' +
           (due.length ? '<button type="button" class="btn tint" data-act="review-start">开始复核（' + due.length + ' 道）</button>' : "");
         if (!n && !qTotal) h += '<p class="muted">今天没有到期复习。</p>';
+        /* 闭环：试点教学最小闭环（进度/待复测/最常错因），与试点页共用数据 */
+        var ERR_CN2 = { ERR_CONCEPT: "概念不清", ERR_READ: "审题漏条件", ERR_STEP: "步骤漏一步", ERR_CALC: "计算错", ERR_TRAP: "选项陷阱" };
+        var topErr = null, topN = 0;
+        if (S.errTags) for (var ek2 in S.errTags) if (S.errTags[ek2] > topN) { topN = S.errTags[ek2]; topErr = ek2; }
+        if (S.pilot && S.pilot.attempted) {
+          h += '<p class="muted" style="margin-top:10px;">试点教学：已答对 ' + S.pilot.correct + ' / ' + S.pilot.total +
+            (S.pilot.reviewDue ? ' · <b>今天有 ' + S.pilot.reviewDue + ' 项复测到期</b>' : (S.pilot.reviewTotal ? ' · 复测队列 ' + S.pilot.reviewTotal + ' 项未到期' : '')) +
+            (topErr ? ' · 最常错因「' + (ERR_CN2[topErr] || topErr) + '」' + topN + ' 次' : '') + '。</p>' +
+            '<a href="../kaogong-pilot.html"><button type="button" class="btn tint">去试点教学复测</button></a>';
+        } else {
+          h += '<p class="muted" style="margin-top:10px;">试点教学（资料增长率 / 图形位置 / 申论概括）还没开始，学完自动同步到这里和错题本。</p>' +
+            '<a href="../kaogong-pilot.html"><button type="button" class="btn tint">开始试点教学</button></a>';
+        }
         box.innerHTML = h + '</div>';
       }
 
@@ -8908,7 +8929,10 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">' +
           '<button class="btn" data-act="export-json">导出进度（JSON）</button>' +
           '<label class="btn ghost" style="display:inline-flex;align-items:center;cursor:pointer;">导入进度<input type="file" id="importFile" accept="application/json,.json" style="display:none;" /></label>' +
+          '<button class="btn ghost" data-act="restore-backup">恢复自动备份</button>' +
+          '<button class="btn ghost" data-act="clear-all">清空重来</button>' +
           "</div>" +
+          '<p class="set-note">导入/清空前会自动备份到本机，可用「恢复自动备份」撤销。试点页导出的备份包也能在这里导入。</p>' +
           '<p class="set-note" id="backupNote" style="margin-top:10px;"></p></div>' +
           '<div class="card" style="margin-top:16px;"><h3>AI 批改</h3>' +
           '<p class="set-note">申论写作里点「AI 批改」，由 AI 按评分标准打分、指出丢分点并给改写建议。只用 DeepSeek V4（批得最准，按量约 1 分钱一篇）。Key 只存在这台设备上，不会上传到任何地方，也不进进度备份。没有 Key 时批改不可用。</p>' +
@@ -8947,6 +8971,8 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           rd.onload = function () {
             try {
               var d = JSON.parse(rd.result);
+              if (!d || typeof d !== "object" || (!d.passed && !d.shared && !d.app && !d.wrong)) throw new Error("bad backup");
+              autoBackup("import");
               applyState(d);
               saveState();
               renderStatus(); renderToday(); renderCourse(); renderExamIntro(); renderWrong(); renderEssayList(); renderSettings();
@@ -8982,6 +9008,43 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (ns) ns.textContent = "当前网络状态：" + (navigator.onLine ? "在线" : "离线");
       }
 
+      /* ================= 试点闭环：共享层摄入 / 自动备份 =================
+         试点页 kaogong-pilot.html 与本App同域名，共用 localStorage：
+         kaogong-shared-v1 = {schema:1,pilot,errTags,review,wrong}；统一知识点 kp-*、题目 pilot:kp-*:stageN、错因 ERR_*。
+         App启动/导入时摄入：试点错题补进错题本（云同步覆盖后自愈）、错因合并、试点摘要更新。 */
+      var SHARED_KEY = "kaogong-shared-v1", BACKUP_KEY = "kaogong-backup-v1";
+      function ingestSharedData(sh) {
+        if (!sh || sh.schema !== 1) return false;
+        var changed = false;
+        if (sh.errTags) { if (!S.errTags) S.errTags = {}; for (var ek in sh.errTags) { var v = Math.max(S.errTags[ek] || 0, sh.errTags[ek] || 0); if (v !== S.errTags[ek]) { S.errTags[ek] = v; changed = true; } } }
+        if (Array.isArray(sh.wrong)) {
+          var wmap = {}; S.wrong.forEach(function (w) { wmap[w.key] = w; });
+          sh.wrong.forEach(function (w) {
+            if (S.wrongDeleted[w.key]) return;
+            if (!wmap[w.key]) { S.wrong.push(w); wmap[w.key] = w; changed = true; }
+            else if (w.errTag && wmap[w.key].errTag !== w.errTag) { wmap[w.key].errTag = w.errTag; changed = true; }
+          });
+        }
+        if (sh.pilot && sh.pilot.attempts) {
+          var ats = Object.keys(sh.pilot.attempts).map(function (k) { return sh.pilot.attempts[k]; });
+          var due = (sh.review || []).filter(function (r) { return r.due <= todayKey(); }).length;
+          var sum = { schema: 1, updatedAt: sh.updatedAt || Date.now(),
+            correct: ats.filter(function (a) { return a.correct; }).length, total: 33, attempted: ats.length,
+            essay: sh.pilot.essay || "", reviewDue: due, reviewTotal: (sh.review || []).length };
+          if (!S.pilot || sum.updatedAt >= (S.pilot.updatedAt || 0)) { S.pilot = sum; changed = true; }
+        }
+        return changed;
+      }
+      function ingestShared() {
+        try { var sh = JSON.parse(localStorage.getItem(SHARED_KEY) || "null"); if (ingestSharedData(sh)) saveState(); } catch (e) {}
+      }
+      function autoBackup(reason) {
+        try {
+          var bak = { ts: Date.now(), reason: reason || "", app: snapshotState(),
+            shared: JSON.parse(localStorage.getItem(SHARED_KEY) || "null") };
+          localStorage.setItem(BACKUP_KEY, JSON.stringify(bak));
+        } catch (e) {}
+      }
       /* ================= 状态快照（本地保存 / 备份共用） ================= */
       function snapshotState() {
         return {
@@ -8991,6 +9054,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           flags: S.flags, checkedIn: S.checkedIn,
           targetScore: S.targetScore, mockHistory: S.mockHistory, mockProgress: S.mockProgress,
           diagnosis: S.diagnosis, daily: S.daily, reviewQueue: S.reviewQueue, customMocks: S.customMocks,
+          pilot: S.pilot, errTags: S.errTags, schema: 1,
           day: todayKey(), checkins: checkinDates
         };
       }
@@ -9027,6 +9091,11 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (d.daily) S.daily = d.daily;
         if (d.reviewQueue) S.reviewQueue = d.reviewQueue;
         if (d.customMocks) S.customMocks = d.customMocks;
+        if (d.pilot && (!S.pilot || (d.pilot.updatedAt || 0) >= (S.pilot.updatedAt || 0))) S.pilot = d.pilot;
+        if (d.errTags) { if (!S.errTags) S.errTags = {}; for (var ek in d.errTags) S.errTags[ek] = Math.max(S.errTags[ek] || 0, d.errTags[ek] || 0); }
+        /* 闭环导入：试点备份包 {shared:{...}} 或 {app:{...}} 也能直接导入 */
+        if (d.shared && d.shared.schema === 1) ingestSharedData(d.shared);
+        if (d.app && typeof d.app === "object" && d.app !== d) applyState(d.app);
         if (d.essays) S.essays = d.essays;
         if (d.aiGrades) S.aiGrades = d.aiGrades;
         if (d.doneByMod) S.doneByMod = d.doneByMod;
@@ -9144,7 +9213,25 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "essay-toggle-ref") { var rf = $("essayRef"); if (rf) { var on = rf.classList.toggle("show"); t.textContent = on ? "收起参考要点与范文思路" : "看参考要点与范文思路"; } }
         else if (act === "essay-save-score") saveEssayScore();
         else if (act === "offline-download") downloadOffline();
-        else if (act === "export-json") downloadFile("上岸计划-进度备份.json", JSON.stringify(snapshotState(), null, 2), "application/json;charset=utf-8");
+        else if (act === "export-json") downloadFile("考公进度备份-" + todayKey() + ".json", JSON.stringify({ schema: 1, kind: "kaogong-closedloop-backup", exportedAt: new Date().toISOString(), app: snapshotState(), shared: (function () { try { return JSON.parse(localStorage.getItem(SHARED_KEY) || "null"); } catch (e) { return null; } })() }, null, 2), "application/json;charset=utf-8");
+        else if (act === "restore-backup") {
+          var bak = null; try { bak = JSON.parse(localStorage.getItem(BACKUP_KEY) || "null"); } catch (e) {}
+          if (!bak) { alert("暂无自动备份。导入或清空前会自动生成。"); return; }
+          if (!confirm("恢复 " + new Date(bak.ts).toLocaleString() + " 的自动备份？当前进度会被覆盖。")) return;
+          if (bak.shared) { try { localStorage.setItem(SHARED_KEY, JSON.stringify(bak.shared)); } catch (e) {} }
+          if (bak.app) applyState(bak.app);
+          ingestShared(); saveState();
+          renderStatus(); renderToday(); renderCourse(); renderExamIntro(); renderWrong(); renderEssayList(); renderSettings();
+          alert("已恢复自动备份。");
+        }
+        else if (act === "clear-all") {
+          if (!confirm("清空全部进度（App + 试点教学）重新开始？")) return;
+          if (!confirm("再确认一次：清空前会自动备份并下载一份 JSON，可恢复。确定清空？")) return;
+          autoBackup("clear-all");
+          downloadFile("考公进度备份-清空前-" + todayKey() + ".json", JSON.stringify({ schema: 1, kind: "kaogong-closedloop-backup", app: snapshotState(), shared: (function () { try { return JSON.parse(localStorage.getItem(SHARED_KEY) || "null"); } catch (e) { return null; } })() }, null, 2), "application/json;charset=utf-8");
+          try { localStorage.removeItem(LS_KEY); localStorage.removeItem(SHARED_KEY); localStorage.removeItem("pilotDone"); localStorage.removeItem("pilotErr"); localStorage.removeItem("pilotEssay"); } catch (e) {}
+          location.reload();
+        }
         /* ---- v16：收藏/笔记/背题/答题卡/错题考点 ---- */
         else if (act === "q-submit-force") { closeSheet(); finishQuiz(); }
         else if (act === "sheet-close") closeSheet();
@@ -9197,6 +9284,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
       /* v15：打卡按钮已搬进「我的」页（renderSettings 动态生成），点击走 data-act="checkin-do" 委托，不再这里绑定。 */
 
       /* ================= 初始化 ================= */
+      ingestShared(); /* 试点闭环：先摄入试点进度/错题/错因，再渲染今日卡 */
       renderStatus();
       renderToday();
       renderCourse();
