@@ -69,10 +69,10 @@ import java.util.Locale
 // 进度：本地存储 + Supabase 同步（state 结构与网页版 snapshotState/applyState 一致，
 // 未知字段原样保留不丢弃）；DeepSeek/Supabase key 只存本机，不进同步。
 
-// 三版界面（我的→目标分与数据切换）：A 清爽青（默认） B 粉笔蓝 C 专注墨；与 iOS 同步（安卓无输入法外一致）
-var Teal by mutableStateOf(Color(0xFF0D9488))
+// 界面：品牌蓝 #1D4ED8 默认，C 专注墨可选；与 iOS 同步（安卓无输入法外一致）
+var Teal by mutableStateOf(Color(0xFF1D4ED8))
 fun applyUiVersion(v: Int) {
-    Teal = when (v) { 1 -> Color(0xFF1D4ED8); 2 -> Color(0xFFB45309); else -> Color(0xFF0D9488) }
+    Teal = when (v) { 2 -> Color(0xFFB45309); else -> Color(0xFF1D4ED8) }
 }
 const val DATA_BASE = "https://theking-quiet.github.io/kaogong-100/data/"
 const val SUPABASE_URL = "https://gnvvqutyssoornkscpiu.supabase.co"
@@ -1726,8 +1726,8 @@ fun RootView() {
                         NavigationBarItem(
                             selected = tab == i,
                             onClick = { tab = i },
-                            icon = { Text(listOf("家", "循", "题", "论", "我")[i], fontSize = 16.sp) },
-                            label = { Text(label) }
+                            icon = { Text(listOf("⌂", "↻", "✎", "☰", "◉")[i], fontSize = 18.sp, color = if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) },
+                            label = { Text(label, fontSize = 12.sp, color = if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) }
                         )
                     }
                 }
@@ -1850,13 +1850,13 @@ fun RootView() {
 
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             Text("‹ 返回", color = Teal, fontSize = 16.sp,
                 modifier = Modifier.clickable { onBack() }.padding(8.dp))
         }
-        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
                 .padding(start = if (onBack == null) 8.dp else 4.dp))
@@ -2009,7 +2009,7 @@ fun RoundHeaderCard(store: Store, openLesson: (Lesson) -> Unit) {
         Text("第 ${store.lessonRound} 轮 · 本轮 ${store.roundPassedCount}/66 课 · 掌握度 ${store.roundMastery}%",
             fontSize = 22.sp, fontWeight = FontWeight.Bold)
         LinearProgressIndicator(
-            progress = { store.roundPassedCount.toFloat() / 22f },
+            progress = { store.roundPassedCount.toFloat() / 66f },
             modifier = Modifier.fillMaxWidth(), color = Teal)
         Text("到期复测 ${store.reviewDue.size} 道 · 错题 ${store.wrong.size} 道 · " +
             "历史过关 ${store.lessonPassed.size}/66 课（旧进度已保留）",
@@ -2018,8 +2018,7 @@ fun RoundHeaderCard(store: Store, openLesson: (Lesson) -> Unit) {
             Text("还没开始：先摸底不计时定位弱项，从第一课一课一概念往下学，学完一轮再开新一轮。",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text("红标弱项", fontWeight = FontWeight.Bold, fontSize = 15.sp,
-            color = MaterialTheme.colorScheme.error)
+        Text("待加强", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFFB7791F))
         if (flags.isEmpty()) {
             Text(if (fresh) "暂无红标：做随堂测和刷题后，未过关、低正确率、错题多的知识点会自动标红。"
                  else "暂无红标弱项，继续按今日任务轮回保持。",
@@ -2030,9 +2029,9 @@ fun RoundHeaderCard(store: Store, openLesson: (Lesson) -> Unit) {
                     .then(if (f.lesson != null) Modifier.clickable { openLesson(f.lesson) }
                           else Modifier)
                     .padding(vertical = 2.dp)) {
-                    Text("🔴 ${f.title}" + if (f.lesson != null) " ›" else "",
+                    Text("• ${f.title}" + if (f.lesson != null) " ›" else "",
                         fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.error)
+                        color = Color(0xFF9A6A12))
                     Text(f.detail, fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -2142,7 +2141,7 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
 fun EntryRow(icon: String, title: String, sub: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant)
-        .clickable { onClick() }.padding(16.dp),
+        .clickable { onClick() }.padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 18.sp,
             modifier = Modifier.width(32.dp))
@@ -2211,8 +2210,7 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                 }
             }
             item {
-                Text("红标弱项（${flags.size}）", fontWeight = FontWeight.Bold, fontSize = 17.sp,
-                    color = MaterialTheme.colorScheme.error,
+                Text("待加强（${flags.size}）", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color(0xFFB7791F),
                     modifier = Modifier.padding(top = 8.dp))
             }
             if (flags.isEmpty()) {
@@ -2223,13 +2221,13 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
             }
             items(flags) { f ->
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f))
+                    .background(Color(0xFFB7791F).copy(alpha = 0.08f))
                     .then(if (f.lesson != null) Modifier.clickable { openLesson(f.lesson) }
                           else Modifier)
                     .padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("🔴 ${f.title}" + if (f.lesson != null) " ›" else "",
+                    Text("• ${f.title}" + if (f.lesson != null) " ›" else "",
                         fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.error)
+                        color = Color(0xFF9A6A12))
                     Text(f.detail, fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -2260,7 +2258,7 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                     Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
                         modifier = Modifier.width(40.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text((if (l.id in flagLessonIds) "🔴 " else "") + l.title, fontSize = 14.sp)
+                        Text((if (l.id in flagLessonIds) "• " else "") + l.title, fontSize = 14.sp)
                         Text("${l.mod} · ${l.mins} 分钟" +
                             (store.roundBest[l.id]?.let { " · 本轮最高 ${it.first}/${it.second}" } ?: "") +
                             (if (!inRound && ever) " · 历史已过关，本轮重学" else ""),
@@ -3069,14 +3067,30 @@ fun BiliPathView(store: Store, openQuiz: (String, String) -> Unit, onBack: () ->
 // 申论弱项教程(2026-12-17):8节,数据同 data/shenlun-tutorial.json,内置保离线
 data class ShenlunSection(val title: String, val body: String)
 val SHENLUN_TUTORIAL = listOf(
-    ShenlunSection("1 先诊断：申论弱到底弱在哪", "先别盲目刷整卷。拿最近2套题逐题对参考答案，给每道小题标丢分原因，只标四类：①要点漏了（材料里有、你没写）；②要点找到了但没归类，写成流水账；③抄材料原话太多，没有提炼成规范词；④格式/字数/审题错（问原因答对策、问对策答意义、超字数、公文缺落款）。哪类最多就先补哪类：漏要点补勾画，流水账补归类，抄原话补提炼，审题错补审题。一般零基础最常见是①+②，先解决这两项，小题能明显涨分。大作文单独看：立意偏没偏、分论点是不是从材料里来的、论证有没有材料例子。"),
-    ShenlunSection("2 审题勾画：动笔前3分钟", "每题先圈四件事：题型（概括/分析/对策/公文/作文）、对象（概括谁的问题）、范围（根据材料几）、字数。勾画时只勾三类词：问题词（不足、缺乏、导致）、对策词（应、要、通过、建立）、成效词（实现了、提升了）。勾完先在草稿上把要点按主体或层面分组：政府/企业/群众/社会，或思想/制度/监管/技术。分组完再写，答案天然有条理。弱项提醒：不要边读边写，读完整则材料再下笔；不要把例子细节全抄，例子只用来证明观点，提炼成一句即可。"),
-    ShenlunSection("3 归纳概括：要点全、分类清", "骨架：总起一句（指出核心问题/做法）+ 分条（每条：小标题+具体要点）。步骤：①按勾画把同类要点合并；②每条先写提炼词，如“监管缺位”“宣传不足”“机制不健全”，再跟材料依据；③条数宁多勿少，同义合并、异义分开。易错：只写问题不写表现、把原因和问题混在一起、一条里塞三四个不相关要点。练法：在App申论24类里专练“概括问题/概括举措/概括成效”，限时15分钟一道，写完对照范文数要点个数，漏的要点抄进错题笔记，下次同类题先想那一类。"),
-    ShenlunSection("4 综合分析与词句理解：先表态再展开", "词句理解骨架：解释词句本义→结合材料说深层含义→指出问题/意义→简单对策收尾。看法评价骨架：明确表态（合理/片面/需辩证）→理由分条（材料依据）→对策或结论。原因分析骨架：直接原因+深层原因（制度、观念、利益、监管）。弱项表现：只解释字面意思不联系材料、表态含糊“有好有坏”却不说清、分析全是抄材料没有自己的逻辑连接词。连接词用“究其原因/一方面…另一方面…/因此”，把要点串成逻辑链。练法：专练“词句理解/看法评价/原因分析”，每道先写提纲再写正文。"),
-    ShenlunSection("5 对策建议：问题与对策一一对应", "骨架：每条“主体+手段+内容+目的”，如“政府应完善监管机制，明确责任分工，以堵塞漏洞”。步骤：①先列问题清单；②每个问题配一条对策；③对策要具体到谁做、怎么做，不能只写“加强重视、提高意识”。材料里已有的成功做法可以直接借鉴改写。易错：对策空泛喊口号、对策与问题对不上、只写政府不写企业群众。万能角度只作检查清单：思想宣传、制度法规、监管执法、人才资金、技术平台、群众参与——逐项对照有没有漏。练法：专练“对策建议/提出对策”，写完自查每条能不能落地执行。"),
-    ShenlunSection("6 公文贯彻：格式对了先拿稳分", "先分清文种：通知、倡议书、公开信、汇报、简报、讲话稿、宣传稿。通用骨架：标题+称谓/主送+开头（背景目的）+主体（分条写做法/情况）+结尾（号召/请求/总结）+落款日期（汇报、倡议、公开信类需要，简报讲话稿看题干）。语言按对象切换：对群众通俗有感染力，对上级正式简洁。弱项表现：格式缺项、把公文写成议论文、主体没有分条。练法：在24类里按文种各练1道，先默写格式模板再填内容；格式模板背熟，考场不慌。"),
-    ShenlunSection("7 大作文：立意准、分论点从材料来", "步骤：①读题干和全部材料，找核心主题词，立意一句话写清；②分论点从材料里提炼3个，角度不重叠（是什么/为什么/怎么办，或思想/制度/行动）；③每段：分论点句+材料例子+分析升华，例子用材料里的，不编造数据人名；④开头亮观点，结尾回扣主题加展望。弱项表现：立意偏离材料、分论点与材料无关、通篇口号没有论证、字数不够。字数不够先扩论证：每个分论点补“问题表现+原因+做法”三层。练法：每周1篇限时60分钟，写完用App里DeepSeek批改看立意和结构，再对照范文改分论点。"),
-    ShenlunSection("8 限时训练与复盘：弱项这样补一周", "节奏：每天1道小题限时（概括15分钟/分析20分钟/对策20分钟/公文25分钟），每周1篇大作文60分钟。复盘三步：①对照范文数要点，漏点标红；②把范文的提炼词和分条方式抄进笔记；③隔3天把同题重写一遍，看漏点补上没。只看不写等于没练，申论是写出来的。考前两周：整卷限时150分钟模拟，练时间分配——小题不恋战，大作文至少留60分钟。素材积累只记能用的：每类主题记2个材料案例+2句规范表述，配合App申论素材库40条轮着看。"),
+    ShenlunSection("1 先诊断", "拿最近2套题对答案
+每题只标一类：漏要点 / 没归类 / 抄原话 / 格式字数错
+先补丢分最多的一类"),
+    ShenlunSection("2 审题勾画 · 3分钟", "圈：题型、对象、范围、字数
+只勾：问题词、对策词、成效词
+草稿先分组，再动笔"),
+    ShenlunSection("3 归纳概括", "总起一句 + 分条写
+每条：提炼词 + 材料依据
+宁多勿少，同义合并"),
+    ShenlunSection("4 综合分析", "先表态，再分条给理由
+词句：本义 → 深层含义 → 问题/意义 → 对策
+原因：直接 + 深层"),
+    ShenlunSection("5 对策建议", "问题与对策一一对应
+每条：主体 + 手段 + 内容 + 目的
+不写空话「加强重视」"),
+    ShenlunSection("6 公文贯彻", "先分文种：通知/倡议/汇报/讲话稿
+骨架：标题+称谓+开头+主体分条+结尾+落款
+语言按对象切换"),
+    ShenlunSection("7 大作文", "立意一句话写清
+3个分论点从材料提炼，不重叠
+每段：分论点+材料例子+分析；不编数据"),
+    ShenlunSection("8 限时训练", "每天1小题：概括15′/分析20′/对策20′/公文25′
+每周1大作文60′
+复盘：数漏点→抄提炼词→隔3天重写"),
 )
 @Composable
 fun ShenlunTutorialView(onBack: () -> Unit) {
@@ -4008,7 +4022,7 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                     Text("第 ${store.lessonRound} 轮：本轮已过关 $passedCount/66 课 · 掌握度 ${store.roundMastery}%",
                         fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal)
                     LinearProgressIndicator(
-                        progress = { passedCount.toFloat() / 22f },
+                        progress = { passedCount.toFloat() / 66f },
                         modifier = Modifier.fillMaxWidth(), color = Teal)
                     Text("先教再考：按三层顺序学，学完一课做随堂测，过关再进下一课（申论课 L13 为 5 题，≥4 过关）。" +
                         "历史过关 ${store.lessonPassed.size}/66 课已保留，开新轮只清本轮进度。",
@@ -4265,7 +4279,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
             val bestRec = store.roundBest[lesson.id]
             if (bestRec != null && lesson.id !in store.roundPassed) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f)).padding(14.dp),
+                    .background(Color(0xFFB7791F).copy(alpha = 0.08f)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("没过关怎么办", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                     Text("还差 ${maxOf(0, pass - bestRec.first)} 分，别硬进下一课：①回看上面易错点 " +
@@ -5488,7 +5502,7 @@ store.aiGrades[entry.id]?.let { g -> AiGradeBox(g)}
 store.essayWeak[entry.id]?.let { w ->
 Text("📌 $w", fontSize = 14.sp, color = MaterialTheme.colorScheme.error,
 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-.background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f)).padding(12.dp))
+.background(Color(0xFFB7791F).copy(alpha = 0.08f)).padding(12.dp))
 }
 Text(if (showPoints) "收起参考要点与评分标准" else "看参考要点与评分标准（写完再看）",
 color = Teal, fontWeight = FontWeight.Bold,
