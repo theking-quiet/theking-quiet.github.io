@@ -62,7 +62,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-// 考公100 安卓原生版（对齐 iOS 原生）：首页/计划/22课讲解+随堂测/6模块刷题/收藏笔记/
+// 考公学习·反复学 安卓原生版：首页/反复（轮回经验树）/22课讲解+随堂测/6模块刷题/收藏笔记/
 // 时政/模考/申论全文+写作+DeepSeek批改/错题本/Supabase同步（兼容网页版 kaogong_progress）。
 // 数据：题库分片从用户自己的 GitHub Pages 按需下载，缓存本地，之后离线可用。
 // 进度：本地存储 + Supabase 同步（state 结构与网页版 snapshotState/applyState 一致，
@@ -146,130 +146,10 @@ val FENBI_CATS = listOf(
     FenbiCat("data", "资料分析", "资", 3673, listOf(FenbiSub("增长", 1267), FenbiSub("比重与平均数", 1820), FenbiSub("倍数", 135), FenbiSub("综合分析", 451))),
 )
 
-val PLAN: List<Pair<Int, String>> = listOf(
-    1 to "言语开篇：逻辑填空 · 实词与成语",
-    2 to "片段阅读：主旨与意图",
-    3 to "语句排序与衔接",
-    4 to "图形推理开篇：构成、数量、位置与样式（弱项，重点）",
-    5 to "定义判断与类比推理",
-    6 to "逻辑判断：加强削弱与翻译推理",
-    7 to "方程、比例与经济利润＋图形错题延迟重测",
-    8 to "行程、工程与排列组合（数量高频）",
-    9 to "资料分析开篇：增长率与增长量",
-    10 to "机动日：补漏与休息",
-    11 to "比重、平均数与倍数＋数量错题延迟重测",
-    12 to "法律常识：宪法与民法＋数量错题延迟重测",
-    13 to "科技人文与河南",
-    14 to "申论：归纳概括",
-    15 to "申论：对策与公文",
-    16 to "细节判断与标题选择",
-    17 to "阶段复习：错题本与前两周薄弱点",
-    18 to "真假推理与朴素逻辑",
-    19 to "几何与概率（数量高频，只抓常考题型）",
-    20 to "浓度、年龄与周期问题",
-    21 to "综合分析与速算技巧",
-    22 to "政治理论、经济与地理＋数量错题延迟重测",
-    23 to "申论：综合分析＋数量错题延迟重测",
-    24 to "机动日：补漏与休息",
-    25 to "申论：文章写作（22 课收官）",
-    26 to "阶段复习：全模块错题本",
-    27 to "强化：资料分析专项（D4）",
-    28 to "P1 收官：错题复盘与阶段小结",
-    29 to "P2 开篇：资料分析打底＋P1 错题复盘",
-    30 to "资料分析强化（D4）",
-    31 to "周复习：错题本＋本周薄弱点",
-    32 to "图形推理专项（1）：构成与数量",
-    33 to "图形推理专项（2）：位置与样式",
-    34 to "图形推理专项（3）：数量规律",
-    35 to "图形推理专项（4）：综合图形",
-    36 to "图形推理专项（5）：图形错题总复盘",
-    37 to "申论写作第 1 篇：归纳概括＋图形专项收尾",
-    38 to "周复习：错题本＋图形薄弱点",
-    39 to "数量高频专项（1）：工程问题",
-    40 to "数量高频专项（2）：行程问题",
-    41 to "数量高频专项（3）：排列组合",
-    42 to "数量高频专项（4）：概率",
-    43 to "数量高频专项（5）：四类考点轮换综合",
-    44 to "申论写作第 2 篇：贯彻执行（倡议书）",
-    45 to "周复习：错题本＋数量薄弱点",
-    46 to "言语＋判断综合（1）：逻辑填空强化",
-    47 to "言语＋判断综合（2）：片段阅读",
-    48 to "言语＋判断综合（3）：判断推理强化",
-    49 to "言语＋判断综合（4）：图形推理再测",
-    50 to "言语＋判断综合（5）：言语判断轮换",
-    51 to "申论写作第 3 篇：综合分析",
-    52 to "周复习：错题本＋言语判断薄弱点",
-    53 to "常识＋时政（1）：法律常识",
-    54 to "常识＋时政（2）：科技人文",
-    55 to "常识＋时政（3）：常识强化（D5）",
-    56 to "常识＋时政（4）：政治理论与河南",
-    57 to "常识＋时政（5）：常识强化（二）",
-    58 to "申论写作第 4 篇：大作文",
-    59 to "机动日：P2 阶段末尾补漏与休息",
-    60 to "P3 开篇：资料分析＋言语轮换",
-    61 to "判断轮换：图形推理换新题重测",
-    62 to "申论写作第 5 篇：归纳概括",
-    63 to "数量轮换：高频考点",
-    64 to "模考前夜：常识＋时政＋错题",
-    65 to "第 1 套行测限时模考（120 题 120 分钟）",
-    66 to "复盘模考 1：错题逐题过",
-    67 to "判断轮换：定义判断与类比",
-    68 to "言语轮换：逻辑填空",
-    69 to "申论写作第 6 篇：贯彻执行（倡议书）",
-    70 to "数量轮换：错题换新题重测",
-    71 to "模考前夜：常识＋时政＋错题",
-    72 to "第 2 套行测限时模考（120 题 120 分钟）",
-    73 to "复盘模考 2：错题逐题过",
-    74 to "言语轮换：片段阅读",
-    75 to "判断轮换：图形推理换新题重测",
-    76 to "申论写作第 7 篇：综合分析",
-    77 to "数量轮换：工程行程综合",
-    78 to "模考前夜：常识＋时政＋错题",
-    79 to "第 3 套行测限时模考（120 题 120 分钟）",
-    80 to "复盘模考 3：错题逐题过",
-    81 to "判断轮换：逻辑判断",
-    82 to "言语轮换：语句排序与细节判断",
-    83 to "申论写作第 8 篇：大作文",
-    84 to "数量轮换：错题换新题重测",
-    85 to "模考前夜：资料＋常识＋时政＋错题",
-    86 to "第 4 套行测限时模考（120 题 120 分钟）",
-    87 to "复盘模考 4：错题逐题过＋P3 小结",
-    88 to "考前冲刺：错题本＋言语",
-    89 to "考前冲刺：错题本＋判断",
-    90 to "考前冲刺：错题本＋资料分析",
-    91 to "考前冲刺：错题本＋数量高频公式",
-    92 to "模考前夜：错题本＋常识时政",
-    93 to "第 5 套行测限时模考（120 题 120 分钟）",
-    94 to "机动日：考前补漏与休息",
-    95 to "复盘模考 5：错题逐题过",
-    96 to "考前冲刺：错题本＋判断",
-    97 to "第 6 套行测限时模考（最后一套，120 题 120 分钟）",
-    98 to "复盘模考 6：最后一套错题逐题过",
-    99 to "考前一天：轻量复习，早睡",
-    100 to "考试日（预估，以官方公告为准）"
-)
-
 fun todayStr(): String {
     val c = Calendar.getInstance()
     return "%04d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
 }
-fun dayNumber(): Int {
-    val start = Calendar.getInstance().apply { set(2026, 11, 4, 0, 0, 0); set(Calendar.MILLISECOND, 0) }
-    val today = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }
-    val diff = ((today.timeInMillis - start.timeInMillis) / 86400000L).toInt()
-    return (diff + 1).coerceIn(1, 100)
-}
-
-fun daysToExam(): Int {
-    val exam = Calendar.getInstance().apply { set(2027, 2, 13, 0, 0, 0); set(Calendar.MILLISECOND, 0) }
-    val today = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }
-    return ((exam.timeInMillis - today.timeInMillis) / 86400000L).toInt().coerceAtLeast(0)
-}
-
 class Store(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("kaogong-native", Context.MODE_PRIVATE)
     private val dir = File(ctx.filesDir, "kaogong-native").apply { mkdirs() }
@@ -293,9 +173,64 @@ class Store(ctx: Context) {
     var favs by mutableStateOf(loadFavs())
     var favDeleted: MutableMap<String, Long> = loadDeleted("fav-deleted.json")
     var wrongDeleted: MutableMap<String, Long> = loadDeleted("wrong-deleted.json")
-    // 课程：passed=已过关集合，lessonBest=id->(最高分,总题数)
+    // 课程：lessonPassed=历史已过关集合（兼容旧进度/云同步 passed，不清零）；
+    // lessonBest=id->历史最高分。反复学另记本轮：lessonRound=当前轮次，
+    // roundPassed=本轮已过关，roundBest=本轮随堂测最高分（算本轮掌握度）。
     var lessonPassed by mutableStateOf(loadStringSet("lessonPassed"))
     var lessonBest by mutableStateOf(loadBest())
+    var lessonRound by mutableIntStateOf(prefs.getInt("lesson-round", 1).coerceAtLeast(1))
+    var roundPassed by mutableStateOf(loadRoundPassed())
+    var roundBest by mutableStateOf(loadRoundBest())
+    val roundPassedCount: Int get() = (1..22).count { "L$it" in roundPassed }
+    val roundComplete: Boolean get() = roundPassedCount >= 22
+    // 本轮掌握度：22 课本轮随堂测最高分占比的平均（没测过的课按 0），0-100
+    val roundMastery: Int get() {
+        var sum = 0.0
+        for (i in 1..22) {
+            val b = roundBest["L$i"]
+            if (b != null && b.second > 0) sum += (b.first.toDouble() / b.second).coerceIn(0.0, 1.0)
+        }
+        return (sum / 22.0 * 100).toInt()
+    }
+    // 旧进度迁移：首次升级把历史已过关算作第 1 轮本轮进度、历史最高分算本轮最高分；
+    // 之后以 lesson-round-passed 是否存在为准，开新轮清空不会被旧进度回填。
+    private fun loadRoundPassed(): Set<String> {
+        if (prefs.contains("lesson-round-passed"))
+            return loadStringSet("lesson-round-passed").filter { it.matches(Regex("L([1-9]|1[0-9]|2[0-2])")) }.toSet()
+        val migrated = lessonPassed.filter { it.matches(Regex("L([1-9]|1[0-9]|2[0-2])")) }.toSet()
+        prefs.edit().putStringSet("lesson-round-passed", migrated)
+            .putInt("lesson-round", 1).apply()
+        return migrated
+    }
+    private fun loadRoundBest(): Map<String, Pair<Int, Int>> {
+        if (!prefs.contains("lesson-round-best")) {
+            // 与 loadRoundPassed 同批迁移：历史最高分作为第 1 轮本轮最高分
+            prefs.edit().putString("lesson-round-best",
+                prefs.getString("lessonBest", "{}") ?: "{}").apply()
+        }
+        return try {
+            val o = JSONObject(prefs.getString("lesson-round-best", "{}") ?: "{}")
+            o.keys().asSequence().associateWith { k ->
+                val v = o.optJSONObject(k); (v?.optInt("score") ?: 0) to (v?.optInt("total") ?: 0)
+            }
+        } catch (e: Exception) { emptyMap() }
+    }
+    private fun saveRound() {
+        val o = JSONObject()
+        roundBest.forEach { (k, v) -> o.put(k, JSONObject().put("score", v.first).put("total", v.second)) }
+        prefs.edit().putInt("lesson-round", lessonRound)
+            .putStringSet("lesson-round-passed", roundPassed)
+            .putString("lesson-round-best", o.toString()).apply()
+    }
+    // 学完一键新轮：只清本轮进度，历史过关/最高分/错题/复测/模考/申论全部保留
+    fun startNewRound(): Boolean {
+        if (!roundComplete) return false
+        lessonRound += 1
+        roundPassed = emptySet()
+        roundBest = emptyMap()
+        saveRound(); markDirty()
+        return true
+    }
     // 申论草稿/批改：id->文本 / id->批改JSON字符串
     var essayDrafts by mutableStateOf(loadStringMap("essay-drafts.json"))
     var aiGrades by mutableStateOf(loadStringMap("ai-grades.json"))
@@ -430,6 +365,21 @@ class Store(ctx: Context) {
             kpId.ifEmpty { kpIdForModule(module) })
         saveReview()
     }
+    // 到期复测判分（轮回经验树法：1/3/7 天空白重做）：答对推进一档，
+    // 7 天档再答对移出队列算掌握；答错退回 1 天档重排。
+    fun completeReview(key: String, correct: Boolean) {
+        val item = reviewQueue.firstOrNull { it.key == key } ?: return
+        reviewQueue = if (!correct) {
+            reviewQueue.map { if (it.key == key) it.copy(step = 0, next = addDaysStr(1)) else it }
+        } else if (item.step >= 2) {
+            reviewQueue.filter { it.key != key }
+        } else {
+            val nextStep = item.step + 1
+            reviewQueue.map { if (it.key == key)
+                it.copy(step = nextStep, next = addDaysStr(listOf(1, 3, 7)[nextStep])) else it }
+        }
+        saveReview(); markDirty()
+    }
     fun tagErr(key: String, code: String) {
         val prev = wrong.firstOrNull { it.key == key }?.errTag ?: ""
         val m = errTags.toMutableMap()
@@ -513,16 +463,6 @@ class Store(ctx: Context) {
     var biliWatched: Set<String>
         get() = prefs.getStringSet("bili-watched", emptySet())?.toSet() ?: emptySet()
         set(v) { prefs.edit().putStringSet("bili-watched", v).apply() }
-    // 计划落地：逐日任务打勾（id="day-idx"），本机持久化
-    var planDone by mutableStateOf(loadStringSet("plan-done"))
-    var planDoneVersion by mutableIntStateOf(0)
-    fun isPlanDone(id: String): Boolean = id in planDone
-    fun togglePlanDone(id: String): Boolean {
-        planDone = if (id in planDone) planDone - id else planDone + id
-        prefs.edit().putStringSet("plan-done", planDone).apply()
-        planDoneVersion += 1
-        return id in planDone
-    }
     var dailyDay: String
         get() = prefs.getString("daily-day", "") ?: ""
         set(v) { prefs.edit().putString("daily-day", v).apply() }
@@ -638,6 +578,11 @@ class Store(ctx: Context) {
             lessonPassed = lessonPassed + lesson.id
             prefs.edit().putStringSet("lessonPassed", lessonPassed).apply()
         }
+        // 本轮进度：最高分与过关都记进当前轮（历史记录上面已保留）
+        val rb = roundBest[lesson.id]
+        if (rb == null || score > rb.first) roundBest = roundBest + (lesson.id to (score to total))
+        if (score >= passLine && lesson.id !in roundPassed) roundPassed = roundPassed + lesson.id
+        saveRound()
         resultsJson.put(lesson.id, JSONObject().put("score", score).put("total", total)
             .put("mod", lesson.mod).put("name", lesson.title + " · 随堂测"))
         addLog(lesson.title + " · 随堂测", score, total)
@@ -881,6 +826,14 @@ class Store(ctx: Context) {
             cp.keys().forEach { k -> if (cp.optBoolean(k)) passed.put(k, true) }
         }
         s.put("passed", passed)
+        // 反复学轮次：云端轮次更高时不覆盖（防旧设备把新轮次打回去）
+        val cloudRepeat = cloudBase.optJSONObject("repeat")
+        if (cloudRepeat == null || cloudRepeat.optInt("round", 1) <= lessonRound) {
+            val rp = JSONObject(); roundPassed.forEach { rp.put(it, true) }
+            val rbObj = JSONObject()
+            roundBest.forEach { (k, v) -> rbObj.put(k, JSONObject().put("score", v.first).put("total", v.second)) }
+            s.put("repeat", JSONObject().put("round", lessonRound).put("passed", rp).put("best", rbObj))
+        }
         val results = try { JSONObject(cloudBase.optJSONObject("results")?.toString() ?: "{}") }
             catch (e: Exception) { JSONObject() }
         resultsJson.keys().forEach { k -> results.put(k, resultsJson.opt(k)) }
@@ -989,11 +942,41 @@ class Store(ctx: Context) {
         wrong = wrong.filter { wrongDeleted[it.key] == null }
         cloudBase = state
         writeFile("cloud-base.json", state.toString())
+        // 反复学轮次同步：云端轮次更高则整轮采用；同轮取并集；更低忽略
+        state.optJSONObject("repeat")?.let { r ->
+            val cloudRound = r.optInt("round", 1).coerceAtLeast(1)
+            val cloudPassed = r.optJSONObject("passed")?.let { p ->
+                p.keys().asSequence().filter { p.optBoolean(it) }.toSet() } ?: emptySet()
+            val cloudBest = r.optJSONObject("best")?.let { b ->
+                b.keys().asSequence().associateWith { k ->
+                    val v = b.optJSONObject(k); (v?.optInt("score") ?: 0) to (v?.optInt("total") ?: 0) }
+            } ?: emptyMap()
+            when {
+                cloudRound > lessonRound -> {
+                    lessonRound = cloudRound; roundPassed = cloudPassed; roundBest = cloudBest
+                    saveRound()
+                }
+                cloudRound == lessonRound -> {
+                    roundPassed = roundPassed + cloudPassed
+                    cloudBest.forEach { (k, v) ->
+                        val cur = roundBest[k]
+                        if (cur == null || v.first > cur.first) roundBest = roundBest + (k to v)
+                    }
+                    saveRound()
+                }
+            }
+        }
         state.optJSONObject("passed")?.let { p ->
             val add = p.keys().asSequence().filter { p.optBoolean(it) }.toSet()
             if (add.isNotEmpty()) {
                 lessonPassed = lessonPassed + add
                 prefs.edit().putStringSet("lessonPassed", lessonPassed).apply()
+                // 旧版云进度（只有 passed、没 repeat）算第 1 轮；已开新轮后不再回填本轮
+                if (lessonRound == 1) {
+                    roundPassed = roundPassed + add.filter {
+                        it.matches(Regex("L([1-9]|1[0-9]|2[0-2])")) }
+                    saveRound()
+                }
             }
         }
         state.optJSONObject("results")?.let { r ->
@@ -1401,7 +1384,8 @@ sealed class Screen {
     object Materials : Screen()
     object Ciyu : Screen()
     object Siyilu : Screen()
-    data class Instant(val title: String, val questions: List<Question>, val removeWrong: Boolean) : Screen()
+    data class Instant(val title: String, val questions: List<Question>, val removeWrong: Boolean,
+                       val review: Boolean = false) : Screen()
     data class EssayList(val cat: String, val entries: List<EssayEntry>) : Screen()
     data class EssayDetail(val entry: EssayEntry) : Screen()
     object WrongCats : Screen()
@@ -1453,11 +1437,11 @@ fun RootView() {
         bottomBar = {
             if (current == null) {
                 NavigationBar {
-                    listOf("首页", "计划", "刷题", "申论", "我的").forEachIndexed { i, label ->
+                    listOf("首页", "反复", "刷题", "申论", "我的").forEachIndexed { i, label ->
                         NavigationBarItem(
                             selected = tab == i,
                             onClick = { tab = i },
-                            icon = { Text(listOf("家", "历", "题", "论", "我")[i], fontSize = 16.sp) },
+                            icon = { Text(listOf("家", "循", "题", "论", "我")[i], fontSize = 16.sp) },
                             label = { Text(label) }
                         )
                     }
@@ -1490,8 +1474,11 @@ fun RootView() {
                     moduleOf = { it.mod.ifEmpty { current.title } }, src = current.title,
                     recordMain = !current.removeWrong,
                     onAnswer = { _, q, ok ->
+                        if (current.review) store.completeReview(qKeyOf(q), ok)
                         if (current.removeWrong && ok) {
-                            store.wrong.firstOrNull { it.qid == q.id }?.let { store.removeWrong(it) }
+                            store.wrong.firstOrNull {
+                                it.key == qKeyOf(q) || (q.id != 0 && it.qid == q.id)
+                            }?.let { store.removeWrong(it) }
                         }
                     }) { pop() }
                 is Screen.Cats -> CategoryPageView(store, { k, t, n -> push(Screen.Quiz(k, t, n)) }) { pop() }
@@ -1526,11 +1513,36 @@ fun RootView() {
                     { pop() }, { stack = stack.dropLast(1) + Screen.MockReview }) // 复盘返回回列表,不重开考试
                 is Screen.MockReview -> MockReviewView(store) { pop() }
                 else -> when (tab) {
-                    0 -> HomeView(store, { push(Screen.Cats) },
-                        { push(Screen.Lessons) }, { push(Screen.MockList) },
-                        { push(Screen.Shizheng) }, { push(Screen.BiliPath) },
-                        { push(Screen.ShenlunTutorial) })
-                    1 -> PlanView(store, { push(Screen.BiliPath) }, { push(Screen.ShenlunTutorial) })
+                    0 -> HomeView(store,
+                        openCats = { push(Screen.Cats) },
+                        openLessons = { push(Screen.Lessons) },
+                        openLesson = { push(Screen.LessonDetail(it)) },
+                        openMock = { push(Screen.MockList) },
+                        openShizheng = { push(Screen.Shizheng) },
+                        openBili = { push(Screen.BiliPath) },
+                        openShenlun = { push(Screen.ShenlunTutorial) },
+                        openQuiz = { k, t, n -> push(Screen.Quiz(k, t, n)) },
+                        openWrongRedo = { push(Screen.Instant("错题重做",
+                            store.wrong.take(5).map { w -> Question(w.qid, w.stem, w.options,
+                                w.answer, w.explain, w.material, w.module) }, true)) },
+                        openReview = { push(Screen.Instant("到期复测",
+                            store.reviewDue.take(20).map { r -> Question(r.qid, r.stem, r.options,
+                                r.answer, r.explain, r.material, r.module) }, false, review = true)) },
+                        openEssay = { tab = 3 })
+                    1 -> RepeatView(store,
+                        openLessons = { push(Screen.Lessons) },
+                        openLesson = { push(Screen.LessonDetail(it)) },
+                        openMock = { push(Screen.MockList) },
+                        openBili = { push(Screen.BiliPath) },
+                        openShenlun = { push(Screen.ShenlunTutorial) },
+                        openQuiz = { k, t, n -> push(Screen.Quiz(k, t, n)) },
+                        openWrongRedo = { push(Screen.Instant("错题重做",
+                            store.wrong.take(5).map { w -> Question(w.qid, w.stem, w.options,
+                                w.answer, w.explain, w.material, w.module) }, true)) },
+                        openReview = { push(Screen.Instant("到期复测",
+                            store.reviewDue.take(20).map { r -> Question(r.qid, r.stem, r.options,
+                                r.answer, r.explain, r.material, r.module) }, false, review = true)) },
+                        openEssay = { tab = 3 })
                     2 -> PracticeView(store, { k, t, n -> push(Screen.Quiz(k, t, n)) },
                         { push(Screen.Lessons) }, { push(Screen.MockList) },
                         { push(Screen.Shizheng) }, { push(Screen.Tools) })
@@ -1557,315 +1569,195 @@ fun TopBar(title: String, onBack: (() -> Unit)? = null) {
 }
 
 
-// 计划落地(2026-12-17):100天逐日任务,数据同网页PLAN
-data class PlanTask(val day:Int,val idx:Int,val type:String,val ref:String,val minutes:Int,val count:Int,val note:String){ val id get()="$day-$idx" }
-val PLAN_TASK_RAW = """
-1|0|lesson|L1|50|0|言语理解 · 逻辑填空 · 实词与成语；先教后练，掌握了才能进下一课，一次只讲一个概念
-1|1|practice|言语理解|45|25|对应 L1，课后即练
-1|2|review|成语|25|0|高频成语过一遍
-2|0|lesson|L2|50|0|言语理解 · 片段阅读 · 主旨与意图；先教后练，掌握了才能进下一课，一次只讲一个概念
-2|1|practice|言语理解|45|25|对应 L2，课后即练
-2|2|review|错题本|25|0|复盘 L1 错题
-3|0|lesson|L3|45|0|言语理解 · 语句排序与衔接；先教后练，掌握了才能进下一课，一次只讲一个概念
-3|1|practice|言语理解|45|25|对应 L3，课后即练
-3|2|review|语句衔接易错点|30|0|排序题的衔接标志过一遍
-4|0|lesson|L4|50|0|判断推理 · 图形推理 · 构成、数量、位置与样式；弱项：一次只讲一个规律，做题先说规律再选
-4|1|practice|图形推理|45|25|对应 L4，图形推理为主
-4|2|review|图形推理基础口诀|25|0|构成、数量、位置、样式四类规律口诀
-5|0|lesson|L5|50|0|判断推理 · 定义判断与类比推理；先教后练，掌握了才能进下一课，一次只讲一个概念
-5|1|practice|判断推理|45|25|对应 L5，课后即练
-5|2|review|定义判断易混点|25|0|定义判断关键词圈画法
-6|0|lesson|L6|50|0|判断推理 · 逻辑判断 · 加强削弱与翻译推理；先教后练，掌握了才能进下一课，一次只讲一个概念
-6|1|practice|判断推理|45|25|对应 L6，课后即练
-6|2|review|错题本|25|0|复盘 L4–L5 错题
-7|0|lesson|L7|50|0|数量关系 · 方程、比例与经济利润；先教后练，掌握了才能进下一课，一次只讲一个概念
-7|1|practice|数量关系|40|20|对应 L7；每题带单位标签，验算总数
-7|2|review|图形推理错题|30|0|L4 图形推理错题换新题重测（L4 后第 3 天）；不要一次答对就判过关
-8|0|lesson|L8|50|0|数量关系 · 行程、工程与排列组合；先教后练，掌握了才能进下一课，一次只讲一个概念
-8|1|practice|数量关系|40|20|对应 L8；每题带单位标签，验算总数
-8|2|review|数量公式|30|0|行程、工程、排列组合公式过一遍
-9|0|lesson|L9|50|0|资料分析 · 增长率与增长量；先教后练，掌握了才能进下一课，一次只讲一个概念
-9|1|practice|资料分析|45|25|对应 L9，课后即练
-9|2|review|增长率公式口诀|25|0|增长率与增长量公式口诀
-10|0|rest|机动/休息|0|0|补漏/休息，欠的课今天补
-11|0|lesson|L10|50|0|资料分析 · 比重、平均数与倍数；先教后练，掌握了才能进下一课，一次只讲一个概念
-11|1|practice|资料分析|40|20|对应 L10，课后即练
-11|2|review|数量错题|30|0|L7 方程比例错题换新题重测（L7 后第 4 天）；换新数字重做，带单位标签、验算总数
-12|0|lesson|L11|45|0|常识判断 · 法律常识 · 宪法与民法；先教后练，掌握了才能进下一课，一次只讲一个概念
-12|1|practice|常识判断|45|25|对应 L11，课后即练
-12|2|review|数量错题|30|0|L8 行程工程排列组合错题换新题重测（L8 后第 4 天）；换新数字重做，带单位标签、验算总数
-13|0|lesson|L12|45|0|常识判断 · 科技人文与河南；先教后练，掌握了才能进下一课，一次只讲一个概念
-13|1|practice|常识判断|45|25|对应 L12，课后即练
-13|2|review|科技人文易错点|30|0|科技人文高频易错点过一遍
-14|0|lesson|L13|45|0|申论 · 归纳概括；先教后练，掌握了才能进下一课，一次只讲一个概念
-14|1|practice|申论|45|2|归纳概括小题 2 道，对照参考要点自评
-14|2|review|申论答题框架|30|0|归纳概括的答题框架与分条写法
-15|0|lesson|L14|45|0|申论 · 对策与公文；先教后练，掌握了才能进下一课，一次只讲一个概念
-15|1|practice|申论|45|2|对策与公文小题 2 道，对照参考要点自评
-15|2|review|对策与公文格式|30|0|常见公文格式与对策写法
-16|0|lesson|L15|45|0|言语理解 · 细节判断与标题选择；先教后练，掌握了才能进下一课，一次只讲一个概念
-16|1|practice|言语理解|45|25|对应 L15，课后即练
-16|2|review|细节判断易错点|30|0|细节判断的设错方式过一遍
-17|0|review|错题本|60|0|前两周全部错题逐题过，做对一次不算过关，换新题再测一次
-17|1|practice|图形推理|60|10|其中图形推理换新题 10 道，延迟重测
-18|0|lesson|L16|50|0|判断推理 · 真假推理与朴素逻辑；先教后练，掌握了才能进下一课，一次只讲一个概念
-18|1|practice|判断推理|45|25|对应 L16，课后即练
-18|2|review|真假推理口诀|25|0|真假推理与朴素逻辑口诀
-19|0|lesson|L17|50|0|数量关系 · 几何与概率；只抓高频常考题型，偏难怪题放弃
-19|1|practice|数量关系|40|20|对应 L17；每题带单位标签，验算总数
-19|2|review|几何与概率公式|30|0|几何与概率高频公式过一遍
-20|0|lesson|L18|45|0|数量关系 · 浓度、年龄与周期问题；先教后练，掌握了才能进下一课，一次只讲一个概念
-20|1|practice|数量关系|45|20|对应 L18；每题带单位标签，验算总数
-20|2|review|浓度年龄周期易错点|30|0|三类题的易错点过一遍
-21|0|lesson|L19|50|0|资料分析 · 综合分析与速算技巧；先教后练，掌握了才能进下一课，一次只讲一个概念
-21|1|practice|资料分析|45|25|对应 L19，课后即练
-21|2|review|速算技巧|25|0|资料分析速算技巧过一遍
-22|0|lesson|L20|45|0|常识判断 · 政治理论、经济与地理；先教后练，掌握了才能进下一课，一次只讲一个概念
-22|1|practice|常识判断|45|25|对应 L20，课后即练
-22|2|review|数量错题|30|0|L17 几何与概率错题换新题重测（L17 后第 3 天）；换新数字重做，带单位标签、验算总数
-23|0|lesson|L21|45|0|申论 · 综合分析；先教后练，掌握了才能进下一课，一次只讲一个概念
-23|1|practice|申论|45|2|综合分析小题 2 道，对照参考要点自评
-23|2|review|数量错题|30|0|L18 浓度年龄周期错题换新题重测（L18 后第 3 天）；换新数字重做，带单位标签、验算总数
-24|0|rest|机动/休息|0|0|补漏/休息，欠的课今天补
-25|0|lesson|L22|50|0|申论 · 文章写作；先教后练，掌握了才能进下一课，一次只讲一个概念
-25|1|practice|申论|45|1|大作文提纲练习 1 篇，只写提纲加开头结尾
-25|2|review|申论写作框架|25|0|大作文结构与分论点写法
-26|0|review|错题本|60|0|全模块错题逐题过，薄弱模块标出来进 P2 专项
-26|1|practice|资料分析|30|20|资料分析保持手感
-26|2|review|公式|30|0|数量与资料分析高频公式过一遍
-27|0|drill|D4|60|0|资料分析强化训练，做错的进错题本
-27|1|practice|资料分析|30|20|资料分析保持手感
-27|2|review|错题本|30|0|复盘本周错题
-28|0|review|错题本|60|0|P1 全部错题复盘，写出 P1 薄弱点清单
-28|1|practice|言语理解|30|20|言语理解保持手感
-28|2|review|成语|30|0|高频成语与公式过一遍
-29|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-29|1|review|错题本|45|0|P1 错题复盘
-29|2|practice|言语理解|45|20|言语理解保持手感
-30|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-30|1|drill|D4|60|0|资料分析强化训练
-30|2|review|错题本|30|0|复盘本周错题
-31|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-31|1|review|错题本|60|0|本周错题逐题过
-31|2|review|本周薄弱点|30|0|写出本周最薄弱的一个模块，下周重点补
-32|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-32|1|drill|D2|60|0|判断推理强化，图形推理构成与数量规律
-32|2|review|图形错题|30|0|图形错题换新题重测
-33|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-33|1|practice|图形推理|60|30|图形推理位置与样式规律，做题先说规律再选
-33|2|review|图形错题|30|0|图形错题换新题重测
-34|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-34|1|drill|D2|60|0|判断推理强化，图形推理数量规律
-34|2|review|错题本|30|0|复盘本周错题
-35|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-35|1|practice|图形推理|60|30|图形推理综合题，做题先说规律再选
-35|2|review|图形错题|30|0|图形错题换新题重测
-36|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-36|1|practice|图形推理|60|30|图形推理换新题综合测
-36|2|review|错题本|30|0|图形专项错题总复盘
-37|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-37|1|essay|essay-1|60|1|申论写作，对应写作任务 ES1 申论写作 · 归纳概括；限时写完后对照参考要点与范文思路自评打分
-37|2|practice|图形推理|30|30|图形推理保持手感
-38|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-38|1|review|错题本|60|0|本周错题逐题过
-38|2|review|本周薄弱点|30|0|图形推理薄弱规律标出来，下周继续带练
-39|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-39|1|drill|D3|60|0|数量关系强化，工程问题；每题带单位标签，验算总数
-39|2|review|数量错题|30|0|数量错题换新题重测
-40|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-40|1|practice|数量关系|60|30|行程问题；每题带单位标签，验算总数
-40|2|review|数量公式|30|0|行程问题公式过一遍
-41|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-41|1|drill|D3|60|0|数量关系强化，排列组合；每题带单位标签，验算总数
-41|2|review|数量错题|30|0|数量错题换新题重测
-42|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-42|1|practice|数量关系|60|30|概率问题，换新数字重做；每题带单位标签，验算总数
-42|2|review|数量公式|30|0|概率公式过一遍
-43|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-43|1|practice|数量关系|60|30|工程、行程、排列组合、概率轮换综合；偏难怪题放弃
-43|2|review|数量错题|30|0|数量错题换新题重测
-44|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-44|1|essay|essay-2|60|1|申论写作，对应写作任务 ES2 申论写作 · 贯彻执行（倡议书）；限时写完后对照参考要点与范文思路自评打分
-44|2|practice|数量关系|30|30|数量高频考点保持手感，偏难怪题放弃
-45|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-45|1|review|错题本|60|0|本周错题逐题过
-45|2|review|本周薄弱点|30|0|数量关系薄弱考点标出来，下周继续带练
-46|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-46|1|drill|D1|60|0|言语理解强化，逻辑填空为主
-46|2|review|错题本|30|0|复盘本周错题
-47|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-47|1|practice|言语理解|60|30|片段阅读与细节判断
-47|2|review|成语|30|0|高频成语过一遍
-48|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-48|1|drill|D2|60|0|判断推理强化，逻辑判断与定义判断
-48|2|review|错题本|30|0|复盘本周错题
-49|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-49|1|practice|图形推理|60|30|图形推理综合题，做题先说规律再选
-49|2|review|图形错题|30|0|图形错题换新题重测
-50|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-50|1|practice|言语理解|60|30|言语理解轮换综合
-50|2|review|错题本|30|0|复盘本周错题
-51|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-51|1|essay|essay-3|60|1|申论写作，对应写作任务 ES3 申论写作 · 综合分析；限时写完后对照参考要点与范文思路自评打分
-51|2|practice|言语理解|30|30|言语理解保持手感
-52|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-52|1|review|错题本|60|0|本周错题逐题过
-52|2|review|本周薄弱点|30|0|言语与判断薄弱点标出来，下周继续带练
-53|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-53|1|practice|常识判断|45|20|法律常识
-53|2|review|时政|15|0|15 分钟碎片：当日时政要点
-53|3|review|错题本|30|0|复盘本周错题
-54|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-54|1|practice|常识判断|45|20|科技人文
-54|2|review|时政|15|0|15 分钟碎片：当日时政要点
-54|3|review|错题本|30|0|复盘本周错题
-55|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-55|1|drill|D5|60|0|常识判断强化训练
-55|2|review|时政|15|0|15 分钟碎片：当日时政要点
-55|3|review|错题本|15|0|复盘本周错题
-56|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-56|1|practice|常识判断|45|20|政治理论、经济、地理与河南
-56|2|review|时政|15|0|15 分钟碎片：当日时政要点
-56|3|review|错题本|30|0|复盘本周错题
-57|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-57|1|drill|D7|60|0|常识判断强化训练（二）
-57|2|review|时政|15|0|15 分钟碎片：当日时政要点
-57|3|review|错题本|15|0|复盘本周错题
-58|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-58|1|essay|essay-4|60|1|申论写作，对应写作任务 ES4 申论写作 · 大作文；限时写完后对照参考要点与范文思路自评打分
-58|2|practice|常识判断|30|20|常识判断保持手感
-59|0|rest|机动/休息|0|0|补漏/休息，欠的课今天补；顺带翻一遍错题本，不做新题
-60|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-60|1|practice|言语理解|60|30|言语理解轮换综合
-60|2|review|错题本|30|0|复盘本周错题
-61|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-61|1|practice|图形推理|60|30|图形推理综合题，做题先说规律再选
-61|2|review|图形错题|30|0|图形错题换新题重测
-62|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-62|1|essay|essay-5|60|1|申论写作，对应写作任务 ES1 申论写作 · 归纳概括；限时写完后对照参考要点与范文思路自评打分
-62|2|review|错题本|30|0|复盘本周错题
-63|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-63|1|practice|数量关系|60|30|工程、行程、排列组合、概率高频考点；偏难怪题放弃
-63|2|review|数量公式|30|0|数量高频公式过一遍
-64|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-64|1|practice|常识判断|45|20|常识判断保持手感
-64|2|review|时政|15|0|15 分钟碎片：当日时政要点
-64|3|review|错题本|30|0|复盘本周错题，明天模考只带状态不带新负担
-65|0|mock|mock-1|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
-66|0|review|模考错题|60|0|mock-1 错题逐题过，归类到对应模块进错题本
-66|1|practice|判断推理|60|30|错题重做与轮换模块刷题
-67|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-67|1|practice|判断推理|60|30|定义判断与类比推理
-67|2|review|错题本|30|0|复盘本周错题
-68|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-68|1|practice|言语理解|60|30|逻辑填空与成语
-68|2|review|成语|30|0|高频成语过一遍
-69|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-69|1|essay|essay-6|60|1|申论写作，对应写作任务 ES2 申论写作 · 贯彻执行（倡议书）；限时写完后对照参考要点与范文思路自评打分
-69|2|review|错题本|30|0|复盘本周错题
-70|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-70|1|practice|数量关系|60|30|数量高频考点，换新数字重做；每题带单位标签，验算总数
-70|2|review|数量错题|30|0|数量错题换新题重测
-71|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-71|1|practice|常识判断|45|20|常识判断保持手感
-71|2|review|时政|15|0|15 分钟碎片：当日时政要点
-71|3|review|错题本|30|0|复盘本周错题，明天模考只带状态不带新负担
-72|0|mock|mock-2|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
-73|0|review|模考错题|60|0|mock-2 错题逐题过，归类到对应模块进错题本
-73|1|practice|言语理解|60|30|错题重做与轮换模块刷题
-74|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-74|1|practice|言语理解|60|30|片段阅读与细节判断
-74|2|review|错题本|30|0|复盘本周错题
-75|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-75|1|practice|图形推理|60|30|图形推理综合题，做题先说规律再选
-75|2|review|图形错题|30|0|图形错题换新题重测
-76|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-76|1|essay|essay-7|60|1|申论写作，对应写作任务 ES3 申论写作 · 综合分析；限时写完后对照参考要点与范文思路自评打分
-76|2|review|错题本|30|0|复盘本周错题
-77|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-77|1|practice|数量关系|60|30|工程与行程综合；每题带单位标签，验算总数
-77|2|review|数量公式|30|0|数量高频公式过一遍
-78|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-78|1|practice|常识判断|45|20|常识判断保持手感
-78|2|review|时政|15|0|15 分钟碎片：当日时政要点
-78|3|review|错题本|30|0|复盘本周错题，明天模考只带状态不带新负担
-79|0|mock|mock-3|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
-80|0|review|模考错题|60|0|mock-3 错题逐题过，归类到对应模块进错题本
-80|1|practice|判断推理|60|30|错题重做与轮换模块刷题
-81|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-81|1|practice|判断推理|60|30|逻辑判断：加强削弱与翻译推理
-81|2|review|错题本|30|0|复盘本周错题
-82|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-82|1|practice|言语理解|60|30|语句排序与细节判断
-82|2|review|成语|30|0|高频成语过一遍
-83|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-83|1|essay|essay-8|60|1|申论写作，对应写作任务 ES4 申论写作 · 大作文；限时写完后对照参考要点与范文思路自评打分
-83|2|review|错题本|30|0|复盘本周错题
-84|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-84|1|practice|数量关系|60|30|数量高频考点，换新数字重做；每题带单位标签，验算总数
-84|2|review|数量错题|30|0|数量错题换新题重测
-85|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-85|1|practice|常识判断|30|20|常识判断保持手感
-85|2|review|时政|15|0|15 分钟碎片：当日时政要点
-85|3|review|错题本|45|0|复盘本周错题，明天模考只带状态不带新负担
-86|0|mock|mock-4|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
-87|0|review|模考错题|60|0|mock-4 错题逐题过，归类到对应模块进错题本；写出 P3 薄弱点清单进 P4
-87|1|practice|言语理解|60|30|错题重做与轮换模块刷题
-88|0|review|错题本|45|0|错题本逐题过
-88|1|practice|言语理解|45|20|考前保持手感，只做会做的题型
-88|2|review|成语|30|0|高频成语过一遍
-89|0|review|错题本|45|0|错题本逐题过
-89|1|practice|判断推理|45|20|考前保持手感，只做会做的题型
-89|2|review|图形高频规律|30|0|图形推理高频规律口诀过一遍
-90|0|review|错题本|45|0|错题本逐题过
-90|1|practice|资料分析|45|20|考前保持手感，只做会做的题型
-90|2|review|资料分析公式|30|0|资料分析高频公式过一遍
-91|0|review|错题本|45|0|错题本逐题过
-91|1|practice|数量关系|45|20|考前保持手感，只做会做的题型
-91|2|review|数量高频公式|30|0|工程、行程、排列组合、概率高频公式过一遍；偏难怪题放弃
-92|0|review|错题本|45|0|错题本逐题过
-92|1|practice|常识判断|45|20|常识判断保持手感
-92|2|review|时政|30|0|时政冲刺：近一年时政要点过一遍
-93|0|mock|mock-5|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
-94|0|rest|机动/休息|0|0|补漏/休息，欠的课今天补；只翻错题本，不做新题
-95|0|review|模考错题|60|0|mock-5 错题逐题过，归类到对应模块进错题本
-95|1|practice|言语理解|30|20|言语理解保持手感
-95|2|review|时政|30|0|时政冲刺：近一年时政要点过一遍
-96|0|review|错题本|45|0|错题本逐题过
-96|1|practice|判断推理|45|20|考前保持手感，只做会做的题型
-96|2|review|成语|30|0|高频成语过一遍
-97|0|mock|mock-6|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
-98|0|review|模考错题|60|0|mock-6 错题逐题过，只看错因与对应公式，不再开新题
-98|1|practice|资料分析|30|20|资料分析保持手感
-98|2|review|时政|30|0|时政冲刺：近一年时政要点过一遍
-99|0|review|错题本|30|0|只翻错题本，不做新题
-99|1|review|时政与高频成语|30|0|时政要点与高频成语过一遍，早睡
-100|0|rest|参加考试|0|0|预估日期，以官方公告为准；带好证件文具
-""".trimIndent()
-val PLAN_TASKS: List<PlanTask> = PLAN_TASK_RAW.lines().mapNotNull { line ->
-    val f=line.split("|",limit=7); if(f.size!=7) null else PlanTask(f[0].toInt(),f[1].toInt(),f[2],f[3],f[4].toInt(),f[5].toInt(),f[6])
+// ================= 反复学：轮回经验树法 =================
+// 22 课一轮反复学：摸底定位弱项 → 一课一概念 → 错题标错因挂经验树 →
+// 1/3/7 天空白复测 → 轮末只攻红标弱项+错题 → 一键开新轮比掌握度。
+// 今日任务按当前进度生成，不按日期排计划；没学完不赶、学完了开新轮。
+data class RedFlag(val title: String, val detail: String, val lesson: Lesson?, val severity: Int)
+
+// 红标弱项：随堂测本轮未过关 / 本课错题≥2 / 知识点正确率<60%（样本够才算）
+fun redFlags(store: Store): List<RedFlag> {
+    val out = mutableListOf<RedFlag>()
+    for (l in LESSONS) {
+        val reasons = mutableListOf<String>()
+        var sev = 0
+        val rb = store.roundBest[l.id]
+        val line = if (l.id in ADV_LESSONS) 0.8 else 0.7
+        if (rb != null && rb.second > 0 && rb.first.toDouble() / rb.second < line) {
+            reasons += "本轮随堂测 ${rb.first}/${rb.second} 未过关"
+            sev += 30 + ((line - rb.first.toDouble() / rb.second) * 100).toInt()
+        }
+        val wrongKp = store.wrong.count { it.kpId == kpIdForLesson(l.id) }
+        if (wrongKp >= 2) { reasons += "本课错题 $wrongKp 道"; sev += wrongKp * 10 }
+        val kp = store.kpStats[kpIdForLesson(l.id)]
+        if (kp != null && kp.first >= 5) {
+            val acc = kp.second * 100 / kp.first
+            if (acc < 60) { reasons += "知识点正确率 $acc%（${kp.second}/${kp.first}）"; sev += 60 - acc }
+        }
+        if (reasons.isNotEmpty())
+            out += RedFlag("${l.id} ${l.title}", reasons.joinToString(" · "), l, sev)
+    }
+    for (m in MODULES) {
+        val reasons = mutableListOf<String>()
+        var sev = 0
+        val wrongMod = store.wrong.count { it.module == m.name }
+        if (wrongMod >= 5) { reasons += "错题 $wrongMod 道"; sev += wrongMod * 4 }
+        val kp = store.kpStats[kpIdForModule(m.name)]
+        if (kp != null && kp.first >= 10) {
+            val acc = kp.second * 100 / kp.first
+            if (acc < 60) { reasons += "正确率 $acc%（${kp.second}/${kp.first}）"; sev += 60 - acc }
+        }
+        if (reasons.isNotEmpty()) out += RedFlag(m.name, reasons.joinToString(" · "), null, sev)
+    }
+    return out.sortedByDescending { it.severity }
 }
-fun planTasks(day:Int)=PLAN_TASKS.filter{it.day==day}
-fun planTaskLabel(t:PlanTask)=mapOf("lesson" to "学课","practice" to "刷题","drill" to "强化","mock" to "模考","essay" to "申论","review" to "复盘","rest" to "机动")[t.type] ?: t.type
-fun planAcceptance(t:PlanTask):String = when(t.type){
-    "lesson" -> if(t.ref in setOf("L6","L8","L10","L14","L15","L16","L17","L18","L19","L21","L22")) "验收：随堂测 ≥8/10 过关" else "验收：随堂测 ≥7/10 过关"
-    "practice" -> if(t.ref=="申论") "验收：对照要点命中 ≥70%，漏点写进复盘" else "验收：正确率 ≥70%，错题进错题本"
-    "essay" -> "验收：要点命中 ≥70%，再用批改看一遍"
-    "mock" -> "验收：限时做完 + 错题逐题复盘"
-    "drill" -> "验收：正确率 ≥70%，错题换新题重测"
-    "review" -> "验收：能默写框架/口诀，错题重做对才算过"
-    else -> "验收：休息调整，不硬赶进度"
+
+fun quizKeyForModule(mod: String): String = when (mod) {
+    "言语理解" -> "言语理解与表达"
+    else -> mod
 }
 
 @Composable
-fun PlanTaskRow(t: PlanTask, store: Store) {
-    var done by remember(store.planDoneVersion) { mutableStateOf(store.isPlanDone(t.id)) }
-    Row(Modifier.fillMaxWidth().padding(vertical=4.dp), verticalAlignment=Alignment.Top) {
-        Text(if(done) "✓" else "○", color=Teal, fontSize=20.sp, modifier=Modifier.clickable{ done=store.togglePlanDone(t.id) }.padding(end=10.dp))
-        Column(Modifier.weight(1f)) {
-            Text("${planTaskLabel(t)} · ${t.ref}" + (if(t.count>0) " · ${t.count}道" else "") + " · ${t.minutes}分钟", fontWeight=FontWeight.SemiBold, fontSize=14.sp)
-            if(t.note.isNotEmpty()) Text(t.note, fontSize=12.sp, color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(planAcceptance(t), fontSize=12.sp, color=Teal)
+fun TodayRow(icon: String, title: String, detail: String,
+             action: String? = null, onAction: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
+        Text(icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+            modifier = Modifier.width(30.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text(detail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (action != null && onAction != null) {
+            Text(action, color = Teal, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                    .background(Teal.copy(alpha = 0.12f))
+                    .clickable { onAction() }.padding(horizontal = 12.dp, vertical = 8.dp))
+        }
+    }
+}
+
+// 今日任务：按进度生成（下一课 / 到期复测 / 错题 / 对口练习或申论或模考），每项有空状态
+@Composable
+fun TodayTasksCard(store: Store, openLesson: (Lesson) -> Unit,
+                   openQuiz: (String, String, Int) -> Unit,
+                   openWrongRedo: () -> Unit, openReview: () -> Unit,
+                   openEssay: () -> Unit, openMock: () -> Unit) {
+    val next = nextUnpassedLesson(store.roundPassed)
+    val due = store.reviewDue.size
+    val flags = redFlags(store)
+    val fresh = store.doneCount == 0 && store.roundPassed.isEmpty() && store.wrong.isEmpty()
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("今日任务 · 按进度生成", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        if (LESSONS.isEmpty()) {
+            Text("课程数据加载失败，请更新到最新版。", color = MaterialTheme.colorScheme.error,
+                fontSize = 13.sp)
+        } else if (next != null) {
+            TodayRow("课",
+                (if (fresh) "摸底定位 · " else "学下一课 · ") + "${next.id} ${next.title}",
+                (if (fresh) "不计时先做微诊断定位弱项，再" else "") +
+                    "约 ${next.mins} 分钟 · 微诊断→讲解→例题→随堂测，过关才进下一课",
+                "开始") { openLesson(next) }
+        } else {
+            TodayRow("轮", "第 ${store.lessonRound} 轮 22 课已学完",
+                if (flags.isEmpty()) "暂无红标弱项，清完到期复测和错题就可以开新一轮比掌握度"
+                else "轮末先攻红标弱项（${flags.size} 处）和错题，再开新一轮")
+        }
+        if (due > 0) {
+            TodayRow("测", "到期复测 $due 道",
+                "1/3/7 天空白重做，不看答案；答对推进一档，答错退回 1 天",
+                "复测") { openReview() }
+        } else {
+            val nextDue = store.reviewQueue.minByOrNull { it.next }?.next
+            TodayRow("测", "今天没有到期复测",
+                if (nextDue != null) "下次到期 $nextDue，先学新课、清错题"
+                else "答错或超时慢答的题会自动排进 1/3/7 天复测")
+        }
+        if (store.wrong.isNotEmpty()) {
+            TodayRow("错", "错题重做 ${minOf(store.wrong.size, 5)} 道",
+                "错题本共 ${store.wrong.size} 道 · 答对移出 · 每道错题标一条错因挂经验树",
+                "重做") { openWrongRedo() }
+        } else {
+            TodayRow("错", "错题本是空的",
+                "暂无错题，刷题答错自动进这里；空着就去对口练习保持手感")
+        }
+        when {
+            next == null -> TodayRow("考", "模考练节奏",
+                "整卷限时只练节奏，复盘时间至少是做题时间的一半，超时题标记跳过",
+                "模考") { openMock() }
+            next.mod == "申论" -> TodayRow("论", "申论真题 1 道",
+                "对应 ${next.id}「${next.title}」· 先自己写，再对照要点数命中、漏点写进复盘",
+                "去写") { openEssay() }
+            else -> TodayRow("练", "对口练习 · ${next.mod} 20 题",
+                "对应 ${next.id}「${next.title}」· 正确率目标 ≥70%，错题进错题本并标错因",
+                "刷题") { openQuiz(quizKeyForModule(next.mod), "今日对口 · ${next.mod}", 20) }
+        }
+        Text("忙日保底 3 分钟：只做到期复测，没到期就重做 3 道错题，不断线。",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+// 首屏轮次卡：轮次 / 本轮进度 / 掌握度 / 红标弱项 / 到期复测，一眼看清
+@Composable
+fun RoundHeaderCard(store: Store, openLesson: (Lesson) -> Unit) {
+    val flags = redFlags(store)
+    val next = nextUnpassedLesson(store.roundPassed)
+    val fresh = store.doneCount == 0 && store.roundPassed.isEmpty() && store.wrong.isEmpty()
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .background(Teal.copy(alpha = 0.10f)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("第 ${store.lessonRound} 轮 · 本轮 ${store.roundPassedCount}/22 课 · 掌握度 ${store.roundMastery}%",
+            fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        LinearProgressIndicator(
+            progress = { store.roundPassedCount.toFloat() / 22f },
+            modifier = Modifier.fillMaxWidth(), color = Teal)
+        Text("到期复测 ${store.reviewDue.size} 道 · 错题 ${store.wrong.size} 道 · " +
+            "历史过关 ${store.lessonPassed.size}/22 课（旧进度已保留）",
+            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (fresh) {
+            Text("还没开始：先摸底不计时定位弱项，从第一课一课一概念往下学，学完一轮再开新一轮。",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("红标弱项", fontWeight = FontWeight.Bold, fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.error)
+        if (flags.isEmpty()) {
+            Text(if (fresh) "暂无红标：做随堂测和刷题后，未过关、低正确率、错题多的知识点会自动标红。"
+                 else "暂无红标弱项，继续按今日任务轮回保持。",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            flags.take(3).forEach { f ->
+                Column(Modifier.fillMaxWidth()
+                    .then(if (f.lesson != null) Modifier.clickable { openLesson(f.lesson) }
+                          else Modifier)
+                    .padding(vertical = 2.dp)) {
+                    Text("🔴 ${f.title}" + if (f.lesson != null) " ›" else "",
+                        fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.error)
+                    Text(f.detail, fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (flags.size > 3) Text("另有 ${flags.size - 3} 处红标，在「反复」页看全。",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        store.topErr?.let { (code, n) ->
+            if (n > 0) Text("经验树 · 最常错因「${errName(code)}」$n 次：错题必写一条经验，重复错因合并修剪。",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (store.roundComplete) {
+            Button(onClick = { store.startNewRound() },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                Text("一键开新一轮（第 ${store.lessonRound + 1} 轮）", fontSize = 16.sp)
+            }
+            Text("开新轮只清本轮进度，历史过关、错题、复测、模考、申论全部保留；红标没攻完也可以先开，红标会继续显示。",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (next != null) {
+            Text("下一课：${next.id} ${next.title}（约 ${next.mins} 分钟）›",
+                fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal,
+                modifier = Modifier.clickable { openLesson(next) }.padding(vertical = 4.dp))
         }
     }
 }
@@ -1903,50 +1795,20 @@ fun LoopStepsBar() {
     }
 }
 @Composable
-fun LoopTodayCard(store: Store, openReview: () -> Unit = {}) {
-    val due = store.reviewDue.size
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-        .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("今日最小闭环", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        Text("① 到期复测 $due 道 · ② 错题重做 ${minOf(store.wrong.size, 5)} 道 · ③ 学下一课",
-            fontSize = 14.sp)
-        store.topErr?.let { (code, n) ->
-            if (n > 0) Text("最常错因「${errName(code)}」$n 次，今天先盯这类。",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (due > 0) {
-            Button(onClick = openReview, Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                Text("开始到期复测（$due 道）")
-            }
-        }
-        Text("忙日保底 3 分钟：只做到期复测，没到期就重做 3 道错题，不断线。",
-            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
 fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
-             openMock: () -> Unit, openShizheng: () -> Unit,
-             openBili: () -> Unit = {}, openShenlun: () -> Unit = {}) {
-    val day = remember { dayNumber() }
-    val left = remember { daysToExam() }
-    val todayPlan = remember(day) { PLAN.firstOrNull { it.first == day } }
+             openLesson: (Lesson) -> Unit, openMock: () -> Unit, openShizheng: () -> Unit,
+             openBili: () -> Unit = {}, openShenlun: () -> Unit = {},
+             openQuiz: (String, String, Int) -> Unit = { _, _, _ -> },
+             openWrongRedo: () -> Unit = {}, openReview: () -> Unit = {},
+             openEssay: () -> Unit = {}) {
     Column(Modifier.fillMaxSize()) {
-        TopBar("考公100天冲刺")
+        TopBar("考公学习·反复学")
         Column(Modifier.fillMaxWidth().widthIn(max = 860.dp).align(Alignment.CenterHorizontally)
             .verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Day $day / 100", fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                Text("距预计考试还有 $left 天 · 每天 2 小时",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                todayPlan?.let {
-                    Text("今日：${it.second}", fontWeight = FontWeight.SemiBold, color = Teal)
-                }
-            }
+            RoundHeaderCard(store, openLesson)
+            TodayTasksCard(store, openLesson, openQuiz, openWrongRedo, openReview,
+                openEssay, openMock)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard("已做", "${store.doneCount} 题", Modifier.weight(1f))
                 StatCard("正确率",
@@ -1960,18 +1822,12 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text(if (store.checkedToday) "今日已打卡 ✓" else "今日打卡", fontSize = 16.sp)
             }
-            LoopTodayCard(store)
-            Text("今日三件事", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp)) {
-                planTasks(day).forEach { PlanTaskRow(it, store) }
-            }
             Text("视频与申论", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            EntryRow("视", "B站精选视频学习路径", "24 条外链，按阶段看完练题") { openBili() }
+            EntryRow("视", "B站精选视频学习路径", "24 条外链，按顺序看完练题") { openBili() }
             EntryRow("申", "申论弱项教程", "8 节：诊断/概括/分析/对策/公文/作文") { openShenlun() }
             Text("学习入口", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             EntryRow("课", "22 课讲解 + 随堂测",
-                "已过关 ${store.lessonPassed.size}/22 课 · 先教再考") { openLessons() }
+                "第 ${store.lessonRound} 轮 · 本轮 ${store.roundPassedCount}/22 课 · 掌握度 ${store.roundMastery}%") { openLessons() }
             EntryRow("考", "模拟考试", "6 套完整卷 · 120 题 120 分钟" +
                 (store.mockHistory.lastOrNull()?.let { " · 最近 ${it.score} 分" } ?: "")) { openMock() }
             EntryRow("政", "每月时政", "2026 年条目 + 刷题 · 云端更新") { openShizheng() }
@@ -2028,48 +1884,106 @@ fun ModuleRow(m: ModuleInfo, store: Store, onClick: () -> Unit) {
 }
 
 @Composable
-fun PlanView(store: Store, openBili: () -> Unit = {}, openShenlun: () -> Unit = {}) {
-    val today = remember { dayNumber() }
-    var openDay by rememberSaveable { mutableIntStateOf(today) }
+fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Unit,
+               openMock: () -> Unit, openBili: () -> Unit = {}, openShenlun: () -> Unit = {},
+               openQuiz: (String, String, Int) -> Unit = { _, _, _ -> },
+               openWrongRedo: () -> Unit = {}, openReview: () -> Unit = {},
+               openEssay: () -> Unit = {}) {
+    val flags = redFlags(store)
+    val flagLessonIds = flags.mapNotNull { it.lesson?.id }.toSet()
+    val next = nextUnpassedLesson(store.roundPassed)
     Column(Modifier.fillMaxSize()) {
-        TopBar("100天计划")
+        TopBar("反复学 · 第 ${store.lessonRound} 轮")
         LazyColumn(Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { RoundHeaderCard(store, openLesson) }
             item {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(Teal.copy(alpha = 0.12f)).padding(16.dp)) {
-                    Text("今天 · Day $today 三件事", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    planTasks(today).forEach { PlanTaskRow(it, store) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text("B站精选视频 ›", color = Teal, modifier = Modifier.clickable { openBili() }.padding(vertical = 6.dp))
-                        Text("申论弱项教程 ›", color = Teal, modifier = Modifier.clickable { openShenlun() }.padding(vertical = 6.dp))
-                    }
+                TodayTasksCard(store, openLesson, openQuiz, openWrongRedo, openReview,
+                    openEssay, openMock)
+            }
+            item {
+                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("轮回经验树法", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
+                    Text("摸底不计时定位弱项 → 一课一概念（微诊断→带做→变式→独立限时）→ " +
+                        "错题标错因挂经验树 → 1/3/7 天空白复测，对且不超时才算掌握 → " +
+                        "22 课一轮，轮末只攻红标+错题，再开新轮比掌握度 → " +
+                        "模考只练节奏，复盘时间至少是做题时间的一半。",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            items(PLAN) { (day, title) ->
-                val isToday = day == today
+            item {
+                Text("红标弱项（${flags.size}）", fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp))
+            }
+            if (flags.isEmpty()) {
+                item {
+                    Text("暂无红标弱项。随堂测未过关、本课错题≥2 道、知识点正确率<60% 会自动标红。",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            items(flags) { f ->
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                    .background(if (isToday) Teal.copy(alpha = 0.12f)
-                                else MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(12.dp)) {
-                    Row(Modifier.fillMaxWidth().clickable { openDay = if (openDay == day) 0 else day },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("Day $day", fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            color = if (isToday) Color.White else Teal,
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                                .background(if (isToday) Teal else Teal.copy(alpha = 0.12f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text(title, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        Text(if (openDay == day) "收起" else "任务/验收", fontSize = 12.sp, color = Teal)
-                    }
-                    if (openDay == day) {
-                        Spacer(Modifier.height(8.dp))
-                        planTasks(day).forEach { PlanTaskRow(it, store) }
-                    }
+                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f))
+                    .then(if (f.lesson != null) Modifier.clickable { openLesson(f.lesson) }
+                          else Modifier)
+                    .padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("🔴 ${f.title}" + if (f.lesson != null) " ›" else "",
+                        fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.error)
+                    Text(f.detail, fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("本轮 22 课清单", fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                        modifier = Modifier.weight(1f))
+                    Text("全部课程 ›", color = Teal, fontSize = 13.sp,
+                        modifier = Modifier.clickable { openLessons() }.padding(6.dp))
+                }
+            }
+            if (LESSONS.isEmpty()) {
+                item {
+                    Text("课程数据加载失败，请更新到最新版。",
+                        color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                }
+            }
+            items(lessonSequence(), key = { it.id }) { l ->
+                val inRound = l.id in store.roundPassed
+                val ever = l.id in store.lessonPassed
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .background(if (next?.id == l.id) Teal.copy(alpha = 0.12f)
+                                else MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { openLesson(l) }.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
+                        modifier = Modifier.width(40.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text((if (l.id in flagLessonIds) "🔴 " else "") + l.title, fontSize = 14.sp)
+                        Text("${l.mod} · ${l.mins} 分钟" +
+                            (store.roundBest[l.id]?.let { " · 本轮最高 ${it.first}/${it.second}" } ?: "") +
+                            (if (!inRound && ever) " · 历史已过关，本轮重学" else ""),
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(when {
+                        inRound -> "本轮已过关 ✓"
+                        next?.id == l.id -> "下一课 ›"
+                        else -> "未学 ›"
+                    }, color = if (inRound || next?.id == l.id) Teal
+                               else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp)
+                }
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 8.dp)) {
+                    EntryRow("视", "B站精选视频学习路径", "24 条外链，按顺序看完练题") { openBili() }
+                    EntryRow("申", "申论弱项教程", "8 节：诊断/概括/分析/对策/公文/作文") { openShenlun() }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
         }
     }
 }
@@ -2085,7 +1999,7 @@ fun PracticeView(store: Store, openQuiz: (String, String, Int) -> Unit, openLess
             Text("行测分类", fontWeight = FontWeight.Bold, fontSize = 17.sp,
                 modifier = Modifier.padding(top = 6.dp))
             CategoryListView(store, openQuiz)
-            Text("点大类 → 小类选练法：入门 5 题 / 标准 10 题 / 冲刺 20 题，答错自动进错题本", fontSize = 12.sp,
+            Text("点大类 → 小类选练法：入门 5 题 / 标准 10 题 / 强化 20 题，答错自动进错题本", fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -2102,7 +2016,7 @@ fun CategoryPageView(store: Store, openQuiz: (String, String, Int) -> Unit, onBa
     }
 }
 
-// 粉笔式三层：大类 → 小类 → 练法（入门5/标准10/冲刺20）。
+// 粉笔式三层：大类 → 小类 → 练法（入门5/标准10/强化20）。
 // 默认全收起、一次只展开一个大类、一个小类，界面不乱；
 // 展开态用 rememberSaveable，刷完一组返回时还停在原来的位置
 @Composable
@@ -2167,7 +2081,7 @@ fun CategoryListView(store: Store, openQuiz: (String, String, Int) -> Unit) {
                             val advice = when {
                                 done == 0 -> "还没做过这一类，建议先入门 5 题摸清手感。"
                                 acc < 60 -> "正确率 $acc%（低于 60%），建议回看对应课程，再做入门 5 题。"
-                                acc >= 80 -> "正确率 $acc%，状态不错，建议冲刺 20 题拉强度。"
+                                acc >= 80 -> "正确率 $acc%，状态不错，建议强化 20 题拉强度。"
                                 else -> "正确率 $acc%，建议标准 10 题稳步巩固。"
                             }
                             Column(Modifier.fillMaxWidth()
@@ -2182,8 +2096,8 @@ fun CategoryListView(store: Store, openQuiz: (String, String, Int) -> Unit) {
                                     PracticeModeButton("标准·10题", recCount == 10) {
                                         openQuiz(key, "${sub.name} · 标准10题", 10)
                                     }
-                                    PracticeModeButton("冲刺·20题", recCount == 20) {
-                                        openQuiz(key, "${sub.name} · 冲刺20题", 20)
+                                    PracticeModeButton("强化·20题", recCount == 20) {
+                                        openQuiz(key, "${sub.name} · 强化20题", 20)
                                     }
                                 }
                             }
@@ -2499,9 +2413,9 @@ fun TargetExportRow(store: Store) {
                 sl = (sl + 1).coerceAtMost(100); store.targetSl = sl }.padding(8.dp))
         }
         Text("导出进度摘要（复制）", color = Teal, modifier = Modifier.clickable {
-            val text = "考公100进度 已做${store.doneCount}题 正确${store.rightCount} " +
+            val text = "考公学习·反复学 第${store.lessonRound}轮 本轮${store.roundPassedCount}/22课 掌握度${store.roundMastery}% 已做${store.doneCount}题 正确${store.rightCount} " +
                 "错题${store.wrong.size} 收藏${store.favs.size} 打卡${store.checkins.size}天 " +
-                "过关${store.lessonPassed.size}/22 模考${store.mockHistory.size}次 目标行测$xz/申论$sl"
+                "历史过关${store.lessonPassed.size}/22 模考${store.mockHistory.size}次 目标行测$xz/申论$sl"
             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE)
                 as android.content.ClipboardManager
             cm.setPrimaryClip(android.content.ClipData.newPlainText("kaogong", text))
@@ -2541,7 +2455,7 @@ fun ToolsView(store: Store, push: (Screen) -> Unit, onBack: () -> Unit) {
                     }, false))
             }
             Text("资料", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            EntryRow("视", "B站精选视频学习路径", "24 条外链，按阶段看完练题") { push(Screen.BiliPath) }
+            EntryRow("视", "B站精选视频学习路径", "24 条外链，按顺序看完练题") { push(Screen.BiliPath) }
             EntryRow("申", "申论弱项教程", "8 节：诊断/概括/分析/对策/公文/作文") { push(Screen.ShenlunTutorial) }
             EntryRow("公", "公共基础知识速记", "五模块50卡+自编小测30题+21天打卡") { push(Screen.GongjiPack) }
             EntryRow("面", "事业单位面试结构化模板", "四类框架+8道自编逐字稿+7天计划") { push(Screen.InterviewPack) }
@@ -2698,10 +2612,10 @@ fun ReciteView(store: Store, onBack: () -> Unit) {
 data class BiliVideo(val n: Int, val bv: String, val title: String, val up: String, val url: String, val cat: String, val summary: String)
 data class BiliStage(val name: String, val goal: String, val items: List<BiliVideo>)
 val BILI_STAGES = listOf(
-    BiliStage("第1阶段 · 零基础总览", "先摸清行测+申论全貌，再分模块学", listOf(
+    BiliStage("第1组 · 零基础总览", "先摸清行测+申论全貌，再分模块学", listOf(
         BiliVideo(1, "BV1Jm6eYgEdf", "（允许白嫖）一套可能是B站最系统的公务员考试教程| 零基础考公基础学习网课 | 行测+申论合集精讲 | 国考、省考通用 | 考公知识点、技巧讲解", "白衣染i霜华", "https://www.bilibili.com/video/BV1Jm6eYgEdf/", "言语理解与表达", "126集全模块系统课，言语部分包括中心理解高频考点、曲线救国法、选项区分，以及逻辑填空高频考点与词语专项，播放量15.1万。通用方法：中心理解题先抓关联词与主题词、区分文段结构；逻辑填空先分析语境逻辑关系再辨析词语。易错点是把选项当文段主旨、凭第一印象选成语。适合零基础按顺序打基础，单看言语部分即可，不必一次刷完全部126集。"),
     )),
-    BiliStage("第2阶段 · 判断推理", "图推→逻辑→类比→定义→立体，欧阳疯打底再刷题", listOf(
+    BiliStage("第2组 · 判断推理", "图推→逻辑→类比→定义→立体，欧阳疯打底再刷题", listOf(
         BiliVideo(2, "BV1KYLS6ZECn", "2小时搞定图形推理（位置类+样式类+属性类+数量类）", "公考欧阳疯", "https://www.bilibili.com/video/BV1KYLS6ZECn/", "判断推理", "合集《7小时带你学完判断推理》第1集，1个半小时讲完图形推理四大高频考点：位置类、样式类、属性类、数量类，UP主不卖课不引流、纯公益分享，8.3万播放。通用方法：先定性（曲直、对称、开闭）再定量（点线面角素），位置类想平移旋转翻转。易错点是见图就数数、不先判断考法，难题恋战拖时间。适合图推零基础先立框架，再配合刷题巩固。"),
         BiliVideo(3, "BV1soLU6pEcR", "2小时搞定逻辑判断（翻译推理、真假推理、组合排列、相似结构）", "公考欧阳疯", "https://www.bilibili.com/video/BV1soLU6pEcR/", "判断推理", "同一合集第4集，1个多小时讲逻辑判断四大模块：翻译推理、真假推理、组合排列、相似结构，11.5万播放。通用方法：翻译推理先画符号再推导，真假推理找矛盾与反对关系，组合排列用排除法与代入法，相似结构抓论证结构对应。易错点是翻译符号画错、排列题硬推不代入。适合逻辑判断想系统过一遍的考生。"),
         BiliVideo(4, "BV13rLU6eESj", "2小时搞定逻辑推理（加强论证、削弱论证、解释说明、归纳推理）", "公考欧阳疯", "https://www.bilibili.com/video/BV13rLU6eESj/", "判断推理", "同一合集第5集，1个半小时讲加强论证、削弱论证、解释说明、归纳推理四种论证题，3.8万播放。通用方法：先找论点论据、辨明论证结构，再看选项是搭桥还是拆桥；削弱题优先找因果倒置与另有他因，归纳题只选“可能”不选“必然”。易错点是没读清论点就看选项、把无关项当削弱。适合论证题正确率不稳时系统过一遍。"),
@@ -2711,17 +2625,17 @@ val BILI_STAGES = listOf(
         BiliVideo(8, "BV12ujR6kEUH", "以练代背，夯实基础(一)", "超格刘义恒", "https://www.bilibili.com/video/BV12ujR6kEUH/", "判断推理", "刘义恒图推刷题合集第1集（共14集、256.2万播放），54分钟练10道题，边练边背思维导图，专攻考试最高频考点，66.2万播放。通用方法：每道题先想考法再动手，练完对照导图复盘规律，定性定量位置立体四类轮换练。易错点是只看答案不复盘、刷题不归纳。适合跟完图推理论课后，用每天10题把框架练成条件反射。"),
         BiliVideo(9, "BV1JLqzBKEMW", "26省考海海刷判断推理〔图推刷题1〕", "相小兮", "https://www.bilibili.com/video/BV1JLqzBKEMW/", "判断推理", "本期是26省考图推刷题合集，给出四组共40道题的答案，并附一套图推方法框架：定性看曲直、对称、开闭，定量数点线面角素，位置想平移旋转翻转，立体看展开图与截面；汉字题先按汉字本身想笔画偏旁，再按图形想线条与封闭区域。易错点是单题恋战拖垮整体时间，作者建议先用几分钟拿下简单题，难题留到涂卡时再看。该视频发布不久，播放量尚低。"),
     )),
-    BiliStage("第3阶段 · 言语理解", "系统课打底，复盘课学错题怎么复盘", listOf(
+    BiliStage("第3组 · 言语理解", "系统课打底，复盘课学错题怎么复盘", listOf(
         BiliVideo(10, "BV1dqhi6rEJB", "（已完结）（适用于：公务员考试 行测/申论 学科 国考 省考 事业单位 选调生 三支一扶 多省联考）上岸村加油杯", "上岸村张弓言语", "https://www.bilibili.com/video/BV1dqhi6rEJB/", "言语理解与表达", "本合集把2025、2026两年的选词填空真题按首字母分成13节、每节上下两讲系统串讲，是UP主十余年教学精华的免费公益课。逻辑填空的通用方法是先看语境找逻辑对应（转折、递进、并列、解释说明），再辨词语（含义侧重、程度轻重、感情色彩、固定搭配），最后结合文段整体验证。易错点是只凭语感选词、忽视前后呼应的提示词。建议按顺序跟练，把高频实词成语的辨析积累成自己的词表。"),
         BiliVideo(11, "BV1MEME6pE37", "言语复盘完整教学：错题复盘方法", "上岸村张弓言语", "https://www.bilibili.com/video/BV1MEME6pE37/", "言语理解与表达", "专讲言语错题复盘方法，帮突破正确率瓶颈，7 分钟短课，时间性价比高。"),
     )),
-    BiliStage("第4阶段 · 数量与资料", "数量抓工程等高频，资料先速算再深度复盘", listOf(
+    BiliStage("第4组 · 数量与资料", "数量抓工程等高频，资料先速算再深度复盘", listOf(
         BiliVideo(12, "BV13kTYzEELa", "数量关系——工程混合", "公考夏老师", "https://www.bilibili.com/video/BV13kTYzEELa/", "数量关系", "1分多钟的口诀短视频，讲工程问题中合作时间的判断口诀：甲乙合作用时介于两甲和两乙之间。通用方法：工程问题先设工作总量为1或取效率的最小公倍数赋值，再用“工作量÷效率和=合作时间”求解；合作时间一定比单独最快的人更短、比单独最慢的人更快。易错点是把合作时间误算成两人时间相加或直接取平均。适合当作工程问题的速记口诀，配合题库练几道合作题巩固。"),
         BiliVideo(13, "BV1i66pBREja", "7分钟全对？数量复盘这样才对！第9季模考，全是母题！！！", "灰兔", "https://www.bilibili.com/video/BV1i66pBREja", "数量关系", "以粉笔模考大赛第九季数量关系全题为素材复盘，播放量4.6万，定位是15年数量名师的秒杀讲解：拒绝硬算，强调用数字特性、倍数整除、代入排除等方法40秒左右解一题。通用要点：先看选项找整除与倍数特征，能代入验证就不列方程；工程、行程、排列组合等母题要先认题型再套方法。易错点是每题都列方程死算、不会用选项反推。适合有基础后跟练提速。"),
         BiliVideo(14, "BV1pXnwz7EXX", "资料分析——5种速算方法", "公考夏老师", "https://www.bilibili.com/video/BV1pXnwz7EXX", "资料分析", "UP主的资料速算短视频，简介只有“资料速算学会这5种方法就够了”，同系列还覆盖截位直除、百化分、错位加减、差分法、增长量速算等。通用方法：先看选项差距定精度，差距大可截位估算，差距小再精算；百分数先化成常用分数（如1/7约等于14.3%）；比大小用差分法或直除首位。易错点是不看选项直接硬算、基期与现期公式混用。适合资料入门后当作速算工具箱逐个练熟。"),
         BiliVideo(15, "BV1yCpM6sEnE", "花生资料分析2小时深度复盘", "阳兮", "https://www.bilibili.com/video/BV1yCpM6sEnE", "资料分析", "2小时复盘花生十三资料分析全部考点，播放量4.7万，简介明确说不只讲知识点，也讲学习的侧重点与方法选择；合集另有提速篇，包括识别题型、找数、速算技巧大全、分析优化与误差分析。通用方法：先读题干定考点再去材料找数，基期量用现期除以（1+增长率），增长量用现期乘增长率再除以（1+增长率），比重与平均数注意两期比较的方向。易错点是找错统计口径、把同比当环比。适合学过一遍资料后来系统梳理。"),
     )),
-    BiliStage("第5阶段 · 常识与政治", "半月谈系统过，李梦娇口诀磨耳朵", listOf(
+    BiliStage("第5组 · 常识与政治", "半月谈系统过，李梦娇口诀磨耳朵", listOf(
         BiliVideo(16, "BV1AT4y1B7xb", "半月谈讲常识", "半月谈公考", "https://www.bilibili.com/video/BV1AT4y1B7xb/", "常识判断", "半月谈官方账号的常识课，10集：政治常识5集、历史常识2集、地理常识2集、文学常识1集，每集约50分钟，88.7万播放。通用方法：按专题系统学，政治先抓理论考点，历史地理文学按高频考点串讲，学完一集做一组常识题。注意政治常识部分是2022年录制，时政考点以最新为准。适合常识想系统补基础的考生，每天一集慢慢过。"),
         BiliVideo(17, "BV1DY41167T9", "常识速记口诀88条-中共党史", "公考李梦娇", "https://www.bilibili.com/video/BV1DY41167T9/", "常识判断", "《常识速记口诀88条》的党史部分，84.4万播放。通用方法：党史按时间线成串记，会议、决议、转折点用口诀定位年代，再串政策与人物；先记大事件顺序，再补细节。易错点是年代混淆、会议与决议张冠李戴。适合党史零散记不住时跟着口诀过一遍，再配合题库里的常识题巩固。"),
         BiliVideo(18, "BV1Q58BzHE5y", "考公考编必看 | 李梦娇常识速记口诀88条", "公考李梦娇", "https://www.bilibili.com/video/BV1Q58BzHE5y/", "常识判断", "李梦娇《常识速记口诀88条》的地理部分（口诀85-88），127.6万播放，视频会随88条持续更新。通用方法：地理按中国地理、世界地理、自然地理成串记，山脉、河流、气候用口诀带背，边唱边记比干背快。易错点是孤立背知识点、经纬度与气候带张冠李戴。适合常识地理薄弱时集中背一遍，睡前磨耳朵效果更好。"),
@@ -2729,7 +2643,7 @@ val BILI_STAGES = listOf(
         BiliVideo(20, "BV1P7411z7DH", "历史朝代口诀歌", "公考李梦娇", "https://www.bilibili.com/video/BV1P7411z7DH/", "常识判断", "一首歌唱完中国历史朝代顺序，63.1万播放，UP主说“上万小伙伴反映考场上直接秒杀真题”。通用方法：先会唱朝代顺序，再往每个朝代里填代表人物、事件与制度；朝代歌解决“先后顺序”，细节靠题库补。易错点是只会唱不会用、朝代与事件对不上号。适合历史朝代顺序总记混时背下来，一劳永逸。"),
         BiliVideo(21, "BV1rBm8YLEAT", "挑战国考常识问答：3 分钟快问快答", "公考李梦娇", "https://www.bilibili.com/video/BV1rBm8YLEAT/", "常识判断", "3 分钟快问快答自测，98 万播放验证过的考前查漏，碎片时间就能测出常识盲区。"),
     )),
-    BiliStage("第6阶段 · 申论", "先一口气学完框架，再大作文带写", listOf(
+    BiliStage("第6组 · 申论", "先一口气学完框架，再大作文带写", listOf(
         BiliVideo(22, "BV1f8bH6AEjf", "2027凌霄申论 - 一口气学完系列课（超快！超干！超短！）", "凌霄申论", "https://www.bilibili.com/video/BV1f8bH6AEjf", "", "17集系列课，按题型分讲底层心法、问题类、对策类、问题对策类、意义类、经验启示类、原因类、综合分析类，以及公文概括、宣传、方案、短评，另有直播批改。通用方法：小题先按问题、原因、对策、意义等要素拆分材料要点，再按题干要求组织答案；大作文先立意后列提纲。易错点是抄材料不加工、要点遗漏。注意UP主深耕广东申论，河南考生学小题方法通用，大作文注意结合本省考情。"),
         BiliVideo(23, "BV1g9pX64E7A", "申论大作文彻底学明白", "凌霄申论", "https://www.bilibili.com/video/BV1g9pX64E7A/", "", "补 17 集系列课缺的大作文专集：找准主题当下立意、中心论点、分论点、标题 + 开头 + 结尾、论证，全流程。"),
         BiliVideo(24, "BV1JbmyYUEpn", "2024年国考（行政执法）大作文带写", "公考学姐李悟gift", "https://www.bilibili.com/video/BV1JbmyYUEpn", "", "带写2024年国考行政执法卷大作文，题干与材料5全文附在简介中，围绕执法工作的“力、理、利”立意，1000至1200字。通用方法：大作文先从材料提炼核心立意，确立总论点与分论点，分论点之间讲清逻辑关系，每段做到论点、论据、分析齐全。易错点是偏离“力理利”这个题眼、空喊口号没有执法实例支撑。适合申论有基础后跟写一篇，再对照修改。"),
@@ -3257,7 +3171,7 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
             item {
                 Text("已做 ${store.doneCount} · 正确率 " +
                     (if (store.doneCount == 0) "—" else "${store.rightCount * 100 / store.doneCount}%") +
-                    " · 打卡 ${store.checkins.size} 天 · 过关 ${store.lessonPassed.size}/22 · 模考 ${store.mockHistory.size} 次",
+                    " · 打卡 ${store.checkins.size} 天 · 第 ${store.lessonRound} 轮本轮 ${store.roundPassedCount}/22 · 掌握度 ${store.roundMastery}% · 历史过关 ${store.lessonPassed.size}/22 · 模考 ${store.mockHistory.size} 次",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 4.dp))
             }
@@ -3683,8 +3597,8 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
             "目标：补申论弱项、按题型突破 · 过关线按随堂测题量折算（基础 70% / 进阶 80%，如 5 题 ≥4）",
             LESSONS.filter { it.mod == "申论" })
     )
-    val passedCount = LESSONS.count { it.id in store.lessonPassed }
-    val nextLesson = nextUnpassedLesson(store.lessonPassed)
+    val passedCount = store.roundPassedCount
+    val nextLesson = nextUnpassedLesson(store.roundPassed)
     Column(Modifier.fillMaxSize()) {
         TopBar("22 课讲解", onBack)
         LazyColumn(Modifier.padding(horizontal = 16.dp),
@@ -3692,13 +3606,22 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
             item {
                 Column(Modifier.padding(vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("总进度：已过关 $passedCount/22 课", fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp, color = Teal)
-                    if (passedCount > 0) LinearProgressIndicator(
+                    Text("第 ${store.lessonRound} 轮：本轮已过关 $passedCount/22 课 · 掌握度 ${store.roundMastery}%",
+                        fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal)
+                    LinearProgressIndicator(
                         progress = { passedCount.toFloat() / 22f },
                         modifier = Modifier.fillMaxWidth(), color = Teal)
-                    Text("先教再考：按三层顺序学，学完一课做随堂测，过关再进下一课（申论课 L13 为 5 题，≥4 过关）",
+                    Text("先教再考：按三层顺序学，学完一课做随堂测，过关再进下一课（申论课 L13 为 5 题，≥4 过关）。" +
+                        "历史过关 ${store.lessonPassed.size}/22 课已保留，开新轮只清本轮进度。",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (store.roundComplete) {
+                        Button(onClick = { store.startNewRound() },
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                            Text("一键开新一轮（第 ${store.lessonRound + 1} 轮）", fontSize = 16.sp)
+                        }
+                    }
                 }
             }
             if (LESSONS.isEmpty()) {
@@ -3709,14 +3632,14 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                     .background(Teal.copy(alpha = 0.10f)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("0基础路线", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
-                    Text("一天一课就够：先懂方法 → 例题自己做 → 随堂测过关，没过关不进下一课；错题第二天在错题本重练一遍。",
+                    Text("一课一概念：微诊断摸底 → 先懂方法 → 例题自己做 → 随堂测过关，没过关不进下一课；错题标错因，1/3/7 天空白复测。",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (nextLesson != null) {
                         Text("▶ 继续学习：${nextLesson.id} ${nextLesson.title}（约${nextLesson.mins}分钟）",
                             fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Teal,
                             modifier = Modifier.clickable { openLesson(nextLesson) }.padding(vertical = 4.dp))
                     } else if (LESSONS.isNotEmpty()) {
-                        Text("22课全部过关 🎉 接下来刷题巩固 + 每周一套模考，别停手。",
+                        Text("本轮22课全部过关 🎉 先攻红标弱项和错题，再一键开新一轮比掌握度。",
                             fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Teal)
                     }
                 }
@@ -3726,15 +3649,16 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                     item(key = groupTitle) {
                         Column(Modifier.padding(top = 10.dp, bottom = 2.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("$groupTitle（${groupLessons.count { it.id in store.lessonPassed }}/${groupLessons.size} 已过关）",
+                            Text("$groupTitle（本轮 ${groupLessons.count { it.id in store.roundPassed }}/${groupLessons.size} 已过关）",
                                 fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal)
                             Text(groupDesc, fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     items(groupLessons, key = { it.id }) { l ->
-                        val passed = l.id in store.lessonPassed
-                        val best = store.lessonBest[l.id]
+                        val passed = l.id in store.roundPassed
+                        val everPassed = l.id in store.lessonPassed
+                        val best = store.roundBest[l.id]
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                             .clickable { openLesson(l) }.padding(14.dp),
@@ -3745,13 +3669,18 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                                 Text(l.title, fontSize = 15.sp)
                                 Text("${l.mod} · ${l.mins} 分钟 · " +
                                     (if (l.id in ADV_LESSONS) "进阶" else "基础") +
-                                    (if (best != null) " · 最高 ${best.first}/${best.second}" else "") +
+                                    (if (best != null) " · 本轮最高 ${best.first}/${best.second}" else "") +
+                                    (if (!passed && everPassed) " · 历史已过关，本轮重学" else "") +
                                     (if (nextLesson?.id == l.id) " · 下一课" else ""),
                                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Text(if (passed) "已过关 ✓" else "›",
+                            Text(when {
+                                passed -> "本轮已过关 ✓"
+                                everPassed -> "重学 ›"
+                                else -> "›"
+                            },
                                 color = if (passed) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = if (passed) 13.sp else 20.sp)
+                                fontSize = if (passed || everPassed) 13.sp else 20.sp)
                         }
                     }
                 }
@@ -3844,8 +3773,12 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("${lesson.mod} · 约 ${lesson.mins} 分钟 · ${if (lesson.id in ADV_LESSONS) "进阶课" else "基础课"}" +
-                (store.lessonBest[lesson.id]?.let { " · 最高 ${it.first}/${it.second}" } ?: "") +
-                (if (lesson.id in store.lessonPassed) " · 已过关 ✓" else ""),
+                (store.roundBest[lesson.id]?.let { " · 本轮最高 ${it.first}/${it.second}" } ?: "") +
+                (when {
+                    lesson.id in store.roundPassed -> " · 本轮已过关 ✓"
+                    lesson.id in store.lessonPassed -> " · 历史已过关，本轮重学"
+                    else -> ""
+                }),
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                 .background(Teal.copy(alpha = 0.10f)).padding(14.dp),
@@ -3864,7 +3797,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                     "讲解约${maxOf(10, lesson.mins - 25)}分钟 → 例题自己做约10分钟 → 随堂测约15分钟，中间可以休息。",
                     fontSize = 13.sp, lineHeight = 20.sp)
                 val prev = prevLessonInSequence(lesson)
-                if (prev != null && prev.id !in store.lessonPassed) {
+                if (prev != null && prev.id !in store.roundPassed) {
                     Text("⚠️ 建议先过关上一课 ${prev.id}「${prev.title}」，地基没打好这课会越学越糊涂（也可以先看，不强拦）。",
                         fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.error)
                 }
@@ -3930,8 +3863,8 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                     Text(lesson.sum, fontSize = 15.sp, lineHeight = 24.sp)
                 }
             }
-            val bestRec = store.lessonBest[lesson.id]
-            if (bestRec != null && lesson.id !in store.lessonPassed) {
+            val bestRec = store.roundBest[lesson.id]
+            if (bestRec != null && lesson.id !in store.roundPassed) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -3940,13 +3873,22 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                         "②例题重新自己做一遍 ③开始随堂测换一组再测。测到过关为止，这课才算学会。",
                         fontSize = 13.sp, lineHeight = 20.sp)
                 }
+            } else if (lesson.id in store.roundPassed) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(Teal.copy(alpha = 0.10f)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("本轮已过关 · 下一步", fontWeight = FontWeight.Bold, color = Teal)
+                    Text("先直达刷题巩固10道，错题标错因挂经验树，1/3/7 天空白复测。" +
+                        "下一轮重测还能过关，才算真掌握。",
+                        fontSize = 13.sp, lineHeight = 20.sp)
+                }
             } else if (lesson.id in store.lessonPassed) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .background(Teal.copy(alpha = 0.10f)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("已过关 · 下一步", fontWeight = FontWeight.Bold, color = Teal)
-                    Text("先直达刷题巩固10道，明天把错题本里本课的错题重练一遍，再进下一课。" +
-                        "隔几天回来重测一次，还能过关才算真掌握。",
+                    Text("历史已过关 · 本轮重学", fontWeight = FontWeight.Bold, color = Teal)
+                    Text("上一轮过关不算本轮掌握：快速过讲解和易错点，直接随堂测检验，" +
+                        "没过关就标红重点攻。",
                         fontSize = 13.sp, lineHeight = 20.sp)
                 }
             }

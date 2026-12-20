@@ -3,7 +3,8 @@ import UIKit
 import Combine
 import Security
 
-// 考公100 原生版:首页/计划/22课讲解+随堂测/刷题/模考/时政/申论全文写作+AI批改/收藏笔记/错题本
+// 考公学习·反复学 原生版:首页/反复学(轮次+今日任务+红标弱项)/22课讲解+随堂测/刷题/模考/时政/申论全文写作+AI批改/收藏笔记/错题本
+// 教学法:轮回经验树法——22课一轮反复学,错题写一句话经验挂知识点,1/3/7天空白复测,轮末只攻红标再开新轮
 // 数据:题库分片从用户自己的 GitHub Pages 按需下载,缓存本地,之后离线可用。
 // 进度:本地 JSON + Supabase 云同步(与网页版同一张表 kaogong_progress,合并保留未知字段)。
 
@@ -79,6 +80,7 @@ struct WrongItem: Codable, Identifiable {
     var lastWrong: Date
     var errTag: String? = nil   // v38 统一错因 ERR_*
     var kpId: String? = nil     // v38 统一知识点 kp-*
+    var exp: String? = nil      // 轮回经验树:一句话经验(旧数据无此字段,解码为 nil)
 }
 // v38 教学闭环：错因编码 / 复测队列 / 知识点掌握（与网页版同名同义）
 let kErrDef: [(String, String)] = [("ERR_CONCEPT","概念不清"),("ERR_READ","审题漏条件"),
@@ -195,6 +197,15 @@ struct FavItem: Codable, Identifiable {
 }
 struct LessonResult: Codable {
     var best: Int; var last: Int; var total: Int; var passed: Bool; var attempts: Int; var lastDay: String
+    // 反复学轮次(旧数据无这些字段,解码为 nil;nil 时按第1轮兼容:passed 即本轮过关)
+    var round: Int? = nil        // 最近一次过关所属轮次
+    var roundPassed: Bool? = nil // 本轮是否已过关(开新轮时清 false,历史 passed/best 不动)
+    var passCount: Int? = nil    // 累计过关轮数=掌握度(每轮首次过关 +1)
+}
+// 红标弱项(轮回经验树):level 2=红标 1=黄标;kind: lesson/kp/wrong/err/exp
+struct WeakSpot: Identifiable {
+    let id: String; let level: Int; let title: String; let reason: String
+    let kind: String; let ref: String
 }
 struct ModScore: Codable { var s: Int; var t: Int }
 struct MockHistoryItem: Codable {
@@ -241,6 +252,7 @@ struct NativeState: Codable {
     var reviewQueue: [ReviewItem]? = nil
     var kpStats: [String: KpStat]? = nil
     var essayDue: [EssayDue]? = nil
+    var lessonRound: Int? = nil // 反复学当前轮次(旧数据 nil=第1轮)
 }
 
 // DeepSeek Key 存 Keychain（只在本机，不进进度同步、不进代码）
@@ -297,6 +309,7 @@ final class Store: ObservableObject {
     var favDeleted: [String: Double] = [:]
     var wrongDeleted: [String: Double] = [:]
     @Published var lessonProg: [String: LessonResult] = [:]
+    @Published var lessonRound: Int = 1 // 反复学当前轮次,从1起
     @Published var mockHistory: [MockHistoryItem] = []
     @Published var mockProgress: MockProgress? = nil
     // 草稿不发布:写作中每0.8秒自动保存,发布变化会让祖先页重建/导航弹回;
@@ -355,8 +368,9 @@ final class Store: ObservableObject {
             syncEnabled = st.syncEnabled ?? true
             errTags = st.errTags ?? [:]; reviewQueue = st.reviewQueue ?? []
             kpStats = st.kpStats ?? [:]; essayDue = st.essayDue ?? []
+            lessonRound = max(1, st.lessonRound ?? 1)
         } else {
-            // 第一阶段旧数据迁移：wrong.json + UserDefaults 计数
+            // 早期旧数据迁移：wrong.json + UserDefaults 计数
             if let data = try? Data(contentsOf: dir.appendingPathComponent("wrong.json")),
                let v = try? dec.decode([WrongItem].self, from: data) { wrong = v }
             let ud = UserDefaults.standard
@@ -379,7 +393,8 @@ final class Store: ObservableObject {
                              essayDraftUpdated: essayDraftUpdated, essayGrades: essayGrades,
                              szHistory: szHistory, szWrong: szWrong, doneByMod: doneByMod, rightByMod: rightByMod,
                              log: Array(log.prefix(200)), syncEnabled: syncEnabled,
-                             errTags: errTags, reviewQueue: reviewQueue, kpStats: kpStats, essayDue: essayDue)
+                             errTags: errTags, reviewQueue: reviewQueue, kpStats: kpStats, essayDue: essayDue,
+                             lessonRound: lessonRound)
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(st) {
             try? data.write(to: dir.appendingPathComponent("state.json"), options: .atomic)
@@ -409,8 +424,8 @@ final class Store: ObservableObject {
     }
 
     // MARK: 答题记录
-    func record(module: String, q: Question, correct: Bool) {
-        recordQuizQ(QuizQ(question: q, module: module), correct: correct)
+    func record(module: String, q: Question, correct: Bool, secs: Int? = nil) {
+        recordQuizQ(QuizQ(question: q, module: module), correct: correct, secs: secs)
     }
     func recordQuizQ(_ q: QuizQ, correct: Bool, countStats: Bool = true, secs: Int? = nil) {
         if countStats {
@@ -422,23 +437,46 @@ final class Store: ObservableObject {
             st.attempts += 1; if correct { st.correct += 1 }; st.lastDay = todayString()
             kpStats[kp] = st
         }
-        if !correct { addWrong(q) }
-        else {
-            // v38：错题改对 / 答对超时(假会) → 移出错题本并进 1/3/7 复测
+        let key = qKeyString(q.stem, q.options, q.answer)
+        if !correct {
+            addWrong(q)
+            // 复测又错:间隔重置回第1关,明天空白重做
+            if let ri = reviewQueue.firstIndex(where: { $0.key == key }) {
+                reviewQueue[ri].step = 0; reviewQueue[ri].next = addDaysString(1)
+            }
+        } else {
+            // 错题改对 / 答对超时(假会) → 移出错题本并进 1/3/7 复测
+            let prevErr = wrong.first { $0.qid == q.key }?.errTag
             let wasWrong = wrong.contains { $0.qid == q.key }
             let fake = secs != nil && secs! > timeLimitSecs(q.module)
             if wasWrong { wrong.removeAll { $0.qid == q.key } }
-            if wasWrong || fake { scheduleReview(q) }
+            if let ri = reviewQueue.firstIndex(where: { $0.key == key }) {
+                if fake {
+                    // 假会标黄:不进阶,缩短间隔明天再测
+                    reviewQueue[ri].step = 0; reviewQueue[ri].next = addDaysString(1)
+                } else {
+                    // 1/3/7 三关:答对且不超时才进阶,过完第7天关移出=掌握
+                    let ns = reviewQueue[ri].step + 1
+                    if ns >= 3 { reviewQueue.remove(at: ri) }
+                    else { reviewQueue[ri].step = ns; reviewQueue[ri].next = addDaysString(ns == 1 ? 3 : 7) }
+                }
+            } else if wasWrong || fake { scheduleReview(q, errTag: prevErr) }
         }
         saveAll()
     }
-    func scheduleReview(_ q: QuizQ) {
+    func scheduleReview(_ q: QuizQ, errTag: String? = nil) {
         let key = qKeyString(q.stem, q.options, q.answer)
         if reviewQueue.contains(where: { $0.key == key }) { return }
         reviewQueue.append(ReviewItem(key: key, qid: q.key, module: q.module, stem: q.stem,
             options: q.options, answer: q.answer, explain: q.explain, material: q.material,
             step: 0, next: addDaysString(1),
-            errTag: wrong.first { $0.qid == q.key }?.errTag, kpId: q.kpId ?? kpIdForModule(q.module)))
+            errTag: errTag ?? wrong.first { $0.qid == q.key }?.errTag, kpId: q.kpId ?? kpIdForModule(q.module)))
+    }
+    func setWrongExp(qid: Int, text: String) {
+        if let i = wrong.firstIndex(where: { $0.qid == qid }) {
+            wrong[i].exp = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            saveAll()
+        }
     }
     var reviewDue: [ReviewItem] { reviewQueue.filter { $0.next <= todayString() } }
     func tagErr(qid: Int, code: String) {
@@ -506,12 +544,87 @@ final class Store: ObservableObject {
     // MARK: 课程 / 模考 / 时政 / 申论记录
     func recordLesson(id: String, title: String, score: Int, total: Int, passLine: Int) {
         let old = lessonProg[id]
+        let wasRoundPassed = isRoundPassed(id)
+        let nowPass = score >= passLine
+        // 掌握度:每轮首次过关才 +1;旧数据 passed 且无 passCount 按已掌握1轮兼容
+        let basePass = old?.passCount ?? ((old?.passed == true) ? 1 : 0)
         lessonProg[id] = LessonResult(best: max(old?.best ?? 0, score), last: score, total: total,
-                                      passed: (old?.passed ?? false) || score >= passLine,
-                                      attempts: (old?.attempts ?? 0) + 1, lastDay: todayString())
+                                      passed: (old?.passed ?? false) || nowPass,
+                                      attempts: (old?.attempts ?? 0) + 1, lastDay: todayString(),
+                                      round: nowPass ? lessonRound : old?.round,
+                                      roundPassed: wasRoundPassed || nowPass,
+                                      passCount: basePass + ((nowPass && !wasRoundPassed) ? 1 : 0))
         log.insert(LogEntry(name: title + " · 随堂测", score: score, total: total, day: webDayString(todayString())), at: 0)
         saveAll()
     }
+    // MARK: 反复学轮次(兼容旧进度:第1轮时历史 passed 即本轮过关,不丢已学进度)
+    func isRoundPassed(_ id: String) -> Bool {
+        guard let r = lessonProg[id] else { return false }
+        return r.roundPassed ?? (lessonRound <= 1 && r.passed)
+    }
+    func passRounds(_ id: String) -> Int {
+        guard let r = lessonProg[id] else { return 0 }
+        return r.passCount ?? (r.passed ? 1 : 0)
+    }
+    var roundPassedCount: Int { kLessons.filter { isRoundPassed($0.id) }.count }
+    var historyPassedCount: Int { kLessons.filter { lessonProg[$0.id]?.passed == true }.count }
+    var roundAllPassed: Bool { !kLessons.isEmpty && roundPassedCount >= kLessons.count }
+    var nextRoundLesson: Lesson? { lessonSequence().first { !isRoundPassed($0.id) } }
+    // 学完一键新轮:只清本轮过关标记,历史成绩/错题/复测/经验全部保留
+    func startNewRound() {
+        guard roundAllPassed else { return }
+        lessonRound += 1
+        for lid in Array(lessonProg.keys) { lessonProg[lid]?.roundPassed = false }
+        saveAll()
+    }
+    // MARK: 红标弱项(轮回经验树:轮末只攻红标+错题,再开新轮)
+    func weakSpots() -> [WeakSpot] {
+        var out: [WeakSpot] = []
+        for l in kLessons {
+            guard let r = lessonProg[l.id], r.attempts > 0 else { continue }
+            if !r.passed {
+                out.append(WeakSpot(id: "lesson-\(l.id)", level: 2, title: "\(l.id) \(l.title)",
+                    reason: "测过\(r.attempts)次最高\(r.best)/\(r.total),未过关线\(lessonPassLine(l))",
+                    kind: "lesson", ref: l.id))
+            } else if isRoundPassed(l.id) && r.last <= lessonPassLine(l) {
+                out.append(WeakSpot(id: "lesson-\(l.id)", level: 1, title: "\(l.id) \(l.title)",
+                    reason: "本轮擦线过关(\(r.last)/\(r.total)),复测盯紧",
+                    kind: "lesson", ref: l.id))
+            }
+        }
+        var kpTitles: Set<String> = []
+        for (kp, st) in kpStats where st.attempts >= 5 {
+            let acc = st.correct * 100 / st.attempts
+            guard acc < 75 else { continue }
+            var title = st.title.isEmpty ? kp : st.title
+            if kp.hasPrefix("kp-l"), let l = kLessons.first(where: { kpIdForLesson($0.id) == kp }) {
+                title = "\(l.id) \(l.title)"
+            }
+            if out.contains(where: { $0.title == title }) { continue }
+            kpTitles.insert(title)
+            out.append(WeakSpot(id: "kp-\(kp)", level: acc < 60 ? 2 : 1, title: title,
+                reason: "知识点正确率\(acc)%(\(st.correct)/\(st.attempts))",
+                kind: "kp", ref: kp))
+        }
+        let byMod = Dictionary(grouping: wrong, by: { $0.module })
+        for (mod, items) in byMod where items.count >= 3 && !kpTitles.contains(mod) {
+            out.append(WeakSpot(id: "wrong-\(mod)", level: 2, title: mod,
+                reason: "错题本积压\(items.count)道", kind: "wrong", ref: mod))
+        }
+        if let top = topErr, top.1 >= 3 {
+            out.append(WeakSpot(id: "err-\(top.0)", level: top.1 >= 5 ? 2 : 1,
+                title: "错因·\(errName(top.0))", reason: "重复错\(top.1)次,经验树修剪这一枝",
+                kind: "err", ref: top.0))
+        }
+        let noExp = wrong.filter { ($0.exp ?? "").isEmpty }.count
+        if noExp >= 3 {
+            out.append(WeakSpot(id: "exp-none", level: 1, title: "一句话经验未写",
+                reason: "\(noExp)道错题还没写经验,写了才挂得上经验树",
+                kind: "exp", ref: ""))
+        }
+        return out.sorted { ($0.level, $0.title) > ($1.level, $1.title) }
+    }
+    var redSpotCount: Int { weakSpots().filter { $0.level == 2 }.count }
     func recordMock(_ item: MockHistoryItem) {
         mockHistory.append(item)
         if mockHistory.count > 50 { mockHistory = Array(mockHistory.suffix(50)) }
@@ -611,121 +724,7 @@ final class Store: ObservableObject {
     }
 }
 
-func dayNumber() -> Int {
-    let cal = Calendar.current
-    let start = cal.date(from: DateComponents(year: 2026, month: 12, day: 4))!
-    let d = cal.dateComponents([.day], from: cal.startOfDay(for: start), to: cal.startOfDay(for: Date())).day ?? 0
-    return min(max(d + 1, 1), 100)
-}
-func daysToExam() -> Int {
-    let cal = Calendar.current
-    let exam = cal.date(from: DateComponents(year: 2027, month: 3, day: 13))!
-    return max(cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: exam).day ?? 0, 0)
-}
-
-let kPlanTitles: [(Int, String)] = [
-    (1,"言语开篇：逻辑填空 · 实词与成语"),
-    (2,"片段阅读：主旨与意图"),
-    (3,"语句排序与衔接"),
-    (4,"图形推理开篇：构成、数量、位置与样式（弱项，重点）"),
-    (5,"定义判断与类比推理"),
-    (6,"逻辑判断：加强削弱与翻译推理"),
-    (7,"方程、比例与经济利润＋图形错题延迟重测"),
-    (8,"行程、工程与排列组合（数量高频）"),
-    (9,"资料分析开篇：增长率与增长量"),
-    (10,"机动日：补漏与休息"),
-    (11,"比重、平均数与倍数＋数量错题延迟重测"),
-    (12,"法律常识：宪法与民法＋数量错题延迟重测"),
-    (13,"科技人文与河南"),
-    (14,"申论：归纳概括"),
-    (15,"申论：对策与公文"),
-    (16,"细节判断与标题选择"),
-    (17,"阶段复习：错题本与前两周薄弱点"),
-    (18,"真假推理与朴素逻辑"),
-    (19,"几何与概率（数量高频，只抓常考题型）"),
-    (20,"浓度、年龄与周期问题"),
-    (21,"综合分析与速算技巧"),
-    (22,"政治理论、经济与地理＋数量错题延迟重测"),
-    (23,"申论：综合分析＋数量错题延迟重测"),
-    (24,"机动日：补漏与休息"),
-    (25,"申论：文章写作（22 课收官）"),
-    (26,"阶段复习：全模块错题本"),
-    (27,"强化：资料分析专项（D4）"),
-    (28,"P1 收官：错题复盘与阶段小结"),
-    (29,"P2 开篇：资料分析打底＋P1 错题复盘"),
-    (30,"资料分析强化（D4）"),
-    (31,"周复习：错题本＋本周薄弱点"),
-    (32,"图形推理专项（1）：构成与数量"),
-    (33,"图形推理专项（2）：位置与样式"),
-    (34,"图形推理专项（3）：数量规律"),
-    (35,"图形推理专项（4）：综合图形"),
-    (36,"图形推理专项（5）：图形错题总复盘"),
-    (37,"申论写作第 1 篇：归纳概括＋图形专项收尾"),
-    (38,"周复习：错题本＋图形薄弱点"),
-    (39,"数量高频专项（1）：工程问题"),
-    (40,"数量高频专项（2）：行程问题"),
-    (41,"数量高频专项（3）：排列组合"),
-    (42,"数量高频专项（4）：概率"),
-    (43,"数量高频专项（5）：四类考点轮换综合"),
-    (44,"申论写作第 2 篇：贯彻执行（倡议书）"),
-    (45,"周复习：错题本＋数量薄弱点"),
-    (46,"言语＋判断综合（1）：逻辑填空强化"),
-    (47,"言语＋判断综合（2）：片段阅读"),
-    (48,"言语＋判断综合（3）：判断推理强化"),
-    (49,"言语＋判断综合（4）：图形推理再测"),
-    (50,"言语＋判断综合（5）：言语判断轮换"),
-    (51,"申论写作第 3 篇：综合分析"),
-    (52,"周复习：错题本＋言语判断薄弱点"),
-    (53,"常识＋时政（1）：法律常识"),
-    (54,"常识＋时政（2）：科技人文"),
-    (55,"常识＋时政（3）：常识强化（D5）"),
-    (56,"常识＋时政（4）：政治理论与河南"),
-    (57,"常识＋时政（5）：常识强化（二）"),
-    (58,"申论写作第 4 篇：大作文"),
-    (59,"机动日：P2 阶段末尾补漏与休息"),
-    (60,"P3 开篇：资料分析＋言语轮换"),
-    (61,"判断轮换：图形推理换新题重测"),
-    (62,"申论写作第 5 篇：归纳概括"),
-    (63,"数量轮换：高频考点"),
-    (64,"模考前夜：常识＋时政＋错题"),
-    (65,"第 1 套行测限时模考（120 题 120 分钟）"),
-    (66,"复盘模考 1：错题逐题过"),
-    (67,"判断轮换：定义判断与类比"),
-    (68,"言语轮换：逻辑填空"),
-    (69,"申论写作第 6 篇：贯彻执行（倡议书）"),
-    (70,"数量轮换：错题换新题重测"),
-    (71,"模考前夜：常识＋时政＋错题"),
-    (72,"第 2 套行测限时模考（120 题 120 分钟）"),
-    (73,"复盘模考 2：错题逐题过"),
-    (74,"言语轮换：片段阅读"),
-    (75,"判断轮换：图形推理换新题重测"),
-    (76,"申论写作第 7 篇：综合分析"),
-    (77,"数量轮换：工程行程综合"),
-    (78,"模考前夜：常识＋时政＋错题"),
-    (79,"第 3 套行测限时模考（120 题 120 分钟）"),
-    (80,"复盘模考 3：错题逐题过"),
-    (81,"判断轮换：逻辑判断"),
-    (82,"言语轮换：语句排序与细节判断"),
-    (83,"申论写作第 8 篇：大作文"),
-    (84,"数量轮换：错题换新题重测"),
-    (85,"模考前夜：资料＋常识＋时政＋错题"),
-    (86,"第 4 套行测限时模考（120 题 120 分钟）"),
-    (87,"复盘模考 4：错题逐题过＋P3 小结"),
-    (88,"考前冲刺：错题本＋言语"),
-    (89,"考前冲刺：错题本＋判断"),
-    (90,"考前冲刺：错题本＋资料分析"),
-    (91,"考前冲刺：错题本＋数量高频公式"),
-    (92,"模考前夜：错题本＋常识时政"),
-    (93,"第 5 套行测限时模考（120 题 120 分钟）"),
-    (94,"机动日：考前补漏与休息"),
-    (95,"复盘模考 5：错题逐题过"),
-    (96,"考前冲刺：错题本＋判断"),
-    (97,"第 6 套行测限时模考（最后一套，120 题 120 分钟）"),
-    (98,"复盘模考 6：最后一套错题逐题过"),
-    (99,"考前一天：轻量复习，早睡"),
-    (100,"考试日（预估，以官方公告为准）"),
-]
-
+// 反复学:不再按日期排计划,今日任务按轮次进度+复测到期+红标弱项生成(见 TodayTasksView)
 
 // 题干/选项/解析富文本:去 HTML 标签、解实体、<img> 渲染图片(公式小图/图形大图)
 struct RichText: View {
@@ -787,324 +786,247 @@ struct RichText: View {
 }
 
 
-// 计划落地(2026-12-17):100天逐日任务,数据同网页PLAN;每项分钟/题数/验收/打勾,不再只有标题
-struct PlanTask: Identifiable { let day:Int; let idx:Int; let type:String; let ref:String; let minutes:Int; let count:Int; let note:String; var id:String{"\(day)-\(idx)"} }
-let kPlanTaskRaw = """
-1|0|lesson|L1|50|0|言语理解 · 逻辑填空 · 实词与成语；先教后练，掌握了才能进下一课，一次只讲一个概念
-1|1|practice|言语理解|45|25|对应 L1，课后即练
-1|2|review|成语|25|0|高频成语过一遍
-2|0|lesson|L2|50|0|言语理解 · 片段阅读 · 主旨与意图；先教后练，掌握了才能进下一课，一次只讲一个概念
-2|1|practice|言语理解|45|25|对应 L2，课后即练
-2|2|review|错题本|25|0|复盘 L1 错题
-3|0|lesson|L3|45|0|言语理解 · 语句排序与衔接；先教后练，掌握了才能进下一课，一次只讲一个概念
-3|1|practice|言语理解|45|25|对应 L3，课后即练
-3|2|review|语句衔接易错点|30|0|排序题的衔接标志过一遍
-4|0|lesson|L4|50|0|判断推理 · 图形推理 · 构成、数量、位置与样式；弱项：一次只讲一个规律，做题先说规律再选
-4|1|practice|图形推理|45|25|对应 L4，图形推理为主
-4|2|review|图形推理基础口诀|25|0|构成、数量、位置、样式四类规律口诀
-5|0|lesson|L5|50|0|判断推理 · 定义判断与类比推理；先教后练，掌握了才能进下一课，一次只讲一个概念
-5|1|practice|判断推理|45|25|对应 L5，课后即练
-5|2|review|定义判断易混点|25|0|定义判断关键词圈画法
-6|0|lesson|L6|50|0|判断推理 · 逻辑判断 · 加强削弱与翻译推理；先教后练，掌握了才能进下一课，一次只讲一个概念
-6|1|practice|判断推理|45|25|对应 L6，课后即练
-6|2|review|错题本|25|0|复盘 L4–L5 错题
-7|0|lesson|L7|50|0|数量关系 · 方程、比例与经济利润；先教后练，掌握了才能进下一课，一次只讲一个概念
-7|1|practice|数量关系|40|20|对应 L7；每题带单位标签，验算总数
-7|2|review|图形推理错题|30|0|L4 图形推理错题换新题重测（L4 后第 3 天）；不要一次答对就判过关
-8|0|lesson|L8|50|0|数量关系 · 行程、工程与排列组合；先教后练，掌握了才能进下一课，一次只讲一个概念
-8|1|practice|数量关系|40|20|对应 L8；每题带单位标签，验算总数
-8|2|review|数量公式|30|0|行程、工程、排列组合公式过一遍
-9|0|lesson|L9|50|0|资料分析 · 增长率与增长量；先教后练，掌握了才能进下一课，一次只讲一个概念
-9|1|practice|资料分析|45|25|对应 L9，课后即练
-9|2|review|增长率公式口诀|25|0|增长率与增长量公式口诀
-10|0|rest|机动/休息|0|0|补漏/休息，欠的课今天补
-11|0|lesson|L10|50|0|资料分析 · 比重、平均数与倍数；先教后练，掌握了才能进下一课，一次只讲一个概念
-11|1|practice|资料分析|40|20|对应 L10，课后即练
-11|2|review|数量错题|30|0|L7 方程比例错题换新题重测（L7 后第 4 天）；换新数字重做，带单位标签、验算总数
-12|0|lesson|L11|45|0|常识判断 · 法律常识 · 宪法与民法；先教后练，掌握了才能进下一课，一次只讲一个概念
-12|1|practice|常识判断|45|25|对应 L11，课后即练
-12|2|review|数量错题|30|0|L8 行程工程排列组合错题换新题重测（L8 后第 4 天）；换新数字重做，带单位标签、验算总数
-13|0|lesson|L12|45|0|常识判断 · 科技人文与河南；先教后练，掌握了才能进下一课，一次只讲一个概念
-13|1|practice|常识判断|45|25|对应 L12，课后即练
-13|2|review|科技人文易错点|30|0|科技人文高频易错点过一遍
-14|0|lesson|L13|45|0|申论 · 归纳概括；先教后练，掌握了才能进下一课，一次只讲一个概念
-14|1|practice|申论|45|2|归纳概括小题 2 道，对照参考要点自评
-14|2|review|申论答题框架|30|0|归纳概括的答题框架与分条写法
-15|0|lesson|L14|45|0|申论 · 对策与公文；先教后练，掌握了才能进下一课，一次只讲一个概念
-15|1|practice|申论|45|2|对策与公文小题 2 道，对照参考要点自评
-15|2|review|对策与公文格式|30|0|常见公文格式与对策写法
-16|0|lesson|L15|45|0|言语理解 · 细节判断与标题选择；先教后练，掌握了才能进下一课，一次只讲一个概念
-16|1|practice|言语理解|45|25|对应 L15，课后即练
-16|2|review|细节判断易错点|30|0|细节判断的设错方式过一遍
-17|0|review|错题本|60|0|前两周全部错题逐题过，做对一次不算过关，换新题再测一次
-17|1|practice|图形推理|60|10|其中图形推理换新题 10 道，延迟重测
-18|0|lesson|L16|50|0|判断推理 · 真假推理与朴素逻辑；先教后练，掌握了才能进下一课，一次只讲一个概念
-18|1|practice|判断推理|45|25|对应 L16，课后即练
-18|2|review|真假推理口诀|25|0|真假推理与朴素逻辑口诀
-19|0|lesson|L17|50|0|数量关系 · 几何与概率；只抓高频常考题型，偏难怪题放弃
-19|1|practice|数量关系|40|20|对应 L17；每题带单位标签，验算总数
-19|2|review|几何与概率公式|30|0|几何与概率高频公式过一遍
-20|0|lesson|L18|45|0|数量关系 · 浓度、年龄与周期问题；先教后练，掌握了才能进下一课，一次只讲一个概念
-20|1|practice|数量关系|45|20|对应 L18；每题带单位标签，验算总数
-20|2|review|浓度年龄周期易错点|30|0|三类题的易错点过一遍
-21|0|lesson|L19|50|0|资料分析 · 综合分析与速算技巧；先教后练，掌握了才能进下一课，一次只讲一个概念
-21|1|practice|资料分析|45|25|对应 L19，课后即练
-21|2|review|速算技巧|25|0|资料分析速算技巧过一遍
-22|0|lesson|L20|45|0|常识判断 · 政治理论、经济与地理；先教后练，掌握了才能进下一课，一次只讲一个概念
-22|1|practice|常识判断|45|25|对应 L20，课后即练
-22|2|review|数量错题|30|0|L17 几何与概率错题换新题重测（L17 后第 3 天）；换新数字重做，带单位标签、验算总数
-23|0|lesson|L21|45|0|申论 · 综合分析；先教后练，掌握了才能进下一课，一次只讲一个概念
-23|1|practice|申论|45|2|综合分析小题 2 道，对照参考要点自评
-23|2|review|数量错题|30|0|L18 浓度年龄周期错题换新题重测（L18 后第 3 天）；换新数字重做，带单位标签、验算总数
-24|0|rest|机动/休息|0|0|补漏/休息，欠的课今天补
-25|0|lesson|L22|50|0|申论 · 文章写作；先教后练，掌握了才能进下一课，一次只讲一个概念
-25|1|practice|申论|45|1|大作文提纲练习 1 篇，只写提纲加开头结尾
-25|2|review|申论写作框架|25|0|大作文结构与分论点写法
-26|0|review|错题本|60|0|全模块错题逐题过，薄弱模块标出来进 P2 专项
-26|1|practice|资料分析|30|20|资料分析保持手感
-26|2|review|公式|30|0|数量与资料分析高频公式过一遍
-27|0|drill|D4|60|0|资料分析强化训练，做错的进错题本
-27|1|practice|资料分析|30|20|资料分析保持手感
-27|2|review|错题本|30|0|复盘本周错题
-28|0|review|错题本|60|0|P1 全部错题复盘，写出 P1 薄弱点清单
-28|1|practice|言语理解|30|20|言语理解保持手感
-28|2|review|成语|30|0|高频成语与公式过一遍
-29|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-29|1|review|错题本|45|0|P1 错题复盘
-29|2|practice|言语理解|45|20|言语理解保持手感
-30|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-30|1|drill|D4|60|0|资料分析强化训练
-30|2|review|错题本|30|0|复盘本周错题
-31|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-31|1|review|错题本|60|0|本周错题逐题过
-31|2|review|本周薄弱点|30|0|写出本周最薄弱的一个模块，下周重点补
-32|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-32|1|drill|D2|60|0|判断推理强化，图形推理构成与数量规律
-32|2|review|图形错题|30|0|图形错题换新题重测
-33|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-33|1|practice|图形推理|60|30|图形推理位置与样式规律，做题先说规律再选
-33|2|review|图形错题|30|0|图形错题换新题重测
-34|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-34|1|drill|D2|60|0|判断推理强化，图形推理数量规律
-34|2|review|错题本|30|0|复盘本周错题
-35|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-35|1|practice|图形推理|60|30|图形推理综合题，做题先说规律再选
-35|2|review|图形错题|30|0|图形错题换新题重测
-36|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-36|1|practice|图形推理|60|30|图形推理换新题综合测
-36|2|review|错题本|30|0|图形专项错题总复盘
-37|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-37|1|essay|essay-1|60|1|申论写作，对应写作任务 ES1 申论写作 · 归纳概括；限时写完后对照参考要点与范文思路自评打分
-37|2|practice|图形推理|30|30|图形推理保持手感
-38|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-38|1|review|错题本|60|0|本周错题逐题过
-38|2|review|本周薄弱点|30|0|图形推理薄弱规律标出来，下周继续带练
-39|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-39|1|drill|D3|60|0|数量关系强化，工程问题；每题带单位标签，验算总数
-39|2|review|数量错题|30|0|数量错题换新题重测
-40|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-40|1|practice|数量关系|60|30|行程问题；每题带单位标签，验算总数
-40|2|review|数量公式|30|0|行程问题公式过一遍
-41|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-41|1|drill|D3|60|0|数量关系强化，排列组合；每题带单位标签，验算总数
-41|2|review|数量错题|30|0|数量错题换新题重测
-42|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-42|1|practice|数量关系|60|30|概率问题，换新数字重做；每题带单位标签，验算总数
-42|2|review|数量公式|30|0|概率公式过一遍
-43|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-43|1|practice|数量关系|60|30|工程、行程、排列组合、概率轮换综合；偏难怪题放弃
-43|2|review|数量错题|30|0|数量错题换新题重测
-44|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-44|1|essay|essay-2|60|1|申论写作，对应写作任务 ES2 申论写作 · 贯彻执行（倡议书）；限时写完后对照参考要点与范文思路自评打分
-44|2|practice|数量关系|30|30|数量高频考点保持手感，偏难怪题放弃
-45|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-45|1|review|错题本|60|0|本周错题逐题过
-45|2|review|本周薄弱点|30|0|数量关系薄弱考点标出来，下周继续带练
-46|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-46|1|drill|D1|60|0|言语理解强化，逻辑填空为主
-46|2|review|错题本|30|0|复盘本周错题
-47|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-47|1|practice|言语理解|60|30|片段阅读与细节判断
-47|2|review|成语|30|0|高频成语过一遍
-48|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-48|1|drill|D2|60|0|判断推理强化，逻辑判断与定义判断
-48|2|review|错题本|30|0|复盘本周错题
-49|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-49|1|practice|图形推理|60|30|图形推理综合题，做题先说规律再选
-49|2|review|图形错题|30|0|图形错题换新题重测
-50|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-50|1|practice|言语理解|60|30|言语理解轮换综合
-50|2|review|错题本|30|0|复盘本周错题
-51|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-51|1|essay|essay-3|60|1|申论写作，对应写作任务 ES3 申论写作 · 综合分析；限时写完后对照参考要点与范文思路自评打分
-51|2|practice|言语理解|30|30|言语理解保持手感
-52|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-52|1|review|错题本|60|0|本周错题逐题过
-52|2|review|本周薄弱点|30|0|言语与判断薄弱点标出来，下周继续带练
-53|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-53|1|practice|常识判断|45|20|法律常识
-53|2|review|时政|15|0|15 分钟碎片：当日时政要点
-53|3|review|错题本|30|0|复盘本周错题
-54|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-54|1|practice|常识判断|45|20|科技人文
-54|2|review|时政|15|0|15 分钟碎片：当日时政要点
-54|3|review|错题本|30|0|复盘本周错题
-55|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-55|1|drill|D5|60|0|常识判断强化训练
-55|2|review|时政|15|0|15 分钟碎片：当日时政要点
-55|3|review|错题本|15|0|复盘本周错题
-56|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-56|1|practice|常识判断|45|20|政治理论、经济、地理与河南
-56|2|review|时政|15|0|15 分钟碎片：当日时政要点
-56|3|review|错题本|30|0|复盘本周错题
-57|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-57|1|drill|D7|60|0|常识判断强化训练（二）
-57|2|review|时政|15|0|15 分钟碎片：当日时政要点
-57|3|review|错题本|15|0|复盘本周错题
-58|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-58|1|essay|essay-4|60|1|申论写作，对应写作任务 ES4 申论写作 · 大作文；限时写完后对照参考要点与范文思路自评打分
-58|2|practice|常识判断|30|20|常识判断保持手感
-59|0|rest|机动/休息|0|0|补漏/休息，欠的课今天补；顺带翻一遍错题本，不做新题
-60|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-60|1|practice|言语理解|60|30|言语理解轮换综合
-60|2|review|错题本|30|0|复盘本周错题
-61|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-61|1|practice|图形推理|60|30|图形推理综合题，做题先说规律再选
-61|2|review|图形错题|30|0|图形错题换新题重测
-62|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-62|1|essay|essay-5|60|1|申论写作，对应写作任务 ES1 申论写作 · 归纳概括；限时写完后对照参考要点与范文思路自评打分
-62|2|review|错题本|30|0|复盘本周错题
-63|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-63|1|practice|数量关系|60|30|工程、行程、排列组合、概率高频考点；偏难怪题放弃
-63|2|review|数量公式|30|0|数量高频公式过一遍
-64|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-64|1|practice|常识判断|45|20|常识判断保持手感
-64|2|review|时政|15|0|15 分钟碎片：当日时政要点
-64|3|review|错题本|30|0|复盘本周错题，明天模考只带状态不带新负担
-65|0|mock|mock-1|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
-66|0|review|模考错题|60|0|mock-1 错题逐题过，归类到对应模块进错题本
-66|1|practice|判断推理|60|30|错题重做与轮换模块刷题
-67|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-67|1|practice|判断推理|60|30|定义判断与类比推理
-67|2|review|错题本|30|0|复盘本周错题
-68|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-68|1|practice|言语理解|60|30|逻辑填空与成语
-68|2|review|成语|30|0|高频成语过一遍
-69|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-69|1|essay|essay-6|60|1|申论写作，对应写作任务 ES2 申论写作 · 贯彻执行（倡议书）；限时写完后对照参考要点与范文思路自评打分
-69|2|review|错题本|30|0|复盘本周错题
-70|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-70|1|practice|数量关系|60|30|数量高频考点，换新数字重做；每题带单位标签，验算总数
-70|2|review|数量错题|30|0|数量错题换新题重测
-71|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-71|1|practice|常识判断|45|20|常识判断保持手感
-71|2|review|时政|15|0|15 分钟碎片：当日时政要点
-71|3|review|错题本|30|0|复盘本周错题，明天模考只带状态不带新负担
-72|0|mock|mock-2|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
-73|0|review|模考错题|60|0|mock-2 错题逐题过，归类到对应模块进错题本
-73|1|practice|言语理解|60|30|错题重做与轮换模块刷题
-74|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-74|1|practice|言语理解|60|30|片段阅读与细节判断
-74|2|review|错题本|30|0|复盘本周错题
-75|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-75|1|practice|图形推理|60|30|图形推理综合题，做题先说规律再选
-75|2|review|图形错题|30|0|图形错题换新题重测
-76|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-76|1|essay|essay-7|60|1|申论写作，对应写作任务 ES3 申论写作 · 综合分析；限时写完后对照参考要点与范文思路自评打分
-76|2|review|错题本|30|0|复盘本周错题
-77|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-77|1|practice|数量关系|60|30|工程与行程综合；每题带单位标签，验算总数
-77|2|review|数量公式|30|0|数量高频公式过一遍
-78|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-78|1|practice|常识判断|45|20|常识判断保持手感
-78|2|review|时政|15|0|15 分钟碎片：当日时政要点
-78|3|review|错题本|30|0|复盘本周错题，明天模考只带状态不带新负担
-79|0|mock|mock-3|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
-80|0|review|模考错题|60|0|mock-3 错题逐题过，归类到对应模块进错题本
-80|1|practice|判断推理|60|30|错题重做与轮换模块刷题
-81|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-81|1|practice|判断推理|60|30|逻辑判断：加强削弱与翻译推理
-81|2|review|错题本|30|0|复盘本周错题
-82|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-82|1|practice|言语理解|60|30|语句排序与细节判断
-82|2|review|成语|30|0|高频成语过一遍
-83|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-83|1|essay|essay-8|60|1|申论写作，对应写作任务 ES4 申论写作 · 大作文；限时写完后对照参考要点与范文思路自评打分
-83|2|review|错题本|30|0|复盘本周错题
-84|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-84|1|practice|数量关系|60|30|数量高频考点，换新数字重做；每题带单位标签，验算总数
-84|2|review|数量错题|30|0|数量错题换新题重测
-85|0|practice|资料分析|30|20|每天必做，20 道约 30 分钟
-85|1|practice|常识判断|30|20|常识判断保持手感
-85|2|review|时政|15|0|15 分钟碎片：当日时政要点
-85|3|review|错题本|45|0|复盘本周错题，明天模考只带状态不带新负担
-86|0|mock|mock-4|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
-87|0|review|模考错题|60|0|mock-4 错题逐题过，归类到对应模块进错题本；写出 P3 薄弱点清单进 P4
-87|1|practice|言语理解|60|30|错题重做与轮换模块刷题
-88|0|review|错题本|45|0|错题本逐题过
-88|1|practice|言语理解|45|20|考前保持手感，只做会做的题型
-88|2|review|成语|30|0|高频成语过一遍
-89|0|review|错题本|45|0|错题本逐题过
-89|1|practice|判断推理|45|20|考前保持手感，只做会做的题型
-89|2|review|图形高频规律|30|0|图形推理高频规律口诀过一遍
-90|0|review|错题本|45|0|错题本逐题过
-90|1|practice|资料分析|45|20|考前保持手感，只做会做的题型
-90|2|review|资料分析公式|30|0|资料分析高频公式过一遍
-91|0|review|错题本|45|0|错题本逐题过
-91|1|practice|数量关系|45|20|考前保持手感，只做会做的题型
-91|2|review|数量高频公式|30|0|工程、行程、排列组合、概率高频公式过一遍；偏难怪题放弃
-92|0|review|错题本|45|0|错题本逐题过
-92|1|practice|常识判断|45|20|常识判断保持手感
-92|2|review|时政|30|0|时政冲刺：近一年时政要点过一遍
-93|0|mock|mock-5|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
-94|0|rest|机动/休息|0|0|补漏/休息，欠的课今天补；只翻错题本，不做新题
-95|0|review|模考错题|60|0|mock-5 错题逐题过，归类到对应模块进错题本
-95|1|practice|言语理解|30|20|言语理解保持手感
-95|2|review|时政|30|0|时政冲刺：近一年时政要点过一遍
-96|0|review|错题本|45|0|错题本逐题过
-96|1|practice|判断推理|45|20|考前保持手感，只做会做的题型
-96|2|review|成语|30|0|高频成语过一遍
-97|0|mock|mock-6|120|120|严格限时 120 分钟，模拟真实考场节奏；120 题 120 分钟
-98|0|review|模考错题|60|0|mock-6 错题逐题过，只看错因与对应公式，不再开新题
-98|1|practice|资料分析|30|20|资料分析保持手感
-98|2|review|时政|30|0|时政冲刺：近一年时政要点过一遍
-99|0|review|错题本|30|0|只翻错题本，不做新题
-99|1|review|时政与高频成语|30|0|时政要点与高频成语过一遍，早睡
-100|0|rest|参加考试|0|0|预估日期，以官方公告为准；带好证件文具
-"""
-let kPlanTasks: [PlanTask] = kPlanTaskRaw.split(separator:"\n").compactMap { line in
-    let f=line.split(separator:"|",maxSplits:6,omittingEmptySubsequences:false).map(String.init)
-    guard f.count==7, let day=Int(f[0]), let idx=Int(f[1]), let min=Int(f[4]), let cnt=Int(f[5]) else { return nil }
-    return PlanTask(day:day,idx:idx,type:f[2],ref:f[3],minutes:min,count:cnt,note:f[6])
+// MARK: - 反复学:今日任务(按进度生成) / 轮次首屏 / 红标弱项
+struct TodayTaskItem: Identifiable {
+    let id: String; let label: String; let title: String; let detail: String
+    let minutes: Int; let kind: String; let ref: String; var destTitle: String = ""
 }
-func planTasks(_ day:Int)->[PlanTask]{ kPlanTasks.filter{$0.day==day} }
-func planTaskLabel(_ t:PlanTask)->String{ ["lesson":"学课","practice":"刷题","drill":"强化","mock":"模考","essay":"申论","review":"复盘","rest":"机动"][t.type] ?? t.type }
-func planAcceptance(_ t:PlanTask)->String{
-    switch t.type {
-    case "lesson": return ["L6","L8","L10","L14","L15","L16","L17","L18","L19","L21","L22"].contains(t.ref) ? "验收：随堂测 ≥8/10 过关" : "验收：随堂测 ≥7/10 过关"
-    case "practice": return t.ref=="申论" ? "验收：对照要点命中 ≥70%，漏点写进复盘" : "验收：正确率 ≥70%，错题进错题本"
-    case "essay": return "验收：要点命中 ≥70%，再用批改看一遍"
-    case "mock": return "验收：限时做完 + 错题逐题复盘"
-    case "drill": return "验收：正确率 ≥70%，错题换新题重测"
-    case "review": return "验收：能默写框架/口诀，错题重做对才算过"
-    default: return "验收：休息调整，不硬赶进度"
+struct StartNewRoundButton: View {
+    @EnvironmentObject var store: Store
+    @State private var confirm = false
+    var body: some View {
+        Button(action: { confirm = true }) {
+            Text("🎉 本轮学完,一键开启第\(store.lessonRound + 1)轮")
+                .frame(maxWidth: .infinity).padding()
+                .background(kTeal).foregroundColor(.white).cornerRadius(12)
+        }
+        .confirmationDialog("开启第\(store.lessonRound + 1)轮?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("开启新一轮") { store.startNewRound() }
+            Button("先攻红标,再等等", role: .cancel) {}
+        } message: {
+            Text("22课本轮过关标记清零重新学;历史最高分、错题本、复测队列、一句话经验全部保留。")
+        }
     }
 }
-struct PlanTaskRow: View {
-    let task: PlanTask
-    @AppStorage("native.planDone") var planDone = ""
-    var done: Bool { planDone.split(separator:",").contains(Substring(task.id)) }
+// 首屏轮次掌握卡:第几轮/本轮过关/还剩/复测/错题/红标,一眼看清
+struct RoundHeaderCard: View {
+    @EnvironmentObject var store: Store
     var body: some View {
-        HStack(alignment:.top,spacing:10){
-            Button(action:{ var set=Set(planDone.split(separator:",").map(String.init)); if done {set.remove(task.id)} else {set.insert(task.id)}; planDone=set.sorted().joined(separator:",") }){
-                Image(systemName: done ? "checkmark.circle.fill" : "circle").foregroundColor(done ? kTeal : .secondary).font(.title3)
-            }.buttonStyle(.plain)
-            VStack(alignment:.leading,spacing:3){
-                Text("\(planTaskLabel(task)) · \(task.ref)\(task.count>0 ? " · \(task.count)道" : "") · \(task.minutes)分钟").font(.subheadline).bold()
-                if !task.note.isEmpty { Text(task.note).font(.caption).foregroundColor(.secondary) }
-                Text(planAcceptance(task)).font(.caption).foregroundColor(kTeal)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("第\(store.lessonRound)轮").font(.largeTitle).bold()
+                Text("本轮过关 \(store.roundPassedCount)/\(max(kLessons.count, 22)) 课")
+                    .font(.headline).foregroundColor(kTeal)
+                Spacer()
+                if store.redSpotCount > 0 {
+                    Text("🔴 红标 \(store.redSpotCount)")
+                        .font(.caption.bold()).foregroundColor(.white)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Color.red).cornerRadius(99)
+                }
             }
-        }.padding(.vertical,4)
+            ProgressView(value: Double(store.roundPassedCount), total: Double(max(kLessons.count, 1)))
+                .accentColor(kTeal)
+            Text("还剩 \(max(kLessons.count - store.roundPassedCount, 0)) 课 · 到期复测 \(store.reviewDue.count) 道 · 错题 \(store.wrong.count) 道 · 已完成 \(store.lessonRound - 1) 轮 · 历史过关 \(store.historyPassedCount)/\(max(kLessons.count, 22))")
+                .font(.caption).foregroundColor(.secondary)
+            if store.roundAllPassed {
+                Text(store.redSpotCount > 0
+                     ? "本轮22课学完。轮回经验树:先攻下面红标弱项+错题,再开新轮。"
+                     : "本轮22课学完,无红标。可以开新一轮了。")
+                    .font(.subheadline.bold()).foregroundColor(.green)
+                StartNewRoundButton()
+            } else if let nx = store.nextRoundLesson {
+                Text("下一课:\(nx.id) \(nx.title)(约\(nx.mins)分钟)")
+                    .font(.subheadline).foregroundColor(kTeal)
+            } else if kLessons.isEmpty {
+                Text("课程数据加载失败,请重装最新版。").font(.subheadline).foregroundColor(.red)
+            }
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+    }
+}
+// 红标弱项卡(首屏+反复学页共用);空状态明确报清零,不留空白猜测
+struct WeakSpotCard: View {
+    @EnvironmentObject var store: Store
+    var limit: Int = 5
+    var body: some View {
+        let spots = store.weakSpots()
+        VStack(alignment: .leading, spacing: 8) {
+            Text("红标弱项 · 经验树").font(.headline)
+            if spots.isEmpty {
+                Text(store.doneCount == 0
+                     ? "还没做题,暂无红标。先学一课或刷一组题摸底,弱项会自动标红。"
+                     : "✓ 无红标弱项,保持复测不断线。")
+                    .font(.subheadline).foregroundColor(.secondary)
+            } else {
+                ForEach(Array(spots.prefix(limit))) { sp in spotRow(sp) }
+                if spots.count > limit {
+                    Text("还有 \(spots.count - limit) 项,在「反复学」页看全。")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+    }
+    @ViewBuilder func spotRow(_ sp: WeakSpot) -> some View {
+        let row = HStack(alignment: .top, spacing: 8) {
+            Text(sp.level == 2 ? "🔴" : "🟡")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(sp.title).font(.subheadline.bold()).foregroundColor(.primary)
+                Text(sp.reason).font(.caption).foregroundColor(.secondary)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
+        }.padding(.vertical, 2)
+        if sp.kind == "lesson", let l = kLessons.first(where: { $0.id == sp.ref }) {
+            NavigationLink(destination: LessonDetailView(lesson: l).environmentObject(store)) { row }
+        } else {
+            NavigationLink(destination: WrongCategoryView().environmentObject(store)) { row }
+        }
+    }
+}
+// 今日任务:按轮次进度/复测到期/错题/申论二稿/模考间隔生成,不是固定日历表
+struct TodayTasksView: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("native.todayDone") var todayDoneRaw = ""
+    var doneIds: Set<String> {
+        Set(todayDoneRaw.split(separator: ",").map(String.init)
+            .filter { $0.hasPrefix(todayString() + ":") }
+            .map { String($0.dropFirst(todayString().count + 1)) })
+    }
+    func toggle(_ id: String) {
+        var set = doneIds
+        if set.contains(id) { set.remove(id) } else { set.insert(id) }
+        // 只留今天的打勾,旧日期自动清掉
+        todayDoneRaw = set.sorted().map { todayString() + ":" + $0 }.joined(separator: ",")
+    }
+    var tasks: [TodayTaskItem] {
+        var t: [TodayTaskItem] = []
+        let due = store.reviewDue.count
+        if due > 0 {
+            t.append(TodayTaskItem(id: "review", label: "复测", title: "到期复测 \(due) 道",
+                detail: "1/3/7天空白重做,不看答案;对且不超时才进阶,假会标黄明天再测",
+                minutes: min(30, max(5, due * 2)), kind: "review", ref: ""))
+        }
+        if store.roundAllPassed {
+            if store.redSpotCount > 0 {
+                t.append(TodayTaskItem(id: "weak", label: "攻红标", title: "轮末只攻红标 \(store.redSpotCount) 项 + 错题",
+                    detail: "攻完红标再开新一轮,轮次比掌握度不比速度",
+                    minutes: 30, kind: "weak", ref: ""))
+            }
+            t.append(TodayTaskItem(id: "newround", label: "新一轮", title: "开启第\(store.lessonRound + 1)轮",
+                detail: "22课重新过关一遍,历史成绩与错题保留",
+                minutes: 0, kind: "newround", ref: ""))
+        } else if let nx = store.nextRoundLesson {
+            let again = store.passRounds(nx.id) > 0
+            t.append(TodayTaskItem(id: "lesson-\(nx.id)", label: again ? "轮回重学" : "学课",
+                title: "\(nx.id) \(nx.title)",
+                detail: "微诊断→带做→随堂测过关(\(lessonPassLine(nx))/\(lessonQuizTotal(nx)))" +
+                        (again ? ";已掌握\(store.passRounds(nx.id))轮,本轮再过关一次" : ""),
+                minutes: nx.mins, kind: "lesson", ref: nx.id))
+            if let target = lessonPracticeTargetFor(nx.id) {
+                t.append(TodayTaskItem(id: "practice-\(nx.id)", label: "对口刷题",
+                    title: "\(target.1) 10题", detail: "课后即练,错题自动进错题本并排复测",
+                    minutes: 20, kind: "practice", ref: target.0, destTitle: target.1))
+            }
+        }
+        if !store.wrong.isEmpty {
+            t.append(TodayTaskItem(id: "wrong", label: "错题", title: "错题重做 \(min(store.wrong.count, 5)) 道",
+                detail: "每道写一句经验(错因+一句话),挂到知识点经验树",
+                minutes: 15, kind: "wrong", ref: ""))
+        }
+        let essayDueN = store.essayDue.filter { $0.due <= todayString() }.count
+        if essayDueN > 0 {
+            t.append(TodayTaskItem(id: "essay", label: "申论", title: "申论二稿到期 \(essayDueN) 篇",
+                detail: "去底部「申论」页签改二稿,对照要点命中率",
+                minutes: 30, kind: "essay", ref: ""))
+        } else if store.nextRoundLesson?.mod != "申论" && !store.roundAllPassed {
+            t.append(TodayTaskItem(id: "essay", label: "申论", title: "申论框架 1 节 + 小题 1 道",
+                detail: "先看弱项教程一节,再去「申论」页签练对应题型",
+                minutes: 30, kind: "essay", ref: ""))
+        }
+        let lastMockDay = store.mockHistory.last?.day ?? ""
+        if t.count < 5 && (store.mockHistory.isEmpty || lastMockDay < addDaysString(-7)) {
+            t.append(TodayTaskItem(id: "mock", label: "模考",
+                title: store.mockHistory.isEmpty ? "摸底模考 1 套(不计时先定位弱项)" : "本周模考 1 套",
+                detail: "模考只练节奏:超时标记跳过,复盘时间≥做题时间一半",
+                minutes: 90, kind: "mock", ref: ""))
+        }
+        return Array(t.prefix(5))
+    }
+    var body: some View {
+        let list = tasks
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("今日任务").font(.headline)
+                Spacer()
+                Text("按进度生成 · 约\(list.reduce(0) { $0 + $1.minutes })分钟")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            if list.isEmpty {
+                Text(kLessons.isEmpty
+                     ? "课程数据未加载,今日任务生成不了,请重装最新版。"
+                     : "✓ 今天没有待办:复测清零、错题清零。刷一组题保持手感即可。")
+                    .font(.subheadline).foregroundColor(.secondary)
+            } else {
+                ForEach(list) { task in taskRow(task) }
+                if list.allSatisfy({ $0.kind == "newround" || doneIds.contains($0.id) }) && !store.roundAllPassed {
+                    Text("✓ 今日任务已全部打勾,明天复测见。")
+                        .font(.subheadline.bold()).foregroundColor(.green)
+                }
+            }
+            if let top = store.topErr, top.1 > 0 {
+                Text("最常错因「\(errName(top.0))」\(top.1) 次,今天先盯这类。")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            Text("忙日保底 3 分钟:只做到期复测,没到期就重做 3 道错题,不断线。")
+                .font(.caption).foregroundColor(.secondary)
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+    }
+    @ViewBuilder func taskRow(_ task: TodayTaskItem) -> some View {
+        if task.kind == "newround" {
+            StartNewRoundButton()
+        } else {
+            HStack(alignment: .top, spacing: 10) {
+                Button(action: { toggle(task.id) }) {
+                    Image(systemName: doneIds.contains(task.id) ? "checkmark.circle.fill" : "circle")
+                        .foregroundColor(doneIds.contains(task.id) ? kTeal : .secondary).font(.title3)
+                }.buttonStyle(.plain)
+                VStack(alignment: .leading, spacing: 3) {
+                    taskTitleLink(task)
+                    Text(task.detail).font(.caption).foregroundColor(.secondary)
+                }
+                Spacer()
+            }.padding(.vertical, 2)
+        }
+    }
+    @ViewBuilder func taskTitleLink(_ task: TodayTaskItem) -> some View {
+        let label = Text("\(task.label) · \(task.title)\(task.minutes > 0 ? " · \(task.minutes)分钟" : "")")
+            .font(.subheadline.bold()).foregroundColor(kTeal)
+        switch task.kind {
+        case "review":
+            Button(action: {
+                store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
+                    questions: store.reviewDue.map { r in
+                        var q = QuizQ(key: r.qid, stem: r.stem, options: r.options, answer: r.answer,
+                                      explain: r.explain, material: r.material, module: r.module, qid: r.qid)
+                        q.kpId = r.kpId; return q
+                    })
+            }) { label }.buttonStyle(.plain)
+        case "lesson":
+            if let l = kLessons.first(where: { $0.id == task.ref }) {
+                NavigationLink(destination: LessonDetailView(lesson: l).environmentObject(store)) { label }
+            } else { label }
+        case "practice":
+            NavigationLink(destination: QuizView(catKey: task.ref, title: task.destTitle, count: 10).environmentObject(store)) { label }
+        case "essay":
+            NavigationLink(destination: ShenlunTutorialView()) { label }
+        case "mock":
+            NavigationLink(destination: MockListView().environmentObject(store)) { label }
+        default: // wrong / weak
+            NavigationLink(destination: WrongCategoryView().environmentObject(store)) { label }
+        }
     }
 }
 
@@ -1138,42 +1060,12 @@ struct LoopStepsBar: View {
         }
     }
 }
-struct LoopTodayCard: View {
-    @EnvironmentObject var store: Store
-    var body: some View {
-        let due = store.reviewDue.count
-        let essayDueN = store.essayDue.filter { $0.due <= todayString() }.count
-        VStack(alignment: .leading, spacing: 10) {
-            Text("今日最小闭环").font(.headline)
-            Text("① 到期复测 \(due) 道 · ② 错题重做 \(min(store.wrong.count, 5)) 道 · ③ 学下一课" +
-                 (essayDueN > 0 ? " · 申论二稿到期 \(essayDueN) 篇" : ""))
-                .font(.subheadline)
-            if let top = store.topErr, top.1 > 0 {
-                Text("最常错因「\(errName(top.0))」\(top.1) 次，今天先盯这类。")
-                    .font(.caption).foregroundColor(.secondary)
-            }
-            if due > 0 {
-                Button("开始到期复测（\(due) 道）") {
-                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
-                        questions: store.reviewDue.map { r in
-                            var q = QuizQ(key: r.qid, stem: r.stem, options: r.options, answer: r.answer,
-                                          explain: r.explain, material: r.material, module: r.module, qid: r.qid)
-                            q.kpId = r.kpId; return q
-                        })
-                }.font(.subheadline.bold()).foregroundColor(kTeal)
-            }
-            Text("忙日保底 3 分钟：只做到期复测，没到期就重做 3 道错题，不断线。")
-                .font(.caption).foregroundColor(.secondary)
-        }.padding().frame(maxWidth: .infinity, alignment: .leading)
-         .background(Color(.secondarySystemBackground)).cornerRadius(12)
-    }
-}
 struct RootView: View {
     @StateObject var store = Store()
     var body: some View {
         TabView {
             HomeView().tabItem { Label("首页", systemImage: "house") }
-            NavigationStack { PlanView() }.tabItem { Label("计划", systemImage: "calendar") }
+            NavigationStack { RepeatView() }.tabItem { Label("反复学", systemImage: "arrow.triangle.2.circlepath") }
             PracticeView().tabItem { Label("刷题", systemImage: "pencil.and.list.clipboard") }
             EssayView().tabItem { Label("申论", systemImage: "doc.text") }
             MineView().tabItem { Label("我的", systemImage: "person") }
@@ -1197,14 +1089,7 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Day \(dayNumber()) / 100").font(.largeTitle).bold()
-                        Text("距预计考试还有 \(daysToExam()) 天 · 每天 2 小时")
-                            .foregroundColor(.secondary)
-                        if let t = kPlanTitles.first(where: { $0.0 == dayNumber() }) {
-                            Text("今日：\(t.1)").font(.headline).foregroundColor(kTeal)
-                        }
-                    }
+                    RoundHeaderCard()
                     HStack(spacing: 12) {
                         statCard("已做", "\(store.doneCount) 题")
                         statCard("正确率", store.doneCount == 0 ? "—" : "\(store.rightCount * 100 / max(store.doneCount,1))%")
@@ -1217,12 +1102,8 @@ struct HomeView: View {
                             .foregroundColor(.white).cornerRadius(12)
                     }.disabled(store.checkedToday)
 
-                    LoopTodayCard()
-                    Text("今日三件事").font(.headline)
-                    VStack(alignment:.leading,spacing:8){
-                        ForEach(planTasks(dayNumber())){ t in PlanTaskRow(task:t) }
-                        NavigationLink(destination: PlanView()){ Text("看完整100天逐日计划 ›").font(.subheadline).foregroundColor(kTeal) }
-                    }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                    TodayTasksView()
+                    WeakSpotCard(limit: 5)
                     Text("视频与申论").font(.headline)
                     Group {
                         homeLink("B站精选视频学习路径（24条）", "play.rectangle", BiliPathView().environmentObject(store))
@@ -1240,7 +1121,7 @@ struct HomeView: View {
                         .font(.caption).foregroundColor(.secondary)
                 }.padding().frame(maxWidth: 860).frame(maxWidth: .infinity)
             }
-            .navigationTitle("考公100天冲刺")
+            .navigationTitle("考公学习·反复学")
         }
     }
     func homeLink<D: View>(_ title: String, _ icon: String, _ dest: D) -> some View {
@@ -1262,44 +1143,111 @@ struct HomeView: View {
     }
 }
 
-struct PlanDayView: View {
-    let day: Int; let title: String
+struct RepeatView: View {
+    // 不自带导航容器:tab根由RootView包NavigationStack,避免嵌套导航导致推入页闪退回上一级
+    @EnvironmentObject var store: Store
     var body: some View {
-        List {
-            Section(header:Text("Day \(day) · \(title)")) {
-                ForEach(planTasks(day)){ t in PlanTaskRow(task:t) }
-            }
-            Section(header:Text("配套")) {
-                NavigationLink(destination: BiliPathView()){ Label("B站精选视频（看对应模块）",systemImage:"play.rectangle") }
-                NavigationLink(destination: ShenlunTutorialView()){ Label("申论弱项教程（申论日先看）",systemImage:"pencil.and.list.clipboard") }
-            }
-        }.navigationTitle("Day \(day) 计划")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                RoundHeaderCard()
+                TodayTasksView()
+                WeakSpotCard(limit: 8)
+                reviewCard
+                lessonsCard
+                essayMockCard
+            }.padding().frame(maxWidth: 860).frame(maxWidth: .infinity)
+        }.navigationTitle("反复学 · 第\(store.lessonRound)轮")
     }
-}
-struct PlanView: View {
-    // 不自带导航容器:tab根由RootView包NavigationStack,首页推入时复用首页的栈,
-    // 避免嵌套NavigationView/Stack导致推入页闪退回上一级
-    var body: some View {
-            List {
-                Section(header:Text("今天 · Day \(dayNumber()) 三件事")) {
-                    ForEach(planTasks(dayNumber())){ t in PlanTaskRow(task:t) }
+    var reviewCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("复测与错题闭环").font(.headline)
+            if store.reviewDue.isEmpty {
+                Text(store.reviewQueue.isEmpty
+                     ? "✓ 复测队列为空:错题改对或假会后会自动排进 1/3/7 天复测。"
+                     : "✓ 今天没有到期复测,下一批 \(store.reviewQueue.map { $0.next }.min() ?? "") 到期(共\(store.reviewQueue.count)道)。")
+                    .font(.subheadline).foregroundColor(.secondary)
+            } else {
+                Text("到期复测 \(store.reviewDue.count) 道 · 队列共 \(store.reviewQueue.count) 道")
+                    .font(.subheadline)
+                Button("开始到期复测(\(store.reviewDue.count) 道)") {
+                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
+                        questions: store.reviewDue.map { r in
+                            var q = QuizQ(key: r.qid, stem: r.stem, options: r.options, answer: r.answer,
+                                          explain: r.explain, material: r.material, module: r.module, qid: r.qid)
+                            q.kpId = r.kpId; return q
+                        })
+                }.font(.subheadline.bold()).foregroundColor(kTeal)
+            }
+            if store.wrong.isEmpty {
+                Text("✓ 错题本已清零。").font(.subheadline).foregroundColor(.secondary)
+            } else {
+                NavigationLink(destination: WrongCategoryView().environmentObject(store)) {
+                    Text("错题本 \(store.wrong.count) 道 · 未写一句话经验 \(store.wrong.filter { ($0.exp ?? "").isEmpty }.count) 道 ›")
+                        .font(.subheadline.bold()).foregroundColor(kTeal)
                 }
-                Section(header:Text("100天逐日安排（点开看任务/验收）")) {
-                    ForEach(kPlanTitles, id: \.0) { item in
-                        NavigationLink(destination: PlanDayView(day:item.0,title:item.1)) {
-                            HStack {
-                                Text("Day \(item.0)").font(.caption).bold()
-                                    .foregroundColor(item.0 == dayNumber() ? .white : kTeal)
-                                    .padding(.horizontal, 8).padding(.vertical, 4)
-                                    .background(item.0 == dayNumber() ? kTeal : kTeal.opacity(0.12))
-                                    .cornerRadius(8)
-                                Text(item.1).font(.subheadline)
-                                if item.0 == dayNumber() { Spacer(); Text("今天").font(.caption).foregroundColor(kTeal) }
+            }
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+    }
+    var lessonsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("22课本轮进度 · 掌握轮数").font(.headline)
+            if kLessons.isEmpty {
+                Text("课程数据加载失败,请重装最新版。").foregroundColor(.red)
+            } else {
+                ForEach(lessonSequence()) { l in
+                    NavigationLink(destination: LessonDetailView(lesson: l).environmentObject(store)) {
+                        HStack(spacing: 8) {
+                            Text(store.isRoundPassed(l.id) ? "✓" : "○")
+                                .foregroundColor(store.isRoundPassed(l.id) ? .green : .secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(l.id) \(l.title)").font(.subheadline).foregroundColor(.primary)
+                                Text(lessonStateText(l)).font(.caption).foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            if store.passRounds(l.id) > 0 {
+                                Text("掌握\(store.passRounds(l.id))轮")
+                                    .font(.caption2.bold()).foregroundColor(kTeal)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(kTeal.opacity(0.12)).cornerRadius(6)
                             }
                         }
                     }
                 }
-            }.navigationTitle("100天计划")
+            }
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+         .background(Color(.secondarySystemBackground)).cornerRadius(12)
+    }
+    func lessonStateText(_ l: Lesson) -> String {
+        guard let r = store.lessonProg[l.id], r.attempts > 0 else { return "未学 · \(l.mod)" }
+        if store.isRoundPassed(l.id) { return "本轮已过关 · 最高\(r.best)/\(r.total) · 测过\(r.attempts)次" }
+        if r.passed { return "历史已过关,本轮待轮回 · 最高\(r.best)/\(r.total)" }
+        return "未过关 · 最高\(r.best)/\(r.total) · 过关线\(lessonPassLine(l))"
+    }
+    var essayMockCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("申论与模考").font(.headline)
+            let essayDueN = store.essayDue.filter { $0.due <= todayString() }.count
+            Text(essayDueN > 0 ? "申论二稿到期 \(essayDueN) 篇,去底部「申论」页签改。"
+                               : "申论无到期二稿,按今日任务练小题即可。")
+                .font(.subheadline).foregroundColor(.secondary)
+            NavigationLink(destination: ShenlunTutorialView()) {
+                Text("申论弱项教程(8节) ›").font(.subheadline.bold()).foregroundColor(kTeal)
+            }
+            if let last = store.mockHistory.last {
+                Text("上次模考:\(last.title) \(last.score)/\(last.total)(\(last.day))")
+                    .font(.subheadline).foregroundColor(.secondary)
+            } else {
+                Text("还没模考过:先摸底一套定位弱项,不计时也行。")
+                    .font(.subheadline).foregroundColor(.secondary)
+            }
+            NavigationLink(destination: MockListView().environmentObject(store)) {
+                Text("模拟考试 ›").font(.subheadline.bold()).foregroundColor(kTeal)
+            }
+            Text("模考只练节奏:超时标记跳过,复盘时间≥做题时间一半。")
+                .font(.caption).foregroundColor(.secondary)
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+         .background(Color(.secondarySystemBackground)).cornerRadius(12)
     }
 }
 
@@ -1317,7 +1265,7 @@ struct PracticeView: View {
                     }
                     Text("行测分类").font(.headline).padding(.top, 6)
                     CategoryListView()
-                    Text("点大类展开小类，再选入门5题 / 标准10题 / 冲刺20题，答错自动进错题本")
+                    Text("点大类展开小类，再选入门5题 / 标准10题 / 强化20题，答错自动进错题本")
                         .font(.caption).foregroundColor(.secondary)
                 }.padding()
             }.navigationTitle("刷题")
@@ -1406,7 +1354,7 @@ struct CategoryListView: View {
             HStack(spacing: 8) {
                 tierLink(catKey: catKey, title: title, label: "入门", count: 5)
                 tierLink(catKey: catKey, title: title, label: "标准", count: 10)
-                tierLink(catKey: catKey, title: title, label: "冲刺", count: 20)
+                tierLink(catKey: catKey, title: title, label: "强化", count: 20)
             }
         }.padding(.leading, 62).padding(.trailing, 14).padding(.bottom, 12)
     }
@@ -1423,8 +1371,8 @@ struct CategoryListView: View {
         if done == 0 { return "还没做过这一类：建议先从入门5题摸底。" }
         let acc = min(100, right * 100 / max(done, 1))
         if acc < 60 { return "目前正确率 \(acc)%：建议先回看对应课程，再做入门5题巩固。" }
-        if acc < 80 { return "目前正确率 \(acc)%：建议用标准10题稳住，再冲刺。" }
-        return "目前正确率 \(acc)%：状态不错，可直接冲刺20题。"
+        if acc < 80 { return "目前正确率 \(acc)%：建议用标准10题稳住，再强化。" }
+        return "目前正确率 \(acc)%：状态不错，可直接强化20题。"
     }
     func subRow(_ name: String, done: Int, count: Int, bold: Bool, right: Int = 0, expanded: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -1458,7 +1406,7 @@ struct QuizView: View {
     @State var finished = false
     // 答题中不写store(@Published变化会让祖先页重建、导航弹回上一级,
     // 与InstantQuizView同因):先缓冲,离开本页/再来一组时一次性落盘
-    @State var pending: [(Question, Bool)] = []
+    @State var pending: [(Question, Bool, Int)] = [] // 含每题秒数,落盘判假会
     @State var pendingErr: [Int: String] = [:]
     @State var pickedErr: String? = nil
 
@@ -1555,8 +1503,8 @@ struct QuizView: View {
     }
     func flushPending() {
         if pending.isEmpty && !finished { return }
-        for (q, ok) in pending {
-            store.record(module: catKey == "__daily__" ? "每日一练" : catKey, q: q, correct: ok)
+        for (q, ok, secs) in pending {
+            store.record(module: catKey == "__daily__" ? "每日一练" : catKey, q: q, correct: ok, secs: secs)
             if !ok, let code = pendingErr[q.id] { store.tagErr(qid: q.id, code: code) }
         }
         pending = []; pendingErr = [:]
@@ -1576,7 +1524,7 @@ struct QuizView: View {
         UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
         if ok { score += 1 }
         times.append(max(1, Int(Date().timeIntervalSince(startAt))))
-        pending.append((q, ok))
+        pending.append((q, ok, times.last ?? 0))
         pickedErr = nil
         if ok && store.autoNext {
             let at = idx
@@ -1646,7 +1594,7 @@ struct TargetExportView: View {
         Stepper("行测目标分：\(targetXz)", value: $targetXz, in: 0...100)
         Stepper("申论目标分：\(targetSl)", value: $targetSl, in: 0...100)
         Button("导出进度摘要（复制）") {
-            let text = "考公100进度 已做\(store.doneCount)题 正确\(store.rightCount) 错题\(store.wrong.count) 收藏\(store.fav.count) 打卡\(store.checkins.count)天 过关\(store.lessonProg.values.filter { $0.passed }.count)/22 模考\(store.mockHistory.count)次 目标行测\(targetXz)/申论\(targetSl)"
+            let text = "考公学习·反复学 第\(store.lessonRound)轮 本轮过关\(store.roundPassedCount)/22 历史过关\(store.historyPassedCount)/22 红标\(store.redSpotCount) 已做\(store.doneCount)题 正确\(store.rightCount) 错题\(store.wrong.count) 待复测\(store.reviewQueue.count) 收藏\(store.fav.count) 打卡\(store.checkins.count)天 模考\(store.mockHistory.count)次 目标行测\(targetXz)/申论\(targetSl)"
             UIPasteboard.general.string = text
             hint = "已复制，可粘贴保存或分享。"
         }.foregroundColor(kTeal)
@@ -1863,12 +1811,12 @@ struct ReciteView: View {
 
 // B站精选视频学习路径(2026-12-17):24条外链,数据同 data/bilibili-path.json,内置保离线
 struct BiliVideo: Identifiable { let n: Int; let bv: String; let title: String; let up: String; let url: String; let cat: String; let summary: String; var id: String { bv } }
-struct BiliStage: Identifiable { let name: String; let goal: String; let items: [BiliVideo]; var id: String { name } }
-let kBiliStages: [BiliStage] = [
-    .init(name: "第1阶段 · 零基础总览", goal: "先摸清行测+申论全貌，再分模块学", items: [
+struct BiliGroup: Identifiable { let name: String; let goal: String; let items: [BiliVideo]; var id: String { name } }
+let kBiliGroups: [BiliGroup] = [
+    .init(name: "模块1 · 零基础总览", goal: "先摸清行测+申论全貌，再分模块学", items: [
         .init(n: 1, bv: "BV1Jm6eYgEdf", title: "（允许白嫖）一套可能是B站最系统的公务员考试教程| 零基础考公基础学习网课 | 行测+申论合集精讲 | 国考、省考通用 | 考公知识点、技巧讲解", up: "白衣染i霜华", url: "https://www.bilibili.com/video/BV1Jm6eYgEdf/", cat: "言语理解与表达", summary: "126集全模块系统课，言语部分包括中心理解高频考点、曲线救国法、选项区分，以及逻辑填空高频考点与词语专项，播放量15.1万。通用方法：中心理解题先抓关联词与主题词、区分文段结构；逻辑填空先分析语境逻辑关系再辨析词语。易错点是把选项当文段主旨、凭第一印象选成语。适合零基础按顺序打基础，单看言语部分即可，不必一次刷完全部126集。"),
     ]),
-    .init(name: "第2阶段 · 判断推理", goal: "图推→逻辑→类比→定义→立体，欧阳疯打底再刷题", items: [
+    .init(name: "模块2 · 判断推理", goal: "图推→逻辑→类比→定义→立体，欧阳疯打底再刷题", items: [
         .init(n: 2, bv: "BV1KYLS6ZECn", title: "2小时搞定图形推理（位置类+样式类+属性类+数量类）", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1KYLS6ZECn/", cat: "判断推理", summary: "合集《7小时带你学完判断推理》第1集，1个半小时讲完图形推理四大高频考点：位置类、样式类、属性类、数量类，UP主不卖课不引流、纯公益分享，8.3万播放。通用方法：先定性（曲直、对称、开闭）再定量（点线面角素），位置类想平移旋转翻转。易错点是见图就数数、不先判断考法，难题恋战拖时间。适合图推零基础先立框架，再配合刷题巩固。"),
         .init(n: 3, bv: "BV1soLU6pEcR", title: "2小时搞定逻辑判断（翻译推理、真假推理、组合排列、相似结构）", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1soLU6pEcR/", cat: "判断推理", summary: "同一合集第4集，1个多小时讲逻辑判断四大模块：翻译推理、真假推理、组合排列、相似结构，11.5万播放。通用方法：翻译推理先画符号再推导，真假推理找矛盾与反对关系，组合排列用排除法与代入法，相似结构抓论证结构对应。易错点是翻译符号画错、排列题硬推不代入。适合逻辑判断想系统过一遍的考生。"),
         .init(n: 4, bv: "BV13rLU6eESj", title: "2小时搞定逻辑推理（加强论证、削弱论证、解释说明、归纳推理）", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV13rLU6eESj/", cat: "判断推理", summary: "同一合集第5集，1个半小时讲加强论证、削弱论证、解释说明、归纳推理四种论证题，3.8万播放。通用方法：先找论点论据、辨明论证结构，再看选项是搭桥还是拆桥；削弱题优先找因果倒置与另有他因，归纳题只选“可能”不选“必然”。易错点是没读清论点就看选项、把无关项当削弱。适合论证题正确率不稳时系统过一遍。"),
@@ -1878,17 +1826,17 @@ let kBiliStages: [BiliStage] = [
         .init(n: 8, bv: "BV12ujR6kEUH", title: "以练代背，夯实基础(一)", up: "超格刘义恒", url: "https://www.bilibili.com/video/BV12ujR6kEUH/", cat: "判断推理", summary: "刘义恒图推刷题合集第1集（共14集、256.2万播放），54分钟练10道题，边练边背思维导图，专攻考试最高频考点，66.2万播放。通用方法：每道题先想考法再动手，练完对照导图复盘规律，定性定量位置立体四类轮换练。易错点是只看答案不复盘、刷题不归纳。适合跟完图推理论课后，用每天10题把框架练成条件反射。"),
         .init(n: 9, bv: "BV1JLqzBKEMW", title: "26省考海海刷判断推理〔图推刷题1〕", up: "相小兮", url: "https://www.bilibili.com/video/BV1JLqzBKEMW/", cat: "判断推理", summary: "本期是26省考图推刷题合集，给出四组共40道题的答案，并附一套图推方法框架：定性看曲直、对称、开闭，定量数点线面角素，位置想平移旋转翻转，立体看展开图与截面；汉字题先按汉字本身想笔画偏旁，再按图形想线条与封闭区域。易错点是单题恋战拖垮整体时间，作者建议先用几分钟拿下简单题，难题留到涂卡时再看。该视频发布不久，播放量尚低。"),
     ]),
-    .init(name: "第3阶段 · 言语理解", goal: "系统课打底，复盘课学错题怎么复盘", items: [
+    .init(name: "模块3 · 言语理解", goal: "系统课打底，复盘课学错题怎么复盘", items: [
         .init(n: 10, bv: "BV1dqhi6rEJB", title: "（已完结）（适用于：公务员考试 行测/申论 学科 国考 省考 事业单位 选调生 三支一扶 多省联考）上岸村加油杯", up: "上岸村张弓言语", url: "https://www.bilibili.com/video/BV1dqhi6rEJB/", cat: "言语理解与表达", summary: "本合集把2025、2026两年的选词填空真题按首字母分成13节、每节上下两讲系统串讲，是UP主十余年教学精华的免费公益课。逻辑填空的通用方法是先看语境找逻辑对应（转折、递进、并列、解释说明），再辨词语（含义侧重、程度轻重、感情色彩、固定搭配），最后结合文段整体验证。易错点是只凭语感选词、忽视前后呼应的提示词。建议按顺序跟练，把高频实词成语的辨析积累成自己的词表。"),
         .init(n: 11, bv: "BV1MEME6pE37", title: "言语复盘完整教学：错题复盘方法", up: "上岸村张弓言语", url: "https://www.bilibili.com/video/BV1MEME6pE37/", cat: "言语理解与表达", summary: "专讲言语错题复盘方法，帮突破正确率瓶颈，7 分钟短课，时间性价比高。"),
     ]),
-    .init(name: "第4阶段 · 数量与资料", goal: "数量抓工程等高频，资料先速算再深度复盘", items: [
+    .init(name: "模块4 · 数量与资料", goal: "数量抓工程等高频，资料先速算再深度复盘", items: [
         .init(n: 12, bv: "BV13kTYzEELa", title: "数量关系——工程混合", up: "公考夏老师", url: "https://www.bilibili.com/video/BV13kTYzEELa/", cat: "数量关系", summary: "1分多钟的口诀短视频，讲工程问题中合作时间的判断口诀：甲乙合作用时介于两甲和两乙之间。通用方法：工程问题先设工作总量为1或取效率的最小公倍数赋值，再用“工作量÷效率和=合作时间”求解；合作时间一定比单独最快的人更短、比单独最慢的人更快。易错点是把合作时间误算成两人时间相加或直接取平均。适合当作工程问题的速记口诀，配合题库练几道合作题巩固。"),
         .init(n: 13, bv: "BV1i66pBREja", title: "7分钟全对？数量复盘这样才对！第9季模考，全是母题！！！", up: "灰兔", url: "https://www.bilibili.com/video/BV1i66pBREja", cat: "数量关系", summary: "以粉笔模考大赛第九季数量关系全题为素材复盘，播放量4.6万，定位是15年数量名师的秒杀讲解：拒绝硬算，强调用数字特性、倍数整除、代入排除等方法40秒左右解一题。通用要点：先看选项找整除与倍数特征，能代入验证就不列方程；工程、行程、排列组合等母题要先认题型再套方法。易错点是每题都列方程死算、不会用选项反推。适合有基础后跟练提速。"),
         .init(n: 14, bv: "BV1pXnwz7EXX", title: "资料分析——5种速算方法", up: "公考夏老师", url: "https://www.bilibili.com/video/BV1pXnwz7EXX", cat: "资料分析", summary: "UP主的资料速算短视频，简介只有“资料速算学会这5种方法就够了”，同系列还覆盖截位直除、百化分、错位加减、差分法、增长量速算等。通用方法：先看选项差距定精度，差距大可截位估算，差距小再精算；百分数先化成常用分数（如1/7约等于14.3%）；比大小用差分法或直除首位。易错点是不看选项直接硬算、基期与现期公式混用。适合资料入门后当作速算工具箱逐个练熟。"),
         .init(n: 15, bv: "BV1yCpM6sEnE", title: "花生资料分析2小时深度复盘", up: "阳兮", url: "https://www.bilibili.com/video/BV1yCpM6sEnE", cat: "资料分析", summary: "2小时复盘花生十三资料分析全部考点，播放量4.7万，简介明确说不只讲知识点，也讲学习的侧重点与方法选择；合集另有提速篇，包括识别题型、找数、速算技巧大全、分析优化与误差分析。通用方法：先读题干定考点再去材料找数，基期量用现期除以（1+增长率），增长量用现期乘增长率再除以（1+增长率），比重与平均数注意两期比较的方向。易错点是找错统计口径、把同比当环比。适合学过一遍资料后来系统梳理。"),
     ]),
-    .init(name: "第5阶段 · 常识与政治", goal: "半月谈系统过，李梦娇口诀磨耳朵", items: [
+    .init(name: "模块5 · 常识与政治", goal: "半月谈系统过，李梦娇口诀磨耳朵", items: [
         .init(n: 16, bv: "BV1AT4y1B7xb", title: "半月谈讲常识", up: "半月谈公考", url: "https://www.bilibili.com/video/BV1AT4y1B7xb/", cat: "常识判断", summary: "半月谈官方账号的常识课，10集：政治常识5集、历史常识2集、地理常识2集、文学常识1集，每集约50分钟，88.7万播放。通用方法：按专题系统学，政治先抓理论考点，历史地理文学按高频考点串讲，学完一集做一组常识题。注意政治常识部分是2022年录制，时政考点以最新为准。适合常识想系统补基础的考生，每天一集慢慢过。"),
         .init(n: 17, bv: "BV1DY41167T9", title: "常识速记口诀88条-中共党史", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1DY41167T9/", cat: "常识判断", summary: "《常识速记口诀88条》的党史部分，84.4万播放。通用方法：党史按时间线成串记，会议、决议、转折点用口诀定位年代，再串政策与人物；先记大事件顺序，再补细节。易错点是年代混淆、会议与决议张冠李戴。适合党史零散记不住时跟着口诀过一遍，再配合题库里的常识题巩固。"),
         .init(n: 18, bv: "BV1Q58BzHE5y", title: "考公考编必看 | 李梦娇常识速记口诀88条", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1Q58BzHE5y/", cat: "常识判断", summary: "李梦娇《常识速记口诀88条》的地理部分（口诀85-88），127.6万播放，视频会随88条持续更新。通用方法：地理按中国地理、世界地理、自然地理成串记，山脉、河流、气候用口诀带背，边唱边记比干背快。易错点是孤立背知识点、经纬度与气候带张冠李戴。适合常识地理薄弱时集中背一遍，睡前磨耳朵效果更好。"),
@@ -1896,7 +1844,7 @@ let kBiliStages: [BiliStage] = [
         .init(n: 20, bv: "BV1P7411z7DH", title: "历史朝代口诀歌", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1P7411z7DH/", cat: "常识判断", summary: "一首歌唱完中国历史朝代顺序，63.1万播放，UP主说“上万小伙伴反映考场上直接秒杀真题”。通用方法：先会唱朝代顺序，再往每个朝代里填代表人物、事件与制度；朝代歌解决“先后顺序”，细节靠题库补。易错点是只会唱不会用、朝代与事件对不上号。适合历史朝代顺序总记混时背下来，一劳永逸。"),
         .init(n: 21, bv: "BV1rBm8YLEAT", title: "挑战国考常识问答：3 分钟快问快答", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1rBm8YLEAT/", cat: "常识判断", summary: "3 分钟快问快答自测，98 万播放验证过的考前查漏，碎片时间就能测出常识盲区。"),
     ]),
-    .init(name: "第6阶段 · 申论", goal: "先一口气学完框架，再大作文带写", items: [
+    .init(name: "模块6 · 申论", goal: "先一口气学完框架，再大作文带写", items: [
         .init(n: 22, bv: "BV1f8bH6AEjf", title: "2027凌霄申论 - 一口气学完系列课（超快！超干！超短！）", up: "凌霄申论", url: "https://www.bilibili.com/video/BV1f8bH6AEjf", cat: "", summary: "17集系列课，按题型分讲底层心法、问题类、对策类、问题对策类、意义类、经验启示类、原因类、综合分析类，以及公文概括、宣传、方案、短评，另有直播批改。通用方法：小题先按问题、原因、对策、意义等要素拆分材料要点，再按题干要求组织答案；大作文先立意后列提纲。易错点是抄材料不加工、要点遗漏。注意UP主深耕广东申论，河南考生学小题方法通用，大作文注意结合本省考情。"),
         .init(n: 23, bv: "BV1g9pX64E7A", title: "申论大作文彻底学明白", up: "凌霄申论", url: "https://www.bilibili.com/video/BV1g9pX64E7A/", cat: "", summary: "补 17 集系列课缺的大作文专集：找准主题当下立意、中心论点、分论点、标题 + 开头 + 结尾、论证，全流程。"),
         .init(n: 24, bv: "BV1JbmyYUEpn", title: "2024年国考（行政执法）大作文带写", up: "公考学姐李悟gift", url: "https://www.bilibili.com/video/BV1JbmyYUEpn", cat: "", summary: "带写2024年国考行政执法卷大作文，题干与材料5全文附在简介中，围绕执法工作的“力、理、利”立意，1000至1200字。通用方法：大作文先从材料提炼核心立意，确立总论点与分论点，分论点之间讲清逻辑关系，每段做到论点、论据、分析齐全。易错点是偏离“力理利”这个题眼、空喊口号没有执法实例支撑。适合申论有基础后跟写一篇，再对照修改。"),
@@ -1917,7 +1865,7 @@ struct BiliPathView: View {
                 Text("按顺序看：先看视频学方法，再回 App 练对应题。只做外链跳转，去 B 站看原视频，不下载、不内嵌播放。已看 \(watched.count)/24")
                     .font(.caption).foregroundColor(.secondary)
             }
-            ForEach(kBiliStages) { stage in
+            ForEach(kBiliGroups) { stage in
                 Section(header: VStack(alignment: .leading, spacing: 2) {
                     Text(stage.name)
                     Text(stage.goal).font(.caption2).foregroundColor(.secondary)
@@ -2334,7 +2282,7 @@ struct MineView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("已做 \(store.doneCount) · 正确率 \(store.doneCount == 0 ? "—" : "\(store.rightCount * 100 / max(store.doneCount,1))%") · 打卡 \(store.checkins.count) 天 · 过关 \(store.lessonProg.values.filter { $0.passed }.count)/22")
+                    Text("第\(store.lessonRound)轮 · 本轮过关 \(store.roundPassedCount)/22 · 历史过关 \(store.historyPassedCount)/22 · 红标 \(store.redSpotCount) · 已做 \(store.doneCount) · 正确率 \(store.doneCount == 0 ? "—" : "\(store.rightCount * 100 / max(store.doneCount,1))%") · 打卡 \(store.checkins.count) 天")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Section {
@@ -2360,12 +2308,15 @@ struct MineView: View {
                         Label("每月时政", systemImage: "newspaper")
                     }
                 }
-                Section(header: Text("知识点掌握图谱 · 错因分布")) {
+                Section(header: Text("经验树 · 知识点掌握与错因(红标优先修剪)")) {
                     if store.kpStats.isEmpty && store.errTags.isEmpty {
                         Text("刷一组题后，这里按知识点显示掌握度与错因。").foregroundColor(.secondary)
                     }
                     ForEach(store.kpStats.sorted { $0.key < $1.key }, id: \.key) { kp, st in
                         HStack {
+                            Text(st.attempts >= 5 && st.correct * 100 / max(st.attempts, 1) < 60 ? "🔴"
+                                 : st.attempts >= 5 && st.correct * 100 / max(st.attempts, 1) < 75 ? "🟡" : "🟢")
+                                .font(.caption)
                             Text(st.title.isEmpty ? kp : st.title).font(.subheadline)
                             Spacer()
                             Text("\(st.attempts > 0 ? st.correct * 100 / st.attempts : 0)% · \(st.correct)/\(st.attempts)")
@@ -2485,6 +2436,8 @@ struct WrongListView: View {
 struct WrongDetailView: View {
     let item: WrongItem
     @EnvironmentObject var store: Store
+    @State private var expText = ""
+    @State private var expLoaded = false
     var similarCat: String? {
         let head = item.module.split(separator: "/").first.map(String.init) ?? item.module
         return kFenbiCats.first { $0.name == head || $0.name.hasPrefix(head) || head.hasPrefix($0.name) }?.name
@@ -2517,6 +2470,22 @@ struct WrongDetailView: View {
                     set: { if let c = $0 { store.tagErr(qid: item.qid, code: c) } }))
                 if let kp = item.kpId {
                     Text("知识点 \(kp) · 错 \(item.wrongCount) 次").font(.caption).foregroundColor(.secondary)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("一句话经验(挂到经验树)").font(.subheadline).bold()
+                    TextField("下次遇到这类题,先……", text: $expText)
+                        .textFieldStyle(.roundedBorder)
+                    Button("保存经验") { store.setWrongExp(qid: item.qid, text: expText) }
+                        .font(.subheadline.bold()).foregroundColor(kTeal)
+                    if let e = store.wrong.first(where: { $0.qid == item.qid })?.exp, !e.isEmpty {
+                        Text("已挂经验:\(e)").font(.caption).foregroundColor(.secondary)
+                    }
+                }.padding().background(Color(.secondarySystemBackground)).cornerRadius(12)
+                .onAppear {
+                    if !expLoaded {
+                        expText = store.wrong.first(where: { $0.qid == item.qid })?.exp ?? item.exp ?? ""
+                        expLoaded = true
+                    }
                 }
                 if let cat = similarCat {
                     NavigationLink(destination: QuizView(catKey: cat, title: "相似题 · \(cat)").environmentObject(store)) {
@@ -2667,7 +2636,7 @@ struct InstantQuizView: View {
     @State private var reported = false
     // 答题中不写 store:改 @Published 会触发祖先 List 重建并弹回详情页,
     // 先缓冲,交卷/关闭时一次性落盘
-    @State private var pending: [(QuizQ, Bool)] = []
+    @State private var pending: [(QuizQ, Bool, Int)] = [] // 含每题秒数,落盘判假会
     @State private var pendingErr: [Int: String] = [:]
     @State private var pickedErr: String? = nil
     @State private var startAt = Date()
@@ -2759,14 +2728,14 @@ struct InstantQuizView: View {
         UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
         if ok { score += 1 }
         lastSecs = max(1, Int(Date().timeIntervalSince(startAt)))
-        pending.append((q, ok))
+        pending.append((q, ok, lastSecs))
         pickedErr = nil
     }
     func flush() {
         // 幂等:pending清空即防重复;笔记sheet等引起的onDisappear后还能继续答、再落盘
-        for (q, ok) in pending {
+        for (q, ok, secs) in pending {
             if let onAnswer = onAnswer { onAnswer(q, ok) }
-            else { store.recordQuizQ(q, correct: ok) }
+            else { store.recordQuizQ(q, correct: ok, secs: secs) }
             if !ok, let code = pendingErr[q.key] { store.tagErr(qid: q.key, code: code) }
         }
         pending = []; pendingErr = [:]
@@ -2867,6 +2836,30 @@ func lessonSequence() -> [Lesson] {
 func nextUnpassedLesson(passed: Set<String>) -> Lesson? {
     lessonSequence().first { !passed.contains($0.id) }
 }
+// 学完直达刷题:课 -> 粉笔小类(catKey, 标题);申论课返回 nil,不跳行测
+func lessonPracticeTargetFor(_ id: String) -> (String, String)? {
+    switch id {
+    case "L1": return ("言语理解与表达/逻辑填空", "逻辑填空")
+    case "L2": return ("言语理解与表达/片段阅读", "片段阅读")
+    case "L3": return ("言语理解与表达/语句表达", "语句表达")
+    case "L4": return ("判断推理/图形推理", "图形推理")
+    case "L5": return ("判断推理/定义判断", "定义判断")
+    case "L6": return ("判断推理/逻辑判断", "逻辑判断")
+    case "L7": return ("数量关系/方程与经济利润", "方程与经济利润")
+    case "L8": return ("数量关系/行程与工程", "行程与工程")
+    case "L9": return ("资料分析/增长", "增长")
+    case "L10": return ("资料分析/比重与平均数", "比重与平均数")
+    case "L11": return ("常识判断/法律常识", "法律常识")
+    case "L12": return ("常识判断/科技常识", "科技常识")
+    case "L15": return ("言语理解与表达/细节判断", "细节判断")
+    case "L16": return ("判断推理/真假推理", "真假推理")
+    case "L17": return ("数量关系/几何", "几何")
+    case "L18": return ("数量关系/浓度与年龄", "浓度与年龄")
+    case "L19": return ("资料分析/综合分析", "综合分析")
+    case "L20": return ("政治理论", "政治理论 · 全部")
+    default: return nil
+    }
+}
 func prevLessonInSequence(_ l: Lesson) -> Lesson? {
     let seq = lessonSequence()
     guard let i = seq.firstIndex(where: { $0.id == l.id }), i > 0 else { return nil }
@@ -2889,33 +2882,31 @@ struct LessonListView: View {
     var shenlunLessons: [(offset: Int, element: Lesson)] {
         Array(kLessons.enumerated()).filter { $0.element.mod == "申论" }
     }
-    var passedCount: Int { kLessons.filter { store.lessonProg[$0.id]?.passed == true }.count }
-    var nextLesson: Lesson? {
-        nextUnpassedLesson(passed: Set(kLessons.filter { store.lessonProg[$0.id]?.passed == true }.map { $0.id }))
-    }
+    var passedCount: Int { store.roundPassedCount }
+    var nextLesson: Lesson? { store.nextRoundLesson }
     var body: some View {
         List {
             if kLessons.isEmpty {
                 Text("课程数据加载失败，请重装最新版或联系我修复。")
                     .foregroundColor(.red)
             }
-            Section(header: Text("总进度 · 先教后测")) {
+            Section(header: Text("第\(store.lessonRound)轮总进度 · 先教后测 · 反复学")) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text("已过关 \(passedCount)/\(kLessons.count) 课").font(.headline)
+                        Text("本轮已过关 \(passedCount)/\(kLessons.count) 课").font(.headline)
                         Spacer()
                         Text(kLessons.isEmpty ? "—" : "\(passedCount * 100 / max(kLessons.count, 1))%")
                             .font(.headline).foregroundColor(kTeal)
                     }
                     ProgressView(value: Double(passedCount), total: Double(max(kLessons.count, 1)))
                         .accentColor(kTeal)
-                    Text("三层走：基础打底 → 进阶提速 → 申论弱项专项；过关再进下一层。")
+                    Text("三层走：基础打底 → 进阶提速 → 申论弱项专项；22课学完开新一轮,每轮重新过关,掌握轮数比进度。历史过关 \(store.historyPassedCount)/\(kLessons.count)。")
                         .font(.caption).foregroundColor(.secondary)
                 }.padding(.vertical, 4)
             }
             Section(header: Text("0基础路线 · 继续学习")) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("一天一课就够：先懂方法 → 例题自己做 → 随堂测过关，没过关不进下一课；错题第二天在错题本重练一遍。")
+                    Text("一天一课就够：先懂方法 → 例题自己做 → 随堂测过关，没过关不进下一课；错题写一句话经验,1/3/7天空白复测。")
                         .font(.caption).foregroundColor(.secondary)
                     if let nx = nextLesson {
                         NavigationLink(destination: LessonDetailView(lesson: nx)) {
@@ -2923,8 +2914,11 @@ struct LessonListView: View {
                                 .font(.subheadline.bold()).foregroundColor(kTeal)
                         }
                     } else if !kLessons.isEmpty {
-                        Text("22课全部过关 🎉 接下来刷题巩固 + 每周一套模考，别停手。")
+                        Text(store.redSpotCount > 0
+                             ? "本轮22课全部过关 🎉 先攻红标弱项 \(store.redSpotCount) 项+错题,再开新轮。"
+                             : "本轮22课全部过关 🎉 无红标,可以开新一轮了。")
                             .font(.subheadline.bold()).foregroundColor(.green)
+                        StartNewRoundButton()
                     }
                 }.padding(.vertical, 4)
             }
@@ -2946,7 +2940,7 @@ struct LessonListView: View {
                       _ items: [(offset: Int, element: Lesson)]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.subheadline.bold()).foregroundColor(.primary)
-            Text("\(subtitle) · 本层已过关 \(items.filter { store.lessonProg[$0.element.id]?.passed == true }.count)/\(items.count)")
+            Text("\(subtitle) · 本层本轮过关 \(items.filter { store.isRoundPassed($0.element.id) }.count)/\(items.count)")
                 .font(.caption).foregroundColor(.secondary)
         }
     }
@@ -2955,7 +2949,7 @@ struct LessonListView: View {
             HStack(spacing: 12) {
                 Text("\(i + 1)").font(.caption).bold().foregroundColor(.white)
                     .frame(width: 26, height: 26)
-                    .background(store.lessonProg[l.id]?.passed == true ? Color.green : kTeal)
+                    .background(store.isRoundPassed(l.id) ? Color.green : kTeal)
                     .cornerRadius(13)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(l.title).font(.subheadline)
@@ -2968,9 +2962,16 @@ struct LessonListView: View {
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Color.orange).cornerRadius(6)
                 }
-                if let r = store.lessonProg[l.id] {
-                    Text(r.passed ? "已过关 \(r.best)/\(r.total)" : "最高 \(r.best)/\(r.total)")
-                        .font(.caption).foregroundColor(r.passed ? .green : .orange)
+                if let r = store.lessonProg[l.id], r.attempts > 0 {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(store.isRoundPassed(l.id) ? "本轮已过关 \(r.best)/\(r.total)"
+                             : r.passed ? "待轮回 \(r.best)/\(r.total)" : "最高 \(r.best)/\(r.total)")
+                            .font(.caption)
+                            .foregroundColor(store.isRoundPassed(l.id) ? .green : .orange)
+                        if store.passRounds(l.id) > 0 {
+                            Text("掌握\(store.passRounds(l.id))轮").font(.caption2).foregroundColor(kTeal)
+                        }
+                    }
                 }
             }
         }
@@ -2989,30 +2990,7 @@ struct LessonDetailView: View {
     @State private var loadingQuiz = false
     @State private var quizError: String? = nil
 
-    // 学完直达刷题:课 -> 粉笔小类(catKey, 标题);申论课返回 nil,不跳行测
-    var lessonPracticeTarget: (String, String)? {
-        switch lesson.id {
-        case "L1": return ("言语理解与表达/逻辑填空", "逻辑填空")
-        case "L2": return ("言语理解与表达/片段阅读", "片段阅读")
-        case "L3": return ("言语理解与表达/语句表达", "语句表达")
-        case "L4": return ("判断推理/图形推理", "图形推理")
-        case "L5": return ("判断推理/定义判断", "定义判断")
-        case "L6": return ("判断推理/逻辑判断", "逻辑判断")
-        case "L7": return ("数量关系/方程与经济利润", "方程与经济利润")
-        case "L8": return ("数量关系/行程与工程", "行程与工程")
-        case "L9": return ("资料分析/增长", "增长")
-        case "L10": return ("资料分析/比重与平均数", "比重与平均数")
-        case "L11": return ("常识判断/法律常识", "法律常识")
-        case "L12": return ("常识判断/科技常识", "科技常识")
-        case "L15": return ("言语理解与表达/细节判断", "细节判断")
-        case "L16": return ("判断推理/真假推理", "真假推理")
-        case "L17": return ("数量关系/几何", "几何")
-        case "L18": return ("数量关系/浓度与年龄", "浓度与年龄")
-        case "L19": return ("资料分析/综合分析", "综合分析")
-        case "L20": return ("政治理论", "政治理论 · 全部")
-        default: return nil
-        }
-    }
+    var lessonPracticeTarget: (String, String)? { lessonPracticeTargetFor(lesson.id) }
     var shenlunTypeText: String {
         switch lesson.id {
         case "L13": return "归纳概括题"
@@ -3030,9 +3008,12 @@ struct LessonDetailView: View {
                     Text(lesson.title).font(.title2).bold()
                     Text("\(lesson.mod) · 建议 \(lesson.mins) 分钟 · 随堂测 \(lessonQuizTotal(lesson)) 道 · \(lessonPassLine(lesson)) 分过关")
                         .font(.caption).foregroundColor(.secondary)
-                    if let r = store.lessonProg[lesson.id] {
-                        Text("上次 \(r.last)/\(r.total) · 最高 \(r.best)/\(r.total)\(r.passed ? " · 已过关" : "") · 测过 \(r.attempts) 次")
-                            .font(.caption).foregroundColor(r.passed ? .green : .orange)
+                    if let r = store.lessonProg[lesson.id], r.attempts > 0 {
+                        Text("第\(store.lessonRound)轮\(store.isRoundPassed(lesson.id) ? "本轮已过关" : r.passed ? "待轮回重学" : "未过关") · 已掌握\(store.passRounds(lesson.id))轮 · 上次 \(r.last)/\(r.total) · 最高 \(r.best)/\(r.total) · 测过 \(r.attempts) 次")
+                            .font(.caption).foregroundColor(store.isRoundPassed(lesson.id) ? .green : .orange)
+                    } else {
+                        Text("第\(store.lessonRound)轮 · 本课还没学,先微诊断摸底。")
+                            .font(.caption).foregroundColor(.secondary)
                     }
                 }
                 LoopStepsBar()
@@ -3042,8 +3023,8 @@ struct LessonDetailView: View {
                     Text("用本课方法做对口题，随堂测拿到 \(lessonPassLine(lesson))/\(lessonQuizTotal(lesson)) 分过关。0基础不用一次学完：讲解约\(max(10, lesson.mins - 25))分钟 → 例题自己做约10分钟 → 随堂测约15分钟，中间可以休息。")
                         .font(.subheadline)
                     if let prev = prevLessonInSequence(lesson),
-                       store.lessonProg[prev.id]?.passed != true {
-                        Text("⚠️ 建议先过关上一课 \(prev.id)「\(prev.title)」，地基没打好这课会越学越糊涂（也可以先看，不强拦）。")
+                       !store.isRoundPassed(prev.id) {
+                        Text("⚠️ 建议先过关上一课 \(prev.id)「\(prev.title)」（本轮），地基没打好这课会越学越糊涂（也可以先看，不强拦）。")
                             .font(.subheadline).foregroundColor(.orange)
                     }
                 }
@@ -3105,9 +3086,14 @@ struct LessonDetailView: View {
                         Text("还差 \(max(0, lessonPassLine(lesson) - r.best)) 分，别硬进下一课：①回看上面易错点 ②例题重新自己做一遍 ③点下面换一组题再测。测到过关为止，这课才算学会。")
                             .font(.subheadline)
                     }
+                } else if store.isRoundPassed(lesson.id) {
+                    section("本轮已过关 · 下一步") {
+                        Text("先直达刷题巩固10道，错题写一句话经验并等1/3/7天复测，再进下一课。下一轮回来还要再过关一次,掌握轮数+1才算真掌握。")
+                            .font(.subheadline)
+                    }
                 } else if store.lessonProg[lesson.id]?.passed == true {
-                    section("已过关 · 下一步") {
-                        Text("先直达刷题巩固10道，明天把错题本里本课的错题重练一遍，再进下一课。隔几天回来重测一次，还能过关才算真掌握。")
+                    section("轮回重学 · 本轮待过关") {
+                        Text("上一轮过关过(已掌握\(store.passRounds(lesson.id))轮),本轮重新学一遍再测:先微诊断看还记得多少,忘了的方法回看讲解,随堂测过关才算本轮完成。")
                             .font(.subheadline)
                     }
                 }
@@ -4477,6 +4463,21 @@ extension Store {
                 }
             }
         }
+        // 反复学轮次:取大轮次;旧云端无此字段=第1轮,不冲掉本机新轮进度
+        if let cr = cloud["lessonRound"]?.num, Int(cr) > lessonRound {
+            lessonRound = Int(cr)
+            for lid in Array(lessonProg.keys) { lessonProg[lid]?.roundPassed = false }
+        }
+        for (lid, v) in cloud["lessonRoundPassed"]?.obj ?? [:] {
+            guard let rn = v.num, Int(rn) == lessonRound else { continue }
+            if var r = lessonProg[lid] {
+                r.roundPassed = true; r.passed = true; r.round = lessonRound; lessonProg[lid] = r
+            }
+        }
+        for (lid, v) in cloud["lessonPassCount"]?.obj ?? [:] {
+            guard let n = v.num, var r = lessonProg[lid] else { continue }
+            r.passCount = max(r.passCount ?? (r.passed ? 1 : 0), Int(n)); lessonProg[lid] = r
+        }
         for w in cloud["wrong"]?.arr ?? [] {
             let o = w.obj
             guard let s = o["s"]?.str, let a = o["a"]?.num else { continue }
@@ -4485,11 +4486,13 @@ extension Store {
             if wrongDeleted[o["key"]?.str ?? qKeyString(s, opts, Int(a))] != nil { continue }
             if let i = wrong.firstIndex(where: { $0.qid == qid }) {
                 wrong[i].wrongCount = max(wrong[i].wrongCount, Int(o["wrongCount"]?.num ?? 1))
+                if (wrong[i].exp ?? "").isEmpty, let e = o["exp"]?.str, !e.isEmpty { wrong[i].exp = e }
             } else {
                 wrong.append(WrongItem(qid: qid, module: o["mod"]?.str ?? "综合", stem: s, options: opts,
                                        answer: Int(a), explain: o["w"]?.str ?? "",
                                        material: o["d"]?.str,
-                                       wrongCount: Int(o["wrongCount"]?.num ?? 1), lastWrong: Date()))
+                                       wrongCount: Int(o["wrongCount"]?.num ?? 1), lastWrong: Date(),
+                                       exp: o["exp"]?.str))
             }
         }
         for f in cloud["fav"]?.arr ?? [] {
@@ -4593,6 +4596,20 @@ extension Store {
         }
         s["passed"] = .object(passed)
         s["results"] = .object(results)
+        // 反复学轮次:本机轮次不落后云端才写,防旧设备把新轮进度冲回去
+        let cloudRound = Int(s["lessonRound"]?.num ?? 1)
+        if lessonRound >= cloudRound {
+            s["lessonRound"] = .number(Double(lessonRound))
+            var rp: [String: JSONValue] = [:]
+            for l in kLessons where isRoundPassed(l.id) { rp[l.id] = .number(Double(lessonRound)) }
+            s["lessonRoundPassed"] = .object(rp)
+        }
+        var pc = s["lessonPassCount"]?.obj ?? [:]
+        for (lid, r) in lessonProg {
+            let n = Double(r.passCount ?? (r.passed ? 1 : 0))
+            if n > (pc[lid]?.num ?? 0) { pc[lid] = .number(n) }
+        }
+        s["lessonPassCount"] = .object(pc)
         // wrong 并集（按网页 qKey）
         var wrongByKey: [String: JSONValue] = [:]
         for w in s["wrong"]?.arr ?? [] {
@@ -4613,6 +4630,7 @@ extension Store {
             o["wrongCount"] = .number(max(oldCount, Double(w.wrongCount)))
             o["lastPicked"] = o["lastPicked"] ?? .number(-1)
             o["lastDay"] = .string(webDayString(todayString()))
+            if let e = w.exp, !e.isEmpty { o["exp"] = .string(e) }
             o["qid"] = w.qid > 0 ? .number(Double(w.qid)) : (o["qid"] ?? .null)
             wrongByKey[k] = .object(o)
         }
