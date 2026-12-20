@@ -1922,14 +1922,14 @@ fun quizKeyForModule(mod: String): String = when (mod) {
 fun TodayRow(icon: String, title: String, detail: String,
              action: String? = null, onAction: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-        Text(icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+        Text(icon, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 15.sp,
             modifier = Modifier.width(30.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             Text(detail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (action != null && onAction != null) {
-            Text(action, color = Teal, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+            Text(action, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp))
                     .background(Teal.copy(alpha = 0.12f))
                     .clickable { onAction() }.padding(horizontal = 12.dp, vertical = 8.dp))
@@ -1950,7 +1950,7 @@ fun TodayTasksCard(store: Store, openLesson: (Lesson) -> Unit,
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("今日任务 · 按进度生成", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text("今日任务 · 按进度生成 · 约110/120分钟", fontWeight = FontWeight.Bold, fontSize = 17.sp)
         if (LESSONS.isEmpty()) {
             Text("课程数据加载失败，请更新到最新版。", color = MaterialTheme.colorScheme.error,
                 fontSize = 13.sp)
@@ -1958,7 +1958,7 @@ fun TodayTasksCard(store: Store, openLesson: (Lesson) -> Unit,
             TodayRow("课",
                 (if (fresh) "摸底定位 · " else "学下一课 · ") + "${next.id} ${next.title}",
                 (if (fresh) "不计时先做微诊断定位弱项，再" else "") +
-                    "约 ${next.mins} 分钟 · 微诊断→讲解→例题→随堂测，过关才进下一课",
+                    "单课${next.mins.coerceIn(25,40)}分钟 · 微诊断→讲解→例题→出口检测，过关才进下一课",
                 "开始") { openLesson(next) }
         } else {
             TodayRow("轮", "第 ${store.lessonRound} 轮 66 微课已学完",
@@ -1990,9 +1990,9 @@ fun TodayTasksCard(store: Store, openLesson: (Lesson) -> Unit,
             next.mod == "申论" -> TodayRow("论", "申论真题 1 道",
                 "对应 ${next.id}「${next.title}」· 先自己写，再对照要点数命中、漏点写进复盘",
                 "去写") { openEssay() }
-            else -> TodayRow("练", "对口练习 · ${next.mod} 20 题",
+            else -> TodayRow("练", "对口练习 · ${next.mod} 10 题",
                 "对应 ${next.id}「${next.title}」· 正确率目标 ≥70%，错题进错题本并标错因",
-                "刷题") { openQuiz(quizKeyForModule(next.mod), "今日对口 · ${next.mod}", 20) }
+                "刷题") { openQuiz(quizKeyForModule(next.mod), "今日对口 · ${next.mod}", 10) }
         }
         if (store.essayWeak.isNotEmpty()) {
             TodayRow("论", "申论批改弱项 ${store.essayWeak.size} 处",
@@ -2197,7 +2197,7 @@ fun EntryRow(icon: String, title: String, sub: String, onClick: () -> Unit) {
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .clickable { onClick() }.padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        Text(icon, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Teal.copy(alpha = 0.10f)).padding(top = 8.dp))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -3150,6 +3150,7 @@ val NORM_WORDS = listOf(
 // 申论弱项教程(2026-12-17):8节,数据同 data/shenlun-tutorial.json,内置保离线
 data class ShenlunSection(val title: String, val body: String)
 val SHENLUN_TUTORIAL = listOf(
+    ShenlunSection("0 申论微练（每天5-8分钟）", "三句话：问题→原因→怎么办\n圈词1分钟→提炼词2分钟→写3句5分钟\n批改看漏点/抄原话/规范词，改一处交二稿"),
     ShenlunSection("1 先诊断", "拿最近2套题对答案\n每题只标一类：漏要点 / 没归类 / 抄原话 / 格式字数错\n先补丢分最多的一类"),
     ShenlunSection("2 审题勾画 · 3分钟", "圈：题型、对象、范围、字数\n只勾：问题词、对策词、成效词\n草稿先分组，再动笔"),
     ShenlunSection("3 归纳概括", "总起一句 + 分条写\n每条：提炼词 + 材料依据\n宁多勿少，同义合并"),
@@ -4421,7 +4422,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("这节课学完能做到", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
                 Text("用本课方法做对口题，随堂测拿到 $pass/$total 分过关。0基础不用一次学完：" +
-                    "讲解约${maxOf(10, lesson.mins - 25)}分钟 → 例题自己做约10分钟 → 随堂测约15分钟，中间可以休息。",
+                    "单课25-40分钟：讲解10→带做10→出口检测。理解→独立→变式→同类错四关，未过不标掌握；解析答前遮住，超时答对假会，错因绑定1/3/7复测。",
                     fontSize = 13.sp, lineHeight = 20.sp)
                 val prev = prevLessonInSequence(lesson)
                 if (prev != null && prev.id !in store.roundPassed) {

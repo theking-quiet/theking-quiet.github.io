@@ -1234,7 +1234,12 @@ struct TodayTasksView: View {
         if let w = wrongTask() { t.append(w) }
         if let e = essayTask() { t.append(e) }
         if let m = mockTask(existingCount: t.count) { t.append(m) }
-        return Array(t.prefix(5))
+        // 每天2小时预算：贪心保留高优先级，总时长≤120，超出的模考/申论顺延明天
+        var kept: [TodayTaskItem] = []; var used = 0
+        for task in t {
+            if used + task.minutes <= 120 { kept.append(task); used += task.minutes }
+        }
+        return Array(kept.prefix(5))
     }
     private var emptyText: String {
         if kLessons.isEmpty {
@@ -1261,7 +1266,7 @@ struct TodayTasksView: View {
         return HStack {
             Text("今日任务").font(.headline)
             Spacer()
-            Text("按进度生成 · 约\(totalMins)分钟")
+            Text("按进度生成 · 约\(totalMins)/120分钟")
                 .font(.caption).foregroundColor(.secondary)
         }
     }
@@ -1300,7 +1305,7 @@ struct TodayTaskRowView: View {
         return text
     }
     private var label: some View {
-        Text(labelText).font(.subheadline.bold()).foregroundColor(kTeal)
+        Text(labelText).font(.subheadline.bold()).foregroundColor(.primary)
     }
     private func reviewQuestions() -> [QuizQ] {
         var out: [QuizQ] = []
@@ -1449,7 +1454,7 @@ struct HomeView: View {
                 Image(systemName: "newspaper").foregroundColor(.white).font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("每月时政").font(.headline).foregroundColor(.white)
-                    Text("2026 年条目 + 刷题 · 先看条目再刷题").font(.caption).foregroundColor(.white.opacity(0.85))
+                    Text("2026年条目+刷题 · 先看条目再刷题").font(.caption).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.85)
                 }
                 Spacer()
                 Text(store.szWrong.isEmpty ? "去刷题" : "错题 \(store.szWrong.count)")
@@ -1471,7 +1476,7 @@ struct HomeView: View {
                     Text("已看 \(biliWatchedRaw.split(separator: ",").filter { !$0.isEmpty }.count)/24")
                         .font(.caption).foregroundColor(.secondary)
                 }
-                Text("\(v.n). \(v.title)").font(.subheadline.bold()).lineLimit(2)
+                Text("\(v.n). \(v.shortTitle)").font(.subheadline.bold()).lineLimit(2)
                 Text("UP主：\(v.up) · 先读下面总结，再看视频").font(.caption).foregroundColor(.secondary)
                 Text(v.summary).font(.caption).foregroundColor(.secondary).lineLimit(4)
                 HStack(spacing: 16) {
@@ -2454,6 +2459,7 @@ struct NormWordsView: View {
 // 申论弱项教程(2026-12-17):8节,数据同 data/shenlun-tutorial.json,内置保离线
 struct ShenlunSection: Identifiable { let title: String; let body: String; var id: String { title } }
 let kShenlunTutorial: [ShenlunSection] = [
+    .init(title: "0 申论微练（每天5-8分钟）", body: "三句话公式：问题是什么→原因是什么→怎么办\n微练三阶：圈词1分钟→提炼词2分钟→写3句5分钟\n批改只看一屏：漏点/抄原话/规范词，改一处再交二稿"),
     .init(title: "1 先诊断", body: "拿最近2套题对答案\n每题只标一类：漏要点 / 没归类 / 抄原话 / 格式字数错\n先补丢分最多的一类"),
     .init(title: "2 审题勾画 · 3分钟", body: "圈：题型、对象、范围、字数\n只勾：问题词、对策词、成效词\n草稿先分组，再动笔"),
     .init(title: "3 归纳概括", body: "总起一句 + 分条写\n每条：提炼词 + 材料依据\n宁多勿少，同义合并"),
@@ -3672,7 +3678,7 @@ struct LessonDetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(lesson.title).font(.title2).bold()
-                    Text("\(lesson.mod) · 建议 \(lesson.mins) 分钟 · 随堂测 \(lessonQuizTotal(lesson)) 道 · \(lessonPassLine(lesson)) 分过关")
+                    Text("\(lesson.mod) · 单课\(min(40, max(25, lesson.mins)))分钟 · 随堂测 \(lessonQuizTotal(lesson)) 道 · \(lessonPassLine(lesson)) 分过关")
                         .font(.caption).foregroundColor(.secondary)
                     if let r = store.lessonProg[lesson.id], r.attempts > 0 {
                         Text("第\(store.lessonRound)轮\(store.isRoundPassed(lesson.id) ? "本轮已过关" : r.passed ? "待轮回重学" : "未过关") · 已掌握\(store.passRounds(lesson.id))轮 · 上次 \(r.last)/\(r.total) · 最高 \(r.best)/\(r.total) · 测过 \(r.attempts) 次")
@@ -3686,7 +3692,7 @@ struct LessonDetailView: View {
                 Text("知识点 \(kpIdForLesson(lesson.id)) · 本课错题 \(store.wrong.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道 · 待复测 \(store.reviewQueue.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道")
                     .font(.caption).foregroundColor(.secondary)
                 section("这节课学完能做到") {
-                    Text("用本课方法做对口题，随堂测拿到 \(lessonPassLine(lesson))/\(lessonQuizTotal(lesson)) 分过关。0基础不用一次学完：讲解约\(max(10, lesson.mins - 25))分钟 → 例题自己做约10分钟 → 随堂测约15分钟，中间可以休息。")
+                    Text("单课25-40分钟：讲解10分钟→例题带做10分钟→出口检测随堂测\(lessonPassLine(lesson))/\(lessonQuizTotal(lesson))过关。出口检测四关：理解（能复述方法）→独立（不看解析做对）→变式（换数换问法）→同类错（错因清零）；未过不标掌握。答题前解析遮住，答对超时算假会进复测；错题必选错因并绑定1/3/7复测（FSRS思路）。")
                         .font(.subheadline)
                     if let prev = prevLessonInSequence(lesson),
                        !store.isRoundPassed(prev.id) {
