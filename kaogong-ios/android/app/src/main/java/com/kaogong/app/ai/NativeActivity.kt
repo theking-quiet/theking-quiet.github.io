@@ -152,6 +152,8 @@ fun todayStr(): String {
 }
 class Store(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("kaogong-native", Context.MODE_PRIVATE)
+    fun syncCode(): String { var c=prefs.getString("syncCode","")?:""; if(c.isEmpty()){c="KG-"+java.util.UUID.randomUUID().toString().take(6).uppercase(); prefs.edit().putString("syncCode",c).apply()}; return c }
+    fun syncRowId(): String = "kaogong-android-"+syncCode()
     private val dir = File(ctx.filesDir, "kaogong-native").apply { mkdirs() }
     val cacheDir = File(dir, "cache").apply { mkdirs() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -1100,7 +1102,7 @@ class Store(ctx: Context) {
         syncBusy = true; syncStatus = "同步中…"
         try {
             val text = withContext(Dispatchers.IO) {
-                httpGet("$SUPABASE_URL/rest/v1/kaogong_progress?id=eq.main&select=state,updated_at",
+                httpGet("$SUPABASE_URL/rest/v1/kaogong_progress?id=eq.${syncRowId()}&select=state,updated_at",
                     sbHeaders(), 20000)
             }
             val rows = JSONArray(text)
@@ -1141,7 +1143,7 @@ class Store(ctx: Context) {
             val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
                 .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(Date())
             val sent = snapshotState(); val sentHash = stateHash(sent)
-            val body = JSONObject().put("id", "main").put("state", sent)
+            val body = JSONObject().put("id", syncRowId()).put("state", sent)
                 .put("updated_at", now).toString()
             withContext(Dispatchers.IO) {
                 httpPostJson("$SUPABASE_URL/rest/v1/kaogong_progress?on_conflict=id",
