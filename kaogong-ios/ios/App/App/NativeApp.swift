@@ -173,6 +173,16 @@ struct WrongItem: Codable, Identifiable {
 let kErrDef: [(String, String)] = [("ERR_CONCEPT","概念不清"),("ERR_READ","审题漏条件"),
     ("ERR_STEP","步骤漏一步"),("ERR_CALC","计算错"),("ERR_TRAP","选项陷阱")]
 func errName(_ code: String?) -> String { kErrDef.first { $0.0 == code }?.1 ?? (code ?? "") }
+func errAdvice(_ code: String?) -> String {
+    switch code {
+    case "ERR_CONCEPT": return "对策:回炉对应微课,先能复述概念再做变式题。"
+    case "ERR_READ": return "对策:圈题干限定词(不/最/除),选前回看一遍条件。"
+    case "ERR_STEP": return "对策:把方法步骤写成清单,每步打勾再下一步。"
+    case "ERR_CALC": return "对策:先估算量级再精算,算完反代检查。"
+    case "ERR_TRAP": return "对策:逐项排除并说出每个错项错在哪,不凭眼熟选。"
+    default: return ""
+    }
+}
 func kpIdForLesson(_ id: String) -> String { "kp-" + id.lowercased() }
 func kpIdForModule(_ mod: String) -> String { "kp-mod-" + mod }
 func timeLimitSecs(_ mod: String) -> Int {
@@ -322,6 +332,19 @@ struct EssayGrade: Codable {
     var updatedAt: Double? = nil // v45 云合并取新 ms,旧数据 nil=0
 }
 struct LogEntry: Codable { var name: String; var score: Int; var total: Int; var day: String }
+// GPT教学五项状态:全部可选字段,旧 state.json 无 teach5 解码为 nil,不丢旧进度
+struct Teach5Socratic: Codable { var step: Int? = nil; var hint: Int? = nil; var done: Bool? = nil; var answer: String? = nil; var updatedAt: Double? = nil }
+struct Teach5Daily: Codable { var day: String? = nil; var score: Int? = nil; var total: Int? = nil; var done: Bool? = nil; var updatedAt: Double? = nil }
+struct Teach5Resume: Codable { var kind: String? = nil; var ref: String? = nil; var title: String? = nil; var questions: [QuizQ]? = nil; var idx: Int? = nil; var score: Int? = nil; var day: String? = nil; var updatedAt: Double? = nil }
+struct Teach5Essay: Codable { var round: Int? = nil; var question: String? = nil; var answer: String? = nil; var done: Bool? = nil; var updatedAt: Double? = nil }
+struct Teach5State: Codable {
+    var socratic: [String: Teach5Socratic]? = nil // lessonId -> 苏格拉底卡进度(暂停续学)
+    var variant: [String: String]? = nil          // 错题 qid -> "日期 · 得分/题数"
+    var daily: Teach5Daily? = nil                 // 每日独立验收5题结果
+    var resume: Teach5Resume? = nil               // 暂停续学:未做完的验收/变式/随堂测原题+进度
+    var essay: [String: Teach5Essay]? = nil       // 申论追问查漏(≤2轮)
+    var updatedAt: Double? = nil
+}
 
 struct NativeState: Codable {
     var wrong: [WrongItem]? = nil
@@ -351,6 +374,7 @@ struct NativeState: Codable {
     var reviewDeleted: [String: Double]? = nil // v45 复测掌握移出墓碑 key->ms,防云同步复活
     var flushedSessionIds: [String]? = nil // v45 已落盘会话答题 id,防杀进程恢复重复计分
     var dailyEssay: [String: DailyEssayState]? = nil // v60 每日范文已看/仿写
+    var teach5: Teach5State? = nil // GPT教学五项,旧数据 nil
 }
 // v45 逐题会话缓冲:答题中只写独立文件(不碰@Published,不触发导航弹回),
 // 正常离开时 flush;杀进程则下次启动恢复 flush,已 flush 的靠 flushedSessionIds 跳过
@@ -406,6 +430,11 @@ struct QuizCover: Identifiable {
     var onAnswer: ((QuizQ, Bool) -> Void)? = nil
     var onFinish: ((Int, Int) -> Void)? = nil
     var sessionKind: String? = nil // v45 会话缓冲回放方式,见 PendingAnswer.kind
+    var resumeKind: String? = nil  // teach5 暂停续学:dailycheck/variant/lesson
+    var resumeRef: String? = nil
+    var startIdx: Int = 0
+    var startScore: Int = 0
+    var hideExplain: Bool = false  // 每日独立验收:无提示,交卷前不看对错/解析
 }
 final class Store: ObservableObject {
     @Published var quizCover: QuizCover? = nil
@@ -431,6 +460,7 @@ final class Store: ObservableObject {
     @Published var kpStats: [String: KpStat] = [:]
     @Published var essayDue: [EssayDue] = []
     @Published var dailyEssay: [String: DailyEssayState] = [:] // v60 每日范文
+    @Published var teach5: Teach5State = Teach5State() // GPT教学五项
     @Published var syncEnabled: Bool = true
     @Published var syncStatus: String = "未同步"
     @Published var deepseekSaved: Bool = false
@@ -494,6 +524,7 @@ final class Store: ObservableObject {
             kpStats = st.kpStats ?? [:]; essayDue = st.essayDue ?? []
             reviewDeleted = st.reviewDeleted ?? [:]; flushedSessionIds = st.flushedSessionIds ?? []
             dailyEssay = st.dailyEssay ?? [:]
+            teach5 = st.teach5 ?? Teach5State()
             lessonRound = max(1, st.lessonRound ?? 1)
         } else {
             // 早期旧数据迁移：wrong.json + UserDefaults 计数
@@ -538,7 +569,8 @@ final class Store: ObservableObject {
                              log: Array(log.prefix(200)), syncEnabled: syncEnabled,
                              errTags: errTags, reviewQueue: reviewQueue, kpStats: kpStats, essayDue: essayDue,
                              lessonRound: lessonRound, reviewDeleted: reviewDeleted,
-                             flushedSessionIds: Array(flushedSessionIds.suffix(500)), dailyEssay: dailyEssay)
+                             flushedSessionIds: Array(flushedSessionIds.suffix(500)), dailyEssay: dailyEssay,
+                             teach5: teach5)
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
         do {
             let data = try enc.encode(st)
@@ -841,6 +873,122 @@ final class Store: ObservableObject {
         lessonRound += 1
         for lid in Array(lessonProg.keys) { lessonProg[lid]?.roundPassed = false }
         saveAll()
+    }
+    // MARK: GPT教学五项(teach5):苏格拉底/变式/每日验收/申论追问/L0-L4/暂停续学
+    func touchTeach5() { teach5.updatedAt = Date().timeIntervalSince1970 * 1000 }
+    func setSocratic(lessonId: String, step: Int, hint: Int, done: Bool, answer: String) {
+        var m = teach5.socratic ?? [:]
+        m[lessonId] = Teach5Socratic(step: step, hint: hint, done: done, answer: answer,
+                                     updatedAt: Date().timeIntervalSince1970 * 1000)
+        teach5.socratic = m; touchTeach5(); saveAll()
+    }
+    func recordVariant(qid: Int, score: Int, total: Int) {
+        var m = teach5.variant ?? [:]
+        m[String(qid)] = "\(todayString()) · \(score)/\(total)"
+        teach5.variant = m
+        if teach5.resume?.kind == "variant" { teach5.resume = nil }
+        touchTeach5(); saveAll()
+    }
+    func recordDailyCheck(score: Int, total: Int) {
+        teach5.daily = Teach5Daily(day: todayString(), score: score, total: total, done: true,
+                                   updatedAt: Date().timeIntervalSince1970 * 1000)
+        if teach5.resume?.kind == "dailycheck" { teach5.resume = nil }
+        touchTeach5(); saveAll()
+    }
+    var dailyCheckDoneToday: Bool { teach5.daily?.day == todayString() && teach5.daily?.done == true }
+    func saveTeach5Resume(kind: String, ref: String, title: String, questions: [QuizQ], idx: Int, score: Int) {
+        teach5.resume = Teach5Resume(kind: kind, ref: ref, title: title, questions: questions,
+                                     idx: idx, score: score, day: todayString(),
+                                     updatedAt: Date().timeIntervalSince1970 * 1000)
+        touchTeach5(); saveAll()
+    }
+    func clearTeach5Resume(kind: String) {
+        guard teach5.resume?.kind == kind else { return }
+        teach5.resume = nil; touchTeach5(); saveAll()
+    }
+    func setEssayFollow(id: String, round: Int, question: String, answer: String, done: Bool) {
+        var m = teach5.essay ?? [:]
+        m[id] = Teach5Essay(round: min(max(round, 0), 2), question: question, answer: answer,
+                            done: done, updatedAt: Date().timeIntervalSince1970 * 1000)
+        teach5.essay = m; touchTeach5(); saveAll()
+    }
+    func resetEssayFollow(id: String) {
+        var m = teach5.essay ?? [:]; m.removeValue(forKey: id)
+        teach5.essay = m; touchTeach5(); saveAll()
+    }
+    // 经验树掌握度 L0未学 L1学过 L2过关 L3变式稳 L4掌握(由过关轮数+知识点正确率+错题/复测清零推导,不另存)
+    func masteryLevel(lesson l: Lesson) -> Int {
+        let kp = kpIdForLesson(l.id)
+        let st = kpStats[kp]; let att = st?.attempts ?? 0
+        let acc = att > 0 ? (st!.correct * 100 / att) : 0
+        let rounds = passRounds(l.id)
+        let tried = (lessonProg[l.id]?.attempts ?? 0) > 0 || att > 0 || teach5.socratic?[l.id]?.done == true
+        if !tried { return 0 }
+        let clear = !wrong.contains { $0.kpId == kp } && !reviewQueue.contains { $0.kpId == kp }
+        if rounds >= 2 && att >= 10 && acc >= 85 && clear { return 4 }
+        if rounds >= 2 || (rounds >= 1 && att >= 10 && acc >= 75) { return 3 }
+        if rounds >= 1 || (att >= 5 && acc >= 70) { return 2 }
+        return 1
+    }
+    func masteryLevelKp(_ kp: String) -> Int {
+        if let l = kLessons.first(where: { kpIdForLesson($0.id) == kp }) { return masteryLevel(lesson: l) }
+        guard let st = kpStats[kp], st.attempts > 0 else { return 0 }
+        let acc = st.correct * 100 / st.attempts
+        if st.attempts >= 10 && acc >= 85 && !wrong.contains(where: { $0.kpId == kp }) { return 4 }
+        if st.attempts >= 10 && acc >= 75 { return 3 }
+        if st.attempts >= 5 && acc >= 70 { return 2 }
+        return 1
+    }
+    func masteryName(_ lv: Int) -> String {
+        ["L0 未学", "L1 学过", "L2 过关", "L3 变式稳", "L4 掌握"][min(max(lv, 0), 4)]
+    }
+    func masteryCounts() -> [Int] {
+        var c = [0, 0, 0, 0, 0]
+        for l in kLessons { c[masteryLevel(lesson: l)] += 1 }
+        return c
+    }
+    // 每日独立验收抽题:粉笔索引随机混合5题(与当日课程/错题无关,无提示独立作答)
+    func drawDailyCheckQuestions() async throws -> [QuizQ] {
+        let data = try await fetchData("fenbi-categories.json")
+        let fenbi = try JSONDecoder().decode(FenbiIndex.self, from: data)
+        var entries: [(String, String, Set<Int>)] = [] // catKey, chunk, ids
+        for (key, chunks) in fenbi.index {
+            for (chunk, ids) in chunks { entries.append((key, chunk, Set(ids))) }
+        }
+        var pool: [QuizQ] = []
+        var seen = Set<Int>()
+        for e in entries.shuffled() {
+            if pool.count >= 5 { break }
+            guard let d = try? await fetchData(e.1),
+                  let all = try? JSONDecoder().decode([Question].self, from: d) else { continue }
+            let cand = all.filter { e.2.contains($0.id) && $0.o.count >= 2 && $0.a >= 0
+                && $0.a < $0.o.count && !$0.s.isEmpty && !seen.contains($0.id) }.shuffled()
+            for q in cand.prefix(2) {
+                seen.insert(q.id)
+                pool.append(QuizQ(question: q, module: e.0))
+                if pool.count >= 5 { break }
+            }
+        }
+        if pool.count < 5 {
+            throw NSError(domain: "kaogong", code: 6,
+                          userInfo: [NSLocalizedDescriptionKey: "验收题没抽够5道,请联网后重试"])
+        }
+        return Array(pool.prefix(5))
+    }
+    // 云合并 teach5:逐键取新(苏格拉底/申论按 updatedAt,变式/每日/续学取较新),不整包覆盖
+    func mergeTeach5(_ cloud: Teach5State) {
+        var soc = teach5.socratic ?? [:]
+        for (k, v) in cloud.socratic ?? [:] where (v.updatedAt ?? 0) > (soc[k]?.updatedAt ?? 0) { soc[k] = v }
+        teach5.socratic = soc
+        var va = teach5.variant ?? [:]
+        for (k, v) in cloud.variant ?? [:] where v > (va[k] ?? "") { va[k] = v }
+        teach5.variant = va
+        var es = teach5.essay ?? [:]
+        for (k, v) in cloud.essay ?? [:] where (v.updatedAt ?? 0) > (es[k]?.updatedAt ?? 0) { es[k] = v }
+        teach5.essay = es
+        if (cloud.daily?.updatedAt ?? 0) > (teach5.daily?.updatedAt ?? 0) { teach5.daily = cloud.daily }
+        if (cloud.resume?.updatedAt ?? 0) > (teach5.resume?.updatedAt ?? 0) { teach5.resume = cloud.resume }
+        teach5.updatedAt = max(teach5.updatedAt ?? 0, cloud.updatedAt ?? 0)
     }
     // MARK: 红标弱项(轮回经验树:轮末只攻红标+错题,再开新轮)
     func weakSpots() -> [WeakSpot] {
@@ -1182,6 +1330,9 @@ struct WeakSpotCard: View {
         let spots: [WeakSpot] = store.weakSpots()
         VStack(alignment: .leading, spacing: 8) {
             Text("经验树").font(.headline)
+            let mc: [Int] = store.masteryCounts()
+            Text("掌握度 L0未学 \(mc[0]) · L1学过 \(mc[1]) · L2过关 \(mc[2]) · L3变式稳 \(mc[3]) · L4掌握 \(mc[4])")
+                .font(.caption).foregroundColor(.secondary)
             if spots.isEmpty {
                 Text(emptyText).font(.subheadline).foregroundColor(.secondary)
             } else {
@@ -1213,9 +1364,21 @@ struct WeakSpotRowView: View {
             AnyView(NavigationLink(destination: ExpTreeDetailView(sp: sp).environmentObject(store)) { rowContent })
         }
     }
+    private var masteryBadge: String {
+        if sp.kind == "lesson", let l = kLessons.first(where: { $0.id == sp.ref }) {
+            return "L\(store.masteryLevel(lesson: l))"
+        }
+        if sp.kind == "kp" { return "L\(store.masteryLevelKp(sp.ref))" }
+        return ""
+    }
     private var rowContent: some View {
         HStack(alignment: .top, spacing: 8) {
             Text("●").foregroundColor(sp.level == 2 ? .red : kTeal)
+            if !masteryBadge.isEmpty {
+                Text(masteryBadge).font(.caption2.bold()).foregroundColor(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(kTeal).cornerRadius(6)
+            }
             Text(sp.title).font(.subheadline.bold()).foregroundColor(.primary).lineLimit(1)
             Spacer()
             Text(sp.reason).font(.caption).foregroundColor(.secondary)
@@ -1236,6 +1399,7 @@ struct KpRowView: View {
         HStack {
             Text("●").font(.caption).foregroundColor(st.attempts >= 5 && st.correct * 100 / max(st.attempts, 1) < 60 ? .red : kTeal)
             Text(st.title.isEmpty ? kp : st.title).font(.subheadline)
+            Text("L\(store.masteryLevelKp(kp))").font(.caption2.bold()).foregroundColor(kTeal)
             Spacer()
             Text("\(st.attempts > 0 ? st.correct * 100 / st.attempts : 0)% · \(st.correct)/\(st.attempts)").font(.caption).foregroundColor(.secondary)
         }
@@ -1246,7 +1410,11 @@ struct ExpTreeDetailView: View {
     let sp: WeakSpot
     var body: some View {
         List {
-            Section(header: Text(sp.title)) { Text(sp.reason).foregroundColor(.secondary) }
+            Section(header: Text(sp.title)) {
+                Text(sp.reason).foregroundColor(.secondary)
+                Text("掌握度:L0未学→L1学过→L2过关→L3变式稳→L4掌握(过关轮数+正确率+错题/复测清零)。")
+                    .font(.caption).foregroundColor(.secondary)
+            }
             Section(header: Text("一句话经验")) {
                 let exps = store.wrong.compactMap { $0.exp }.filter { !$0.isEmpty }
                 if exps.isEmpty { Text("还没写经验。做错题后写一句:看到什么信号,先做哪一步。").foregroundColor(.secondary) }
@@ -1354,9 +1522,19 @@ struct TodayTasksView: View {
             detail: "只练节奏,超时先跳过",
             minutes: 90, kind: "mock", ref: "")
     }
+    private func dailyCheckTask() -> TodayTaskItem? {
+        if store.dailyCheckDoneToday { return nil }
+        let r = store.teach5.resume
+        let cont = r?.kind == "dailycheck" && (r?.questions?.isEmpty == false)
+        return TodayTaskItem(id: "dailycheck", label: "独立验收",
+            title: cont ? "继续每日独立验收（\(r?.idx ?? 0)/\(r?.questions?.count ?? 5)）" : "每日独立验收 5 题",
+            detail: "无提示独立作答,交卷才看解析 · 4/5过关 · 可暂停续学",
+            minutes: 10, kind: "dailycheck", ref: "")
+    }
     var tasks: [TodayTaskItem] {
         var t: [TodayTaskItem] = []
         if let r = reviewTask() { t.append(r) }
+        if let d = dailyCheckTask() { t.append(d) }
         if store.roundAllPassed {
             t.append(contentsOf: roundEndTasks())
         } else if let nx = store.nextRoundLesson {
@@ -1382,6 +1560,22 @@ struct TodayTasksView: View {
         if store.roundAllPassed { return false }
         let done: Set<String> = doneIds
         return list.allSatisfy { $0.kind == "newround" || done.contains($0.id) }
+    }
+    func openResume(_ r: Teach5Resume, _ qs: [QuizQ]) {
+        let kind = r.kind ?? ""
+        store.quizCover = QuizCover(title: r.title ?? "继续练习", questions: qs,
+            passLine: kind == "dailycheck" ? 4 : nil,
+            onFinish: { score, total in
+                if kind == "dailycheck" { store.recordDailyCheck(score: score, total: total) }
+                else if kind == "variant" { store.recordVariant(qid: Int(r.ref ?? "") ?? 0, score: score, total: total) }
+                else if kind == "lesson", let l = kLessons.first(where: { $0.id == r.ref }) {
+                    store.recordLesson(id: l.id, title: l.title, score: score, total: total,
+                                       passLine: lessonPassLine(l, total: total))
+                }
+            },
+            resumeKind: kind.isEmpty ? nil : kind, resumeRef: r.ref,
+            startIdx: r.idx ?? 0, startScore: r.score ?? 0,
+            hideExplain: kind == "dailycheck")
     }
     var body: some View {
         let list: [TodayTaskItem] = tasks
@@ -1416,6 +1610,17 @@ struct TodayTasksView: View {
         }
     }
     @ViewBuilder private var footer: some View {
+        if store.dailyCheckDoneToday, let d = store.teach5.daily {
+            Text("✓ 今日独立验收 \(d.score ?? 0)/\(d.total ?? 5)\((d.score ?? 0) >= 4 ? " · 过关" : " · 未过关,错题已进复测")")
+                .font(.caption.bold()).foregroundColor((d.score ?? 0) >= 4 ? .green : kTeal)
+        }
+        if let r = store.teach5.resume, r.kind != "dailycheck",
+           let qs = r.questions, !qs.isEmpty {
+            Button(action: { openResume(r, qs) }) {
+                Text("▶ 继续暂停的「\(r.title ?? "练习")」（\(r.idx ?? 0)/\(qs.count)）")
+                    .font(.subheadline.bold()).foregroundColor(kTeal)
+            }.buttonStyle(.plain)
+        }
         if let top = store.topErr, top.1 > 0 {
             Text("最常错因「\(errName(top.0))」\(top.1) 次,今天先盯这类。")
                 .font(.caption).foregroundColor(.secondary)
@@ -1431,6 +1636,8 @@ struct TodayTaskRowView: View {
     let task: TodayTaskItem
     let isDone: Bool
     let onToggle: () -> Void
+    @State private var loadingDaily = false
+    @State private var dailyHint = ""
     private var labelText: String {
         var text: String = "\(task.label) · \(task.title)"
         if task.minutes > 0 { text += " · \(task.minutes)分钟" }
@@ -1438,6 +1645,24 @@ struct TodayTaskRowView: View {
     }
     private var label: some View {
         Text(labelText).font(.subheadline.bold()).foregroundColor(.primary)
+    }
+    func startDailyCheck() async {
+        if let r = store.teach5.resume, r.kind == "dailycheck",
+           let qs = r.questions, !qs.isEmpty {
+            store.quizCover = QuizCover(title: "每日独立验收 · 5题", questions: qs, passLine: 4,
+                onFinish: { score, total in store.recordDailyCheck(score: score, total: total) },
+                resumeKind: "dailycheck", resumeRef: todayString(),
+                startIdx: r.idx ?? 0, startScore: r.score ?? 0, hideExplain: true)
+            return
+        }
+        loadingDaily = true; dailyHint = ""
+        do {
+            let qs = try await store.drawDailyCheckQuestions()
+            store.quizCover = QuizCover(title: "每日独立验收 · 5题", questions: qs, passLine: 4,
+                onFinish: { score, total in store.recordDailyCheck(score: score, total: total) },
+                resumeKind: "dailycheck", resumeRef: todayString(), hideExplain: true)
+        } catch { dailyHint = error.localizedDescription }
+        loadingDaily = false
     }
     private func reviewQuestions() -> [QuizQ] {
         var out: [QuizQ] = []
@@ -1458,6 +1683,9 @@ struct TodayTaskRowView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     titleLink
                     Text(task.detail).font(.caption).foregroundColor(.secondary)
+                    if !dailyHint.isEmpty {
+                        Text(dailyHint).font(.caption).foregroundColor(.red)
+                    }
                 }
                 Spacer()
             }.padding(.vertical, 2)
@@ -1471,6 +1699,11 @@ struct TodayTaskRowView: View {
     }
     private var titleLink: some View {
         switch task.kind {
+        case "dailycheck":
+            return AnyView(Button(action: { Task { await startDailyCheck() } }) {
+                Text(loadingDaily ? "正在抽验收题…" : labelText)
+                    .font(.subheadline.bold()).foregroundColor(.primary)
+            }.buttonStyle(.plain).disabled(loadingDaily))
         case "review":
             return AnyView(Button(action: {
                 store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
@@ -1542,7 +1775,10 @@ struct RootView: View {
         .fullScreenCover(item: $store.quizCover) { c in
             NavigationStack {
                 InstantQuizView(title: c.title, questions: c.questions, passLine: c.passLine,
-                                onAnswer: c.onAnswer, onFinish: c.onFinish, sessionKind: c.sessionKind)
+                                onAnswer: c.onAnswer, onFinish: c.onFinish, sessionKind: c.sessionKind,
+                                resumeKind: c.resumeKind, resumeRef: c.resumeRef,
+                                startIdx: c.startIdx, startScore: c.startScore,
+                                hideExplain: c.hideExplain)
                     .environmentObject(store)
                     .environmentObject(theme)
             }
@@ -3550,7 +3786,7 @@ struct WrongListView: View {
                 NavigationLink(destination: WrongDetailView(item: w)) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(noBreakPercent(w.stem.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression))).font(.subheadline).lineLimit(2)
-                        Text("\(w.module) · 错 \(w.wrongCount) 次")
+                        Text("\(w.module) · 错 \(w.wrongCount) 次\(w.errTag.map { " · 错因:\(errName($0))" } ?? "")")
                             .font(.caption).foregroundColor(.secondary)
                     }
                 }
@@ -3597,6 +3833,15 @@ struct WrongDetailView: View {
                 ErrTagRow(selected: Binding(
                     get: { store.wrong.first { $0.qid == item.qid }?.errTag },
                     set: { if let c = $0 { store.tagErr(qid: item.qid, code: c) } }))
+                if let code = store.wrong.first(where: { $0.qid == item.qid })?.errTag {
+                    Text(errAdvice(code)).font(.subheadline).foregroundColor(kTeal)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding()
+                        .background(kTeal.opacity(0.12)).cornerRadius(16)
+                }
+                VariantButton(item: item)
+                if let v = store.teach5.variant?[String(item.qid)] {
+                    Text("上次变式:\(v)").font(.caption).foregroundColor(.secondary)
+                }
                 if let kp = item.kpId {
                     Text("知识点 \(kp) · 错 \(item.wrongCount) 次").font(.caption).foregroundColor(.secondary)
                 }
@@ -3760,6 +4005,19 @@ struct InstantQuizView: View {
     var onAnswer: ((QuizQ, Bool) -> Void)? = nil
     var onFinish: ((Int, Int) -> Void)? = nil
     var sessionKind: String? = nil // v45 会话缓冲回放方式
+    var resumeKind: String? = nil  // teach5 暂停续学
+    var resumeRef: String? = nil
+    var hideExplain: Bool = false  // 独立验收无提示
+    init(title: String, questions: [QuizQ], passLine: Int? = nil,
+         onAnswer: ((QuizQ, Bool) -> Void)? = nil, onFinish: ((Int, Int) -> Void)? = nil,
+         sessionKind: String? = nil, resumeKind: String? = nil, resumeRef: String? = nil,
+         startIdx: Int = 0, startScore: Int = 0, hideExplain: Bool = false) {
+        self.title = title; self.questions = questions; self.passLine = passLine
+        self.onAnswer = onAnswer; self.onFinish = onFinish; self.sessionKind = sessionKind
+        self.resumeKind = resumeKind; self.resumeRef = resumeRef; self.hideExplain = hideExplain
+        _idx = State(initialValue: min(max(startIdx, 0), max(questions.count - 1, 0)))
+        _score = State(initialValue: max(startScore, 0))
+    }
     @EnvironmentObject var store: Store
     @Environment(\.presentationMode) var presentationMode
     @State private var idx = 0
@@ -3774,6 +4032,7 @@ struct InstantQuizView: View {
     @State private var pickedErr: String? = nil
     @State private var startAt = Date()
     @State private var lastSecs = 0
+    @State private var savedResumeIdx = -1
 
     var body: some View {
         ScrollView {
@@ -3794,7 +4053,8 @@ struct InstantQuizView: View {
                     HStack {
                         Text("\(idx + 1)/\(questions.count)").font(.caption).foregroundColor(.secondary)
                         Spacer()
-                        Text("已对 \(score)").font(.caption).foregroundColor(kTeal)
+                        Text(hideExplain ? "独立作答 · 交卷看结果" : "已对 \(score)")
+                            .font(.caption).foregroundColor(kTeal)
                     }
                     SafeProgressBar(value: Double(idx + (picked == nil ? 0 : 1)), total: Double(max(questions.count, 1)))
                     if let mat = q.material, !mat.isEmpty {
@@ -3811,7 +4071,7 @@ struct InstantQuizView: View {
                                 Text(["A","B","C","D","E","F","G","H"][min(i, 7)]).bold()
                                 RichText(html: opt)
                                 Spacer()
-                                if let p = picked {
+                                if let p = picked, !hideExplain {
                                     if i == q.answer { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
                                     else if i == p { Image(systemName: "xmark.circle.fill").foregroundColor(.red) }
                                 }
@@ -3819,16 +4079,19 @@ struct InstantQuizView: View {
                         }.disabled(picked != nil)
                     }
                     if picked != nil {
-                        if !q.explain.isEmpty {
+                        if hideExplain {
+                            Text("已选,交卷后统一看对错与解析。")
+                                .font(.caption).foregroundColor(.secondary)
+                        } else if !q.explain.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(picked == q.answer ? "答对了 · 解析" : "答错了 · 解析")
                                     .font(.headline).foregroundColor(picked == q.answer ? .green : .red)
                                 RichText(html: q.explain, font: .subheadline)
                             }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                         }
-                        if picked != q.answer {
+                        if !hideExplain && picked != q.answer {
                             ErrTagRow(selected: $pickedErr)
-                        } else if lastSecs > timeLimitSecs(q.module) {
+                        } else if !hideExplain && lastSecs > timeLimitSecs(q.module) {
                             Text("⚠️ 答对但超时（\(lastSecs)秒），算「假会」：已排进 1/3/7 天复测。")
                                 .font(.subheadline).foregroundColor(kTeal)
                                 .padding().background(kTeal.opacity(0.12)).cornerRadius(16)
@@ -3843,7 +4106,7 @@ struct InstantQuizView: View {
             }.padding()
         }
         .navigationTitle(title)
-        .navigationBarItems(leading: Button("关闭") { presentationMode.wrappedValue.dismiss() }) // 落盘在onDisappear,先dismiss防store变化干扰cover
+        .navigationBarItems(leading: Button(resumeKind == nil ? "关闭" : "暂停续学") { presentationMode.wrappedValue.dismiss() }) // 落盘在onDisappear,先dismiss防store变化干扰cover
         .onChange(of: pickedErr) { code in
             if let code = code, idx < questions.count,
                let item = pending.last(where: { $0.1.key == questions[idx].key }) {
@@ -3854,6 +4117,7 @@ struct InstantQuizView: View {
     }
     func bg(_ i: Int, _ q: QuizQ) -> Color {
         guard let p = picked else { return Color(.secondarySystemBackground) }
+        if hideExplain { return i == p ? kTeal.opacity(0.18) : Color(.secondarySystemBackground) }
         if i == q.answer { return Color.green.opacity(0.18) }
         if i == p { return Color.red.opacity(0.18) }
         return Color(.secondarySystemBackground)
@@ -3887,6 +4151,18 @@ struct InstantQuizView: View {
             }
         }
         pending = []; pendingErr = [:]
+        if let rk = resumeKind {
+            if finished {
+                store.clearTeach5Resume(kind: rk)
+            } else {
+                let rIdx = picked == nil ? idx : idx + 1
+                if rIdx > 0 && rIdx < questions.count && rIdx != savedResumeIdx {
+                    savedResumeIdx = rIdx
+                    store.saveTeach5Resume(kind: rk, ref: resumeRef ?? "", title: title,
+                                           questions: questions, idx: rIdx, score: score)
+                }
+            }
+        }
         if finished && !reported { reported = true; onFinish?(score, questions.count) }
     }
     func next() {
@@ -4097,10 +4373,157 @@ struct LessonListView: View {
                         if store.passRounds(l.id) > 0 {
                             Text("掌握\(store.passRounds(l.id))轮").font(.caption2).foregroundColor(kTeal)
                         }
+                        Text("L\(store.masteryLevel(lesson: l))").font(.caption2.bold()).foregroundColor(kTeal)
                     }
                 }
             }
         }
+    }
+}
+
+// 微课苏格拉底卡:一次一问,先自己答,提示逐级(方向→方法→保底),进度落 teach5 可暂停续学
+struct SocraticCard: View {
+    @EnvironmentObject var store: Store
+    let lesson: Lesson
+    @State private var step = 0
+    @State private var hint = 0
+    @State private var answer = ""
+    @State private var done = false
+    @State private var loaded = false
+    @State private var msg = ""
+    private func m(_ i: Int) -> String {
+        lesson.method.indices.contains(i) ? lesson.method[i] : (lesson.method.first ?? "回看上面方法步骤。")
+    }
+    private var questions: [String] {
+        ["先别看讲解:「\(lesson.title)」这类题,题干里先找什么信号?",
+         "方法一共几步?第一步做什么,为什么不能跳?",
+         "最容易错在哪?下次看到什么,就提醒自己停一下?"]
+    }
+    private var hints: [[String]] {
+        [["想想例题题干第一句给了什么条件,问的又是什么。",
+          m(0),
+          "保底:" + (lesson.sum ?? m(0))],
+         ["把方法步骤在心里默念一遍,数一数有几步。",
+          m(1),
+          "保底:方法共\(lesson.method.count)步,第一步是「\(m(0))」"],
+         ["想想自己刚才微诊断/例题卡在哪一步。",
+          lesson.traps.first ?? "回看上面易错点第一条。",
+          "保底:" + (lesson.traps.first ?? (lesson.sum ?? m(0)))]]
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(done ? "✓ 三问答完" : "第 \(step + 1)/3 问 · 一次一问")
+                    .font(.subheadline.bold()).foregroundColor(kTeal)
+                Spacer()
+                Text("提示 \(hint)/3").font(.caption).foregroundColor(.secondary)
+            }
+            if done {
+                Text("能自己说清信号、步骤和易错点,再进随堂测。答不上来就重来一遍,不丢人。")
+                    .font(.subheadline).foregroundColor(.secondary)
+                Button("重来三问") {
+                    step = 0; hint = 0; answer = ""; done = false; msg = ""; persist()
+                }.foregroundColor(kTeal)
+            } else {
+                Text(questions[step]).font(.subheadline.bold())
+                TextField("先用自己的话答一句…", text: $answer)
+                    .textFieldStyle(.roundedBorder)
+                ForEach(0..<hint, id: \.self) { i in
+                    HStack(alignment: .top, spacing: 6) {
+                        Text(i == 2 ? "保底" : "提示\(i + 1)").font(.caption.bold()).foregroundColor(kTeal)
+                        RichText(html: hints[step][i], font: .subheadline)
+                    }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                     .background(kTeal.opacity(0.10)).cornerRadius(10)
+                }
+                if !msg.isEmpty { Text(msg).font(.caption).foregroundColor(.red) }
+                HStack(spacing: 14) {
+                    Button("提示") { if hint < 2 { hint += 1; persist() } }
+                        .disabled(hint >= 2).foregroundColor(kTeal)
+                    Button("保底看答案") { hint = 3; persist() }
+                        .disabled(hint >= 3).foregroundColor(.secondary)
+                    Spacer()
+                    if step > 0 {
+                        Button("上一问") { step -= 1; hint = 0; msg = ""; persist() }
+                            .foregroundColor(.secondary)
+                    }
+                    Button(step >= 2 ? "答完三问" : "下一问") { next() }
+                        .font(.subheadline.bold()).foregroundColor(kTeal)
+                }
+                Text("中途退出没关系,回来接着这一问(暂停续学)。")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+        }.onAppear {
+            if !loaded {
+                loaded = true
+                if let p = store.teach5.socratic?[lesson.id] {
+                    step = min(max(p.step ?? 0, 0), 2); hint = min(max(p.hint ?? 0, 0), 3)
+                    answer = p.answer ?? ""; done = p.done ?? false
+                }
+            }
+        }
+    }
+    func persist() {
+        store.setSocratic(lessonId: lesson.id, step: step, hint: hint, done: done, answer: answer)
+    }
+    func next() {
+        if answer.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 && hint < 3 {
+            msg = "先自己答一句(哪怕不完整),实在不会点「保底看答案」再过。"; return
+        }
+        msg = ""
+        if step >= 2 { done = true } else { step += 1; hint = 0; answer = "" }
+        persist()
+    }
+}
+// 错题变式入口:同知识点对口题3道(排除原题),可暂停续学,结果落 teach5.variant
+struct VariantButton: View {
+    @EnvironmentObject var store: Store
+    let item: WrongItem
+    @State private var loading = false
+    @State private var hint = ""
+    private var lesson: Lesson? {
+        if let kp = item.kpId, let l = kLessons.first(where: { kpIdForLesson($0.id) == kp }) { return l }
+        let head = item.module.split(separator: "/").first.map(String.init) ?? item.module
+        return kLessons.first { $0.mod == head }
+    }
+    private var resume: Teach5Resume? {
+        let r = store.teach5.resume
+        return (r?.kind == "variant" && r?.ref == String(item.qid)
+                && r?.questions?.isEmpty == false) ? r : nil
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(action: { Task { await start() } }) {
+                Text(loading ? "正在抽变式题…"
+                     : resume != nil ? "▶ 继续变式训练（\(resume?.idx ?? 0)/\(resume?.questions?.count ?? 3)）"
+                     : "变式训练 · 同知识点换题 3 道（2/3过关）")
+                    .frame(maxWidth: .infinity).padding()
+                    .background(kTeal).foregroundColor(.white).cornerRadius(16)
+            }.disabled(loading)
+            if !hint.isEmpty { Text(hint).font(.caption).foregroundColor(.red) }
+        }
+    }
+    func start() async {
+        if let r = resume, let qs = r.questions {
+            store.quizCover = QuizCover(title: r.title ?? "变式训练", questions: qs, passLine: 2,
+                onFinish: { score, total in store.recordVariant(qid: item.qid, score: score, total: total) },
+                resumeKind: "variant", resumeRef: String(item.qid),
+                startIdx: r.idx ?? 0, startScore: r.score ?? 0)
+            return
+        }
+        guard let l = lesson else { hint = "这道题没绑到微课,先用下面「练相似题」。"; return }
+        loading = true; hint = ""
+        do {
+            let drawn = try await drawLessonQuestions(l, store: store)
+            let qs = Array(drawn.filter { $0.key != item.qid }.prefix(3))
+                .map { var q = $0; q.kpId = kpIdForLesson(l.id); return q }
+            if qs.isEmpty { throw NSError(domain: "kaogong", code: 7,
+                userInfo: [NSLocalizedDescriptionKey: "变式题没抽到,请联网后重试,或用下面相似题"]) }
+            store.quizCover = QuizCover(title: "变式训练 · \(l.title)", questions: qs,
+                passLine: min(2, qs.count),
+                onFinish: { score, total in store.recordVariant(qid: item.qid, score: score, total: total) },
+                resumeKind: "variant", resumeRef: String(item.qid))
+        } catch { hint = error.localizedDescription }
+        loading = false
     }
 }
 
@@ -4133,7 +4556,7 @@ struct LessonDetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(lesson.title).font(.title2).bold()
-                    Text("\(lesson.mod) · 单课\(min(40, max(25, lesson.mins)))分钟 · 随堂测 \(lessonQuizTotal(lesson)) 道 · \(lessonPassLine(lesson)) 分过关")
+                    Text("\(lesson.mod) · 单课\(min(40, max(25, lesson.mins)))分钟 · 随堂测 \(lessonQuizTotal(lesson)) 道 · \(lessonPassLine(lesson)) 分过关 · 掌握度 \(store.masteryName(store.masteryLevel(lesson: lesson)))")
                         .font(.caption).foregroundColor(.secondary)
                     if let r = store.lessonProg[lesson.id], r.attempts > 0 {
                         Text("第\(store.lessonRound)轮\(store.isRoundPassed(lesson.id) ? "本轮已过关" : r.passed ? "待轮回重学" : "未过关") · 已掌握\(store.passRounds(lesson.id))轮 · 上次 \(r.last)/\(r.total) · 最高 \(r.best)/\(r.total) · 测过 \(r.attempts) 次")
@@ -4144,6 +4567,9 @@ struct LessonDetailView: View {
                     }
                 }
                 LoopStepsBar()
+                section("苏格拉底追问 · 一次一问") {
+                    SocraticCard(lesson: lesson)
+                }
                 Text("知识点 \(kpIdForLesson(lesson.id)) · 本课错题 \(store.wrong.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道 · 待复测 \(store.reviewQueue.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道")
                     .font(.caption).foregroundColor(.secondary)
                 section("这节课学完能做到") {
@@ -4226,6 +4652,24 @@ struct LessonDetailView: View {
                             .font(.subheadline)
                     }
                 }
+                if let r = store.teach5.resume, r.kind == "lesson", r.ref == lesson.id,
+                   let qs = r.questions, !qs.isEmpty {
+                    Button(action: {
+                        store.quizCover = QuizCover(title: r.title ?? (lesson.title + " · 随堂测"),
+                            questions: qs, passLine: lessonPassLine(lesson, total: qs.count),
+                            onFinish: { score, total in
+                                store.recordLesson(id: lesson.id, title: lesson.title,
+                                                   score: score, total: total,
+                                                   passLine: lessonPassLine(lesson, total: total))
+                            },
+                            resumeKind: "lesson", resumeRef: lesson.id,
+                            startIdx: r.idx ?? 0, startScore: r.score ?? 0)
+                    }) {
+                        Text("▶ 继续暂停的随堂测（\(r.idx ?? 0)/\(qs.count)）")
+                            .frame(maxWidth: .infinity).padding()
+                            .background(kTeal).foregroundColor(.white).cornerRadius(16)
+                    }
+                }
                 if let e = quizError {
                     Text("抽题失败：\(e)").foregroundColor(.red).font(.subheadline)
                 }
@@ -4239,7 +4683,8 @@ struct LessonDetailView: View {
                                 store.recordLesson(id: lesson.id, title: lesson.title,
                                                    score: score, total: total,
                                                    passLine: lessonPassLine(lesson, total: total))
-                            })
+                            },
+                            resumeKind: "lesson", resumeRef: lesson.id)
                     }) {
                         Text("进入随堂测（\(qs.count) 道）")
                             .frame(maxWidth: .infinity).padding()
@@ -5194,6 +5639,10 @@ struct EssayDetailView: View {
     @State private var grading = false
     @State private var gradeHint = ""
     @State private var draftSaveTask: Task<Void, Never>? = nil
+    @State private var followAnswer = ""
+    @State private var followBusy = false
+    @State private var followHint = ""
+    @State private var followLoaded = false
     @FocusState private var draftFocused: Bool
 
     var wordCount: Int { draft.count}
@@ -5232,6 +5681,9 @@ struct EssayDetailView: View {
                         Text("\(wordCount) 字 · 草稿自动保存本机").font(.caption).foregroundColor(.secondary)
                         Text("格子估算：按每行 25 格、标点也占 1 格，已写约 \(wordCount) 格 ≈ \((wordCount + 24) / 25) 行；段首空 2 格、标题居中另占行，字数上限以题干要求为准。")
                             .font(.caption).foregroundColor(kTeal)
+                    }
+                    section("追问查漏 · 先追问再批改（最多2轮，只查漏不判分）") {
+                        followView
                     }
                     // AI 批改
                     section("AI 批改（DeepSeek）") {
@@ -5287,8 +5739,91 @@ struct EssayDetailView: View {
             .scrollDismissesKeyboard(.interactively)
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("完成") { draftFocused = false } } }
         .task { if detail == nil { await load()}}
-            .onAppear { draft = store.essayDrafts[entry.id] ?? "" }
+            .onAppear {
+                draft = store.essayDrafts[entry.id] ?? ""
+                if !followLoaded {
+                    followLoaded = true
+                    followAnswer = store.teach5.essay?[entry.id]?.answer ?? ""
+                }
+            }
             .onDisappear { store.saveEssayDraft(id: entry.id, text: draft) }
+    }
+    @ViewBuilder private var followView: some View {
+        let f = store.teach5.essay?[entry.id]
+        let round = f?.round ?? 0
+        if !store.deepseekSaved {
+            Text("追问查漏也走 DeepSeek:先去底部「我的」→ 设置（AI 批改）填 Key。")
+                .font(.subheadline).foregroundColor(.secondary)
+        }
+        if round == 0 {
+            Text("写完初稿先别批改:AI 对照参考要点只找漏掉的1个要点,追问你补;最多2轮,不打分、不公布要点原文。补完再点下面 AI 批改。")
+                .font(.subheadline).foregroundColor(.secondary)
+            Button(action: { Task { await askFollow(round: 1) } }) {
+                Text(followBusy ? "正在查漏…" : "开始第1轮追问查漏")
+                    .frame(maxWidth:.infinity).padding()
+                    .background(followBusy ? Color.gray : kTeal).foregroundColor(.white).cornerRadius(16)
+            }.disabled(followBusy)
+        } else if let q = f?.question, !q.isEmpty {
+            Text("第\(round)/2轮追问").font(.caption.bold()).foregroundColor(kTeal)
+            Text(noBreakPercent(q)).font(.subheadline).lineSpacing(4)
+            if f?.done == true {
+                Text("✓ 追问完成。把补答改进上面作答,再点 AI 批改。")
+                    .font(.subheadline.bold()).foregroundColor(.green)
+                Button("重新追问") {
+                    store.resetEssayFollow(id: entry.id); followAnswer = ""; followHint = ""
+                }.foregroundColor(kTeal)
+            } else {
+                TextEditor(text: $followAnswer)
+                    .frame(minHeight: 80)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator)))
+                HStack(spacing: 14) {
+                    Button("保存暂停") {
+                        store.setEssayFollow(id: entry.id, round: round, question: q,
+                                             answer: followAnswer, done: false)
+                        followHint = "已保存,回来接着答。"
+                    }.foregroundColor(.secondary)
+                    Spacer()
+                    if round < 2 {
+                        Button(followBusy ? "正在查漏…" : "提交补答 · 第2轮查漏") {
+                            Task { await askFollow(round: 2) }
+                        }.font(.subheadline.bold()).foregroundColor(kTeal).disabled(followBusy)
+                    } else {
+                        Button("补进作答后完成追问") {
+                            store.setEssayFollow(id: entry.id, round: 2, question: q,
+                                                 answer: followAnswer, done: true)
+                        }.font(.subheadline.bold()).foregroundColor(kTeal)
+                    }
+                }
+            }
+        }
+        if !followHint.isEmpty {
+            Text(followHint).font(.caption).foregroundColor(.secondary)
+        }
+    }
+    func askFollow(round: Int) async {
+        guard let d = detail else { return }
+        let answer = draft.trimmingCharacters(in:.whitespacesAndNewlines)
+        if answer.count < 10 { followHint = "先写一点答案再追问查漏（至少 10 个字）。"; return }
+        if round == 2 && followAnswer.trimmingCharacters(in:.whitespacesAndNewlines).count < 2 {
+            followHint = "先补答第1轮追问,再进第2轮。"; return
+        }
+        let key = store.deepseekKey
+        if key.isEmpty { followHint = "还没填 DeepSeek Key：去底部「我的」→ 设置（AI 批改）里填一次。"; return }
+        store.saveEssayDraft(id: entry.id, text: draft)
+        followBusy = true; followHint = ""
+        do {
+            let prevQ = store.teach5.essay?[entry.id]?.question ?? ""
+            let q = try await deepseekEssayFollow(detail: d, materials: materials, answer: answer,
+                                                  prevQuestion: round == 2 ? prevQ : "",
+                                                  prevAnswer: round == 2 ? followAnswer : "",
+                                                  round: round, key: key)
+            store.setEssayFollow(id: entry.id, round: round, question: q,
+                                 answer: followAnswer, done: q.contains("已补齐"))
+            if q.contains("已补齐") { followHint = "查漏通过,改完作答再 AI 批改。" }
+        } catch {
+            followHint = (error as NSError).localizedDescription
+        }
+        followBusy = false
     }
     func fmtNum(_ v: Double) -> String {
         v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
@@ -5441,6 +5976,58 @@ func deepseekGrade(detail d: EssayDetail, materials: String, answer: String, key
     }
     let content = (try? JSONDecoder().decode(Resp.self, from: data))?.choices?.first?.message?.content ?? ""
     return parseAiGrade(content, detail: d)
+}
+
+// 申论追问查漏:≤2轮,只查漏不判分,不公布参考要点原文,一次只问一个问题
+func deepseekEssayFollow(detail d: EssayDetail, materials: String, answer: String,
+                         prevQuestion: String, prevAnswer: String,
+                         round: Int, key: String) async throws -> String {
+    let pointsText = d.points.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
+    let system = "你是公务员考试申论陪练,只查漏不判分。对照参考要点(内部对照,禁止公布要点原文、禁止打分、禁止改写全文),找考生作答漏掉的最重要的1个要点,只提1个追问引导他自己补,提示时标材料原词。第1轮:只给追问,2-3句话。第2轮:先看补答,若已补齐以「已补齐:」开头说明补上了什么;若还没补齐,指出最后一个漏点并给材料原词提示,以「最后一漏:」开头。不要 JSON,不要 markdown。"
+    var user = "\(d.title)（\(d.type)）\n\n\(materials)\n\n\(d.prompt)\n\n参考要点(内部对照,勿公布):\n\(pointsText)\n\n考生作答:\n\(answer)"
+    if round == 2 {
+        user += "\n\n第1轮追问:\n\(prevQuestion)\n\n考生补答:\n\(prevAnswer)\n\n这是第2轮(最后一轮)查漏。"
+    }
+    let body: [String: Any] = [
+        "model": "deepseek-v4-flash", "temperature": 0.3, "max_tokens": 500,
+        "messages": [["role": "system", "content": system], ["role": "user", "content": user]],
+    ]
+    guard let url = URL(string: "https://api.deepseek.com/v1/chat/completions") else {
+        throw NSError(domain: "ai", code: -1, userInfo: [NSLocalizedDescriptionKey: "查漏地址无效"])
+    }
+    var req = URLRequest(url: url)
+    req.httpMethod = "POST"; req.timeoutInterval = 60
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    req.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+    req.httpBody = try JSONSerialization.data(withJSONObject: body)
+    let data: Data; let resp: URLResponse
+    do {
+        (data, resp) = try await URLSession.shared.data(for: req)
+    } catch {
+        throw NSError(domain: "ai", code: 0, userInfo: [NSLocalizedDescriptionKey:
+            (error as NSError).code == NSURLErrorTimedOut ? "查漏超时（60 秒），请重试。" : "网络不通或请求失败：请检查网络后重试。"])
+    }
+    let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+    if status != 200 {
+        let msg: String
+        switch status {
+        case 401: msg = "Key 无效或已过期：重新粘贴 DeepSeek 的 Key。"
+        case 402: msg = "DeepSeek 余额不足：去开放平台充值后再试。"
+        case 429: msg = "请求太频繁，稍等一分钟再试。"
+        default: msg = "DeepSeek 返回错误（\(status)），请稍后重试。"
+        }
+        throw NSError(domain: "ai", code: status, userInfo: [NSLocalizedDescriptionKey: msg])
+    }
+    struct Resp: Codable {
+        struct Choice: Codable { struct Msg: Codable { let content: String? }; let message: Msg? }
+        let choices: [Choice]?
+    }
+    let content = ((try? JSONDecoder().decode(Resp.self, from: data))?.choices?.first?.message?.content ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    if content.isEmpty {
+        throw NSError(domain: "ai", code: 8, userInfo: [NSLocalizedDescriptionKey: "AI 没返回追问,请重试。"])
+    }
+    return content
 }
 
 func parseAiGrade(_ content: String, detail d: EssayDetail) -> EssayGrade {
@@ -5855,6 +6442,10 @@ extension Store {
                 } else { dailyEssay[k] = inS }
             }
         }
+        if let v = cloud["teach5"], let d = try? JSONEncoder().encode(v),
+           let t5 = try? JSONDecoder().decode(Teach5State.self, from: d) {
+            mergeTeach5(t5)
+        }
         for (k, v) in cloud["szWrong"]?.obj ?? [:] {
             szWrong[k] = max(szWrong[k] ?? 0, Int(v.num ?? 0))
         }
@@ -6065,6 +6656,7 @@ extension Store {
         s["kpStats"] = JSONValue.from(kpStats)
         s["essayDue"] = JSONValue.from(essayDue)
         s["dailyEssay"] = JSONValue.from(dailyEssay)
+        s["teach5"] = JSONValue.from(teach5)
         s["szWrong"] = .object(szWrong.mapValues { .number(Double($0)) })
         s["szHistory"] = JSONValue.from(szHistory)
         return s

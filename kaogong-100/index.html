@@ -1139,6 +1139,18 @@
       @media(min-width:700px) and (max-width:1023px) and (orientation:portrait){.wrap{max-width:720px}}
       @media(min-width:900px) and (orientation:landscape){.wrap{max-width:860px}}
     body{padding-bottom:88px}
+    /* v66 GPT教学五项 */
+    .t5-card{border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0;background:var(--card,var(--surface,#fff))}
+    .t5-card h4{margin:0 0 6px;font-size:16px}.t5-q{font-weight:700;margin:8px 0;line-height:1.6}
+    .t5-opts{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+    .t5-opt{text-align:left;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--brand-soft);color:var(--ink);font-size:15px;line-height:1.55;cursor:pointer}
+    .t5-chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+    .t5-chip{padding:8px 12px;border:1px solid var(--line);border-radius:999px;background:var(--brand-soft);color:var(--ink);font-size:14px;cursor:pointer}
+    .t5-chip.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+    .t5-hint{border-left:4px solid var(--brand);padding:8px 10px;margin:10px 0;line-height:1.65;background:var(--brand-soft);border-radius:0 10px 10px 0}
+    .t5-lv{display:inline-block;padding:1px 7px;border-radius:999px;background:var(--brand-soft);color:var(--tint-ink);font-size:12px;font-weight:700;vertical-align:middle}
+    .t5-dot{color:var(--bad,#d92d20);font-size:12px;vertical-align:middle}
+    .t5-resume{border:2px solid var(--brand)}
 </style>
   </head>
   <body>
@@ -1509,7 +1521,7 @@
         var st = repeatStats(), r = st.round;
         var pct = st.total ? Math.round(st.roundDone / st.total * 100) : 0;
         if (el) {
-          var h = '<div class="repeat-hero"><div class="repeat-method">' + REPEAT_METHOD + ' · 反复学</div>' +
+          var h = resumeCardHtml() + '<div class="repeat-hero"><div class="repeat-method">' + REPEAT_METHOD + ' · 反复学</div>' +
             '<h3>第 ' + r.n + ' 轮 · 本轮 ' + st.roundDone + ' / ' + st.total + ' 课</h3>' +
             '<div class="repeat-bar" role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100" aria-label="本轮进度"><i style="width:' + pct + '%"></i></div>' +
             '<div class="repeat-stats">' +
@@ -1521,7 +1533,7 @@
           if (st.red.length) {
             h += '<div><b style="color:var(--bad);">经验树</b><div class="red-weak">' +
               st.red.map(function (x) {
-                return '<button type="button" class="red-chip" data-act="open-lesson" data-arg="' + x.lesson.id + '">🔴 ' + esc(x.lesson.title) + ' ›</button>';
+                return '<button type="button" class="red-chip" data-act="open-lesson" data-arg="' + x.lesson.id + '">🔴 ' + esc(x.lesson.title) + kpBadgeHtml(x.lesson) + ' ›</button>';
               }).join("") + '</div></div>';
           } else if (st.accTotal || st.everDone) {
             h += '<p class="muted" style="margin:0;">暂无红标。</p>';
@@ -1563,6 +1575,13 @@
             btn: '<button type="button" class="btn accent" data-act="open-lesson" data-arg="' + st.next.id + '">' + (S.passed[st.next.id] ? "本轮重学这课" : "开始这课") + '</button>'
           });
         }
+        var _chk = ensureTeach5().dailyCheck, _chkDone = _chk && _chk.day === todayKey();
+        tasks.push({
+          on: !_chkDone, done: !!_chkDone,
+          title: _chkDone ? ("每日独立验收 " + _chk.score + " / 5" + (_chk.passed ? " · 过关 ✓" : " · 未过关")) : "每日独立验收 5 题",
+          desc: _chkDone ? (_chk.passed ? "今天验收过关。蒙对的题已排复测，明天再验。" : "今天没过（≥4/5 过关）。先看错题解析和错因，明天再验；想现在再验也可以。") : "无提示独立做 5 题（言语/判断/数量/资料/常识各 1），答后选理由防蒙，≥4/5 过关。约 5 分钟，可暂停续做。",
+          btn: '<button type="button" class="btn ' + (_chkDone ? "tint" : "accent") + '" data-act="t5-check-start">' + (_chkDone ? "再验一组" : "开始验收") + '</button>'
+        });
         var dailyDone = S.daily && S.daily.day === todayKey();
         tasks.push({
           on: !dailyDone, done: !!dailyDone,
@@ -1579,7 +1598,7 @@
           });
         }
         var th = '<div class="card" style="margin-top:16px;"><h3>今日任务 · 按进度生成 · 约120分钟内</h3>' +
-          '<p class="muted" style="margin-top:4px;">顺序：到期复测 → 错题 → ' + (st.complete ? "开新一轮" : "下一课") + ' → 练习。做不完明天接着。</p>' +
+          '<p class="muted" style="margin-top:4px;">顺序：到期复测 → 错题 → ' + (st.complete ? "开新一轮" : "下一课") + ' → 独立验收 → 练习。做不完明天接着，中间可暂停续学。</p>' +
           '<div class="today-tasks">';
         for (var i = 0; i < tasks.length; i++) {
           var tk = tasks[i];
@@ -1596,6 +1615,178 @@
             '<div class="repeat-cta"><button type="button" class="btn accent" data-act="round-new">一键开第 ' + (r.n + 1) + ' 轮</button></div></div>' + th;
         }
         extra.innerHTML = th;
+      }
+
+
+      /* ================= v66 GPT教学五项（teach5） =================
+         1微课苏格拉底卡 2错题7类错因+变式 3每日独立验收5题
+         4申论追问批改(≤2轮只查漏) 5经验树L0-L4+待复测红点
+         +暂停续学 resume 中断点。状态全存 S.teach5，随三处同步。 */
+      function ensureTeach5() {
+        if (!S.teach5 || typeof S.teach5 !== "object") S.teach5 = {};
+        var t = S.teach5;
+        if (!t.socratic || typeof t.socratic !== "object") t.socratic = {};
+        if (!t.wrongCause || typeof t.wrongCause !== "object") t.wrongCause = {};
+        if (!t.essayAsk || typeof t.essayAsk !== "object") t.essayAsk = {};
+        if (!t.dailyCheck || typeof t.dailyCheck !== "object") t.dailyCheck = null;
+        if (!t.resume || typeof t.resume !== "object") t.resume = null;
+        return t;
+      }
+      function t5SetResume(r) { ensureTeach5().resume = r ? Object.assign({}, r, { savedAt: Date.now() }) : null; }
+      function t5Short(x, n) { x = String(x || "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim(); return x.length > (n || 44) ? x.slice(0, n || 44) + "…" : x; }
+      /* ---- 暂停续学：首屏「继续上次」卡（旧 quizSession 也能合成） ---- */
+      function resumeCardHtml() {
+        var t = ensureTeach5(), r = t.resume;
+        if ((!r || (r.type === "quiz" && !S.quizSession)) && S.quizSession && S.quizSession.items && S.quizSession.items.length)
+          r = { type: "quiz", label: S.quizSession.title || "答题", idx: S.quizSession.idx || 0, total: S.quizSession.items.length, savedAt: S.quizSession.savedAt || Date.now() };
+        if (!r || !r.type) return "";
+        if (r.savedAt && r.savedAt < Date.now() - 7 * 86400000) return "";
+        if ((r.type === "quiz" || r.type === "check") && !S.quizSession) return "";
+        var where = r.type === "lesson" ? ("微课第 " + ((r.step || 0) + 1) + " 步") :
+          r.type === "essay" ? "申论草稿已自动保存" :
+          ("第 " + ((r.idx || 0) + 1) + (r.total ? " / " + r.total : "") + " 题");
+        return '<div class="card t5-resume" style="margin-bottom:14px;"><h3>⏸ 继续上次</h3>' +
+          '<p class="muted" style="margin:4px 0 10px;">' + esc(r.label || "上次学习") + ' · ' + esc(where) + '。每天 2 小时，中间随时暂停，回来从这里接着学。</p>' +
+          '<div style="display:flex;gap:10px;flex-wrap:wrap;"><button type="button" class="btn accent" data-act="t5-resume">继续上次 ›</button>' +
+          '<button type="button" class="btn ghost" data-act="t5-resume-clear">不用了</button></div></div>';
+      }
+      /* ---- 1 苏格拉底卡：每课1卡、≤2问、一次一问、点选不打字 ---- */
+      function socraticState(l) {
+        var t = ensureTeach5();
+        if (!t.socratic[l.id]) t.socratic[l.id] = { stage: 0, hint: 0, picks: [], done: false, day: "" };
+        return t.socratic[l.id];
+      }
+      function socraticQ(l, stage) {
+        var m0 = (l.method && l.method[0]) || l.sum || "", m1 = (l.method && l.method[1]) || m0;
+        var tr0 = (l.traps && l.traps[0]) || "看到眼熟的选项就选", tr1 = (l.traps && l.traps[1]) || tr0;
+        var raw = stage === 0
+          ? { q: "先别看讲解。做「" + l.title + "」这类题，第一步先做什么？",
+              opts: [{ t: t5Short(m0), ok: true }, { t: t5Short(tr0), ok: false }, { t: "先看选项，哪个顺眼、哪个最长就选哪个", ok: false }] }
+          : { q: "再想一问：这课的规则/顺序，哪个说法对？",
+              opts: [{ t: t5Short(m1), ok: true }, { t: t5Short(tr1), ok: false }, { t: "凭感觉越快越好，不用按步骤来", ok: false }] };
+        var rot = 0; for (var i = 0; i < l.id.length; i++) rot += l.id.charCodeAt(i);
+        rot = (rot + stage) % 3;
+        raw.opts = raw.opts.slice(rot).concat(raw.opts.slice(0, rot));
+        return raw;
+      }
+      function socraticHint(l, hint) {
+        var m0 = (l.method && l.method[0]) || "";
+        if (hint <= 1) return "H1 定位：先回到题干，找决定做法的信号词/条件，别急着看选项。这一课盯的是「" + l.title + "」。";
+        if (hint === 2) return "H2 规则词：" + t5Short(m0, 60);
+        return "H3 半示范：" + t5Short(m0, 110) + " 照这个顺序想第一步，再点选。";
+      }
+      function socraticHtml(l) {
+        var st = socraticState(l), h = '<div class="t5-card" id="t5Soc-' + l.id + '"><h4>🤔 苏格拉底卡 · 先想再学（' + Math.min(st.stage + 1, 2) + ' / 2 问）</h4>';
+        if (st.done) {
+          h += '<p class="muted" style="margin:0;">✓ 两问想完了' + (st.day ? "（" + esc(st.day) + "）" : "") + '。带着刚才的顺序往下看讲解，再做微诊断。</p>' +
+            '<div class="t5-chips"><button type="button" class="btn tint sm" data-act="t5-soc-redo" data-arg="' + l.id + '">再想一遍</button></div></div>';
+          return h;
+        }
+        var qq = socraticQ(l, st.stage);
+        h += '<p class="muted" style="margin:0;">一次只想一问，点选就行，不用打字。想不出来点提示，实在不行看讲解保底。</p>' +
+          '<div class="t5-q">' + esc(qq.q) + '</div><div class="t5-opts">' +
+          qq.opts.map(function (o, oi) { return '<button type="button" class="t5-opt" data-act="t5-soc-pick" data-arg="' + l.id + '|' + oi + '">' + LETTERS[oi] + '. ' + esc(o.t) + '</button>'; }).join("") + '</div>';
+        if (st.hint > 0) h += '<div class="t5-hint">' + esc(socraticHint(l, st.hint)) + '</div>';
+        if (st.feedback) h += '<p class="muted" style="margin:6px 0;">' + esc(st.feedback) + '</p>';
+        h += '<div class="t5-chips">' +
+          (st.hint < 3 ? '<button type="button" class="btn tint sm" data-act="t5-soc-hint" data-arg="' + l.id + '">给个提示（H' + (st.hint + 1) + '）</button>' : "") +
+          '<button type="button" class="btn ghost sm" data-act="t5-soc-skip" data-arg="' + l.id + '">保底：直接看讲解 ›</button></div></div>';
+        return h;
+      }
+      function socraticRefresh(l) { var box = $("t5Soc-" + l.id); if (box) box.outerHTML = socraticHtml(l); }
+      /* ---- 2 错题错因（7类，1点确认）+ 变式入口 ---- */
+      function wrongCauseHtml(en, topic) {
+        var h = '<div style="margin-top:10px;">';
+        if (en.errTag) {
+          h += '<span class="chip ok">错因：' + esc((typeof ERR_CN_ALL !== "undefined" && ERR_CN_ALL[en.errTag]) || en.errTag) + ' ✓</span> ';
+        } else {
+          h += '<b style="font-size:13px;">这题错在哪？点一下确认（7 类选 1）：</b><div class="t5-chips">' +
+            ERR_DEF.map(function (e) { return '<button type="button" class="t5-chip" data-act="t5-wrong-cause" data-arg="' + en.key + '|' + e[0] + '">' + e[1] + '</button>'; }).join("") + '</div>';
+        }
+        h += '<button type="button" class="btn tint sm" data-act="wrong-similar" data-arg="' + esc(topic) + '">变式练同类题（5 道）›</button></div>';
+        return h;
+      }
+      /* ---- 3 每日独立验收：5题无提示、答后选理由防蒙、≥4/5过 ---- */
+      function startDailyCheck() {
+        var mods = ["verbal", "logic", "math", "data", "common"], all = [], done = 0, failed = false;
+        mods.forEach(function (mid) {
+          bankSample(mid, 1, function (items) {
+            if (items && items.length) all.push(items[0]); else failed = true;
+            if (++done === mods.length) {
+              if (all.length < 5) { alert("验收抽题失败，请联网后重试"); return; }
+              currentTab = "learn";
+              startQuiz({ kind: "dailycheck", id: "CHECK-" + todayKey(), title: "每日独立验收 · 5 题无提示", mod: null, items: shuffleArr(all).slice(0, 5), mode: "exam", seconds: 0 });
+            }
+          });
+        });
+      }
+      function renderCheckReasons(keepScroll) {
+        if (!Q) return;
+        if (!Q._reasons) Q._reasons = [];
+        var reasons = [["rule", "规则推出"], ["exclude", "排除法"], ["guess", "蒙的"]];
+        var h = '<div class="quiz-top"><div class="crumb"><span class="where">每日独立验收 · 答后选理由</span></div></div>' +
+          '<div class="qcard"><h3 style="margin-top:0;">每题是怎么做出来的？</h3>' +
+          '<p class="muted">如实点选，防蒙：蒙对的题会排进 1/3/7 复测，不算稳。5 题选完看结果，≥4/5 过关。</p>';
+        for (var i = 0; i < Q.items.length; i++) {
+          h += '<div class="t5-card"><b>第 ' + (i + 1) + ' 题</b> <span class="muted">' + esc(t5Short(Q.items[i].s, 36)) + '</span>' +
+            '<div class="t5-chips">' + reasons.map(function (r) {
+              return '<button type="button" class="t5-chip' + (Q._reasons[i] === r[0] ? " on" : "") + '" data-act="t5-check-reason" data-arg="' + i + '|' + r[0] + '">' + r[1] + '</button>';
+            }).join("") + '</div></div>';
+        }
+        h += '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">' +
+          '<button type="button" class="btn accent" data-act="t5-check-submit">查看验收结果</button>' +
+          '<button type="button" class="btn ghost" data-act="t5-check-back">返回改答案</button></div></div>';
+        $("playerBody").innerHTML = h;
+        if (!keepScroll) window.scrollTo(0, 0);
+      }
+      /* ---- 4 申论追问：≤2轮、一次一问、只查漏不判分 ---- */
+      function essayAskOptions(id, g, round) {
+        var pool = [];
+        (g.missing || []).forEach(function (x) { if (x) pool.push(String(x)); });
+        (g.weakTags || []).forEach(function (x) { if (x && pool.indexOf(String(x)) < 0) pool.push(String(x)); });
+        var es = (typeof essayById === "function") ? essayById(id) : null;
+        if (es && es.points) es.points.forEach(function (x) { if (pool.length < 4) pool.push(t5Short(x, 30)); });
+        var opts = pool.slice(round, round + 2);
+        opts.push(round === 0 ? "都写了，只是展开不够" : "先补材料原词，再补分论点句");
+        return opts.slice(0, 3);
+      }
+      function essayAskHtml(id, g) {
+        if (!id || !g) return "";
+        var t = ensureTeach5();
+        if (!t.essayAsk[id]) t.essayAsk[id] = { round: 0, answers: [], done: false, day: "" };
+        var st = t.essayAsk[id];
+        var h = '<div class="t5-card" id="t5EssayAsk"><h4>🤔 追问批改 · 只查漏不判分（' + Math.min(st.round + 1, 2) + ' / 2 轮）</h4>';
+        if (st.done || st.round >= 2) {
+          h += '<p class="muted" style="margin:0;">✓ 追问完成' + (st.answers.length ? "：你确认要补「" + esc(st.answers.join("」→「")) + "」" : "") + '。照这个去改二稿，改完再批改。</p>' +
+            '<div class="t5-chips"><button type="button" class="btn accent sm" data-act="t5-essay-rewrite">去改二稿 ›</button>' +
+            '<button type="button" class="btn ghost sm" data-act="t5-essay-ask-redo" data-arg="' + esc(id) + '">再追问一遍</button></div></div>';
+          return h;
+        }
+        var q = (g.followUps && g.followUps[st.round]) ||
+          (st.round === 0 ? "先查漏：对照材料要点，这篇最可能漏了什么？" : "下一稿先补哪一处，才能把漏的补上？");
+        h += '<div class="t5-q">' + esc(q) + '</div><div class="t5-opts">' +
+          essayAskOptions(id, g, st.round).map(function (o, oi) {
+            return '<button type="button" class="t5-opt" data-act="t5-essay-ask" data-arg="' + esc(id) + '|' + oi + '">' + LETTERS[oi] + '. ' + esc(o) + '</button>';
+          }).join("") + '</div><p class="muted" style="margin:0;">一次只问一问，点选就行；追问只查漏，不打分。</p></div>';
+        return h;
+      }
+      /* ---- 5 经验树 L0-L4 徽标 + 待复测红点 ---- */
+      function kpLevelInfo(l) {
+        var kp = kpIdForLesson(l.id), st = (S.kpStats || {})[kp];
+        var att = st ? (st.attempts || 0) : 0, acc = att ? Math.round((st.correct || 0) / att * 100) : null;
+        var wrongN = S.wrong.filter(function (w) { return w.kpId === kp; }).length;
+        var dueN = (S.reviewQueue || []).filter(function (r) { return r.kpId === kp && r.next <= todayKey(); }).length;
+        var lv = 0;
+        if (att >= 15 && acc >= 85 && wrongN === 0 && dueN === 0) lv = 4;
+        else if (att >= 10 && acc >= 80 && wrongN <= 1) lv = 3;
+        else if ((S.passed[l.id] && (acc === null || acc >= 60)) || (att >= 5 && acc >= 60)) lv = 2;
+        else if (S.passed[l.id] || att > 0 || wrongN > 0) lv = 1;
+        return { lv: lv, dueN: dueN, wrongN: wrongN, acc: acc, att: att };
+      }
+      function kpBadgeHtml(l) {
+        var info = kpLevelInfo(l);
+        return ' <span class="t5-lv" title="掌握度 L0未学 L1学过 L2基本会 L3稳 L4掌握">L' + info.lv + '</span>' +
+          (info.dueN ? ' <span class="t5-dot" title="有待复测">● 待复测' + info.dueN + '</span>' : "");
       }
 
 /* ---- 小工具：旧文件没有 esc / modName，这里补上 ---- */
@@ -2446,6 +2637,7 @@ function lessonStepShow(i) {
   if (i < 0) i = 0;
   if (i > steps.length - 1) i = steps.length - 1;
   LSTEP.step = i;
+  if (LSTEP.lessonId) { var _ll = lessonById(LSTEP.lessonId); t5SetResume({ type: "lesson", lessonId: LSTEP.lessonId, step: i, label: _ll ? _ll.title : LSTEP.lessonId }); saveState(); }
   for (var k = 0; k < steps.length; k++) steps[k].classList.toggle("on", k === i);
   var ind = document.querySelector(".stepper .step-ind");
   if (ind) ind.textContent = "第 " + (i + 1) + " / " + steps.length + " 步 · " + (steps[i].getAttribute("data-title") || "");
@@ -2488,6 +2680,7 @@ function renderLessonView(l, idx) {
         dq.o.map(function (o, oi) { return '<button class="opt" data-act="teach-opt" data-arg="' + l.id + "|diag" + di + "|" + oi + '"><span class="ol">' + LETTERS[oi] + "</span><span>" + o + "</span></button>"; }).join("") +
         '</div><div class="why" id="teachFb-' + l.id + "-diag" + di + '"></div></div>';
     }).join("");
+  steps.push({ title: "苏格拉底卡", html: teachStepHtml("苏格拉底卡 · 先想再学", socraticHtml(l)) });
   steps.push({ title: "微诊断", html: teachStepHtml("微诊断 · 先测后学", diagHtml) });
   steps.push({ title: "认知导入", html: teachStepHtml("认知导入 · 概念与方法", introHtml + "<ol>" + mHtml + "</ol>") });
   steps.push({ title: "例题精讲", html: teachStepHtml("例题精讲",
@@ -2514,14 +2707,15 @@ function renderLessonView(l, idx) {
     '<div class="crumb"><button class="back" data-act="tab" data-arg="learn">← 学习</button>' +
     '<span class="where">第 ' + (idx + 1) + " 课 / 共 " + LESSONS.length + " 课 · " + l.mod + "</span></div>" +
     '<div class="teach"><h2>' + l.title + '</h2><div class="t-meta">建议学习 ' + l.mins + " 分钟 · 学完做 " + qn + " 道对口题 · " + qp + " 分过关 · " + kpIdForLesson(l.id) + '</div>' +
-    '<div class="loop-steps"><span>微诊断</span><span>认知导入</span><span>例题带做</span><span>易错点</span><span>随堂测</span><span>错因复盘</span><span>1/3/7复测</span></div>' +
+    '<div class="loop-steps"><span>苏格拉底卡</span><span>微诊断</span><span>认知导入</span><span>例题带做</span><span>易错点</span><span>随堂测</span><span>错因复盘</span><span>1/3/7复测</span></div>' +
     stepsHtml +
     '<div class="stepper"><button class="btn tint" data-act="lesson-step-prev">上一步</button><span class="step-ind"></span><button class="btn accent" data-act="lesson-step-next">下一步</button></div>' +
     (ensureRound().passed[l.id] ? '<div style="margin-top:10px;"><span class="chip ok">✓ 本轮已过关，重测可刷新成绩</span></div>'
       : (S.passed[l.id] ? '<div style="margin-top:10px;"><span class="chip gold">累计已过关 · 本轮再学一遍，随堂测过关算本轮完成</span></div>' : "")) +
     (l.mod === "申论" ? '<div style="margin-top:12px;"><button class="btn accent" data-act="tab" data-arg="essay">去写一篇 · 申论写作</button><p class="set-note" style="margin-top:8px;">课里只教方法，写作统一在「申论」页签里完成，写完对照要点自评，也可用 AI 批改。</p></div>' : "") +
     "</div>";
-  lessonStepShow(0);
+  var _rs = ensureTeach5().resume;
+  lessonStepShow(_rs && _rs.type === "lesson" && _rs.lessonId === l.id ? Math.min(_rs.step || 0, steps.length - 1) : 0);
 }
 
 /* ---- 题目有误上报（2026-12-04 v8）：点一下记本机，不联网、不填表 ---- */
@@ -3192,12 +3386,12 @@ function parseAiGrade(content, es) {
         scores.push({ name: r.name, score: sc, max: r.max, comment: found && found.comment ? String(found.comment) : "" });
         total += sc;
       }
-      return { scores: scores, total: total, max: rubricTotal(es), feedback: d.feedback ? String(d.feedback) : "", rewrite: d.rewrite ? String(d.rewrite) : "", raw: null };
+      return { scores: scores, total: total, max: rubricTotal(es), feedback: d.feedback ? String(d.feedback) : "", rewrite: d.rewrite ? String(d.rewrite) : "", missing: Array.isArray(d.missing) ? d.missing.slice(0, 4).map(String) : [], followUps: Array.isArray(d.followUps) ? d.followUps.slice(0, 2).map(String) : [], raw: null }; /* v66 追问批改 */
     }
   } catch (e) {}
-  return { scores: null, total: 0, max: rubricTotal(es), feedback: "", rewrite: "", raw: content };
+  return { scores: null, total: 0, max: rubricTotal(es), feedback: "", rewrite: "", missing: [], followUps: [], raw: content };
 }
-function aiGradeHtml(g) {
+function aiGradeHtml(g, essayId) {
   if (!g) return "";
   var who = g.providerName ? "AI 批改 · " + g.providerName + " · " + g.day : "AI 批改 · " + g.day;
   var h = '<div class="ai-box"><h4>' + who + '</h4>';
@@ -3211,10 +3405,12 @@ function aiGradeHtml(g) {
     if (g.weakTags && g.weakTags.length) h += '<div class="ai-sec"><b>弱项（先攻）</b>' + esc(g.weakTags.join("、")) + ' · 已排二稿复测</div>';
     if (g.feedback) h += '<div class="ai-sec"><b>丢分原因</b>' + esc(g.feedback) + '</div>';
     if (g.rewrite) h += '<div class="ai-sec"><b>改写建议</b>' + esc(g.rewrite) + '</div>';
+    if (g.missing && g.missing.length) h += '<div class="ai-sec"><b>查漏（对照材料原词）</b>' + esc(g.missing.join("；")) + '</div>';
   } else {
     h += '<div class="ai-sec">AI 没按标准格式返回，以下是原文（分数请自己对照打分表）：\n' + esc(g.raw || "") + '</div>';
   }
   h += '</div>';
+  if (essayId) h += essayAskHtml(essayId, g); /* v66 追问区：≤2轮一次一问只查漏 */
   return h;
 }
 function renderAiGradeBox(id) {
@@ -3228,7 +3424,7 @@ function renderAiGradeBox(id) {
   }
   if (!box) return;
   var g = S.aiGrades && S.aiGrades[id];
-  box.innerHTML = g ? aiGradeHtml(g) : "";
+  box.innerHTML = g ? aiGradeHtml(g, id) : "";
 }
 function aiGradeEssay() {
   var es = essayById(currentEssay);
@@ -3262,7 +3458,7 @@ function aiGradeEssay() {
   var body = {
     model: cfg.model, temperature: 0.3, max_tokens: 1600,
     messages: [
-      { role: "system", content: "你是一位公务员考试申论阅卷老师。按给定的参考要点和评分标准批改考生作答。只输出 JSON，不要任何解释，不要 markdown 代码块。JSON 结构：{\"scores\":[{\"name\":\"评分项名称\",\"score\":数字,\"max\":数字,\"comment\":\"一句话点评\"}],\"total\":数字,\"feedback\":\"总体点评：主要丢分原因\",\"rewrite\":\"改写建议：给一段可直接用的改进表述或开头\"}。scores 里的 name 必须和评分标准里的名称一字不差，score 不超过 max。" },
+      { role: "system", content: "你是一位公务员考试申论阅卷老师。按给定的参考要点和评分标准批改考生作答。只输出 JSON，不要任何解释，不要 markdown 代码块。JSON 结构：{\"scores\":[{\"name\":\"评分项名称\",\"score\":数字,\"max\":数字,\"comment\":\"一句话点评\"}],\"total\":数字,\"feedback\":\"总体点评：主要丢分原因\",\"rewrite\":\"改写建议：给一段可直接用的改进表述或开头\",\"missing\":[\"漏掉的材料要点（标材料原词），最多4条\"],\"followUps\":[\"追问1\",\"追问2\"]}。scores 里的 name 必须和评分标准里的名称一字不差，score 不超过 max。followUps 最多2个、一次只问一个关键问题，只查漏（材料要点/逻辑衔接）不判分不评价分数，问句要能让考生点选确认先补什么。" },
       { role: "user", content: "【题目】" + es.title + "（" + es.type + "）\n【给定材料】\n" + es.materials + "\n【作答要求】\n" + es.prompt + "\n【参考要点】\n" + pointsText + "\n【评分标准】\n" + rubricText + "\n【考生作答】\n" + answer }
     ]
   };
@@ -3291,6 +3487,7 @@ function aiGradeEssay() {
     }
     if (!S.aiGrades) S.aiGrades = {};
     S.aiGrades[currentEssay] = g;
+    ensureTeach5().essayAsk[currentEssay] = { round: 0, answers: [], done: false, day: todayKey() }; /* v66 新批改重置追问 */
     if (!S.essayWeak) S.essayWeak = {};
     S.essayWeak[currentEssay] = { tags: g.weakTags, day: g.day, ts: g.ts, total: g.total, max: g.max };
     if (!S.essayDue) S.essayDue = [];
@@ -4869,7 +5066,8 @@ function renderMaterials() {
         quizSession: null, // v45 非模考答题会话（逐题落盘，刷新恢复；交卷/主动退出即清，防重复计分）
         reviewDeleted: {}, // v45 复测队列删除墓碑 {key:ms}，防旧云端/旧备份复活已掌握题
         dailyEssay: {},  // v60 每日范文 {YYYY-MM-DD:{cardId,seen,imitated,chars,checks,rubric,text,updatedAt}}
-        essayWeak: {}    // v45 申论批改弱项 {essayId:{tags:[],day,total,max}}
+        essayWeak: {},   // v45 申论批改弱项 {essayId:{tags:[],day,total,max}}
+        teach5: null     // v66 GPT教学五项 {socratic,wrongCause,dailyCheck,essayAsk,resume}，ensureTeach5() 初始化
       };
       var checkinDates = {};   // "YYYY-M-D" -> true，全部历史打卡
       var _saveFailAt = 0;
@@ -5043,7 +5241,7 @@ function renderMaterials() {
           if (i === en.lastPicked && en.lastPicked !== en.a) { cls += " is-mine-wrong"; otag = "你上次选的"; }
           opts += '<div class="' + cls + '"><span class="ol">' + LETTERS[i] + '</span><span class="ot">' + en.o[i] + "</span>" + (otag ? '<span class="tag">' + otag + "</span>" : "") + "</div>";
         }
-        var ERR_CN = { ERR_CONCEPT: "概念不清", ERR_READ: "审题漏条件", ERR_STEP: "步骤漏一步", ERR_CALC: "计算错", ERR_TRAP: "选项陷阱" };
+        var ERR_CN = { ERR_CONCEPT: "概念不清", ERR_READ: "审题漏条件", ERR_STEP: "步骤漏一步", ERR_CALC: "计算错", ERR_TRAP: "选项陷阱", ERR_TIME: "时间不够", ERR_GUESS: "蒙的/没思路" };
         return '<div class="rev-opts">' + opts + "</div>" +
           (en.errTag ? '<div class="rev-ans">错因：<b>' + (ERR_CN[en.errTag] || en.errTag) + "</b>" + (en.kpId ? " · 知识点 " + en.kpId : "") + "</div>" : "") +
           (en.exp ? '<div class="exp-line">🌳 我的经验：' + esc(en.exp) + "</div>" : "") +
@@ -5207,6 +5405,7 @@ function renderMaterials() {
               '<div class="qstem">' + realBadge(en) + stemHtml(en) + "</div>" + dataHtml + figsHtml(en) +
               (en.exp ? '<div class="exp-line">🌳 我的经验：' + esc(en.exp) + '</div>'
                       : '<p class="muted" style="margin-top:10px;">还没写经验：补一条一句话，下次重做前先看它。</p>') +
+              wrongCauseHtml(en, gr.topic) +
               '<div class="quiz-foot">' +
               '<button class="btn ghost sm" data-act="wrong-toggle" data-arg="' + en.key + '">看解析</button>' +
               '<button class="btn ghost sm" data-act="exp-edit" data-arg="' + en.key + '">' + (en.exp ? "改经验" : "写经验") + '</button>' +
@@ -5579,7 +5778,7 @@ function renderMaterials() {
         var box = $("loopTodayCard"); if (!box) return;
         var st = repeatStats();
         var topErr = null, topN = 0;
-        var ERR_CN = { ERR_CONCEPT: "概念不清", ERR_READ: "审题漏条件", ERR_STEP: "步骤漏一步", ERR_CALC: "计算错", ERR_TRAP: "选项陷阱" };
+        var ERR_CN = { ERR_CONCEPT: "概念不清", ERR_READ: "审题漏条件", ERR_STEP: "步骤漏一步", ERR_CALC: "计算错", ERR_TRAP: "选项陷阱", ERR_TIME: "时间不够", ERR_GUESS: "蒙的/没思路" };
         if (S.errTags) for (var ek in S.errTags) if (S.errTags[ek] > topN) { topN = S.errTags[ek]; topErr = ek; }
         box.innerHTML = '<details class="more-stages card"><summary><span class="ms-title">' + REPEAT_METHOD + ' · 打法</span>' +
           (topErr ? '<span class="ms-sub">最常错因「' + (ERR_CN[topErr] || topErr) + '」' + topN + ' 次</span>' : '') +
@@ -5598,7 +5797,7 @@ function renderMaterials() {
         h += '<p class="muted">错题待重做 ' + n + ' 道 · 待复核 ' + qTotal + ' 道（今天到期 ' + due.length + ' 道）。在上面「今日任务」里做。</p>' +
           '<button type="button" class="btn tint" data-act="tab" data-arg="wrong">错题本' + (n ? ' <span class="wb-badge" id="wrongTabBadge">' + n + '</span>' : '<span class="wb-badge" id="wrongTabBadge" style="display:none;"></span>') + ' ›</button>';
         /* 闭环：试点教学最小闭环（进度/待复测/最常错因），与试点页共用数据 */
-        var ERR_CN2 = { ERR_CONCEPT: "概念不清", ERR_READ: "审题漏条件", ERR_STEP: "步骤漏一步", ERR_CALC: "计算错", ERR_TRAP: "选项陷阱" };
+        var ERR_CN2 = { ERR_CONCEPT: "概念不清", ERR_READ: "审题漏条件", ERR_STEP: "步骤漏一步", ERR_CALC: "计算错", ERR_TRAP: "选项陷阱", ERR_TIME: "时间不够", ERR_GUESS: "蒙的/没思路" };
         var topErr = null, topN = 0;
         if (S.errTags) for (var ek2 in S.errTags) if (S.errTags[ek2] > topN) { topN = S.errTags[ek2]; topErr = ek2; }
         if (S.pilot && S.pilot.attempted) {
@@ -5748,13 +5947,14 @@ function renderMaterials() {
           subcat: Q.subcat || null, topic: Q.topic || null, nextLesson: Q.nextLesson || null,
           tab: (typeof currentTab !== "undefined" ? currentTab : "learn"), savedAt: Date.now()
         };
+        t5SetResume({ type: Q.kind === "dailycheck" ? "check" : "quiz", label: Q.title, idx: Q.idx, total: Q.items.length }); /* v66 */
         saveState();
       }
-      function clearQuizSession() { if (S.quizSession) S.quizSession = null; }
+      function clearQuizSession() { if (S.quizSession) S.quizSession = null; var _r = ensureTeach5().resume; if (_r && (_r.type === "quiz" || _r.type === "check")) ensureTeach5().resume = null; } /* v66 */
       function resumeQuizSession() {
         var ss = S.quizSession;
         if (!ss || !ss.items || !ss.items.length || ss.kind === "fullexam") return false;
-        if (ss.mode === "exam" && ss.seconds != null && ss.seconds <= 0) { clearQuizSession(); saveState(); return false; }
+        if (ss.mode === "exam" && ss.kind !== "dailycheck" && ss.seconds != null && ss.seconds <= 0) { clearQuizSession(); saveState(); return false; } /* v66 验收无计时,seconds=0可续 */
         currentTab = ss.tab || "learn";
         startQuiz({ kind: ss.kind, id: ss.id, title: ss.title, mod: ss.mod, items: ss.items, data: ss.data,
           mode: ss.mode, seconds: ss.seconds || 0, idx: Math.min(ss.idx || 0, ss.items.length - 1),
@@ -5845,7 +6045,7 @@ function renderMaterials() {
           /* §34 v18：做题页顶栏包进 .quiz-top（sticky 钉顶，见样式段） */
           '<div class="quiz-top"><div class="crumb"><button class="back" data-act="quit-quiz">← 退出</button><span class="where">' + Q.title + "</span></div>" +
           '<div class="quiz-head"><div class="qprog"><div class="lab" style="display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:6px;"><span>第 ' + (Q.idx + 1) + " / " + total + ' 题</span><span>' + (Q.mode === "exam" ? "先选答案，最后统一交卷" : Q.mode === "recite" ? "背题模式：直接看答案与解析" : "点选后立即判分") + '</span></div><div class="track"><i style="width:' + ((Q.idx + 1) / total * 100) + '%"></i></div></div>' +
-          (Q.mode === "exam" ? '<span class="timer-chip' + (Q.seconds <= 300 ? " warn" : "") + '" id="examClock">' + fmtClock(Q.seconds) + "</span>" + (Q.kind === "fullexam" ? '<button class="btn" data-act="mock-pause" style="padding:6px 10px;font-size:13px;white-space:nowrap;">' + (Q.paused ? "▶ 继续" : "⏸ 暂停") + "</button>" : "") : "") + "</div></div>";
+          (Q.mode === "exam" && Q.seconds > 0 ? '<span class="timer-chip' + (Q.seconds <= 300 ? " warn" : "") + '" id="examClock">' + fmtClock(Q.seconds) + "</span>" + (Q.kind === "fullexam" ? '<button class="btn" data-act="mock-pause" style="padding:6px 10px;font-size:13px;white-space:nowrap;">' + (Q.paused ? "▶ 继续" : "⏸ 暂停") + "</button>" : "") : "") + "</div></div>";
         var dataHtml = (q.d || Q.data) ? '<div class="qdata">' + (q.d || Q.data) + "</div>" : "";
         var opts = "";
         for (var i = 0; i < q.o.length; i++) {
@@ -5898,6 +6098,7 @@ function renderMaterials() {
           '<button class="btn ghost sm" data-act="note-edit">记笔记</button>' +
           '<button class="btn ghost sm" data-act="q-mark">' + (Q.marked[Q.idx] ? "★ 已标记" : "标记") + "</button>" +
           (total > 1 ? '<button class="btn ghost sm" data-act="q-card">答题卡</button>' : "") +
+          (Q.kind !== "fullexam" ? '<button class="btn ghost sm" data-act="t5-pause">⏸ 暂停稍后继续</button>' : "") +
           '<button class="btn ghost sm" data-act="report-q" data-kind="main">题目有误</button></div>';
         /* v17：解析后挂「相关讲解」（B 站 UP 主讲这个小类/课）；解析本身不动。
            只在解析可见时（背题 / 答后）才填；考试模式未交卷前不显示解析，也就没有相关讲解。 */
@@ -5984,6 +6185,7 @@ function renderMaterials() {
       }
       function finishQuiz() {
         if (!Q || Q._finished) return; // v45 防重复计分：同一场只交一次
+        if (Q.kind === "dailycheck" && !Q._reasonsDone) { renderCheckReasons(); return; } /* v66 答后先选理由防蒙 */
         Q._finished = true;
         clearQuizSession(); // 先清会话，计分结果与清会话同一次 saveState 落盘
         closeSheet(); // v31：到时自动交卷时若答题卡/确认框开着，一并关掉，别盖在结果页上
@@ -6018,7 +6220,7 @@ function renderMaterials() {
         Q._fakeCount = 0;
         var total = Q.items.length;
         var isLesson = Q.kind === "lesson";
-        var passLine = Q.kind === "exam" ? EXAM.passLine : Q.kind === "fullexam" ? Math.ceil(total / 2) : Q.kind === "wrongbook" ? total : isLesson ? Math.ceil(total * lessonPassRate({ id: Q.id })) : (total > PASS_LINE ? Math.ceil(total * 0.6) : PASS_LINE); // v11：随堂测按课的难度过关（基础 70%、进阶 80%；10 道→基础 7 分 / 进阶 8 分，5 道→4 分）
+        var passLine = Q.kind === "dailycheck" ? 4 : Q.kind === "exam" ? EXAM.passLine : /* v66 验收≥4/5过 */ Q.kind === "fullexam" ? Math.ceil(total / 2) : Q.kind === "wrongbook" ? total : isLesson ? Math.ceil(total * lessonPassRate({ id: Q.id })) : (total > PASS_LINE ? Math.ceil(total * 0.6) : PASS_LINE); // v11：随堂测按课的难度过关（基础 70%、进阶 80%；10 道→基础 7 分 / 进阶 8 分，5 道→4 分）
         var passed = score >= passLine;
         /* ---- 错题本同步：答错收进来，答对移出去 ---- */
         var wbCleared = 0;
@@ -6104,7 +6306,7 @@ function renderMaterials() {
               var wenC = findWrong(qKey(cq)), wasWrong = !!wenC;
               removeWrong(qKey(cq));
               /* v38 对错×耗时：答对超时=假会、错题改对，都进1/3/7复测队列 */
-              if (wasWrong || isFakeMastery(cq, Q, Q.qTimes ? Q.qTimes[ci] : null)) {
+              if (wasWrong || isFakeMastery(cq, Q, Q.qTimes ? Q.qTimes[ci] : null) || (Q.kind === "dailycheck" && Q._reasons && Q._reasons[ci] === "guess")) { /* v66 蒙对排复测 */
                 if (!wasWrong) Q._fakeCount++;
                 reviewQueueAdd({ key: qKey(cq), s: cq.s, o: cq.o, a: cq.a, w: cq.w, f: cq.f || null, d: cq.d || Q.data || null,
                   mod: cq.mod || Q.mod || "综合", src: Q.title, qid: cq.qid || null,
@@ -6144,6 +6346,12 @@ function renderMaterials() {
           S.mockHistory.push({ day: todayKey(), id: Q.id, title: Q.title, score: score, total: total, perMod: perModH });
           if (S.mockHistory.length > 50) S.mockHistory = S.mockHistory.slice(-50);
           S.mockProgress = null;
+        }
+        if (Q.kind === "dailycheck") {
+          var _guessRight = 0;
+          for (var gi5 = 0; gi5 < Q.items.length; gi5++) if (Q.picked[gi5] === Q.items[gi5].a && Q._reasons && Q._reasons[gi5] === "guess") _guessRight++;
+          Q._guessRight = _guessRight;
+          ensureTeach5().dailyCheck = { day: todayKey(), score: score, total: total, passed: score >= 4, reasons: (Q._reasons || []).slice(), guessRight: _guessRight };
         }
         if (Q.kind === "daily") {
           /* v17（P-5）：每日一练完成即记当天成绩，并算一次打卡学习行为 */
@@ -6198,6 +6406,9 @@ function renderMaterials() {
         } else if (Q.kind === "diagnosis") {
           verdict = "摸底完成 · " + score + " / " + total;
           advice = "这只是摸底，不计成绩、不进错题本。下面按模块列了各科正确率，最弱的小题型和建议先学的课已生成：去「学习」按推荐顺序上课，强化抽题也会优先推最弱的小题型。";
+        } else if (Q.kind === "dailycheck") {
+          if (passed) { verdict = "独立验收过关 · " + score + " / 5"; advice = "无提示独立做对 " + score + " 道（≥4 过关）。" + (Q._guessRight ? "其中蒙对 " + Q._guessRight + " 道，已排 1/3/7 复测，复测对了才算稳。" : "没有蒙对，这组是真会。") + "错题已进错题本，点错因+变式练同类题。"; }
+          else { verdict = "独立验收未过关 · " + score + " / 5"; advice = "差 " + (4 - score) + " 道过关。先逐道看解析、给错题点错因，再变式练同类题；明天再验收，别靠蒙。"; }
         } else if (Q.kind === "daily") {
           if (score >= 8) { verdict = "今日一练完成 · " + score + " / " + total + "，状态很好"; advice = "今天的 10 道混合题完成，已算一次打卡。明天再来一组，薄弱的小题型会越推越少。"; }
           else { verdict = "今日一练完成 · " + score + " / " + total; advice = "今天的 10 道混合题完成，已算一次打卡。错的题已进错题本，先看解析想通错因，明天的一练会再推同类题。"; }
@@ -6288,6 +6499,10 @@ function renderMaterials() {
           acts += '<button class="btn accent" data-act="diagnosis-start">再测一次</button>';
           acts += '<button class="btn" data-act="tab" data-arg="weak">看薄弱点报告</button>';
           acts += '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button>';
+        } else if (Q.kind === "dailycheck") {
+          acts += '<button class="btn accent" data-act="tab" data-arg="wrong">错题点错因+变式</button>';
+          acts += '<button class="btn" data-act="t5-check-start">再验一组</button>';
+          acts += '<button class="btn ghost" data-act="tab" data-arg="learn">回学习</button>';
         } else if (Q.kind === "daily") {
           acts += '<button class="btn accent" data-act="tab" data-arg="learn">回学习</button>';
           acts += '<button class="btn ghost" data-act="tab" data-arg="wrong">看错题本</button>';
@@ -6362,10 +6577,11 @@ function renderMaterials() {
           rows.push({ l: l, pct: pct, red: !!isRedWeakLesson(l), expN: expN });
         }
         rows.sort(function (a, b) { return (b.red - a.red) || (a.pct - b.pct); });
-        var h = '<div class="card" style="margin-top:16px;"><h3>经验树</h3>';
+        var h = '<div class="card" style="margin-top:16px;"><h3>经验树</h3>' +
+          '<p class="muted" style="margin:0 0 8px;">掌握度 ' + (function () { var c = [0,0,0,0,0]; LESSONS.forEach(function (x) { c[kpLevelInfo(x).lv]++; }); return c.map(function (n, i) { return "L" + i + " " + n + "课"; }).join(" · "); })() + '（L0未学→L4掌握；●=有待复测）</p>';
         if (!rows.length) h += '<p class="muted">暂无。</p>';
         rows.forEach(function (r) {
-          h += '<button type="button" class="mrow" data-act="open-lesson" data-arg="' + r.l.id + '" style="width:100%;text-align:left;background:none;border:0;cursor:pointer;"><span class="mn">' + (r.red ? "🔴 " : "") + r.l.title + '</span><span class="kp-bar"><i style="width:' + r.pct + '%"></i></span>' +
+          h += '<button type="button" class="mrow" data-act="open-lesson" data-arg="' + r.l.id + '" style="width:100%;text-align:left;background:none;border:0;cursor:pointer;"><span class="mn">' + (r.red ? "🔴 " : "") + r.l.title + kpBadgeHtml(r.l) + '</span><span class="kp-bar"><i style="width:' + r.pct + '%"></i></span>' +
             '<span class="mv">' + r.pct + "%" + (r.expN ? " · 经验 " + r.expN : "") + " ›</span></button>";
         });
         var errs = ERR_DEF.filter(function (e) { return S.errTags && S.errTags[e[0]] > 0; })
@@ -7014,6 +7230,7 @@ $("playerBody").innerHTML =
 '<p class="note-line" id="essaySaveNote"></p>' +
 "</div></div>";
 fillEssayFullBox(id);
+t5SetResume({ type: "essay", essayId: id, label: "申论 · " + es.title }); saveState(); /* v66 暂停续学中断点 */
 showView("player");
 }
 function essayRubricSum() {
@@ -7228,8 +7445,8 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
       /* ================= v38 全App教学闭环核心 =================
          统一知识点 kp-l1..kp-l22（课程）/ kp-mod-*（模块刷题）；统一题目ID：题库qid或 app:kind:id:qN；
          统一错因 ERR_*；对错×耗时：答对超时=假会进1/3/7复测；掌握图谱 kpStats。 */
-      var ERR_DEF = [["ERR_CONCEPT","概念不清"],["ERR_READ","审题漏条件"],["ERR_STEP","步骤漏一步"],["ERR_CALC","计算错"],["ERR_TRAP","选项陷阱"]];
-      var ERR_CN_ALL = { ERR_CONCEPT:"概念不清", ERR_READ:"审题漏条件", ERR_STEP:"步骤漏一步", ERR_CALC:"计算错", ERR_TRAP:"选项陷阱" };
+      var ERR_DEF = [["ERR_CONCEPT","概念不清"],["ERR_READ","审题漏条件"],["ERR_STEP","步骤漏一步"],["ERR_CALC","计算错"],["ERR_TRAP","选项陷阱"],["ERR_TIME","时间不够"],["ERR_GUESS","蒙的/没思路"]]; /* v66 错因扩到7类 */
+      var ERR_CN_ALL = { ERR_CONCEPT:"概念不清", ERR_READ:"审题漏条件", ERR_STEP:"步骤漏一步", ERR_CALC:"计算错", ERR_TRAP:"选项陷阱", ERR_TIME:"时间不够", ERR_GUESS:"蒙的/没思路" };
       function kpIdForLesson(id) { return "kp-" + String(id || "").toLowerCase(); }
       function kpIdForQuiz(cfg, q) {
         if (q && q.kpId) return q.kpId;
@@ -7275,6 +7492,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (en) en.errTag = code;
         if (qItem) qItem.errTag = code;
         S.errTags[code] = (S.errTags[code] || 0) + 1;
+        ensureTeach5().wrongCause[qkey] = { code: code, day: todayKey() }; /* v66 */
         if (!S.attempts) S.attempts = {};
         for (var k in S.attempts) if (S.attempts[k].qkey === qkey) S.attempts[k].errTag = code;
         saveState();
@@ -7345,7 +7563,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           diagnosis: S.diagnosis, daily: S.daily, reviewQueue: S.reviewQueue, customMocks: S.customMocks,
           pilot: S.pilot, errTags: S.errTags, attempts: S.attempts, kpStats: S.kpStats, essayDue: S.essayDue,
           round: ensureRound(), expTree: ensureExpTree(), expPending: S.expPending || {},
-          quizSession: S.quizSession || null, reviewDeleted: S.reviewDeleted || {}, essayWeak: S.essayWeak || {}, dailyEssay: S.dailyEssay || {}, schema: 3,
+          quizSession: S.quizSession || null, reviewDeleted: S.reviewDeleted || {}, essayWeak: S.essayWeak || {}, dailyEssay: S.dailyEssay || {}, teach5: ensureTeach5(), schema: 3,
           day: todayKey(), checkins: checkinDates
         };
       }
@@ -7477,6 +7695,19 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           }
         }
         if (d.expPending && typeof d.expPending === "object") { if (!S.expPending) S.expPending = {}; for (var epk in d.expPending) if (!S.expPending[epk]) S.expPending[epk] = d.expPending[epk]; }
+        /* v66 teach5 合并：逐键取新（day/savedAt），旧云端不回滚本机新进度 */
+        if (d.teach5 && typeof d.teach5 === "object") {
+          var t5 = ensureTeach5(), in5 = d.teach5;
+          ["socratic", "wrongCause", "essayAsk"].forEach(function (field) {
+            if (!in5[field] || typeof in5[field] !== "object") return;
+            for (var k5 in in5[field]) {
+              var cur5 = t5[field][k5], inc5 = in5[field][k5];
+              if (!cur5 || String(inc5.day || "") >= String(cur5.day || "")) t5[field][k5] = inc5;
+            }
+          });
+          if (in5.dailyCheck && (!t5.dailyCheck || String(in5.dailyCheck.day || "") >= String(t5.dailyCheck.day || ""))) t5.dailyCheck = in5.dailyCheck;
+          if (in5.resume && (!t5.resume || (in5.resume.savedAt || 0) > (t5.resume.savedAt || 0))) t5.resume = in5.resume;
+        }
         ensureRound();
         /* 闭环导入：试点备份包 {shared:{...}} 或 {app:{...}} 也能直接导入 */
         if (d.shared && d.shared.schema === 1) ingestSharedData(d.shared);
@@ -7705,6 +7936,47 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "recite-again") { if (LAST_RECITE) startRecite(LAST_RECITE.kind, LAST_RECITE.arg); }
         else if (act === "wrong-redo-group") { var gl = wrongGroupList(arg); if (gl.length) startWrongQuiz(gl); }
         else if (act === "wrong-similar") startSimilarQuiz(arg);
+        /* ---- v66 GPT教学五项 ---- */
+        else if (act === "t5-resume") {
+          var _rr = ensureTeach5().resume;
+          if ((_rr && (_rr.type === "quiz" || _rr.type === "check")) || (!_rr && S.quizSession)) { if (!resumeQuizSession()) renderToday(); }
+          else if (_rr && _rr.type === "lesson") openLesson(_rr.lessonId);
+          else if (_rr && _rr.type === "essay") openEssay(_rr.essayId);
+          else renderToday();
+        }
+        else if (act === "t5-resume-clear") { ensureTeach5().resume = null; clearQuizSession(); saveState(); renderToday(); }
+        else if (act === "t5-pause") { if (Q) { saveQuizSession(); Q = null; showView("learn"); switchLearnSub("today"); renderToday(); showQToast("已暂停，首屏点「继续上次」接着学", 3000); } }
+        else if (act === "t5-soc-pick") {
+          var sp = String(arg).split("|"), sl = lessonById(sp[0]);
+          if (sl) { var sst = socraticState(sl), sq = socraticQ(sl, sst.stage), so = sq.opts[parseInt(sp[1], 10)];
+            if (so && so.ok) { sst.picks.push(so.t); sst.stage++; sst.hint = 0; sst.feedback = sst.stage >= 2 ? "" : "对了，再想最后一问。";
+              if (sst.stage >= 2) { sst.done = true; sst.day = todayKey(); } }
+            else { sst.hint = Math.min(3, sst.hint + 1); sst.feedback = "还不对，已给 H" + sst.hint + " 提示，再点选一次。"; }
+            saveState(); socraticRefresh(sl); }
+        }
+        else if (act === "t5-soc-hint") { var hl = lessonById(arg); if (hl) { var hst = socraticState(hl); hst.hint = Math.min(3, hst.hint + 1); saveState(); socraticRefresh(hl); } }
+        else if (act === "t5-soc-skip") { var kl = lessonById(arg); if (kl) { var kst = socraticState(kl); kst.done = true; kst.day = todayKey(); saveState(); socraticRefresh(kl); lessonStepShow(2); } }
+        else if (act === "t5-soc-redo") { var rl5 = lessonById(arg); if (rl5) { ensureTeach5().socratic[rl5.id] = { stage: 0, hint: 0, picks: [], done: false, day: "" }; saveState(); socraticRefresh(rl5); } }
+        else if (act === "t5-wrong-cause") { var wp = String(arg).split("|"); tagWrongErr(wp[0], wp[1]); renderWrong(); showQToast("已确认错因：" + (ERR_CN_ALL[wp[1]] || wp[1]) + "，点变式练同类题", 3000); }
+        else if (act === "t5-check-start") startDailyCheck();
+        else if (act === "t5-check-reason") { var cp = String(arg).split("|"); if (Q) { if (!Q._reasons) Q._reasons = []; Q._reasons[parseInt(cp[0], 10)] = cp[1]; renderCheckReasons(true); } }
+        else if (act === "t5-check-back") { if (Q) renderQuestion(); }
+        else if (act === "t5-check-submit") {
+          if (Q) { var miss5 = 0; for (var mi5 = 0; mi5 < Q.items.length; mi5++) if (!Q._reasons || !Q._reasons[mi5]) miss5++;
+            if (miss5) alert("还有 " + miss5 + " 道没选理由，选完再看结果（防蒙）。");
+            else { Q._reasonsDone = true; finishQuiz(); } }
+        }
+        else if (act === "t5-essay-ask") {
+          var epos = String(arg).lastIndexOf("|"), eid = String(arg).slice(0, epos), eoi = parseInt(String(arg).slice(epos + 1), 10);
+          var eg = S.aiGrades && S.aiGrades[eid];
+          if (eg) { var est = ensureTeach5().essayAsk[eid] || { round: 0, answers: [], done: false };
+            var eopts = essayAskOptions(eid, eg, est.round);
+            if (eopts[eoi]) est.answers.push(eopts[eoi]);
+            est.round++; est.day = todayKey(); if (est.round >= 2) est.done = true;
+            ensureTeach5().essayAsk[eid] = est; saveState(); renderAiGradeBox(eid); }
+        }
+        else if (act === "t5-essay-ask-redo") { ensureTeach5().essayAsk[arg] = { round: 0, answers: [], done: false, day: "" }; saveState(); renderAiGradeBox(arg); }
+        else if (act === "t5-essay-rewrite") { var eta = $("essayText"); if (eta) { eta.scrollIntoView({ block: "center" }); eta.focus(); } }
       });
       (function () { var w = $("sheetWrap"); if (w) w.addEventListener("click", function (e) { if (e.target === w) closeSheet(); }); })();
       document.addEventListener("input", function (e) {
@@ -7737,7 +8009,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
       renderSettings();
       refreshNetBanner();
       cachePageCopy();
-      resumeQuizSession(); // v45 刷新/重开恢复未交卷的答题会话
+      /* v66 暂停续学：不再刷新自动跳进答题，首屏「继续上次」卡点选续学（quizSession 逐题落盘不变） */ renderToday();
       /* v30：思路拆解（145KB）预加载挪到空闲时，不抢首屏；全卷解析取用前仍有 loadSiyilu 兜底 */
       if ("requestIdleCallback" in window) requestIdleCallback(function () { loadSiyilu(function () {}); }, { timeout: 6000 });
       else setTimeout(function () { loadSiyilu(function () {}); }, 3000);
