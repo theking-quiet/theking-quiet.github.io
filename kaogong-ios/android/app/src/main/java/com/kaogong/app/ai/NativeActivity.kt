@@ -258,7 +258,7 @@ data class EssayEntry(val id: String, val title: String, val type: String, val c
 data class DailyCard(val cardId: String, val essayId: String, val kind: String, val title: String,
     val source: String, val prompt: String, val materialAnchor: String, val thesis: String,
     val subPoints: List<String>, val scoringPoints: List<String>, val normWords: List<String>,
-    val modelIdea: String, val task: String, val checklist: List<String>,
+    val modelIdea: String, val task: String, val checklist: List<String>, val short: String = "", val url: String = "",
     val rubric: List<Triple<String, Int, String>>, val note: String)
 fun parseDailyCards(text: String): List<DailyCard> {
     val arr = JSONObject(text).optJSONArray("cards") ?: return emptyList()
@@ -277,7 +277,7 @@ fun parseDailyCards(text: String): List<DailyCard> {
             if (rub == null) emptyList() else (0 until rub.length()).map { j ->
                 val r = rub.optJSONObject(j) ?: JSONObject()
                 Triple(r.optString("name"), r.optInt("max"), r.optString("desc")) },
-            o.optString("note"))
+            o.optString("note"), o.optString("short"), o.optString("url"))
     }
 }
 fun beijingDay(offset: Int = 0): Pair<Int, String> {
@@ -2437,12 +2437,13 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("每月时政", color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text("2026 年条目 + 刷题", fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("按月分组 · 先看条目再刷题", fontSize = 12.sp, maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.height(40.dp))
+                    Text("按月分组 · 先看条目再刷题", fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.height(32.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (store.szWrongs.isEmpty()) "去刷题 ›" else "错题 ${store.szWrongs.size} ›",
-                        fontSize = 12.sp, color = Teal)
+                    Text(if (store.szWrongs.isEmpty()) "点开看时政 ›" else "错题 ${store.szWrongs.size} ›",
+                        fontSize = 12.sp, maxLines = 1, color = Teal)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -4049,7 +4050,16 @@ fun DailyEssayHomeCard(store: Store, modifier: Modifier = Modifier, onOpen: () -
             card = dailyEssayPick(cards, days)
         } catch (e: Exception) { }
     }
-    val c = card ?: return
+    val c = card
+    if (c == null) {
+        Column(modifier.cardSurface().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("每日范文", color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
+            Text("加载中…", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.height(40.dp))
+            Text("", fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.height(32.dp))
+            Text("点开看范文 ›", fontSize = 12.sp, maxLines = 1, color = Teal)
+        }
+        return
+    }
     val st = store.dailyEssay.optJSONObject(dayKey)
     val status = when {
         (st?.optLong("imitated") ?: 0) > 0 -> " · ✓已仿写"
@@ -4059,17 +4069,46 @@ fun DailyEssayHomeCard(store: Store, modifier: Modifier = Modifier, onOpen: () -
     Column(modifier.cardSurface()
         .clickable(role = Role.Button) { onOpen() }.padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("每日范文 · " + (if (c.kind == "official") "官方文本" else "真题范文") + status,
-            fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        Text(c.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2,
-            overflow = TextOverflow.Ellipsis)
-        Text(c.thesis, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        Text("每日范文", color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
+        Text(c.short.ifEmpty { c.title }, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+            lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.height(40.dp))
+        Text(c.thesis, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.height(32.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("规范词：" + c.normWords.joinToString(" · ") + " · 点开拆解＋10分钟仿写 ›",
-            fontSize = 12.sp, color = Teal)
+        Text(status.trim().removePrefix("·").trim().let { if (it.isEmpty()) "点开看范文 ›" else "$it · 点开看范文 ›" },
+            fontSize = 12.sp, maxLines = 1, color = Teal)
     }
 }
 
+@Composable
+fun DailyFullEntry(store: Store, card: DailyCard, entries: List<EssayEntry>, openEntry: (EssayEntry) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val entry = entries.firstOrNull { it.id == card.essayId }
+    if (entry != null) Button(onClick = { openEntry(entry) },
+        colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("看范文全文") }
+    else if (card.kind == "official") {
+        Text("官方文本 · 版权原因只做拆解＋短摘录，无全文转载", fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (card.url.isNotEmpty()) Button(onClick = {
+            try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(card.url))) } catch (e: Exception) { }
+        }, colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("去原文看全文 ↗") }
+    }
+}
+@Composable
+fun DailyFullText(store: Store, essayId: String) {
+    var mt by remember(essayId) { mutableStateOf<String?>(null) }
+    var tried by remember(essayId) { mutableStateOf(false) }
+    LaunchedEffect(essayId) {
+        try { mt = withContext(Dispatchers.Default) { loadEssayModelText(store, essayId) } } catch (e: Exception) { }
+        tried = true
+    }
+    if (mt != null) {
+        Text("范文全文", fontWeight = FontWeight.Bold, color = Teal)
+        Text(mt!!, fontSize = 14.sp, lineHeight = 22.sp)
+    } else if (tried) Text("范文全文加载中或未缓存，点上方「看范文全文」进原题看。", fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
 @Composable
 fun DailyEssayFullCard(store: Store, entries: List<EssayEntry>, openEntry: (EssayEntry) -> Unit) {
     var cards by remember { mutableStateOf<List<DailyCard>>(emptyList()) }
@@ -4127,18 +4166,15 @@ fun DailyEssayFullCard(store: Store, entries: List<EssayEntry>, openEntry: (Essa
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = { expanded = !expanded },
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                Text(if (expanded) "收起拆解" else "展开拆解＋仿写") }
-            val entry = entries.firstOrNull { it.id == card.essayId }
-            if (entry != null) OutlinedButton(onClick = { openEntry(entry) }) { Text("进原题看材料范文") }
-            else if (card.kind == "official") Text("官方文本·只学结构", fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 12.dp))
+                Text(if (expanded) "收起拆解" else "展开拆解＋范文") }
+            DailyFullEntry(store, card, entries, openEntry)
         }
         if (expanded) {
             Text("题目：" + card.prompt, fontSize = 13.sp, lineHeight = 19.sp)
             card.subPoints.forEach { Text("分论点：$it", fontSize = 13.sp, lineHeight = 19.sp) }
             card.scoringPoints.forEach { Text("采分点：$it", fontSize = 13.sp, lineHeight = 19.sp) }
             Text("范文思路：" + card.modelIdea, fontSize = 13.sp, lineHeight = 19.sp)
+            if (card.essayId.isNotEmpty()) DailyFullText(store, card.essayId)
             Text("10分钟仿写：" + card.task, fontSize = 13.sp, lineHeight = 19.sp)
             OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 110.dp),
                 placeholder = { Text("在这里仿写一段，≥80字后可标记已仿写（或勾满要素清单）") })
@@ -4212,6 +4248,8 @@ fun DailyEssayFullCard(store: Store, entries: List<EssayEntry>, openEntry: (Essa
                 hc.subPoints.forEach { Text("分论点：$it", fontSize = 12.sp, lineHeight = 18.sp) }
                 hc.scoringPoints.forEach { Text("采分点：$it", fontSize = 12.sp, lineHeight = 18.sp) }
                 Text("规范词：" + hc.normWords.joinToString(" · "), fontSize = 12.sp)
+                DailyFullEntry(store, hc, entries, openEntry)
+                if (hc.essayId.isNotEmpty()) DailyFullText(store, hc.essayId)
                 Text(hc.note, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

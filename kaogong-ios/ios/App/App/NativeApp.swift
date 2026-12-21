@@ -1541,16 +1541,18 @@ struct HomeView: View {
                     checkinButton
                     TodayTasksView()
                     HStack(alignment: .top, spacing: 12) {
-                        DailyEssayHomeCard().frame(maxWidth: .infinity, alignment: .leading)
+                        DailyEssayHomeCard().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .padding(12).background(Color(.secondarySystemBackground)).cornerRadius(16)
                         NavigationLink(destination: ShizhengView().environmentObject(store)) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("每月时政").font(.subheadline).bold().foregroundColor(kTeal)
                                 Text("2026 年条目 + 刷题").font(.subheadline).foregroundColor(.primary).lineLimit(2)
+                                    .frame(height: 40, alignment: .topLeading)
                                 Text("按月分组 · 先看条目再刷题").font(.caption).foregroundColor(.secondary).lineLimit(2)
-                                Text(store.szWrong.isEmpty ? "去刷题 ›" : "错题 \(store.szWrong.count) ›")
-                                    .font(.caption).foregroundColor(kTeal)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
+                                    .frame(height: 32, alignment: .topLeading)
+                                Text(store.szWrong.isEmpty ? "点开看时政 ›" : "错题 \(store.szWrong.count) ›")
+                                    .font(.caption).foregroundColor(kTeal).lineLimit(1)
+                            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         }.padding(12).background(Color(.secondarySystemBackground)).cornerRadius(16)
                     }
                     WeakSpotCard(limit: 5)
@@ -3040,7 +3042,7 @@ struct DailyCard: Codable, Identifiable {
     let materialAnchor: String; let thesis: String; let subPoints: [String]
     let scoringPoints: [String]; let normWords: [String]; let modelIdea: String
     let task: String; let checklist: [String]; let selfRubric: [DailyRubric]
-    let hasFull: Bool; let note: String
+    let hasFull: Bool; let note: String; let url: String?
 }
 struct DailyEssayFile: Codable { let version: String; let cards: [DailyCard] }
 struct DailyEssayState: Codable {
@@ -3169,11 +3171,13 @@ struct DailyEssayHomeCard: View {
             if let card = card {
                 NavigationLink(destination: DailyEssayDetailView(card: card, dayKey: dayKey).environmentObject(store)) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("每日范文 · \(card.kind == "official" ? "官方文本" : "真题范文")\(statusText)").font(.subheadline).bold()
-                        Text(card.title).font(.subheadline).lineLimit(2)
+                        Text("每日范文").font(.subheadline).bold().foregroundColor(kTeal).lineLimit(1)
+                        Text(card.short.isEmpty ? card.title : card.short).font(.subheadline).lineLimit(2)
+                            .frame(height: 40, alignment: .topLeading)
                         Text(card.thesis).font(.caption).foregroundColor(.secondary).lineLimit(2)
-                        Text("规范词：\(card.normWords.joined(separator: " · ")) · 点开拆解＋10分钟仿写 ›")
-                            .font(.caption).foregroundColor(.secondary).lineLimit(2)
+                            .frame(height: 32, alignment: .topLeading)
+                        Text(statusText.isEmpty ? "点开看范文 ›" : "\(statusText) · 点开看范文 ›")
+                            .font(.caption).foregroundColor(kTeal).lineLimit(1)
                     }.padding(.vertical, 4)
                 }
             } else {
@@ -3183,8 +3187,8 @@ struct DailyEssayHomeCard: View {
     }
     var statusText: String {
         let st = store.dailyEssay[dayKey]
-        if (st?.imitated ?? 0) > 0 { return " · ✓已仿写" }
-        if (st?.seen ?? 0) > 0 { return " · ✓已看" }
+        if (st?.imitated ?? 0) > 0 { return "✓已仿写" }
+        if (st?.seen ?? 0) > 0 { return "✓已看" }
         return ""
     }
     func load() async {
@@ -3208,6 +3212,7 @@ struct DailyEssayDetailView: View {
     @State var note = ""
     @State var history: [(String, DailyCard)] = []
     @State var entry: EssayEntry? = nil
+    @State var fullText: String? = nil
     var state: DailyEssayState { store.dailyEssay[dayKey] ?? DailyEssayState(cardId: card.cardId) }
     var body: some View {
         List {
@@ -3218,10 +3223,13 @@ struct DailyEssayDetailView: View {
                 else if state.seen > 0 { Text("✓ 已看").foregroundColor(.secondary) }
                 if let entry = entry {
                     NavigationLink(destination: EssayDetailView(entry: entry)) {
-                        Text("进原题看材料范文").foregroundColor(kTeal)
+                        Text("看范文全文（进原题）").bold().foregroundColor(kTeal)
                     }
                 } else if card.kind == "official" {
-                    Text("官方文本 · 只学结构/规范词/句式，不整篇转载").font(.caption).foregroundColor(.secondary)
+                    Text("官方文本 · 版权原因只做拆解＋短摘录，无全文转载").font(.caption).foregroundColor(.secondary)
+                    if let u = card.url, let url = URL(string: u) {
+                        Link("去原文看全文 ↗", destination: url).bold().foregroundColor(kTeal)
+                    }
                 }
             }
             Section(header: Text("拆解（AI辅助，非官方范文）")) {
@@ -3230,6 +3238,12 @@ struct DailyEssayDetailView: View {
                 ForEach(card.subPoints, id: \.self) { Text("分论点：\($0)") }
                 ForEach(card.scoringPoints, id: \.self) { Text("采分点：\($0)").font(.subheadline) }
                 Text("范文思路：\(card.modelIdea)")
+                if let ft = fullText {
+                    Text("范文全文").bold().foregroundColor(kTeal)
+                    Text(ft).font(.subheadline).lineSpacing(4)
+                } else if !card.essayId.isEmpty {
+                    Text("范文全文加载中…点上方「看范文全文」也可进原题看。").font(.caption).foregroundColor(.secondary)
+                }
                 Text("3个规范词：\(card.normWords.joined(separator: " · "))")
                 Text(card.note).font(.caption).foregroundColor(.secondary)
             }
@@ -3297,6 +3311,16 @@ struct DailyEssayDetailView: View {
            let data = try? await store.fetchData("essays-index.json"),
            let idx = try? JSONDecoder().decode(EssayIndex.self, from: data) {
             entry = idx.entries.first { $0.id == card.essayId }
+        }
+        if !card.essayId.isEmpty {
+            for file in ["essay-fulltexts-1.json", "essay-fulltexts-2.json"] {
+                if let d = try? await store.fetchData(file),
+                   let ff = try? JSONDecoder().decode(EssayFullFile.self, from: d),
+                   let item = ff.items[card.essayId] {
+                    fullText = item.full ?? [item.q1, item.q2].compactMap { $0 }.joined(separator: "\n\n")
+                    break
+                }
+            }
         }
     }
     func mark(seenOnly: Bool) {
