@@ -6365,7 +6365,7 @@ function renderMaterials() {
       /* v38 知识点掌握图谱 + 错因分布 */
       function kpMasteryHtml() {
         var h = '<div class="card" style="margin-top:16px;"><h3>经验树 · 知识点掌握图谱</h3>' +
-          '<p class="muted">🔴 红标 = 错题≥2 道，或作答≥5 题且正确率&lt;60%，或错题与待复测同时挂着；轮末先攻红标。</p>';
+          '<p class="muted">点条目进对应微课回炉。</p>';
         var any = false;
         for (var i = 0; i < LESSONS.length; i++) {
           var l = LESSONS[i], kp = kpIdForLesson(l.id), st = (S.kpStats || {})[kp];
@@ -6377,8 +6377,8 @@ function renderMaterials() {
           var state = revN ? "待复测 " + revN : wrongN ? "错题 " + wrongN : ensureRound().passed[l.id] ? "本轮已过关" : S.passed[l.id] ? "累计已过关" : "学习中";
           var red = isRedWeakLesson(l);
           var expN = (ensureExpTree()[kp] && ensureExpTree()[kp].items) ? ensureExpTree()[kp].items.length : 0;
-          h += '<div class="mrow"><span class="mn">' + (red ? "🔴 " : "") + l.title + '</span><span class="kp-bar"><i style="width:' + pct + '%"></i></span>' +
-            '<span class="mv">' + pct + "%" + (st ? " · " + st.correct + "/" + st.attempts : "") + " · " + state + (expN ? " · 经验 " + expN + " 条" : "") + "</span></div>";
+          h += '<button type="button" class="mrow" data-act="open-lesson" data-arg="' + l.id + '" style="width:100%;text-align:left;background:none;border:0;cursor:pointer;"><span class="mn">' + (red ? "🔴 " : "") + l.title + ' ›</span><span class="kp-bar"><i style="width:' + pct + '%"></i></span>' +
+            '<span class="mv">' + pct + "%" + (st ? " · " + st.correct + "/" + st.attempts : "") + " · " + state + (expN ? " · 经验 " + expN + " 条" : "") + "</span></button>";
         }
         if (!any) h += '<p class="muted">学完一课或刷一组题后，这里按知识点显示掌握度、错题和待复测。</p>';
         var errs = ERR_DEF.filter(function (e) { return S.errTags && S.errTags[e[0]] > 0; })

@@ -1203,10 +1203,14 @@ struct WeakSpotRowView: View {
     @EnvironmentObject var store: Store
     let sp: WeakSpot
     var body: some View {
-        if sp.kind == "lesson", let l = kLessons.first(where: { $0.id == sp.ref }) {
+        // 经验树条目进知识点经验/回炉微课,不进错题本
+        let lesson: Lesson? = sp.kind == "lesson" ? kLessons.first(where: { $0.id == sp.ref })
+            : sp.kind == "kp" ? kLessons.first(where: { kpIdForLesson($0.id) == sp.ref })
+            : sp.kind == "wrong" ? kLessons.first(where: { $0.mod == sp.ref }) : nil
+        if let l = lesson {
             AnyView(NavigationLink(destination: LessonDetailView(lesson: l).environmentObject(store)) { rowContent })
         } else {
-            AnyView(NavigationLink(destination: WrongCategoryView().environmentObject(store)) { rowContent })
+            AnyView(NavigationLink(destination: ExpTreeDetailView(sp: sp).environmentObject(store)) { rowContent })
         }
     }
     private var rowContent: some View {
@@ -1219,6 +1223,21 @@ struct WeakSpotRowView: View {
             Spacer()
             Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
         }.padding(.vertical, 2)
+    }
+}
+struct ExpTreeDetailView: View {
+    @EnvironmentObject var store: Store
+    let sp: WeakSpot
+    var body: some View {
+        List {
+            Section(header: Text(sp.title)) { Text(sp.reason).foregroundColor(.secondary) }
+            Section(header: Text("一句话经验")) {
+                let exps = store.wrong.compactMap { $0.exp }.filter { !$0.isEmpty }
+                if exps.isEmpty { Text("还没写经验。做错题后写一句:看到什么信号,先做哪一步。").foregroundColor(.secondary) }
+                ForEach(Array(exps.prefix(10)), id: \.self) { Text($0) }
+            }
+            Section { NavigationLink(destination: LessonListView().environmentObject(store)) { Text("回炉微课") } }
+        }.navigationTitle("经验树")
     }
 }
 // 今日任务:按轮次进度/复测到期/错题/申论二稿/模考间隔生成,不是固定日历表
@@ -3425,6 +3444,7 @@ struct MineView: View {
                         Text("刷一组题后，这里按知识点显示掌握度与错因。").foregroundColor(.secondary)
                     }
                     ForEach(store.kpStats.sorted { $0.key < $1.key }, id: \.key) { kp, st in
+                        NavigationLink(destination: AnyView(kLessons.first(where: { kpIdForLesson($0.id) == kp }).map { LessonDetailView(lesson: $0).environmentObject(store) } ?? AnyView(Text(st.title)))) {
                         HStack {
                             Text("●").font(.caption)
                                 .foregroundColor(st.attempts >= 5 && st.correct * 100 / max(st.attempts, 1) < 60 ? .red
@@ -3433,7 +3453,7 @@ struct MineView: View {
                             Spacer()
                             Text("\(st.attempts > 0 ? st.correct * 100 / st.attempts : 0)\u{2060}% · \(st.correct)/\(st.attempts)")
                                 .font(.caption).foregroundColor(.secondary)
-                        }
+                        } }
                     }
                     ForEach(kErrDef.filter { (store.errTags[$0.0] ?? 0) > 0 }, id: \.0) { code, name in
                         HStack { Text(name); Spacer()

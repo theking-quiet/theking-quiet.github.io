@@ -2208,7 +2208,7 @@ fun redFlags(store: Store): List<RedFlag> {
             val acc = kp.second * 100 / kp.first
             if (acc < 60) { reasons += "正确率 $acc%（${kp.second}/${kp.first}）"; sev += 60 - acc }
         }
-        if (reasons.isNotEmpty()) out += RedFlag(m.name, reasons.joinToString(" · "), null, sev)
+        if (reasons.isNotEmpty()) out += RedFlag(m.name, reasons.joinToString(" · "), LESSONS.firstOrNull { it.mod == m.name }, sev)
     }
     return out.sortedByDescending { it.severity }
 }
@@ -2594,10 +2594,7 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
             item {
                 Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("轮回经验树法", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
-                    Text("摸底不计时定位弱项 → 一课一概念（微诊断→带做→变式→独立限时）→ " +
-                        "错题标错因挂经验树 → 1/3/7 天空白复测，对且不超时才算掌握 → " +
-                        "66 微课一轮，轮末只攻红标+错题，再开新轮比掌握度 → " +
-                        "模考只练节奏，复盘时间至少是做题时间的一半。",
+                    Text("一课一概念 → 错题挂经验 → 1/3/7 天复测 → 轮末攻红标",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
