@@ -1225,6 +1225,24 @@ struct WeakSpotRowView: View {
         }.padding(.vertical, 2)
     }
 }
+struct KpRowView: View {
+    @EnvironmentObject var store: Store
+    let kp: String
+    let st: KpStat
+    var body: some View {
+        if let l = kLessons.first(where: { kpIdForLesson($0.id) == kp }) {
+            AnyView(NavigationLink(destination: LessonDetailView(lesson: l).environmentObject(store)) { row })
+        } else { AnyView(row) }
+    }
+    private var row: some View {
+        HStack {
+            Text("●").font(.caption).foregroundColor(st.attempts >= 5 && st.correct * 100 / max(st.attempts, 1) < 60 ? .red : kTeal)
+            Text(st.title.isEmpty ? kp : st.title).font(.subheadline)
+            Spacer()
+            Text("\(st.attempts > 0 ? st.correct * 100 / st.attempts : 0)% · \(st.correct)/\(st.attempts)").font(.caption).foregroundColor(.secondary)
+        }
+    }
+}
 struct ExpTreeDetailView: View {
     @EnvironmentObject var store: Store
     let sp: WeakSpot
@@ -3444,16 +3462,7 @@ struct MineView: View {
                         Text("刷一组题后，这里按知识点显示掌握度与错因。").foregroundColor(.secondary)
                     }
                     ForEach(store.kpStats.sorted { $0.key < $1.key }, id: \.key) { kp, st in
-                        NavigationLink(destination: AnyView(kLessons.first(where: { kpIdForLesson($0.id) == kp }).map { LessonDetailView(lesson: $0).environmentObject(store) } ?? AnyView(Text(st.title)))) {
-                        HStack {
-                            Text("●").font(.caption)
-                                .foregroundColor(st.attempts >= 5 && st.correct * 100 / max(st.attempts, 1) < 60 ? .red
-                                    : st.attempts >= 5 && st.correct * 100 / max(st.attempts, 1) < 75 ? kTeal : .green)
-                            Text(st.title.isEmpty ? kp : st.title).font(.subheadline)
-                            Spacer()
-                            Text("\(st.attempts > 0 ? st.correct * 100 / st.attempts : 0)\u{2060}% · \(st.correct)/\(st.attempts)")
-                                .font(.caption).foregroundColor(.secondary)
-                        } }
+                        KpRowView(kp: kp, st: st)
                     }
                     ForEach(kErrDef.filter { (store.errTags[$0.0] ?? 0) > 0 }, id: \.0) { code, name in
                         HStack { Text(name); Spacer()
