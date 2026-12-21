@@ -3559,21 +3559,28 @@ function szSaveStore(st) {
 function szLoadData(cb) {
   if (SZ.data) return cb(SZ.data);
   var cached = szLoadCloudCache();
+  var delivered = false;
+  function sig(d) { return d ? (szMonthTotal(d) + "/" + (d.questions ? d.questions.length : 0)) : ""; }
+  function deliver(d, src) {
+    if (!d) { if (!delivered) { delivered = true; cb(null); } return; }
+    var changed = sig(d) !== sig(SZ.data);
+    SZ.data = d; SZ.src = src;
+    /* 缓存秒开（2026-12-21 老板反馈每次进时政都要加载）：有缓存先立刻渲染，
+       后台拉到更新版且条数真变了才二次回调重画；刷题中不打断。 */
+    if (!delivered) { delivered = true; cb(d); }
+    else if (changed && !SZQ) cb(d);
+  }
+  if (cached) deliver(cached, "cache");
   fetch("data/shizheng.json").then(function (r) {
     if (!r.ok) throw new Error("http " + r.status);
     return r.json();
   }).then(function (snap) {
-    /* 先拿快照保底，再试云端：拉到就用云端合并版并更新缓存；
-       拉不到用上次的缓存，没有缓存才用快照。离线时不等待，直接用缓存/快照。 */
+    if (!cached) deliver(snap, "snapshot");
     szCloudFetch(snap, function (merged) {
-      if (merged) { SZ.data = merged; SZ.src = "cloud"; }
-      else if (cached) { SZ.data = cached; SZ.src = "cache"; }
-      else { SZ.data = snap; SZ.src = "snapshot"; }
-      cb(SZ.data);
+      if (merged) deliver(merged, "cloud");
     });
   }).catch(function () {
-    if (cached) { SZ.data = cached; SZ.src = "cache"; cb(cached); }
-    else cb(null);
+    if (!delivered) cb(null);
   });
 }
 
@@ -3754,7 +3761,7 @@ function renderShizheng() {
     box.innerHTML = h;
     /* 不是云端最新时，后台再试拉一次云端再重画（今早云端挂掉、首次加载失败就一直停在快照的教训）：
        拉到了就换成云端版；拉不到什么也不做。同一会话只试一次，不反复等 6 秒。 */
-    if (SZ.src !== "cloud" && !SZ.bgRetry && !SZQ) {
+    if (SZ.src === "snapshot" && !SZ.bgRetry && !SZQ) { /* cache/cloud 已由 szLoadData 后台更新，不重复拉 */
       SZ.bgRetry = true;
       szCloudFetch(SZ.data, function (merged) {
         if (merged) { SZ.data = merged; SZ.src = "cloud"; if (!SZQ) renderShizheng(); }
@@ -7635,7 +7642,9 @@ function practice(){
  '<button class="btn accent" onclick="V50.filter()">筛选</button><div id="v50FilterOut"></div>'+
  '<h4 style="margin-top:14px">FSRS复习（错题/收藏）</h4><p class="muted">忘了/模糊/记住，系统排下次，不与1/3/7双轨。</p>'+
  '<div class="v50-row"><button class="v50-chip" onclick="V50.fsrs(0)">忘了</button><button class="v50-chip" onclick="V50.fsrs(1)">模糊</button><button class="v50-chip" onclick="V50.fsrs(2)">记住了</button></div><p id="v50FsrsOut"></p>';
- box.insertBefore(d,box.firstChild);
+ /* 题库入口置顶（老板2026-12-20反馈刷题题库入口没了）：筛选卡插在题库头卡之后，不抢首位 */
+ var head=box.querySelector('.prac-head');
+ if(head&&head.nextSibling)box.insertBefore(d,head.nextSibling);else if(head)box.appendChild(d);else box.insertBefore(d,box.firstChild);
 }
 function essay(){
  var box=document.getElementById('essayMaterials');
