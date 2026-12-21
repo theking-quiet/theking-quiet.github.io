@@ -1100,7 +1100,10 @@
       html[data-theme="dark"]{ --brand:#6ea8fe; --accent:#6ea8fe; --brand-soft:#1d2b45; --tint-ink:#6ea8fe; }
 
       /* v42 UI布局优化 2026-12-20: 统一配色/紧凑卡片/层级 */
-      :root{--brand:#1d4ed8;--accent:#b03a2a;--radius:16px}
+      :root{--radius:16px}
+      /* v58: 浅色品牌色只在浅色下生效，原:root写法在跟随系统+系统深色时压掉深色变量 */
+      @media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--brand:#1d4ed8;--accent:#b03a2a}}
+      html[data-theme="light"]{--brand:#1d4ed8;--accent:#b03a2a}
       body{font-size:15.5px}
       .wrap{max-width:860px;padding:12px 14px calc(110px + env(safe-area-inset-bottom,0px))}
       .card{padding:16px;border-radius:16px;margin-bottom:12px}
@@ -1114,15 +1117,18 @@
       @media(max-width:480px){.wrap{padding-left:12px;padding-right:12px}.card{padding:14px}.stat-mini .num{font-size:20px}}
 
       /* v43 三方审查收口 2026-12-20: 底栏真实高度预留/长选项/长题干表格/键盘/蓝分层/平板 */
-      :root{--action-bar-h:0px;--brand-soft:#e8eefb;--tint-ink:#1d4ed8}
+      :root{--action-bar-h:0px}
+      @media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--brand-soft:#e8eefb;--tint-ink:#1d4ed8}}
+      html[data-theme="light"]{--brand-soft:#e8eefb;--tint-ink:#1d4ed8}
       html,body{overflow-x:clip}
       .wrap{padding-bottom:calc(max(110px, var(--action-bar-h) + 16px) + env(safe-area-inset-bottom,0px))}
       .opt,.rev-opt{height:auto;min-height:52px;line-height:1.55}
       .opt>span:not(.ol),.rev-opt .ot{flex:1 1 auto;min-width:0;overflow-wrap:break-word}
       .opts{gap:10px}
-      .qstem,.qdata,.why,.rev-q,.essay-prompt{overflow-wrap:break-word;max-width:100%}
-      /* v57 %号防断行: line-break strict 禁止数字与%间断行(老板2026-12-21反馈) */
-      .qstem,.qdata,.why,.rev-q,.essay-prompt,.opt>span:not(.ol),.rev-opt .ot{line-break:strict}
+      .qstem,.qdata,.why,.rev-q,.rev-why,.essay-prompt,.essay-mat,.ex-q,.ex-a{overflow-wrap:break-word;max-width:100%}
+      /* v57 %号防断行: line-break strict 禁止数字与%间断行(老板2026-12-21反馈)；
+         v58 补全卷解析.rev-why/课内例题.ex-q,.ex-a/申论材料/时政/错题/AI批改解析 */
+      .qstem,.qdata,.why,.rev-q,.rev-why,.essay-prompt,.essay-mat,.ex-q,.ex-a,.opt>span:not(.ol),.rev-opt .ot,.sz-sum,.sz-point,.sz-wrong .wq,.sz-wrong p,.wrong-item,.ai-sec,.ai-row{line-break:strict}
       .qstem table,.qdata table,.why table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
       .opt.picked{background:var(--brand-soft);border-color:var(--brand)}
       .btn.ghost,.btn.tint{background:var(--brand-soft);color:var(--tint-ink);border-color:transparent}
@@ -2625,6 +2631,17 @@ document.addEventListener("click", function (e) {
   else if (act === "study-ciyu") { location.href = "ciyu.html"; }   /* v12：本页打开（window.open("_blank") 在 Capacitor WebView 里不稳，且包里本无此文件） */
   else if (act === "weak-practice") startWeakPractice();
   else if (act === "ai-grade") aiGradeEssay();
+  else if (act === "ai-key-guide") {
+    showView("settings");
+    setTimeout(function () {
+      var inp = $("dsKeyInput");
+      if (!inp) return;
+      var det = inp.closest ? inp.closest("details") : null;
+      if (det) det.open = true;
+      try { inp.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { inp.scrollIntoView(); }
+      try { inp.focus({ preventScroll: true }); } catch (e) {}
+    }, 60);
+  }
   else if (act === "ds-key-save") {
     var din = $("dsKeyInput"), dv = din ? din.value.trim() : "";
     var dst = $("dsKeyState");
@@ -2801,23 +2818,33 @@ function renderDistilledSection(z) {
 function biliWatched() {
   try { return JSON.parse(localStorage.getItem("kaogong-bili-watched") || "[]"); } catch (e) { return []; }
 }
-/* 整卡点跳视频：展开总结/练题/标已看/去B站链接本身不误触 */
+/* v58 B站卡防误跳（老板2026-12-21）：点卡只展开/收起总结，只有「去B站看」链接跳转；
+   练题/标已看按钮、总结正文（阅读/选字）点击都不误触、不收起。 */
 document.addEventListener("click", function (e) {
   var card = e.target.closest ? e.target.closest(".bili-card") : null;
   if (!card) return;
-  var inner = e.target.closest("details,button,a,summary,input,select,textarea");
-  if (inner && card.contains(inner)) return; /* 外层阶段折叠details不算，只拦卡内展开/按钮 */
+  if (e.target.closest("button,a,input,select,textarea,label")) return;
+  var det = card.querySelector("details.bili-sum");
+  if (!det) return;
+  var sum = det.querySelector("summary");
+  if (e.target.closest("summary") === sum) return; /* 点「展开/收起总结」走原生切换，下面的toggle监听同步文案 */
+  if (det.contains(e.target)) return; /* 总结正文区：只读不收起 */
   if (window.getSelection && String(window.getSelection()).length) return;
-  var url = card.getAttribute("data-bili-url");
-  if (url) window.open(url, "_blank", "noopener");
+  det.open = !det.open;
 });
+document.addEventListener("toggle", function (e) {
+  var det = e.target;
+  if (!det || !det.classList || !det.classList.contains("bili-sum")) return;
+  var sum = det.querySelector("summary");
+  if (sum) sum.textContent = det.open ? "收起总结" : "展开总结";
+}, true);
 var BILI_SHORT = {1:"零基础系统课·行测+申论",2:"图形推理四类",3:"逻辑判断四类",4:"论证推理",5:"类比推理",6:"定义判断",7:"立体图形推理",8:"图推刷题·以练代背",9:"省考图推刷题",10:"言语选词真题串讲",11:"言语错题复盘",12:"工程问题口诀",13:"数量复盘秒杀法",14:"资料速算5法",15:"花生资料深度复盘",16:"半月谈常识课",17:"党史口诀88条",18:"地理口诀88条",19:"文学科技常识",20:"历史朝代口诀歌",21:"常识快问快答",22:"申论一口气学完",23:"申论大作文",24:"国考大作文带写"};
 function renderBiliPathSection() {
   var bp = BILI_CACHE;
   if (!bp || !bp.stages) return "";
   var watched = biliWatched(), total = 0;
   for (var i = 0; i < bp.stages.length; i++) total += bp.stages[i].items.length;
-  var h = '<div class="card"><h3>B站视频学习路径 · ' + total + ' 条</h3><p class="set-note">点卡片直接去B站看视频；点「展开总结」只看总结不跳转，看完练10题。已看 ' + watched.length + '/' + total + '。</p></div>';
+  var h = '<div class="card"><h3>B站视频学习路径 · ' + total + ' 条</h3><p class="set-note">点卡片只展开/收起总结，不跳转；只有点「去B站看」才去B站，看完练10题。已看 ' + watched.length + '/' + total + '。</p></div>';
   for (var s2 = 0; s2 < bp.stages.length; s2++) {
     var st = bp.stages[s2];
     h += '<details class="more-stages res-mod"' + (s2 === 0 ? " open" : "") + '><summary><span class="ms-title">' + esc(st.name) + ' · ' + st.items.length + ' 条</span><span class="ms-chev">▸</span></summary>' +
@@ -2825,9 +2852,9 @@ function renderBiliPathSection() {
     for (var j = 0; j < st.items.length; j++) {
       var it = st.items[j], seen = watched.indexOf(it.bv) >= 0;
       var shortT = BILI_SHORT[it.n] || it.title;
-      h += '<div class="res-item bili-card" data-bili-url="' + esc(it.url) + '" title="点卡片去B站看视频" style="padding:10px 12px;margin-bottom:6px;cursor:pointer"><div class="res-up">' + it.n + '. UP主：' + esc(it.up) + (seen ? ' · ✓ 已看' : '') + ' · ▶ 点卡片看视频</div>' +
+      h += '<div class="res-item bili-card" title="点卡片展开/收起总结" style="padding:10px 12px;margin-bottom:6px;cursor:pointer"><div class="res-up">' + it.n + '. UP主：' + esc(it.up) + (seen ? ' · ✓ 已看' : '') + ' · 点卡片看总结</div>' +
         '<div class="res-title">' + esc(shortT) + '</div>' +
-        '<details><summary style="cursor:pointer;color:var(--brand);font-weight:700;font-size:14px">展开总结</summary>' +
+        '<details class="bili-sum"><summary style="cursor:pointer;color:var(--brand);font-weight:700;font-size:14px">展开总结</summary>' +
         '<div class="res-sum" style="margin-top:6px">原标题：' + esc(it.title) + '</div>' +
         '<div class="res-sum" style="margin-top:6px">总结：' + esc(it.summary) + '</div></details>' +
         '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">' +
@@ -2853,7 +2880,7 @@ function renderShenlunTutorialSection() {
 }
 function renderResourcesHtml(box, d, z) {
   var mods = (d && d.modules) || {};
-  var h = renderShenlunTutorialSection() + renderBiliPathSection() + '<div class="card"><h3>资料库</h3><p class="set-note">B 站上讲考公的好课，按模块整理。每条只做内容总结与要点提炼（方法、公式、易错点），不抄大段原文、不下载视频；点标题去 B 站看原视频。只看公开内容。</p></div>';
+  var h = renderShenlunTutorialSection() + renderBiliPathSection() + '<div class="card"><h3>资料库</h3><p class="set-note">B 站上讲考公的好课，按模块整理。每条只做内容总结与要点提炼（方法、公式、易错点），不抄大段原文、不下载视频；点「去 B 站看原视频」才跳转。只看公开内容。</p></div>';
   h += renderDistilledSection(z);
   for (var i = 0; i < RES_MODS.length; i++) {
     var key = RES_MODS[i][0], name = RES_MODS[i][1];
@@ -3191,6 +3218,7 @@ function renderAiGradeBox(id) {
   if (btn) {
     btn.disabled = !navigator.onLine;
     if (!navigator.onLine && hint) hint.textContent = "现在离线，AI 批改需要联网。";
+    else if (hint && !aiKey("deepseek")) hint.innerHTML = 'AI 批改需先填 DeepSeek Key（只在「我的」填一次）。<button type="button" class="btn tint sm" data-act="ai-key-guide" style="margin-left:8px;">去「我的」填 Key</button>';
   }
   if (!box) return;
   var g = S.aiGrades && S.aiGrades[id];
@@ -3205,14 +3233,15 @@ function aiGradeEssay() {
   function done() {
     if (btn) { btn.disabled = !navigator.onLine; btn.textContent = "AI 批改"; }
   }
-  if (!answer || answer.trim().length < 10) { if (hint) hint.textContent = "先写一点答案再批改（至少 10 个字）。"; return; }
-  if (!navigator.onLine) { if (hint) hint.textContent = "现在离线，AI 批改需要联网。"; return; }
   var pid = aiProvider(), cfg = aiProviderCfg(pid);
   var key = aiKey(pid);
   if (!key) {
-    if (hint) hint.textContent = "还没填 DeepSeek Key：去「我的」→「AI 批改」里粘贴你的 Key。";
+    /* v58：Key 只在「我的」填，申论页不设输入框；无 Key 点批改直接给去填的按钮（草稿已自动保存） */
+    if (hint) hint.innerHTML = '还没填 DeepSeek Key，填好就能批改（草稿已自动保存，不会丢）。<button type="button" class="btn tint sm" data-act="ai-key-guide" style="margin-left:8px;">去「我的」填 Key</button>';
     return;
   }
+  if (!answer || answer.trim().length < 10) { if (hint) hint.textContent = "先写一点答案再批改（至少 10 个字）。"; return; }
+  if (!navigator.onLine) { if (hint) hint.textContent = "现在离线，AI 批改需要联网。"; return; }
   var st = essayState(currentEssay);
   st.text = answer;
   saveState();
@@ -3386,6 +3415,7 @@ function refreshSettingsExtras() {
   foldSettingsCards();
   refreshReportedBox();
   refreshThemeButtons();
+  refreshFontButtons();
   var inp = $("dsKeyInput");
   if (inp) inp.value = aiKey("deepseek");
   var kst = $("dsKeyState");
@@ -5643,16 +5673,7 @@ function renderMaterials() {
               (rr ? '<span class="chip ' + (rr.score >= PASS_LINE ? "ok" : "gold") + '">上次 ' + rr.score + "/" + rr.total + "</span>" : '<span class="chip now">去训练</span>') + "</button>";
           }
         }
-        html += '<div class="stage"><h3>练习池 · 随机抽题</h3><span class="stage-sub">从模块题库随机抽 10 题</span></div>';
-        for (var p = 0; p < MODS.length; p++) {
-          var pm = MODS[p];
-          if (filtering && pm !== courseFilter) continue;
-          var pc2 = poolCount(pm), pr = S.results["POOL-" + pm];
-          html += '<button class="lesson-row" data-act="open-pool" data-arg="' + pm + '">' +
-            '<span class="no">抽</span>' +
-            '<span class="lr-main"><b>' + pm + ' · 随机练习</b><span class="lr-meta">题池共 ' + pc2 + ' 题 · 每次随机抽 10 题 · 即时讲评 · 6 分过关</span></span>' +
-            (pr ? '<span class="chip ' + (pr.score >= 6 ? "ok" : "gold") + '">上次 ' + pr.score + "/" + pr.total + "</span>" : '<span class="chip now">去抽题</span>') + "</button>";
-        }
+        /* v58 首页去「行测分类刷题」入口（老板2026-12-21）：分类刷题只留刷题页题库入口（置顶），学习/课程页不再放练习池分类抽题。 */
         if (!filtering) {
           html += '<div class="stage"><h3>模拟考试</h3><span class="stage-sub">整套模拟只练节奏，复盘时间至少是做题时间的一半</span></div>';
           var er = S.results["EXAM"];
@@ -7568,22 +7589,26 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
 </script>
   <!-- v50 第二批+新功能 -->
 <style id="v50css">
-:root{--accent:#1d4ed8!important;--brand:#1d4ed8!important;--accent-soft:#e8eefb!important;--brand-soft:#e8eefb!important;--bg:#f4f5f7!important}
-.chip,.tag,.badge,.pill{background:#eef2f7!important;color:#334155!important;border-color:#dbe3ee!important}
-.chip.gold,.chip.ok,.chip.now{background:#e8eefb!important;color:#1d4ed8!important}
-.hub-item,.res-item,.mat-item{background:#fff;border:1px solid #e2e8f0;border-radius:14px}
+/* v58 根因修复: 原:root{...!important}把--bg/--brand等锁死浅色, 点深色只换data-theme、底色不变=没反应。
+   改为只在浅色(手动浅色/跟随系统且系统浅色)生效; 深色走主样式html[data-theme=dark]/系统深色变量。 */
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--accent:#1d4ed8!important;--brand:#1d4ed8!important;--accent-soft:#e8eefb!important;--brand-soft:#e8eefb!important;--bg:#f4f5f7!important}}
+html[data-theme="light"]{--accent:#1d4ed8!important;--brand:#1d4ed8!important;--accent-soft:#e8eefb!important;--brand-soft:#e8eefb!important;--bg:#f4f5f7!important}
+.chip,.tag,.badge,.pill{background:var(--surface2)!important;color:var(--ink)!important;border-color:var(--line)!important}
+.chip.gold,.chip.ok,.chip.now{background:var(--brand-soft)!important;color:var(--tint-ink)!important}
+.chip.red{background:var(--bad-soft)!important;color:var(--bad)!important}
+.hub-item,.res-item,.mat-item{background:var(--surface);border:1px solid var(--line);border-radius:14px;color:var(--ink)}
 .v50-banner{background:#1d4ed8;color:#fff;border-radius:16px;padding:16px;margin:12px 0}
 .v50-banner b{font-size:18px}.v50-banner p{margin:6px 0;opacity:.92}
 .v50-row{display:flex;gap:8px;overflow-x:auto;padding:8px 0;scrollbar-width:none}
-.v50-chip{flex:0 0 auto;border:1px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:999px;padding:7px 12px}
+.v50-chip{flex:0 0 auto;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:7px 12px}
 .v50-chip.on{background:#1d4ed8;color:#fff;border-color:#1d4ed8}
 .v50-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.v50-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px;text-align:left}
-.v50-card b{display:block;margin:4px 0}.v50-card span{color:#64748b;font-size:13px}
-.v50-video{min-width:220px;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px}
+.v50-card{background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:14px;padding:12px;text-align:left}
+.v50-card b{display:block;margin:4px 0}.v50-card span{color:var(--muted);font-size:13px}
+.v50-video{min-width:220px;background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:14px;padding:12px}
 .v50-grid{display:grid;grid-template-columns:repeat(20,1fr);gap:2px;margin:8px 0}
-.v50-cell{aspect-ratio:1;border:1px solid #dbe3ee;display:flex;align-items:center;justify-content:center;font-size:13px;background:#fff}
-.v50-input{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin:6px 0}
+.v50-cell{aspect-ratio:1;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:13px;background:var(--surface);color:var(--ink)}
+.v50-input{width:100%;padding:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;margin:6px 0}
 @media(max-width:480px){.v50-cards{grid-template-columns:1fr 1fr}}
 </style>
 <script>
