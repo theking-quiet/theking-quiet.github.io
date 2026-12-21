@@ -2428,6 +2428,11 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
             RoundHeaderCard(store, openLesson)
             TodayTasksCard(store, openLesson, openQuiz, openWrongRedo, openReview,
                 openEssay, openMock)
+            Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("每天2小时固定路径", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+                Text("0–10分 每日范文三步 · 10–70分 微课（课前摸底→随堂新题）· 70–100分 新题限时 · 100–115分 错题复测（3天变式、7天回测）· 115–120分 一句话经验。题目有问题点「题目有误」隔离。",
+                    fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
                 DailyEssayHomeCard(store, Modifier.weight(1f).fillMaxHeight()) {
@@ -4170,6 +4175,7 @@ fun DailyEssayFullCard(store: Store, entries: List<EssayEntry>, openEntry: (Essa
             DailyFullEntry(store, card, entries, openEntry)
         }
         if (expanded) {
+            Text("5–10分钟三步：①看范文全文 ②拆立意/分论点 ③仿写≥80字", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal)
             Text("题目：" + card.prompt, fontSize = 13.sp, lineHeight = 19.sp)
             card.subPoints.forEach { Text("分论点：$it", fontSize = 13.sp, lineHeight = 19.sp) }
             card.scoringPoints.forEach { Text("采分点：$it", fontSize = 13.sp, lineHeight = 19.sp) }

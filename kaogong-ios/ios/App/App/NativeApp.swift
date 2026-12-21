@@ -1540,6 +1540,12 @@ struct HomeView: View {
                     statsRow
                     checkinButton
                     TodayTasksView()
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("每天2小时固定路径").font(.subheadline).bold().foregroundColor(kTeal)
+                        Text("0–10分 每日范文三步 · 10–70分 微课（课前摸底→随堂新题）· 70–100分 新题限时 · 100–115分 错题复测（3天变式、7天回测）· 115–120分 一句话经验。题目有问题点「题目有误」隔离。")
+                            .font(.caption).foregroundColor(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                        .background(Color(.secondarySystemBackground)).cornerRadius(16)
                     HStack(alignment: .top, spacing: 12) {
                         DailyEssayHomeCard().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .padding(12).background(Color(.secondarySystemBackground)).cornerRadius(16)
@@ -3233,6 +3239,7 @@ struct DailyEssayDetailView: View {
                 }
             }
             Section(header: Text("拆解（AI辅助，非官方范文）")) {
+                Text("5–10分钟三步：①看范文全文 ②拆立意/分论点 ③仿写≥80字").bold().foregroundColor(kTeal)
                 Text("题目：\(card.prompt)")
                 Text("立意：\(card.thesis)")
                 ForEach(card.subPoints, id: \.self) { Text("分论点：\($0)") }

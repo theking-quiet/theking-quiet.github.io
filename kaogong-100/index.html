@@ -1175,6 +1175,7 @@
           <div id="repeatTodayBar"></div>
           <div id="repeatExtra"></div>
           <div id="dailyCard" style="margin-top:16px;"></div>
+          <div class="card" style="margin-top:16px;"><h3>每天2小时固定路径</h3><p class="set-note">0–10分 每日范文三步（看范文→拆结构→仿写一句）· 10–70分 微课一课（课前2题摸底→学方法→随堂新题）· 70–100分 对口新题限时练 · 100–115分 错题复测（3天变式新题、7天回测）· 115–120分 记一句话经验收尾。题目有问题点「题目有误」立即隔离。</p></div>
           <div class="home-duo"><div id="dailyEssayHome"></div><button type="button" class="card" data-act="tab" data-arg="shizheng" style="cursor:pointer;"><h3>每月时政</h3><p class="duo-title">2026 年条目 + 刷题</p><p class="set-note duo-sub">按月分组 · 先看条目再刷题巩固</p><p class="set-note duo-foot">点开看时政 ›</p></button></div>
           <div id="wrongReviewCard" style="margin-top:16px;"></div>
         </div>
@@ -2500,7 +2501,7 @@ function renderLessonView(l, idx) {
     '<div class="ex-a" id="exAnswer"><b>答案：' + LETTERS[l.ex.a] + "。</b>" + l.ex.w + "</div>" + ex2Html) });
   steps.push({ title: "易错点与小结", html: teachStepHtml("易错点", "<ul>" + tHtml + "</ul>") + (l.sum ? teachStepHtml("本课小结", "<p>" + l.sum + "</p>") : "") });
   steps.push({ title: "错因复盘与复测", html: teachStepHtml("错因复盘 · 复测计划",
-    '<p>随堂测答错的题自动进错题本，每道题选一个错因（概念不清 / 审题漏条件 / 步骤漏一步 / 计算错 / 选项陷阱）；答对但超时的题算「假会」。错题改对、假会题都会按 <b>1 天 → 3 天 → 7 天</b> 空白重做复测，对且不超时才算掌握。每道错题写一条一句话经验挂到经验树，重复错因会合并。</p>' +
+    '<p>随堂测答错的题自动进错题本，每道题选一个错因（概念不清 / 审题漏条件 / 步骤漏一步 / 计算错 / 选项陷阱）；答对但超时的题算「假会」。课前2题摸底、课后随堂新题；错题改对、假会题按 <b>1 天重做 → 3 天变式新题 → 7 天回测</b> 复测，对且不超时才算掌握。每道错题写一条一句话经验挂到经验树，重复错因会合并。</p>' +
     '<p class="set-note">本课知识点 ID：' + kpIdForLesson(l.id) + ' · 当前错题 ' + S.wrong.filter(function (w) { return w.kpId === kpIdForLesson(l.id); }).length + ' 道 · 待复测 ' + (S.reviewQueue || []).filter(function (r) { return r.kpId === kpIdForLesson(l.id); }).length + ' 道。</p>' +
     '<button class="btn tint" data-act="tab" data-arg="wrong">去错题本复盘</button>') });
   steps.push({ title: "随堂测", html: '<div class="quiz-start"><h3>随堂测 · ' + qn + ' 道对口题</h3>' +
@@ -2542,7 +2543,10 @@ function reportQuestion(q) {
     var stem = (q.s || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
     list.push({ k: key, s: stem.length > 24 ? stem.slice(0, 24) + "…" : stem });
     try { localStorage.setItem(REPORT_LS, JSON.stringify(list)); } catch (e) {}
-    showQToast("已记录，之后会处理");
+    S.wrong=(S.wrong||[]).filter(function(w){return w.key!==key;});
+    S.reviewQueue=(S.reviewQueue||[]).filter(function(r){return r.key!==key;});
+    saveState();
+    showQToast("已记录并隔离：这题不再进错题/复测，核对后处理");
   } else {
     showQToast("这道题已经记过了");
   }
@@ -6690,7 +6694,7 @@ function renderDailyEssay() {
           '<input type="number" class="rub-in de-rub" data-i="' + ri + '" min="0" max="' + r.max + '" step="0.5" value="' +
           ((st.rubric && typeof st.rubric[ri] === "number") ? st.rubric[ri] : "") + '" inputmode="decimal" aria-label="' + esc(r.name) + '自评" /><span class="rmax">/ ' + r.max + " 分</span></div>";
       }).join("");
-      detail = '<div style="margin-top:10px;">' +
+      detail = '<div style="margin-top:10px;"><p><b>5–10分钟三步</b>：①看范文全文 ②拆立意/分论点 ③仿写一段≥80字</p>' +
         '<p><b>题目</b>（' + esc(card.source) + '）</p><p>' + esc(card.prompt).replace(/\n/g, "<br>") + "</p>" +
         '<p><b>立意</b>：' + esc(card.thesis) + "</p>" +
         '<p><b>分论点</b></p><ul>' + subs + "</ul>" +
