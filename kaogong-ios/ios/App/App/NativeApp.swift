@@ -1118,7 +1118,7 @@ struct RoundHeaderCard: View {
         let wrongN: Int = store.wrong.count
         let doneRounds: Int = store.lessonRound - 1
         let history: Int = store.historyPassedCount
-        return "还剩 \(remain) 课 · 到期复测 \(due) 道 · 错题 \(wrongN) 道 · 已完成 \(doneRounds) 轮 · 历史过关 \(history)/\(totalLessons)"
+        return "还剩 \(remain) 课 · 复测 \(due) · 错题 \(wrongN) · 历史过关 \(history)/\(totalLessons)"
     }
     private var allPassedText: String {
         if store.redSpotCount > 0 {
@@ -1284,7 +1284,7 @@ struct TodayTasksView: View {
         guard due > 0 else { return nil }
         let mins: Int = min(30, max(5, due * 2))
         return TodayTaskItem(id: "review", label: "间隔复测", title: "到期复测 \(due) 道",
-            detail: "1/3/7天空白重做,不看答案;对且不超时才进阶,假会标黄明天再测",
+            detail: "1/3/7天空白重做,不看答案",
             minutes: mins, kind: "review", ref: "")
     }
     private func roundEndTasks() -> [TodayTaskItem] {
@@ -1307,7 +1307,7 @@ struct TodayTasksView: View {
         let again: Bool = rounds > 0
         let passLine: Int = lessonPassLine(nx)
         let quizTotal: Int = lessonQuizTotal(nx)
-        var detail: String = "微诊断→带做→随堂测过关(\(passLine)/\(quizTotal))"
+        var detail: String = "先学后测,过关线 \(passLine)/\(quizTotal)"
         if again { detail += ";已掌握\(rounds)轮,本轮再过关一次" }
         t.append(TodayTaskItem(id: "lesson-\(nx.id)",
             label: again ? "轮回重学" : "学习课程",
@@ -1317,7 +1317,7 @@ struct TodayTasksView: View {
             let catKey: String = target.0
             let catTitle: String = target.1
             t.append(TodayTaskItem(id: "practice-\(nx.id)", label: "对口刷题",
-                title: "\(catTitle) 10题", detail: "课后即练,错题自动进错题本并排复测",
+                title: "\(catTitle) 10题", detail: "课后即练10题",
                 minutes: 20, kind: "practice", ref: catKey, destTitle: catTitle))
         }
         return t
@@ -1326,7 +1326,7 @@ struct TodayTasksView: View {
         guard !store.wrong.isEmpty else { return nil }
         let n: Int = min(store.wrong.count, 5)
         return TodayTaskItem(id: "wrong", label: "错题重做", title: "错题重做 \(n) 道",
-            detail: "每道写一句经验(错因+一句话),挂到知识点经验树",
+            detail: "每道写一句经验",
             minutes: 15, kind: "wrong", ref: "")
     }
     private func essayTask() -> TodayTaskItem? {
@@ -1335,14 +1335,14 @@ struct TodayTasksView: View {
         if essayDueN > 0 {
             return TodayTaskItem(id: "essay", label: "申论练习",
                 title: "申论二稿到期 \(essayDueN) 篇",
-                detail: "去底部「申论」页签改二稿,对照要点命中率",
+                detail: "去「申论」页改二稿",
                 minutes: 30, kind: "essay", ref: "")
         }
         let nextMod: String = store.nextRoundLesson?.mod ?? ""
         if nextMod != "申论" && !store.roundAllPassed {
             return TodayTaskItem(id: "essay", label: "申论练习",
                 title: "申论框架 1 节 + 小题 1 道",
-                detail: "先看弱项教程一节,再去「申论」页签练对应题型",
+                detail: "教程1节 + 小题1道",
                 minutes: 30, kind: "essay", ref: "")
         }
         return nil
@@ -1353,7 +1353,7 @@ struct TodayTasksView: View {
         guard existingCount < 5 && (store.mockHistory.isEmpty || lastMockDay < weekAgo) else { return nil }
         let title: String = store.mockHistory.isEmpty ? "摸底模考 1 套(不计时先定位弱项)" : "本周模考 1 套"
         return TodayTaskItem(id: "mock", label: "模拟考试", title: title,
-            detail: "模考只练节奏:超时标记跳过,复盘时间≥做题时间一半",
+            detail: "只练节奏,超时先跳过",
             minutes: 90, kind: "mock", ref: "")
     }
     var tasks: [TodayTaskItem] {
@@ -1422,7 +1422,7 @@ struct TodayTasksView: View {
             Text("最常错因「\(errName(top.0))」\(top.1) 次,今天先盯这类。")
                 .font(.caption).foregroundColor(.secondary)
         }
-        Text("忙日保底 3 分钟:只做到期复测,没到期就重做 3 道错题,不断线。")
+        Text("忙日保底：到期复测，或重做3道错题。")
             .font(.caption).foregroundColor(.secondary)
     }
 }
@@ -1576,16 +1576,13 @@ struct HomeView: View {
                     RoundHeaderCard()
                     statsRow
                     checkinButton
-                    TodayTasksView()
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("每天2小时固定路径").font(.subheadline).bold().foregroundColor(kTeal)
-                        Text("0–10分 每日范文三步 · 10–70分 微课（课前摸底→随堂新题）· 70–100分 新题限时 · 100–115分 错题复测（3天变式、7天回测）· 115–120分 一句话经验。题目有问题点「题目有误」隔离。")
-                            .font(.caption).foregroundColor(.secondary)
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    Text("每天2小时：范文10′ → 微课60′ → 新题30′ → 复测15′ → 经验5′")
+                        .font(.caption).foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                         .background(Color(.secondarySystemBackground)).cornerRadius(16)
                     HStack(alignment: .top, spacing: 12) {
                         DailyEssayHomeCard().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                            .padding(12).background(Color(.secondarySystemBackground)).cornerRadius(16)
+                            .background(Color(.secondarySystemBackground)).cornerRadius(16)
                         NavigationLink(destination: ShizhengView().environmentObject(store)) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("每月时政").font(.subheadline).bold().foregroundColor(kTeal)
@@ -1598,10 +1595,7 @@ struct HomeView: View {
                             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         }.padding(12).background(Color(.secondarySystemBackground)).cornerRadius(16)
                     }
-                    WeakSpotCard(limit: 5)
                     biliCard
-                    videoSection
-                    courseSection
                 }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 20)
                  .frame(maxWidth: 860).frame(maxWidth: .infinity)
             }
@@ -1636,7 +1630,7 @@ struct HomeView: View {
                 Button { withAnimation { biliExpanded.toggle() } } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text("B站精选 · 先总结后视频").font(.headline).foregroundColor(.primary)
+                            Text("B站精选").font(.headline).foregroundColor(.primary)
                             Spacer()
                             Text("已看 \(biliWatchedRaw.split(separator: ",").filter { !$0.isEmpty }.count)/24")
                                 .font(.caption).foregroundColor(.secondary)
@@ -1648,9 +1642,10 @@ struct HomeView: View {
                             .multilineTextAlignment(.leading)
                         Text("UP主：\(v.up) · 点卡片\(biliExpanded ? "收起" : "展开")总结，不跳转")
                             .font(.caption).foregroundColor(.secondary)
-                        Text(noBreakPercent(v.summary)).font(.caption).foregroundColor(.secondary)
-                            .lineLimit(biliExpanded ? nil : 3).lineSpacing(3)
-                            .multilineTextAlignment(.leading)
+                        if biliExpanded {
+                            Text(noBreakPercent(v.summary)).font(.caption).foregroundColor(.secondary)
+                                .lineSpacing(3).multilineTextAlignment(.leading)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -1683,31 +1678,6 @@ struct HomeView: View {
                 .foregroundColor(.white).cornerRadius(16)
         }.disabled(store.checkedToday)
     }
-    private var videoSection: some View {
-        Group {
-            Text("视频与申论").font(.headline)
-            homeLink("B站汇总 · 先总结后视频（24条）", "play.rectangle", BiliPathView().environmentObject(store))
-            homeLink("申论弱项教程（8节）", "pencil.and.list.clipboard", ShenlunTutorialView())
-        }
-    }
-    private var courseSection: some View {
-        Group {
-            Text("课程与考试").font(.headline)
-            homeLink("66微课讲解 + 随堂测（22专题）", "book", LessonListView().environmentObject(store))
-            homeLink("模拟考试（120题）", "timer", MockListView().environmentObject(store))
-        }
-    }
-    func homeLink<D: View>(_ title: String, _ icon: String, _ dest: D) -> some View {
-        NavigationLink(destination: dest) {
-            HStack {
-                Image(systemName: icon).foregroundColor(kTeal).frame(width: 28)
-                Text(title).foregroundColor(.primary)
-                Spacer()
-                Image(systemName: "chevron.right").foregroundColor(.secondary)
-            }.padding(.horizontal, 14).padding(.vertical, 12)
-             .background(Color(.secondarySystemBackground)).cornerRadius(14)
-        }
-    }
     func statCard(_ t: String, _ v: String) -> some View {
         VStack(spacing: 4) {
             Text(v).font(.title3).bold()
@@ -1724,7 +1694,6 @@ struct RepeatView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                RoundHeaderCard()
                 TodayTasksView()
                 WeakSpotCard(limit: 8)
                 reviewCard
@@ -1747,7 +1716,7 @@ struct RepeatView: View {
     }
     private var wrongLinkText: String {
         let noExp: Int = store.wrong.filter { ($0.exp ?? "").isEmpty }.count
-        return "错题本 \(store.wrong.count) 道 · 未写一句话经验 \(noExp) 道 ›"
+        return "错题 \(store.wrong.count) 道 · 未写经验 \(noExp) 道（入口在「我的」）"
     }
     private func dueQuestions() -> [QuizQ] {
         var out: [QuizQ] = []
@@ -1783,23 +1752,23 @@ struct RepeatView: View {
         if store.wrong.isEmpty {
             Text("✓ 错题本已清零。").font(.subheadline).foregroundColor(.secondary)
         } else {
-            NavigationLink(destination: WrongCategoryView().environmentObject(store)) {
-                Text(wrongLinkText).font(.subheadline.bold()).foregroundColor(kTeal)
-            }
+            Text(wrongLinkText).font(.subheadline).foregroundColor(.secondary)
         }
     }
     var lessonsCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("66微课本轮进度 · 掌握轮数").font(.headline)
-            if kLessons.isEmpty {
-                Text("课程数据加载失败,请重装最新版。").foregroundColor(.red)
-            } else {
-                ForEach(lessonSequence()) { l in
-                    LessonRoundRowView(lesson: l, stateText: lessonStateText(l))
+        NavigationLink(destination: LessonListView().environmentObject(store)) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("66微课").font(.headline).foregroundColor(.primary)
+                    Text("本轮过关 \(store.roundPassedCount)/\(kLessons.count) · 按 1–66 自然序学")
+                        .font(.caption).foregroundColor(.secondary)
                 }
-            }
-        }.padding().frame(maxWidth: .infinity, alignment: .leading)
-         .background(Color(.secondarySystemBackground)).cornerRadius(16)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(.secondary)
+            }.padding().frame(maxWidth: .infinity, alignment: .leading)
+             .background(Color(.secondarySystemBackground)).cornerRadius(16)
+             .contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
     func lessonStateText(_ l: Lesson) -> String {
         guard let r = store.lessonProg[l.id], r.attempts > 0 else { return "未学 · \(l.mod)" }
@@ -1817,18 +1786,10 @@ struct RepeatView: View {
         return "申论无到期二稿,按今日任务练小题即可。"
     }
     var essayMockCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("申论与模考").font(.headline)
             Text(essayLineText).font(.subheadline).foregroundColor(.secondary)
-            NavigationLink(destination: ShenlunTutorialView()) {
-                Text("申论弱项教程(8节) ›").font(.subheadline.bold()).foregroundColor(kTeal)
-            }
             lastMockLine
-            NavigationLink(destination: MockListView().environmentObject(store)) {
-                Text("模拟考试 ›").font(.subheadline.bold()).foregroundColor(kTeal)
-            }
-            Text("模考只练节奏:超时标记跳过,复盘时间≥做题时间一半。")
-                .font(.caption).foregroundColor(.secondary)
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
          .background(Color(.secondarySystemBackground)).cornerRadius(16)
     }
@@ -1879,19 +1840,6 @@ struct PracticeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    // 题库入口置顶(首页已去掉重复入口,刷题页这里是唯一置顶入口)
-                    NavigationLink(destination: CategoryPageView().environmentObject(store)) {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("题库入口 · 39,276 道").font(.headline).foregroundColor(.white)
-                                Text("行测分类刷题 · 点大类展开小类 · 首次下载后离线")
-                                    .font(.caption).foregroundColor(.white.opacity(0.9))
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(.white.opacity(0.85))
-                        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                         .background(kTeal).cornerRadius(16)
-                    }
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                         practiceLink("学习工具", "wrench.and.screwdriver", ToolsView().environmentObject(store))
                     }
@@ -2263,11 +2211,6 @@ struct ToolsView: View {
     // 进入时快照题目:isActive常驻链接,答题改store不再重建destination跳题/空白
     var body: some View {
         List {
-            Section(header: Text("题库")) {
-                NavigationLink(destination: CategoryPageView().environmentObject(store)) {
-                    Label("题库 39,276 道 · 行测分类刷题", systemImage: "books.vertical.fill")
-                }
-            }
             Section(header: Text("练")) {
                 NavigationLink(destination: DailyView().environmentObject(store)) {
                     Label(dailyDay == todayString() ? "每日一练（今日已做 \(dailyScore)）" : "每日一练（10 道混合）", systemImage: "sun.max")
@@ -2527,7 +2470,7 @@ struct BiliPathView: View {
     var body: some View {
         List {
             Section {
-                Text("点卡片只展开/收起总结，不跳转；只有「去B站看」按钮才打开B站。看完练10题。已看 \(watched.count)/24")
+                Text("点卡片展开总结 · 已看 \(watched.count)/24")
                     .font(.caption).foregroundColor(.secondary)
             }
             ForEach(kBiliGroups) { stage in
@@ -2554,11 +2497,10 @@ struct BiliPathView: View {
                                     }
                                     Text("UP主：\(v.up)\(watched.contains(v.bv) ? " · ✓ 已看" : "")")
                                         .font(.caption).foregroundColor(.secondary)
-                                    Text(noBreakPercent("总结：" + v.summary)).font(.caption)
-                                        .foregroundColor(.secondary).lineSpacing(3)
-                                        .lineLimit(expanded.contains(v.bv) ? nil : 3)
-                                        .multilineTextAlignment(.leading)
                                     if expanded.contains(v.bv) {
+                                        Text(noBreakPercent("总结：" + v.summary)).font(.caption)
+                                            .foregroundColor(.secondary).lineSpacing(3)
+                                            .multilineTextAlignment(.leading)
                                         Text("原标题：\(v.title)").font(.caption).foregroundColor(.secondary)
                                             .multilineTextAlignment(.leading)
                                     }
@@ -3088,6 +3030,21 @@ struct DailyCard: Codable, Identifiable {
     let hasFull: Bool; let note: String; let url: String?
 }
 struct DailyEssayFile: Codable { let version: String; let cards: [DailyCard] }
+// 旧缓存 daily-essays 可能无 url 字段,官方卡原文链接内嵌兜底(抄 data/daily-essays-v1.json)
+let kOfficialEssayURLFallback: [String: String] = [
+    "OF-01": "http://www.gzdis.gov.cn/ttxw/202511/t20251115_88947896.html",
+    "OF-02": "https://www.qstheory.cn/20250914/9669bf3b613745d7a38270f7e3028ebe/c.html",
+    "OF-03": "https://www.suiyangqu.gov.cn/xzjdxxgk/bgmz/fdzdgknr16/xwfb15/content_219463",
+    "OF-04": "http://henan.people.cn/n2/2025/1020/c351638-41384680.html",
+    "OF-05": "https://xfb.cq.gov.cn/zwxx_219/tt/202509/t20250918_15021463.html",
+    "OF-06": "http://www.china.org.cn/2026-03/19/content_118384399.shtml",
+    "OF-07": "http://www.china.org.cn/2026-03/19/content_118384399.shtml",
+    "OF-08": "https://fgw.jiyuan.gov.cn/yz_ztzl/t996509.html",
+    "OF-09": "https://fgw.jiyuan.gov.cn/yz_ztzl/t996509.html",
+    "OF-10": "https://jsjxy.hist.edu.cn/info/10482/88428.htm",
+    "OF-11": "http://www.gzdis.gov.cn/ttxw/202511/t20251115_88947896.html",
+    "OF-12": "http://henan.people.cn/n2/2025/1020/c351638-41384680.html",
+]
 struct DailyEssayState: Codable {
     var cardId: String = ""; var seen: Double = 0; var imitated: Double = 0
     var chars: Int = 0; var checks: [Bool] = []; var rubric: [Double?] = []
@@ -3156,14 +3113,13 @@ struct EssayView: View {
                                 }
                             }
                         }
-                        Section(header: Text("每日范文")) {
-                            DailyEssayHomeCard()
-                        }
                         Section(header: Text("今日一题 + 弱项")) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("今日一题：概括题微练5-8分钟，三句话公式").font(.subheadline).bold()
-                                Text("弱项：二稿到期 \(store.essayDue.count) 篇 · 先改扣分最多一项，再练新题").font(.caption).foregroundColor(.secondary)
-                                Text("共 \(entries.count) 道 · 24类分五大题型 · 索引3562（与3566差4待核）").font(.caption).foregroundColor(.secondary)
+                                Text("今日一题：概括题微练5-8分钟").font(.subheadline).bold()
+                                Text("二稿到期 \(store.essayDue.count) 篇 · 共 \(entries.count) 道").font(.caption).foregroundColor(.secondary)
+                            }
+                            NavigationLink(destination: ShenlunTutorialView()) {
+                                Label("申论弱项教程（8节）", systemImage: "pencil.and.list.clipboard")
                             }
                         }
                         ForEach([("归纳概括","圈词分条，前置词拼字",["概括举措","概括综合","概括成效","概括问题","概括原因"]),
@@ -3171,17 +3127,16 @@ struct EssayView: View {
 ("对策建议","问题对策一一对应",["对策建议","提出对策"]),
 ("贯彻执行","文种骨架，对象语气",["发言讲话","贯彻其他","宣传简报","汇报报告","书信类","方案计划","通知公告"]),
 ("文章写作","立意分论点，材料论证",["大作文","短评评论","评论短文"])], id: \.0) { g in
-                            Section(header: Text("\(g.0) · \(g.1)")) {
+                            Section {
+                                DisclosureGroup("\(g.0) · \(g.1)") {
                                 ForEach(g.2, id: \.self) { cat in
                                     let n = entries.filter { ($0.cat ?? "") == cat }.count
                                     if n > 0 {
                                         NavigationLink(destination: EssayListView(cat: cat, entries: entries.filter { ($0.cat ?? "其他") == cat })) {
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                HStack { Text(cat); Spacer(); Text("\(n)道").foregroundColor(.secondary) }
-                                                Text("\(g.1) · 已批改二稿 \(store.essayDue.count) 篇（总）").font(.caption2).foregroundColor(.secondary)
-                                            }
+                                            HStack { Text(cat); Spacer(); Text("\(n)道").foregroundColor(.secondary) }
                                         }
                                     }
+                                }
                                 }
                             }
                         }
@@ -3212,19 +3167,23 @@ struct DailyEssayHomeCard: View {
     var body: some View {
         Group {
             if let card = card {
+                // 整卡唯一点击:卡内无任何内链/按钮,整块区域都是这一个 NavigationLink
                 NavigationLink(destination: DailyEssayDetailView(card: card, dayKey: dayKey).environmentObject(store)) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("每日范文").font(.subheadline).bold().foregroundColor(kTeal).lineLimit(1)
-                        Text(card.short.isEmpty ? card.title : card.short).font(.subheadline).lineLimit(2)
+                        Text(card.short.isEmpty ? card.title : card.short).font(.subheadline)
+                            .foregroundColor(.primary).lineLimit(2)
                             .frame(height: 40, alignment: .topLeading)
                         Text(card.thesis).font(.caption).foregroundColor(.secondary).lineLimit(2)
                             .frame(height: 32, alignment: .topLeading)
                         Text(statusText.isEmpty ? "点开看范文 ›" : "\(statusText) · 点开看范文 ›")
                             .font(.caption).foregroundColor(kTeal).lineLimit(1)
-                    }.padding(.vertical, 4)
-                }
+                    }.padding(12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
             } else {
-                Text("每日范文加载中…").font(.caption).foregroundColor(.secondary)
+                Text("每日范文加载中…").font(.caption).foregroundColor(.secondary).padding(12)
             }
         }.task { await load() }
     }
@@ -3257,6 +3216,12 @@ struct DailyEssayDetailView: View {
     @State var entry: EssayEntry? = nil
     @State var fullText: String? = nil
     var state: DailyEssayState { store.dailyEssay[dayKey] ?? DailyEssayState(cardId: card.cardId) }
+    // 旧缓存无 url 时用内嵌兜底表
+    var officialURL: URL? {
+        if let u = card.url, !u.isEmpty, let url = URL(string: u) { return url }
+        if let u = kOfficialEssayURLFallback[card.cardId] { return URL(string: u) }
+        return nil
+    }
     var body: some View {
         List {
             Section(header: Text("每日范文 · \(dayKey)")) {
@@ -3264,33 +3229,59 @@ struct DailyEssayDetailView: View {
                 Text(card.source).font(.caption).foregroundColor(.secondary)
                 if state.imitated > 0 { Text("✓ 已仿写").foregroundColor(.green) }
                 else if state.seen > 0 { Text("✓ 已看").foregroundColor(.secondary) }
-                if let entry = entry {
+            }
+            // 先全文,后拆解
+            Section(header: Text("范文全文")) {
+                if card.kind == "official" {
+                    if let url = officialURL {
+                        // 官方整卡点开原文外链:整块卡都是这一个 Link
+                        Link(destination: url) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(card.short.isEmpty ? card.title : card.short)
+                                    .font(.subheadline).bold().foregroundColor(.primary)
+                                Text(card.source).font(.caption).foregroundColor(.secondary)
+                                Text("官方原文 · 点整卡打开 ↗").font(.caption).bold().foregroundColor(kTeal)
+                            }.padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    } else {
+                        Text("官方文本 · 原文链接缺失,只做拆解＋短摘录").font(.caption).foregroundColor(.secondary)
+                    }
+                } else if let ft = fullText {
+                    Text(ft).font(.subheadline).lineSpacing(4)
+                } else if let entry = entry {
                     NavigationLink(destination: EssayDetailView(entry: entry)) {
-                        Text("看范文全文（进原题）").bold().foregroundColor(kTeal)
+                        Text("看范文全文（进原题）›").bold().foregroundColor(kTeal)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
-                } else if card.kind == "official" {
-                    Text("官方文本 · 版权原因只做拆解＋短摘录，无全文转载").font(.caption).foregroundColor(.secondary)
-                    if let u = card.url, let url = URL(string: u) {
-                        Link("去原文看全文 ↗", destination: url).bold().foregroundColor(kTeal)
-                    }
+                } else {
+                    Text("范文全文加载中…").font(.caption).foregroundColor(.secondary)
                 }
             }
             Section(header: Text("拆解（AI辅助，非官方范文）")) {
-                Text("5–10分钟三步：①看范文全文 ②拆立意/分论点 ③仿写≥80字").bold().foregroundColor(kTeal)
                 Text("题目：\(card.prompt)")
                 Text("立意：\(card.thesis)")
                 ForEach(card.subPoints, id: \.self) { Text("分论点：\($0)") }
                 ForEach(card.scoringPoints, id: \.self) { Text("采分点：\($0)").font(.subheadline) }
                 Text("范文思路：\(card.modelIdea)")
-                if let ft = fullText {
-                    Text("范文全文").bold().foregroundColor(kTeal)
-                    Text(ft).font(.subheadline).lineSpacing(4)
-                } else if !card.essayId.isEmpty {
-                    Text("范文全文加载中…点上方「看范文全文」也可进原题看。").font(.caption).foregroundColor(.secondary)
-                }
                 Text("3个规范词：\(card.normWords.joined(separator: " · "))")
                 Text(card.note).font(.caption).foregroundColor(.secondary)
             }
+            Section(header: Text("最近7天回看")) {
+                ForEach(history, id: \.0) { h in
+                    NavigationLink(destination: DailyEssayDetailView(card: h.1, dayKey: h.0).environmentObject(store)) {
+                        HStack {
+                            Text(h.0).font(.caption).foregroundColor(.secondary)
+                            Text(h.1.title).font(.subheadline).lineLimit(1)
+                            Spacer()
+                            Text(statusOf(h.0)).font(.caption).foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+            // 仿写放文末(全文→拆解→回看→仿写)
             Section(header: Text("10分钟仿写（≥80字或勾满要素清单）")) {
                 Text(card.task).font(.subheadline)
                 TextEditor(text: $text).frame(minHeight: 120)
@@ -3316,18 +3307,6 @@ struct DailyEssayDetailView: View {
                     Button("标记已看") { mark(seenOnly: true) }
                     Spacer()
                     Button("标记已仿写") { mark(seenOnly: false) }.bold()
-                }
-            }
-            Section(header: Text("最近7天回看")) {
-                ForEach(history, id: \.0) { h in
-                    NavigationLink(destination: DailyEssayDetailView(card: h.1, dayKey: h.0).environmentObject(store)) {
-                        HStack {
-                            Text(h.0).font(.caption).foregroundColor(.secondary)
-                            Text(h.1.title).font(.subheadline).lineLimit(1)
-                            Spacer()
-                            Text(statusOf(h.0)).font(.caption).foregroundColor(.secondary)
-                        }
-                    }
                 }
             }
         }.navigationTitle("每日范文")
@@ -3397,6 +3376,7 @@ struct EssayListView: View {
     let cat: String
     let entries: [EssayEntry]
     @State var query = ""
+    @State var limit = 50
     var shown: [EssayEntry] {
         // 多维筛选：空格分词，年份/地区/关键词都要命中标题/题型/分类
         let tokens = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
@@ -3407,13 +3387,19 @@ struct EssayListView: View {
         }
     }
     var body: some View {
-        List(shown) { e in
-            NavigationLink(destination: EssayDetailView(entry: e)) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(e.title).font(.subheadline)
-                    Text("\(e.type ?? "") · \(e.mins ?? 0) 分钟 · \(e.max ?? 0) 分")
-                        .font(.caption).foregroundColor(.secondary)
+        List {
+            ForEach(Array(shown.prefix(limit))) { e in
+                NavigationLink(destination: EssayDetailView(entry: e)) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(e.title).font(.subheadline).lineLimit(2)
+                        Text("\(e.type ?? "") · \(e.mins ?? 0) 分钟 · \(e.max ?? 0) 分")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
                 }
+            }
+            if shown.count > limit {
+                Button("显示更多（已显示 \(limit)/\(shown.count)）") { limit += 50 }
+                    .foregroundColor(kTeal)
             }
         }.navigationTitle(cat)
         .searchable(text: $query, prompt: "年份 / 地区 / 关键词，如 2025 河南")
@@ -3431,7 +3417,7 @@ struct MineView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("第\(store.lessonRound)轮 · 本轮过关 \(store.roundPassedCount)/\(kLessons.count) · 历史过关 \(store.historyPassedCount)/\(kLessons.count) · 红标 \(store.redSpotCount) · 已做 \(store.doneCount) · 正确率 \(store.doneCount == 0 ? "—" : "\(store.rightCount * 100 / max(store.doneCount,1))\u{2060}%") · 打卡 \(store.checkins.count) 天")
+                    Text("第\(store.lessonRound)轮 · 过关 \(store.roundPassedCount)/\(kLessons.count) · 已做 \(store.doneCount) · 打卡 \(store.checkins.count) 天")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Section {
@@ -3439,8 +3425,6 @@ struct MineView: View {
                         HStack { Label("错题本", systemImage: "xmark.circle"); Spacer()
                             Text("\(store.wrong.count) 道").foregroundColor(.secondary) }
                     }
-                }
-                Section(header: Text("我的收藏与模考")) {
                     NavigationLink(destination: FavListView().environmentObject(store)) {
                         HStack { Label("收藏与笔记", systemImage: "star"); Spacer()
                             Text("\(store.fav.count)").foregroundColor(.secondary) }
@@ -3450,14 +3434,9 @@ struct MineView: View {
                             Text(store.mockHistory.last.map { "\($0.score)/\($0.total)" } ?? "未考")
                                 .foregroundColor(.secondary) }
                     }
-                    NavigationLink(destination: LessonListView().environmentObject(store)) {
-                        Label("66微课讲解 + 随堂测", systemImage: "book")
-                    }
-                    NavigationLink(destination: ShizhengView().environmentObject(store)) {
-                        Label("每月时政", systemImage: "newspaper")
-                    }
                 }
-                Section(header: Text("经验树 · 知识点掌握与错因(红标优先修剪)")) {
+                Section {
+                    DisclosureGroup("经验树 · 知识点与错因") {
                     if store.kpStats.isEmpty && store.errTags.isEmpty {
                         Text("刷一组题后，这里按知识点显示掌握度与错因。").foregroundColor(.secondary)
                     }
@@ -3468,9 +3447,10 @@ struct MineView: View {
                         HStack { Text(name); Spacer()
                             Text("\(store.errTags[code] ?? 0) 次").foregroundColor(.secondary) }
                     }
-                    HStack { Text("待复测（FSRS思路 1/3/7天）"); Spacer()
+                    HStack { Text("待复测（1/3/7天）"); Spacer()
                         Text("\(store.reviewQueue.count) 道 · 今天到期 \(store.reviewDue.count)")
                             .foregroundColor(.secondary) }
+                    }
                 }
                 Section(header: Text("目标分与数据")) {
                     UiVersionPicker()
@@ -4001,12 +3981,11 @@ func lessonPassLine(_ l: Lesson, total: Int) -> Int {
     let rate = kAdvLessons.contains(l.id) ? 0.8 : 0.7
     return Int(ceil(Double(max(total, 1)) * rate))
 }
-// 0基础学习顺序:基础打底 -> 进阶提速 -> 申论专项(层内按课号),
-// 继续学习/上一课提醒都按这个顺序,不让新手自己猜先学哪课
+// 自然序:L1...L66 按课号数字排(旧三层分组会让编号跳号乱序),
+// 继续学习/上一课/列表编号都按这个顺序;基础/进阶/申论只作行内标签
+func lessonNumber(_ id: String) -> Int { Int(id.drop(while: { !$0.isNumber })) ?? 999 }
 func lessonSequence() -> [Lesson] {
-    kLessons.filter { $0.mod != "申论" && !kAdvLessons.contains($0.id) }
-        + kLessons.filter { $0.mod != "申论" && kAdvLessons.contains($0.id) }
-        + kLessons.filter { $0.mod == "申论" }
+    kLessons.sorted { lessonNumber($0.id) < lessonNumber($1.id) }
 }
 func nextUnpassedLesson(passed: Set<String>) -> Lesson? {
     lessonSequence().first { !passed.contains($0.id) }
@@ -4048,16 +4027,6 @@ let kZeroSteps = ["读懂概念(不懂的词先圈出来)", "记住方法步骤(
 struct LessonListView: View {
     @EnvironmentObject var theme: ThemeStore
     @EnvironmentObject var store: Store
-    // 教学三层:基础打底(非进阶非申论) / 进阶提速(进阶非申论) / 申论弱项专项(mod==申论)
-    var basicLessons: [(offset: Int, element: Lesson)] {
-        Array(kLessons.enumerated()).filter { $0.element.mod != "申论" && !kAdvLessons.contains($0.element.id) }
-    }
-    var advLessons: [(offset: Int, element: Lesson)] {
-        Array(kLessons.enumerated()).filter { $0.element.mod != "申论" && kAdvLessons.contains($0.element.id) }
-    }
-    var shenlunLessons: [(offset: Int, element: Lesson)] {
-        Array(kLessons.enumerated()).filter { $0.element.mod == "申论" }
-    }
     var passedCount: Int { store.roundPassedCount }
     var nextLesson: Lesson? { store.nextRoundLesson }
     var body: some View {
@@ -4075,13 +4044,13 @@ struct LessonListView: View {
                             .font(.headline).foregroundColor(kTeal)
                     }
                     SafeProgressBar(value: Double(passedCount), total: Double(max(kLessons.count, 1)))
-                    Text("三层走：基础打底 → 进阶提速 → 申论弱项专项；66微课学完开新一轮,每轮重新过关,掌握轮数比进度。历史过关 \(store.historyPassedCount)/\(kLessons.count)。")
+                    Text("按 1–66 自然序学；历史过关 \(store.historyPassedCount)/\(kLessons.count)。")
                         .font(.caption).foregroundColor(.secondary)
                 }.padding(.vertical, 4)
             }
             Section(header: Text("0基础路线 · 继续学习")) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("一天一课就够：先懂方法 → 例题自己做 → 随堂测过关，没过关不进下一课；错题写一句话经验,1/3/7天空白复测。")
+                    Text("一天一课：先学后测，过关再进下一课。")
                         .font(.caption).foregroundColor(.secondary)
                     if let nx = nextLesson {
                         NavigationLink(destination: LessonDetailView(lesson: nx)) {
@@ -4097,28 +4066,11 @@ struct LessonListView: View {
                     }
                 }.padding(.vertical, 4)
             }
-            Section(header: lessonHeader("第一层 · 基础打底",
-                                         "目标：先懂方法、会做基础题 · 过关线 ≥7/10", basicLessons)) {
-                ForEach(basicLessons, id: \.offset) { i, l in lessonRow(i, l) }
-            }
-            Section(header: lessonHeader("第二层 · 进阶提速",
-                                         "目标：提速与难题突破 · 过关线 ≥8/10", advLessons)) {
-                ForEach(advLessons, id: \.offset) { i, l in lessonRow(i, l) }
-            }
-            Section(header: lessonHeader("第三层 · 申论弱项专项",
-                                         "目标：补申论弱项、按题型练 · 过关线按题数折算（基础7成/进阶8成）", shenlunLessons)) {
-                ForEach(shenlunLessons, id: \.offset) { i, l in lessonRow(i, l) }
+            Section(header: Text("全部微课 · 1–\(kLessons.count) 自然序")) {
+                ForEach(lessonSequence()) { l in lessonRow(lessonNumber(l.id) - 1, l) }
             }
         }.navigationTitle("66微课")
         .navigationBarTitleDisplayMode(.inline)
-    }
-    func lessonHeader(_ title: String, _ subtitle: String,
-                      _ items: [(offset: Int, element: Lesson)]) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.subheadline.bold()).foregroundColor(.primary)
-            Text("\(subtitle) · 本层本轮过关 \(items.filter { store.isRoundPassed($0.element.id) }.count)/\(items.count)")
-                .font(.caption).foregroundColor(.secondary)
-        }
     }
     func lessonRow(_ i: Int, _ l: Lesson) -> some View {
         NavigationLink(destination: LessonDetailView(lesson: l)) {
@@ -4129,7 +4081,7 @@ struct LessonListView: View {
                     .cornerRadius(13)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(l.title).font(.subheadline)
-                    Text("\(l.mod) · \(l.mins) 分钟\(kAdvLessons.contains(l.id) ? " · 进阶" : " · 基础")")
+                    Text("\(l.mod) · \(l.mins) 分钟\(l.mod == "申论" ? "" : (kAdvLessons.contains(l.id) ? " · 进阶" : " · 基础"))")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Spacer()
