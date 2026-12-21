@@ -93,6 +93,7 @@
       .sec-head .sub{ color:var(--muted); font-size:14px; }
       .plan-grid{ display:grid; grid-template-columns:1fr 340px; gap:16px; align-items:start; }
       @media (max-width:760px){ .plan-grid{ grid-template-columns:1fr; } }
+      .home-duo{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:stretch;margin-top:16px}.home-duo>*{min-width:0}.home-duo .card{height:100%;box-sizing:border-box}@media(max-width:340px){.home-duo{grid-template-columns:1fr}}
       .card{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:18px; }
       .card h3{ font-size:17px; font-weight:700; margin-bottom:10px; }
       .block{
@@ -1174,7 +1175,7 @@
           <div id="repeatTodayBar"></div>
           <div id="repeatExtra"></div>
           <div id="dailyCard" style="margin-top:16px;"></div>
-          <div id="dailyEssayHome" style="margin-top:16px;"></div>
+          <div class="home-duo"><div id="dailyEssayHome"></div><button type="button" class="card" data-act="tab" data-arg="shizheng" style="display:block;width:100%;text-align:left;cursor:pointer;"><h3>每月时政</h3><p><b>2026 年条目 + 刷题</b></p><p class="set-note">按月分组 · 先看条目再刷题巩固</p><p class="set-note">点开看时政 ›</p></button></div>
           <div id="wrongReviewCard" style="margin-top:16px;"></div>
         </div>
         <div class="learn-panel" id="learnPanel-course">
@@ -6620,7 +6621,7 @@ function essayClassify(e) {
 
 /* ---- v60 每日范文：40卡池(真题28+官方12逐日交替)，北京时间确定性选卡，三端同算法 ----
    偶数日真题((days/2*11)+5)%28、奇数日官方(((days-1)/2*5)+1)%12，days=北京时间日期距1970-01-01天数，7天不重复 */
-var DAILY_ESSAY_CACHE = null, DAILY_ESSAY_OPEN = false;
+var DAILY_ESSAY_CACHE = null, DAILY_ESSAY_OPEN = false, DAILY_ESSAY_HIST = 0;
 function beijingDays(offset) {
   var d = new Date(Date.now() + 8 * 3600000 + (offset || 0) * 86400000);
   return { days: Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 86400000),
@@ -6667,8 +6668,9 @@ function renderDailyEssay() {
     for (var i = 1; i <= 7; i++) {
       var hd = beijingDays(-i), hc = dailyEssayPick(d.cards, hd.days);
       var hs = (S.dailyEssay && S.dailyEssay[hd.key]) || {};
-      hist += '<div class="mat-item"><span class="chip ' + (hs.imitated ? "ok" : hs.seen ? "gold" : "now") + '">' +
-        (hs.imitated ? "已仿写" : hs.seen ? "已看" : "未看") + '</span><p>' + hd.key + " · " + esc(hc.title) + "</p></div>";
+      hist += '<button type="button" class="mat-item" data-act="daily-essay-hist" data-arg="' + i + '" style="display:flex;width:100%;text-align:left;cursor:pointer;background:none;border:none;padding:8px 0;"><span class="chip ' + (hs.imitated ? "ok" : hs.seen ? "gold" : "now") + '">' +
+        (hs.imitated ? "已仿写" : hs.seen ? "已看" : "未看") + '</span><p>' + hd.key + " · " + esc(hc.title) + ' ›</p></button>' +
+        (DAILY_ESSAY_HIST === i ? '<div class="card" style="margin:4px 0 10px;"><p><b>' + esc(hc.title) + '</b>（' + esc(hc.source) + '）</p><p>立意：' + esc(hc.thesis) + '</p><p>分论点：' + hc.subPoints.map(esc).join("；") + '</p><p>采分点：' + hc.scoringPoints.map(esc).join("；") + '</p><p>规范词：' + hc.normWords.map(esc).join(" · ") + '</p><p class="set-note">' + esc(hc.note) + '</p></div>' : "");
     }
     var detail = "";
     if (DAILY_ESSAY_OPEN) {
@@ -6709,7 +6711,7 @@ function renderDailyEssay() {
       '<button type="button" class="btn ghost" data-act="daily-essay-seen">标记已看</button>' +
       '<button type="button" class="btn ghost" data-act="daily-essay-imitate">标记已仿写</button></div>' +
       '<p class="note-line" id="dailyEssayNote"></p>' + detail +
-      '<details class="more-stages" style="margin-top:10px;"><summary><span class="ms-title">最近7天回看</span><span class="ms-chev">▸</span></summary>' +
+      '<details class="more-stages" style="margin-top:10px;"' + (DAILY_ESSAY_HIST ? " open" : "") + '><summary><span class="ms-title">最近7天回看</span><span class="ms-chev">▸</span></summary>' +
       '<div style="margin-top:8px;">' + hist + "</div></details></div>";
     var ta = $("dailyEssayText");
     if (ta) ta.addEventListener("input", function () {
@@ -7629,6 +7631,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "daily-essay-home") { DAILY_ESSAY_OPEN = true; showView("essay"); }
         else if (act === "daily-essay-seen") dailyEssayMarkSeen();
         else if (act === "daily-essay-imitate") dailyEssayMarkImitated();
+        else if (act === "daily-essay-hist") { var hi = parseInt(arg, 10); DAILY_ESSAY_HIST = (DAILY_ESSAY_HIST === hi ? 0 : hi); renderDailyEssay(); }
         else if (act === "daily-essay-toggle") { DAILY_ESSAY_OPEN = !DAILY_ESSAY_OPEN; renderDailyEssay(); }
         else if (act === "offline-download") downloadOffline();
         else if (act === "export-json") downloadFile("考公进度备份-" + todayKey() + ".json", JSON.stringify({ schema: 1, kind: "kaogong-closedloop-backup", exportedAt: new Date().toISOString(), app: snapshotState(), shared: (function () { try { return JSON.parse(localStorage.getItem(SHARED_KEY) || "null"); } catch (e) { return null; } })() }, null, 2), "application/json;charset=utf-8");

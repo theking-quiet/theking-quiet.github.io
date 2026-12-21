@@ -1537,11 +1537,22 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     RoundHeaderCard()
-                    shizhengBanner
                     statsRow
                     checkinButton
                     TodayTasksView()
-                    DailyEssayHomeCard()
+                    HStack(alignment: .top, spacing: 12) {
+                        DailyEssayHomeCard().frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12).background(Color(.secondarySystemBackground)).cornerRadius(16)
+                        NavigationLink(destination: ShizhengView().environmentObject(store)) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("每月时政").font(.subheadline).bold().foregroundColor(kTeal)
+                                Text("2026 年条目 + 刷题").font(.subheadline).foregroundColor(.primary).lineLimit(2)
+                                Text("按月分组 · 先看条目再刷题").font(.caption).foregroundColor(.secondary).lineLimit(2)
+                                Text(store.szWrong.isEmpty ? "去刷题 ›" : "错题 \(store.szWrong.count) ›")
+                                    .font(.caption).foregroundColor(kTeal)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.padding(12).background(Color(.secondarySystemBackground)).cornerRadius(16)
+                    }
                     WeakSpotCard(limit: 5)
                     biliCard
                     videoSection
@@ -3203,8 +3214,8 @@ struct DailyEssayDetailView: View {
             Section(header: Text("每日范文 · \(dayKey)")) {
                 Text(card.title).font(.headline)
                 Text(card.source).font(.caption).foregroundColor(.secondary)
-                if state.imitated > 0 { Text("✓ 今日已仿写").foregroundColor(.green) }
-                else if state.seen > 0 { Text("✓ 今日已看").foregroundColor(.secondary) }
+                if state.imitated > 0 { Text("✓ 已仿写").foregroundColor(.green) }
+                else if state.seen > 0 { Text("✓ 已看").foregroundColor(.secondary) }
                 if let entry = entry {
                     NavigationLink(destination: EssayDetailView(entry: entry)) {
                         Text("进原题看材料范文").foregroundColor(kTeal)
@@ -3251,11 +3262,13 @@ struct DailyEssayDetailView: View {
             }
             Section(header: Text("最近7天回看")) {
                 ForEach(history, id: \.0) { h in
-                    HStack {
-                        Text(h.0).font(.caption).foregroundColor(.secondary)
-                        Text(h.1.title).font(.subheadline).lineLimit(1)
-                        Spacer()
-                        Text(statusOf(h.0)).font(.caption).foregroundColor(.secondary)
+                    NavigationLink(destination: DailyEssayDetailView(card: h.1, dayKey: h.0).environmentObject(store)) {
+                        HStack {
+                            Text(h.0).font(.caption).foregroundColor(.secondary)
+                            Text(h.1.title).font(.subheadline).lineLimit(1)
+                            Spacer()
+                            Text(statusOf(h.0)).font(.caption).foregroundColor(.secondary)
+                        }
                     }
                 }
             }

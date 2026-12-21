@@ -2426,30 +2426,25 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
             .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             RoundHeaderCard(store, openLesson)
-            // 时政横幅：蓝底横幅 + 角标（有时政错题显示红色错题数，否则显示去刷题）
-            Row(Modifier.fillMaxWidth().cardSurface()
-                .clickable { openShizheng() }.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(3.dp).height(36.dp).clip(RoundedCornerShape(99.dp))
-                    .background(Teal))
-                Column(Modifier.weight(1f).padding(start = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("每月时政", color = Teal, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text("2026 年条目 + 刷题 · 先看条目再刷题",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                }
-                Text(if (store.szWrongs.isEmpty()) "去刷题" else "错题 ${store.szWrongs.size}",
-                    color = if (store.szWrongs.isEmpty()) Teal else Color.White,
-                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(99.dp))
-                        .background(if (store.szWrongs.isEmpty())
-                            MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.error)
-                        .padding(horizontal = 10.dp, vertical = 5.dp))
-                Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
-            }
             TodayTasksCard(store, openLesson, openQuiz, openWrongRedo, openReview,
                 openEssay, openMock)
-            DailyEssayHomeCard(store) { store.dailyEssayOpen = true; openEssay() }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
+                DailyEssayHomeCard(store, Modifier.weight(1f).fillMaxHeight()) {
+                    store.dailyEssayOpen = true; openEssay() }
+                Column(Modifier.weight(1f).fillMaxHeight().cardSurface()
+                    .clickable(role = Role.Button) { openShizheng() }.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("每月时政", color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("2026 年条目 + 刷题", fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("按月分组 · 先看条目再刷题", fontSize = 12.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (store.szWrongs.isEmpty()) "去刷题 ›" else "错题 ${store.szWrongs.size} ›",
+                        fontSize = 12.sp, color = Teal)
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard("已做", "${store.doneCount} 题", Modifier.weight(1f))
                 StatCard("正确率",
@@ -4044,7 +4039,7 @@ fun SiyiluView(store: Store, onBack: () -> Unit) {
 
 
 @Composable
-fun DailyEssayHomeCard(store: Store, onOpen: () -> Unit) {
+fun DailyEssayHomeCard(store: Store, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     var card by remember { mutableStateOf<DailyCard?>(null) }
     var dayKey by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
@@ -4061,7 +4056,7 @@ fun DailyEssayHomeCard(store: Store, onOpen: () -> Unit) {
         (st?.optLong("seen") ?: 0) > 0 -> " · ✓已看"
         else -> ""
     }
-    Column(Modifier.fillMaxWidth().cardSurface()
+    Column(modifier.cardSurface()
         .clickable(role = Role.Button) { onOpen() }.padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("每日范文 · " + (if (c.kind == "official") "官方文本" else "真题范文") + status,
@@ -4199,14 +4194,26 @@ fun DailyEssayFullCard(store: Store, entries: List<EssayEntry>, openEntry: (Essa
         Text(if (histOpen) "最近7天回看 ⌃" else "最近7天回看 ⌄", fontSize = 13.sp,
             fontWeight = FontWeight.Bold, color = Teal,
             modifier = Modifier.clickable { histOpen = !histOpen }.padding(vertical = 4.dp))
+        var histSel by remember { mutableStateOf(0) }
         if (histOpen) for (i in 1..7) {
             val (hd, hk) = beijingDay(-i)
             val hc = dailyEssayPick(cards, hd) ?: continue
             val hs = store.dailyEssay.optJSONObject(hk)
             Text("$hk · ${hc.title} · " + when {
                 (hs?.optLong("imitated") ?: 0) > 0 -> "已仿写"
-                (hs?.optLong("seen") ?: 0) > 0 -> "已看"; else -> "未看" },
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                (hs?.optLong("seen") ?: 0) > 0 -> "已看"; else -> "未看" } + " ›",
+                fontSize = 13.sp, color = Teal,
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                    histSel = if (histSel == i) 0 else i }.padding(vertical = 8.dp))
+            if (histSel == i) Column(verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)) {
+                Text(hc.title + "（" + hc.source + "）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("立意：" + hc.thesis, fontSize = 12.sp, lineHeight = 18.sp)
+                hc.subPoints.forEach { Text("分论点：$it", fontSize = 12.sp, lineHeight = 18.sp) }
+                hc.scoringPoints.forEach { Text("采分点：$it", fontSize = 12.sp, lineHeight = 18.sp) }
+                Text("规范词：" + hc.normWords.joinToString(" · "), fontSize = 12.sp)
+                Text(hc.note, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
