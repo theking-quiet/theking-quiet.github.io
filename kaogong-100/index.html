@@ -1121,6 +1121,8 @@
       .opt>span:not(.ol),.rev-opt .ot{flex:1 1 auto;min-width:0;overflow-wrap:break-word}
       .opts{gap:10px}
       .qstem,.qdata,.why,.rev-q,.essay-prompt{overflow-wrap:break-word;max-width:100%}
+      /* v57 %号防断行: line-break strict 禁止数字与%间断行(老板2026-12-21反馈) */
+      .qstem,.qdata,.why,.rev-q,.essay-prompt,.opt>span:not(.ol),.rev-opt .ot{line-break:strict}
       .qstem table,.qdata table,.why table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
       .opt.picked{background:var(--brand-soft);border-color:var(--brand)}
       .btn.ghost,.btn.tint{background:var(--brand-soft);color:var(--tint-ink);border-color:transparent}
