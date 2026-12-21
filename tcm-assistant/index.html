@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="中医助理题库">
-<meta name="theme-color" content="#1b7a4d">
+<meta name="theme-color" content="#2563eb">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>中医助理题库</title>
 <link rel="stylesheet" href="style.css">
@@ -31,6 +31,15 @@
       <div class="progress-note" id="progress-note"></div>
     </div>
 
+    
+    <div class="focus-grid">
+      <button class="focus-card" id="focus-daily"><div class="focus-num" id="focus-daily-num">0/30</div><div class="focus-label">每日刷题</div><div class="focus-sub" id="focus-daily-sub">今日目标 30 题</div></button>
+      <button class="focus-card" id="focus-due"><div class="focus-num" id="focus-due-num">0</div><div class="focus-label">到期复测</div><div class="focus-sub">错题 1/3/7/14 天复测</div></button>
+      <button class="focus-card" id="focus-training"><div class="focus-num">病案</div><div class="focus-label">病案与操作训练</div><div class="focus-sub">实践技能 · 六步自评</div></button>
+      <button class="focus-card" id="focus-report"><div class="focus-num" id="focus-weak-num">—</div><div class="focus-label">薄弱报告</div><div class="focus-sub" id="focus-weak-sub">做够 20 题后生成</div></button>
+    </div>
+    <div class="search-box"><input id="home-search" type="search" placeholder="搜题干关键词，如：桂枝汤、舌苔"><button class="btn primary" id="btn-search">搜索</button></div>
+    <div id="search-results"></div>
     <div class="section-title">按科目刷题</div>
     <div id="subject-list" class="subject-list"></div>
 
@@ -91,7 +100,7 @@
       <div class="exam-topbar">
         <span id="exam-timer">00:00</span>
         <span id="exam-pos"></span>
-        <button class="btn small" id="btn-exam-sheet">答题卡</button>
+        <button class="btn small" id="btn-exam-mark">标记</button><button class="btn small" id="btn-exam-pause">暂停</button><button class="btn small" id="btn-exam-sheet">答题卡</button>
         <button class="btn small danger" id="btn-exam-submit">交卷</button>
       </div>
       <div id="exam-sheet" class="exam-sheet" hidden></div>
@@ -129,9 +138,9 @@
     <div class="card">
       <div class="wrong-head"><span id="wrong-count">错题 0 道</span>
       <button class="btn primary" id="btn-practice-wrong">开始练错题</button></div>
-      <div class="setup-note">练错题时答对一次即移出本本。错题按最近做错在前排序。</div>
+      <div class="setup-note">错题按 1/3/7/14 天间隔复测，复测答对进入下一轮，14 天轮答对才移出；猜对的题也进复测。答错时选错因，方便对症补。</div>
     </div>
-    <div id="wrong-list"></div>
+    <div class="search-box"><select id="wrong-filter" style="flex:1;font-size:15px;padding:10px;border:1px solid #d1d5db;border-radius:10px"><option value="">全部科目</option></select></div><div id="wrong-list"></div><button class="btn block" id="btn-wrong-more" hidden>显示更多错题</button>
   </section>
 
   <!-- 我的 -->
@@ -146,9 +155,15 @@
       <button class="btn block" id="btn-export-reports">导出报错记录（JSON）</button>
       <button class="btn block danger-outline" id="btn-clear-data">清除全部答题记录</button>
     </div>
+    
+    <div class="section-title">显示设置</div>
+    <div class="card">
+      <div class="setup-row"><label>深色模式</label><div class="seg" id="dark-seg"><button data-dark="off" class="seg-btn">浅色</button><button data-dark="on" class="seg-btn">深色</button></div></div>
+      <div class="setup-row"><label>字号</label><div class="seg" id="fs-seg"><button data-fs="s" class="seg-btn">小</button><button data-fs="m" class="seg-btn">中</button><button data-fs="l" class="seg-btn">大</button></div></div>
+    </div>
     <div class="section-title">关于</div>
     <div class="card about">
-      <p>中医助理题库 v1.0 · 2027 中医执业助理医师笔试</p>
+      <p>中医助理题库 v2.0 · 2027 中医执业助理医师笔试</p>
       <p>题库：TCMQA 开源数据集清洗后 16,057 道（已剔除超纲 1,669 道 + 民族医药/药师类 64 道）。</p>
       <p>质量：200 道人工抽查错误率约 1.0%（95% 置信上限约 3.6%）；2,903 道暂无解析；答案与解析均未改写。</p>
       <p>注意：本题库只覆盖笔试；实践技能考试（三站：辨证论治、针灸推拿操作、临床答辩）需另行准备。</p>
@@ -186,16 +201,7 @@
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="data/questions-0.js"></script>
-<script src="data/questions-1.js"></script>
-<script src="data/questions-2.js"></script>
-<script src="data/questions-3.js"></script>
-<script src="data/questions-4.js"></script>
-<script src="data/questions-5.js"></script>
-<script src="data/questions-6.js"></script>
-<script src="data/questions-7.js"></script>
-<script src="data/questions-8.js"></script>
-<script src="data/questions-9.js"></script>
+<div class="loading-note" id="loading-note">题库加载中…</div>
 <script src="app.js"></script>
 <script>
 if ('serviceWorker' in navigator) {

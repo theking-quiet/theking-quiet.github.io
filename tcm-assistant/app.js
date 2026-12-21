@@ -29,7 +29,11 @@
     wrong: lsGet('tcm_wrong', []),       // [sid...] 最近做错在前
     fav: lsGet('tcm_fav', []),           // [sid...]
     reports: lsGet('tcm_reports', []),   // [{sid, reason, note, time}]
-    exams: lsGet('tcm_exams', [])        // [{date, total, score, seconds, per:{}}]
+    exams: lsGet('tcm_exams', []),       // [{date, total, score, seconds, per:{}}]
+    wrongMeta: lsGet('tcm_wrong_meta', {}), // sid -> {stage:0..3, due:ts, cause}
+    progress: lsGet('tcm_progress', {}), // subject -> idx（顺序刷题断点）
+    daily: lsGet('tcm_daily', {}),       // 'YYYY-M-D' -> count
+    prefs: lsGet('tcm_prefs', {dark:false, fs:'m'})
   };
   function saveStore() {
     lsSet('tcm_answers', store.answers);
@@ -37,6 +41,10 @@
     lsSet('tcm_fav', store.fav);
     lsSet('tcm_reports', store.reports);
     lsSet('tcm_exams', store.exams);
+    lsSet('tcm_wrong_meta', store.wrongMeta);
+    lsSet('tcm_progress', store.progress);
+    lsSet('tcm_daily', store.daily);
+    lsSet('tcm_prefs', store.prefs);
   }
 
   /* ---------- 工具 ---------- */
@@ -72,15 +80,47 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.hidden = true; }, 2200);
   }
-  function recordAnswer(q, correct) {
-    store.answers[q.source_id] = { c: correct ? 1 : 0, t: Date.now() };
+  var RETEST_DAYS = [1, 3, 7, 14];
+  function todayKey() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  function scheduleWrong(q, cause) {
     var wi = store.wrong.indexOf(q.source_id);
-    if (correct) {
-      if (wi !== -1) store.wrong.splice(wi, 1);
-    } else if (wi === -1) {
-      store.wrong.unshift(q.source_id);
+    if (wi === -1) store.wrong.unshift(q.source_id);
+    var m = store.wrongMeta[q.source_id] || { stage: 0, due: 0, cause: '' };
+    m.stage = 0;
+    m.due = Date.now() + RETEST_DAYS[0] * 86400000;
+    if (cause) m.cause = cause;
+    store.wrongMeta[q.source_id] = m;
+  }
+  function recordAnswer(q, correct, opts) {
+    opts = opts || {};
+    store.answers[q.source_id] = { c: correct ? 1 : 0, t: Date.now() };
+    store.daily[todayKey()] = (store.daily[todayKey()] || 0) + 1;
+    var wi = store.wrong.indexOf(q.source_id);
+    if (!correct) {
+      scheduleWrong(q, opts.cause);
+    } else if (opts.guessed) {
+      scheduleWrong(q, '猜的'); // 猜对也复测
+    } else if (wi !== -1 && opts.retest) {
+      var m = store.wrongMeta[q.source_id] || { stage: 0, due: 0, cause: '' };
+      if (m.stage >= RETEST_DAYS.length - 1) {
+        store.wrong.splice(wi, 1); delete store.wrongMeta[q.source_id];
+      } else {
+        m.stage += 1; m.due = Date.now() + RETEST_DAYS[m.stage] * 86400000;
+        store.wrongMeta[q.source_id] = m;
+      }
+    } else if (wi !== -1 && !opts.keepWrong) {
+      // 普通刷题答对：不直接移出，推进一轮复测
+      var m2 = store.wrongMeta[q.source_id];
+      if (m2) { /* 保持复测队列 */ } else { store.wrong.splice(wi, 1); }
     }
     saveStore();
+  }
+  function dueWrong() {
+    var now = Date.now();
+    return store.wrong.filter(function (sid) {
+      var m = store.wrongMeta[sid];
+      return !m || m.due <= now;
+    });
   }
 
   /* ---------- 视图切换 ---------- */
@@ -125,13 +165,16 @@
       ('已做 ' + answered + ' / ' + QUESTIONS.length + ' 题，答对 ' + correct + ' 题') :
       '还没开始刷题，从下面选一个科目开始吧';
 
+    renderFocus();
+    var weakSet = {};
+    weakSubjects().forEach(function (w) { weakSet[w.s] = 1; });
     var html = '';
     SUBJECTS.forEach(function (s) {
       var st = subjectStats(s);
       var pct = st.total ? Math.round(st.done / st.total * 100) : 0;
       var rate = st.done ? Math.round(st.correct / st.done * 100) + '% 正确率' : '未开始';
       html += '<button class="subject-item" data-subject="' + esc(s) + '">' +
-        '<div class="subject-name">' + esc(s) + '</div>' +
+        '<div class="subject-name">' + esc(s) + (weakSet[s] ? '<span class="weak-tag">薄弱</span>' : '') + '</div>' +
         '<div class="subject-meta">' + st.total + ' 道 · 已做 ' + st.done + ' 道</div>' +
         '<div class="subject-rate">' + rate + '</div>' +
         '<div class="subject-bar"><div style="width:' + pct + '%"></div></div>' +
@@ -181,7 +224,8 @@
     if (!pool.length) { toast('这个科目暂无题目'); return; }
     practice.subject = subject;
     practice.order = practice.mode === 'rand' ? shuffle(pool) : pool;
-    practice.idx = 0;
+    practice.idx = practice.mode === 'seq' ? Math.min(store.progress[subject] || 0, pool.length - 1) : 0;
+    if (practice.idx > 0) toast('已续到上次第 ' + (practice.idx + 1) + ' 题');
     $('practice-setup').hidden = true;
     $('practice-area').hidden = false;
     renderPracticeCard();
@@ -252,6 +296,9 @@
     var q = practice.order[practice.idx];
     if (!q) return;
     $('practice-pos').textContent = '第 ' + (practice.idx + 1) + ' / ' + practice.order.length + ' 题';
+    if (practice.mode === 'seq' && SUBJECTS.indexOf(practice.subject) !== -1) {
+      store.progress[practice.subject] = practice.idx; saveStore();
+    }
     $('practice-subject-name').textContent = practice.subject +
       (practice.mode === 'rand' ? ' · 随机' : ' · 顺序');
     practice.answered = false;
@@ -264,9 +311,30 @@
         if (practice.answered) return;
         practice.answered = true;
         practice.selected = btn.getAttribute('data-key');
-        recordAnswer(q, practice.selected === q.answer);
-        card.innerHTML = buildCardHTML(q, { reveal: true, selected: practice.selected });
+        var isRight = practice.selected === q.answer;
+        var isRetest = practice.subject === '错题复测' || practice.subject === '错题本';
+        recordAnswer(q, isRight, { retest: isRetest });
+        card.innerHTML = buildCardHTML(q, { reveal: true, selected: practice.selected }) +
+          (isRight
+            ? '<div class="cause-title">蒙对的也算没掌握：</div><div class="cause-row"><button data-guess="1">我是猜对的，进复测</button></div>'
+            : '<div class="cause-title">错因选一个（帮你对症补）：</div><div class="cause-row">' +
+              ['知识没记住', '审题看错', '辨证思路错', '猜的'].map(function (c) {
+                return '<button data-cause="' + c + '">' + c + '</button>';
+              }).join('') + '</div>');
         bindCardTools(card, q);
+        card.querySelectorAll('[data-cause]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            card.querySelectorAll('[data-cause]').forEach(function (x) { x.classList.remove('active'); });
+            b.classList.add('active');
+            var m = store.wrongMeta[q.source_id];
+            if (m) { m.cause = b.getAttribute('data-cause'); saveStore(); }
+            toast('已记错因：' + b.getAttribute('data-cause'));
+          });
+        });
+        var gb = card.querySelector('[data-guess]');
+        if (gb) gb.addEventListener('click', function () {
+          scheduleWrong(q, '猜的'); saveStore(); gb.classList.add('active'); toast('已进 1/3/7/14 复测');
+        });
         renderHomeStatsOnly();
       });
     });
@@ -278,7 +346,7 @@
   /* ---------- 模拟考 ---------- */
   var exam = {
     size: 50, questions: [], idx: 0,
-    answers: {}, startTs: 0, timer: null, elapsed: 0
+    answers: {}, startTs: 0, timer: null, elapsed: 0, paused: false, pauseTs: 0, marked: {}
   };
   document.querySelectorAll('#exam-size .seg-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
@@ -298,7 +366,11 @@
     $('exam-area').hidden = false;
     $('exam-sheet').hidden = true;
     clearInterval(exam.timer);
+    exam.paused = false; exam.marked = {};
+    $('btn-exam-pause').textContent = '暂停';
+    clearInterval(exam.timer);
     exam.timer = setInterval(function () {
+      if (exam.paused) return;
       exam.elapsed = Math.floor((Date.now() - exam.startTs) / 1000);
       $('exam-timer').textContent = fmtTime(exam.elapsed);
     }, 1000);
@@ -316,6 +388,24 @@
     var sh = $('exam-sheet');
     sh.hidden = !sh.hidden;
   });
+  $('btn-exam-pause').addEventListener('click', function () {
+    if (!exam.questions.length) return;
+    if (!exam.paused) {
+      exam.paused = true; exam.pauseTs = Date.now();
+      this.textContent = '继续'; toast('已暂停计时');
+    } else {
+      exam.paused = false;
+      exam.startTs += Date.now() - exam.pauseTs;
+      this.textContent = '暂停'; toast('继续考试');
+    }
+  });
+  $('btn-exam-mark').addEventListener('click', function () {
+    var q = exam.questions[exam.idx]; if (!q) return;
+    if (exam.marked[q.source_id]) delete exam.marked[q.source_id];
+    else exam.marked[q.source_id] = 1;
+    renderExamSheet();
+    toast(exam.marked[q.source_id] ? '已标记，答题卡橙框' : '已取消标记');
+  });
   $('btn-exam-submit').addEventListener('click', function () {
     var done = Object.keys(exam.answers).length;
     var total = exam.questions.length;
@@ -330,6 +420,7 @@
       var cls = '';
       if (exam.answers[q.source_id] != null) cls += ' answered';
       if (i === exam.idx) cls += ' current';
+      if (exam.marked[q.source_id]) cls += ' marked';
       html += '<button class="' + cls + '" data-i="' + i + '">' + (i + 1) + '</button>';
     });
     $('exam-sheet').innerHTML = html;
@@ -468,6 +559,7 @@
 
   /* ---------- 错题本 ---------- */
   var wrongPractice = { order: [], idx: 0 };
+  var wrongShown = 50;
   function renderWrong() {
     $('wrong-count').textContent = '错题 ' + store.wrong.length + ' 道';
     $('btn-practice-wrong').disabled = !store.wrong.length;
@@ -476,43 +568,53 @@
       list.innerHTML = '<div class="empty-note">错题本是空的，做错的题会自动收进来</div>';
       return;
     }
+    var filter = $('wrong-filter').value;
+    var pool = store.wrong.filter(function (sid) {
+      var q = BY_ID[sid]; return q && (!filter || q.subject === filter);
+    });
     var html = '';
-    store.wrong.slice(0, 100).forEach(function (sid) {
+    pool.slice(0, wrongShown).forEach(function (sid) {
       var q = BY_ID[sid];
       if (!q) return;
       html += '<div class="list-item"><div class="q-subject-tag">' + esc(q.subject) + '</div>' +
         '<div class="q-stem">' + esc(q.question) + '</div>' +
         '<div class="list-answer">正确答案：<b>' + esc(q.answer) + '</b> ' +
         esc(q.options[q.answer] || '') + '</div>' +
+        '<div class="list-meta">' + (function () { var m = store.wrongMeta[sid]; return m ? ('复测第 ' + (m.stage + 1) + '/4 轮' + (m.cause ? ' · 错因：' + esc(m.cause) : '') + (m.due <= Date.now() ? ' · 已到期' : ' · ' + Math.ceil((m.due - Date.now()) / 86400000) + ' 天后复测')) : ''; })() + '</div>' +
         '<div class="list-meta">' + (q.explanation ? esc(q.explanation).slice(0, 90) : '暂无解析') + '</div>' +
         '<div class="list-actions"><button class="btn small" data-remove="' + sid + '">移出</button></div></div>';
     });
-    if (store.wrong.length > 100) html += '<div class="empty-note">只显示前 100 道，共 ' + store.wrong.length + ' 道</div>';
+    $('btn-wrong-more').hidden = pool.length <= wrongShown;
+    $('btn-wrong-more').textContent = '显示更多错题（已显示 ' + Math.min(wrongShown, pool.length) + ' / ' + pool.length + '）';
     list.innerHTML = html;
     list.querySelectorAll('[data-remove]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var sid = parseInt(btn.getAttribute('data-remove'), 10);
         var i = store.wrong.indexOf(sid);
         if (i !== -1) store.wrong.splice(i, 1);
+        delete store.wrongMeta[sid];
         saveStore();
         renderWrong();
         toast('已移出错题本');
       });
     });
   }
-  $('btn-practice-wrong').addEventListener('click', function () {
-    if (!store.wrong.length) { toast('错题本是空的'); return; }
-    var pool = store.wrong.map(function (sid) { return BY_ID[sid]; })
-      .filter(function (q) { return !!q; });
-    practice.subject = '错题本';
+  function startWrongPractice(onlyDue) {
+    var sids = onlyDue ? dueWrong() : store.wrong;
+    if (!sids.length) { toast(onlyDue ? '今天没有到期复测的错题' : '错题本是空的'); return; }
+    var pool = sids.map(function (sid) { return BY_ID[sid]; }).filter(function (q) { return !!q; });
+    practice.subject = '错题复测';
     practice.order = pool;
     practice.idx = 0;
     showView('practice');
     $('practice-setup').hidden = true;
     $('practice-area').hidden = false;
-    $('practice-subject-name').textContent = '错题本 · 答对即移出';
     renderPracticeCard();
-  });
+    $('practice-subject-name').textContent = '错题复测 · 答对进下一轮';
+  }
+  $('btn-practice-wrong').addEventListener('click', function () { startWrongPractice(false); });
+  $('btn-wrong-more').addEventListener('click', function () { wrongShown += 50; renderWrong(); });
+  $('wrong-filter').addEventListener('change', function () { wrongShown = 50; renderWrong(); });
 
   /* ---------- 收藏 ---------- */
   function renderFavList() {
@@ -588,10 +690,10 @@
   });
   $('btn-clear-data').addEventListener('click', function () {
     if (!window.confirm('确定清除全部答题记录吗？错题本、收藏、模拟考记录都会清空，题库本身不受影响。')) return;
-    ['tcm_answers', 'tcm_wrong', 'tcm_fav', 'tcm_reports', 'tcm_exams'].forEach(function (k) {
+    ['tcm_answers', 'tcm_wrong', 'tcm_fav', 'tcm_reports', 'tcm_exams', 'tcm_wrong_meta', 'tcm_progress', 'tcm_daily'].forEach(function (k) {
       try { localStorage.removeItem(k); } catch (e) {}
     });
-    store.answers = {}; store.wrong = []; store.fav = []; store.reports = []; store.exams = [];
+    store.answers = {}; store.wrong = []; store.fav = []; store.reports = []; store.exams = []; store.wrongMeta = {}; store.progress = {}; store.daily = {};
     renderHome();
     renderMine();
     toast('已清除');
@@ -636,12 +738,117 @@
     toast('已记录，感谢反馈');
   });
 
-  /* ---------- 启动 ---------- */
-  $('btn-go-exam').addEventListener('click', function () { showView('exam'); });
-  fillSubjectSelect();
-  updatePracticeSetupNote();
-  if (!QUESTIONS.length) {
-    $('subject-list').innerHTML = '<div class="empty-note">题库加载失败：data/questions.js 未找到或为空</div>';
+  /* ---------- 显示设置 ---------- */
+  function applyPrefs() {
+    document.body.classList.toggle('dark', !!store.prefs.dark);
+    document.body.classList.remove('fs-s', 'fs-m', 'fs-l');
+    document.body.classList.add('fs-' + (store.prefs.fs || 'm'));
+    document.querySelectorAll('#dark-seg .seg-btn').forEach(function (b) {
+      b.classList.toggle('active', (b.getAttribute('data-dark') === 'on') === !!store.prefs.dark);
+    });
+    document.querySelectorAll('#fs-seg .seg-btn').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-fs') === (store.prefs.fs || 'm'));
+    });
   }
-  renderHome();
+  document.querySelectorAll('#dark-seg .seg-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      store.prefs.dark = btn.getAttribute('data-dark') === 'on'; saveStore(); applyPrefs();
+    });
+  });
+  document.querySelectorAll('#fs-seg .seg-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      store.prefs.fs = btn.getAttribute('data-fs'); saveStore(); applyPrefs();
+    });
+  });
+
+  /* ---------- 首页焦点卡 / 搜索 ---------- */
+  function weakSubjects() {
+    return SUBJECTS.map(function (s) {
+      var st = subjectStats(s);
+      return { s: s, done: st.done, rate: st.done ? st.correct / st.done : 1 };
+    }).filter(function (x) { return x.done >= 20; })
+      .sort(function (a, b) { return a.rate - b.rate; }).slice(0, 3);
+  }
+  function renderFocus() {
+    var today = store.daily[todayKey()] || 0;
+    $('focus-daily-num').textContent = today + '/30';
+    $('focus-daily-sub').textContent = today >= 30 ? '今日已达标，继续加练' : '还差 ' + (30 - today) + ' 题达标';
+    $('focus-due-num').textContent = dueWrong().length;
+    var weak = weakSubjects();
+    if (weak.length) {
+      $('focus-weak-num').textContent = weak[0].s.slice(0, 4);
+      $('focus-weak-sub').textContent = weak.map(function (w) {
+        return w.s + ' ' + Math.round(w.rate * 100) + '%';
+      }).join(' · ');
+    }
+  }
+  $('focus-daily').addEventListener('click', function () { showView('practice'); });
+  $('focus-due').addEventListener('click', function () { startWrongPractice(true); });
+  $('focus-training').addEventListener('click', function () { location.href = 'training.html'; });
+  $('focus-report').addEventListener('click', function () {
+    var weak = weakSubjects();
+    if (!weak.length) { toast('先做够 20 题再看薄弱报告'); return; }
+    $('practice-subject').value = weak[0].s; updatePracticeSetupNote(); showView('practice');
+    toast('已定位最薄弱科目：' + weak[0].s);
+  });
+  function doSearch() {
+    var kw = $('home-search').value.trim();
+    var box = $('search-results');
+    if (!kw) { box.innerHTML = ''; return; }
+    var hits = QUESTIONS.filter(function (q) {
+      return q.question.indexOf(kw) !== -1;
+    }).slice(0, 30);
+    if (!hits.length) { box.innerHTML = '<div class="empty-note">没搜到含「' + esc(kw) + '」的题</div>'; return; }
+    box.innerHTML = '<div class="section-title">搜索结果（前 ' + hits.length + ' 道，点开练）</div>' +
+      hits.map(function (q, i) {
+        return '<button class="subject-item" style="width:100%;margin-bottom:8px" data-hit="' + i + '">' +
+          '<div class="q-subject-tag">' + esc(q.subject) + '</div><div>' + esc(q.question) + '</div></button>';
+      }).join('');
+    box.querySelectorAll('[data-hit]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        practice.subject = '搜索';
+        practice.order = hits;
+        practice.idx = parseInt(btn.getAttribute('data-hit'), 10);
+        showView('practice');
+        $('practice-setup').hidden = true;
+        $('practice-area').hidden = false;
+        renderPracticeCard();
+      });
+    });
+  }
+  $('btn-search').addEventListener('click', doSearch);
+  $('home-search').addEventListener('keydown', function (e) { if (e.key === 'Enter') doSearch(); });
+
+  /* ---------- 启动（题库分片异步加载，首屏先出框架） ---------- */
+  $('btn-go-exam').addEventListener('click', function () { showView('exam'); });
+  applyPrefs();
+  fillSubjectSelect();
+  function bootWithQuestions() {
+    QUESTIONS = window.TCM_QUESTIONS || [];
+    BY_ID = {};
+    QUESTIONS.forEach(function (q) { BY_ID[q.source_id] = q; });
+    var ln = $('loading-note'); if (ln) ln.remove();
+    var wf = $('wrong-filter');
+    SUBJECTS.forEach(function (s) {
+      var o = document.createElement('option'); o.value = s; o.textContent = s; wf.appendChild(o);
+    });
+    updatePracticeSetupNote();
+    if (!QUESTIONS.length) {
+      $('subject-list').innerHTML = '<div class="empty-note">题库加载失败，请联网刷新一次</div>';
+    }
+    renderHome();
+  }
+  if ((window.TCM_QUESTIONS || []).length) { bootWithQuestions(); }
+  else {
+    window.TCM_QUESTIONS = window.TCM_QUESTIONS || [];
+    var chunks = 10, loaded = 0;
+    for (var ci = 0; ci < chunks; ci++) {
+      (function (n) {
+        var sc = document.createElement('script');
+        sc.src = 'data/questions-' + n + '.js';
+        sc.onload = sc.onerror = function () { if (++loaded === chunks) bootWithQuestions(); };
+        document.body.appendChild(sc);
+      })(ci);
+    }
+  }
 })();
