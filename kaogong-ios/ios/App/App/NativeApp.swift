@@ -2781,7 +2781,7 @@ struct MaterialItem: Codable, Identifiable {
 }
 struct MaterialFile: Codable { let items: [MaterialItem] }
 struct MaterialsView: View {
-    @EnvironmentObject var theme: ThemeStore
+    @EnvironmentObject var themeStore: ThemeStore
     @EnvironmentObject var store: Store
     @State var items: [MaterialItem] = []
     @State var failed = false
@@ -2854,7 +2854,7 @@ struct CiyuWord: Codable, Identifiable {
 }
 struct CiyuFile: Codable { let words: [CiyuWord] }
 struct CiyuView: View {
-    @EnvironmentObject var theme: ThemeStore
+    @EnvironmentObject var themeStore: ThemeStore
     @EnvironmentObject var store: Store
     @State var words: [CiyuWord] = []
     @State var failed = false
