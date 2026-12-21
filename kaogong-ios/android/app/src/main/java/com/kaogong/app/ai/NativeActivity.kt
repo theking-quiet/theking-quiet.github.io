@@ -1652,7 +1652,14 @@ class NativeActivity : ComponentActivity() {
             val dark = isSystemInDarkTheme()
             MaterialTheme(
                 colorScheme = if (dark) appDarkColors() else appLightColors(),
-                typography = AppTypography
+                typography = AppTypography,
+                shapes = Shapes(
+                    extraSmall = RoundedCornerShape(8.dp),
+                    small = RoundedCornerShape(10.dp),
+                    medium = RoundedCornerShape(14.dp),
+                    large = RoundedCornerShape(16.dp),
+                    extraLarge = RoundedCornerShape(20.dp)
+                )
             ) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     RootView()
@@ -2501,11 +2508,12 @@ fun PracticeView(store: Store, openQuiz: (String, String, Int) -> Unit, openLess
                  openMock: () -> Unit, openShizheng: () -> Unit, openTools: () -> Unit = {}) {
     Column(Modifier.fillMaxSize()) {
         TopBar("刷题")
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
             EntryRow("题", "题库 39,276 道", "行测分类刷题 · 点大类展开小类 · 首次下载后离线") { }
             EntryRow("具", "学习工具", "每日一练 / 组卷 / 背题 / 资料库 / 成语") { openTools() }
-            Text("行测分类", fontWeight = FontWeight.Bold, fontSize = 17.sp,
+            Text("行测分类", fontWeight = FontWeight.Bold, fontSize = 16.sp,
                 modifier = Modifier.padding(top = 6.dp))
             CategoryListView(store, openQuiz)
             Text("模块树：每行显示题量 / 已做 / 已做正确率。点大类 → 小类选练法：入门 5 题 / 标准 10 题 / 强化 20 题，答错自动进错题本。\n" + FILTER_NOTE, fontSize = 12.sp,
@@ -2538,8 +2546,7 @@ fun CategoryListView(store: Store, openQuiz: (String, String, Int) -> Unit) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FENBI_CATS.forEach { cat ->
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(Modifier.fillMaxWidth().cardSurface(14.dp)) {
                 Row(Modifier.fillMaxWidth()
                     .clickable {
                         val next = if (openId == cat.id) "" else cat.id
@@ -2548,10 +2555,11 @@ fun CategoryListView(store: Store, openQuiz: (String, String, Int) -> Unit) {
                     }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(cat.icon, color = Color.White, fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp, modifier = Modifier.size(32.dp)
-                            .clip(RoundedCornerShape(9.dp)).background(Teal)
-                            .padding(top = 6.dp),
+                    Text(cat.icon, color = Teal, fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp, modifier = Modifier.size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(top = 8.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -3865,6 +3873,7 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit) {
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("重试") }
             }
             else -> LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     OutlinedTextField(essayQuery, { essayQuery = it }, Modifier.fillMaxWidth(),
@@ -3952,7 +3961,8 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("我的")
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Text("已做 ${store.doneCount} · 正确率 " +
                     (if (store.doneCount == 0) "—" else "${store.rightCount * 100 / store.doneCount}%") +
@@ -3961,9 +3971,8 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
                     modifier = Modifier.padding(vertical = 4.dp))
             }
             item {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { openWrongCats() }.padding(14.dp),
+                Row(Modifier.fillMaxWidth().cardSurface()
+                    .clickable { openWrongCats() }.padding(horizontal = 14.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("错题本", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
                     Text("${store.wrong.size} 道", fontWeight = FontWeight.SemiBold)
@@ -3971,9 +3980,8 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { openFavs() }.padding(14.dp),
+                Row(Modifier.fillMaxWidth().cardSurface()
+                    .clickable { openFavs() }.padding(horizontal = 14.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("收藏夹", modifier = Modifier.weight(1f))
                     Text("${store.favs.size} 道", fontWeight = FontWeight.SemiBold)
@@ -3981,8 +3989,7 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
                 }
             }
             item {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("知识点掌握图谱 · 错因分布", fontWeight = FontWeight.Bold)
                     if (store.kpStats.isEmpty() && store.errTags.isEmpty()) {
