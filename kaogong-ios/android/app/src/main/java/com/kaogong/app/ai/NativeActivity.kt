@@ -2202,15 +2202,15 @@ fun redFlags(store: Store): List<RedFlag> {
         val rb = store.roundBest[l.id]
         val line = if (l.id in ADV_LESSONS) 0.8 else 0.7
         if (rb != null && rb.second > 0 && rb.first.toDouble() / rb.second < line) {
-            reasons += "本轮随堂测 ${rb.first}/${rb.second} 未过关"
+            reasons += "${rb.first}/${rb.second}"
             sev += 30 + ((line - rb.first.toDouble() / rb.second) * 100).toInt()
         }
         val wrongKp = store.wrong.count { it.kpId == kpIdForLesson(l.id) }
-        if (wrongKp >= 2) { reasons += "本课错题 $wrongKp 道"; sev += wrongKp * 10 }
+        if (wrongKp >= 2) { reasons += "错题 $wrongKp"; sev += wrongKp * 10 }
         val kp = store.kpStats[kpIdForLesson(l.id)]
         if (kp != null && kp.first >= 5) {
             val acc = kp.second * 100 / kp.first
-            if (acc < 60) { reasons += "知识点正确率 $acc%（${kp.second}/${kp.first}）"; sev += 60 - acc }
+            if (acc < 60) { reasons += "$acc%"; sev += 60 - acc }
         }
         if (reasons.isNotEmpty())
             out += RedFlag("${l.id} ${l.title}", reasons.joinToString(" · "), l, sev)
@@ -2219,11 +2219,11 @@ fun redFlags(store: Store): List<RedFlag> {
         val reasons = mutableListOf<String>()
         var sev = 0
         val wrongMod = store.wrong.count { it.module == m.name }
-        if (wrongMod >= 5) { reasons += "错题 $wrongMod 道"; sev += wrongMod * 4 }
+        if (wrongMod >= 5) { reasons += "错题 $wrongMod"; sev += wrongMod * 4 }
         val kp = store.kpStats[kpIdForModule(m.name)]
         if (kp != null && kp.first >= 10) {
             val acc = kp.second * 100 / kp.first
-            if (acc < 60) { reasons += "正确率 $acc%（${kp.second}/${kp.first}）"; sev += 60 - acc }
+            if (acc < 60) { reasons += "$acc%"; sev += 60 - acc }
         }
         if (reasons.isNotEmpty()) out += RedFlag(m.name, reasons.joinToString(" · "), LESSONS.firstOrNull { it.mod == m.name }, sev)
     }
@@ -2546,12 +2546,12 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                 }
             }
             item {
-                Text("待加强（${flags.size}）", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = MaterialTheme.colorScheme.error,
+                Text("经验树（${flags.size}）", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(top = 8.dp))
             }
             if (flags.isEmpty()) {
                 item {
-                    Text("暂无红标弱项。随堂测未过关、本课错题≥2 道、知识点正确率<60\u2060% 会自动标红。",
+                    Text("暂无红标。",
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -2561,11 +2561,13 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                     .then(if (f.lesson != null) Modifier.clickable { openLesson(f.lesson) }
                           else Modifier)
                     .padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("• ${f.title}" + if (f.lesson != null) " ›" else "",
-                        fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.error)
-                    Text(f.detail, fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("🔴 ${f.title}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(f.detail + if (f.lesson != null) " ›" else "", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             item {

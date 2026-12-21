@@ -1519,14 +1519,14 @@
             '<div class="repeat-stat' + (st.wrongN ? " warn" : "") + '"><b>' + st.wrongN + ' 道</b><span>错题待重做 · 经验树 ' + st.expN + ' 条</span></div>' +
             '</div>';
           if (st.red.length) {
-            h += '<div><b style="color:var(--bad);">🔴 红标弱项先攻：</b><div class="red-weak">' +
+            h += '<div><b style="color:var(--bad);">经验树</b><div class="red-weak">' +
               st.red.map(function (x) {
-                return '<button type="button" class="red-chip" data-act="open-lesson" data-arg="' + x.lesson.id + '">🔴 ' + esc(x.lesson.title) + ' · ' + esc(x.reasons.join(" · ")) + '</button>';
+                return '<button type="button" class="red-chip" data-act="open-lesson" data-arg="' + x.lesson.id + '">🔴 ' + esc(x.lesson.title) + ' ›</button>';
               }).join("") + '</div></div>';
           } else if (st.accTotal || st.everDone) {
-            h += '<p class="muted" style="margin:0;">暂无红标弱项：错题少于 2 道、正确率不低于 60% 的知识点不标红。继续按下面顺序学。</p>';
+            h += '<p class="muted" style="margin:0;">暂无红标。</p>';
           } else {
-            h += '<p class="muted" style="margin:0;">还没开始也没关系：先学第 1 课，错题会自动挂上经验树，弱项会标红提醒你先攻。</p>';
+            h += '<p class="muted" style="margin:0;">先学第 1 课。</p>';
           }
           h += '</div>';
           el.innerHTML = h;
@@ -6352,28 +6352,25 @@ function renderMaterials() {
 
       /* v38 知识点掌握图谱 + 错因分布 */
       function kpMasteryHtml() {
-        var h = '<div class="card" style="margin-top:16px;"><h3>经验树 · 知识点掌握图谱</h3>' +
-          '<p class="muted">点条目进对应微课回炉。</p>';
-        var any = false;
+        var rows = [];
         for (var i = 0; i < LESSONS.length; i++) {
           var l = LESSONS[i], kp = kpIdForLesson(l.id), st = (S.kpStats || {})[kp];
           var wrongN = S.wrong.filter(function (w) { return w.kpId === kp; }).length;
-          var revN = (S.reviewQueue || []).filter(function (r) { return r.kpId === kp; }).length;
           if (!st && !S.passed[l.id] && !wrongN) continue;
-          any = true;
           var pct = st && st.attempts ? Math.round(st.correct / st.attempts * 100) : (S.passed[l.id] ? 100 : 0);
-          var state = revN ? "待复测 " + revN : wrongN ? "错题 " + wrongN : ensureRound().passed[l.id] ? "本轮已过关" : S.passed[l.id] ? "累计已过关" : "学习中";
-          var red = isRedWeakLesson(l);
           var expN = (ensureExpTree()[kp] && ensureExpTree()[kp].items) ? ensureExpTree()[kp].items.length : 0;
-          h += '<button type="button" class="mrow" data-act="open-lesson" data-arg="' + l.id + '" style="width:100%;text-align:left;background:none;border:0;cursor:pointer;"><span class="mn">' + (red ? "🔴 " : "") + l.title + ' ›</span><span class="kp-bar"><i style="width:' + pct + '%"></i></span>' +
-            '<span class="mv">' + pct + "%" + (st ? " · " + st.correct + "/" + st.attempts : "") + " · " + state + (expN ? " · 经验 " + expN + " 条" : "") + "</span></button>";
+          rows.push({ l: l, pct: pct, red: !!isRedWeakLesson(l), expN: expN });
         }
-        if (!any) h += '<p class="muted">学完一课或刷一组题后，这里按知识点显示掌握度、错题和待复测。</p>';
+        rows.sort(function (a, b) { return (b.red - a.red) || (a.pct - b.pct); });
+        var h = '<div class="card" style="margin-top:16px;"><h3>经验树</h3>';
+        if (!rows.length) h += '<p class="muted">暂无。</p>';
+        rows.forEach(function (r) {
+          h += '<button type="button" class="mrow" data-act="open-lesson" data-arg="' + r.l.id + '" style="width:100%;text-align:left;background:none;border:0;cursor:pointer;"><span class="mn">' + (r.red ? "🔴 " : "") + r.l.title + '</span><span class="kp-bar"><i style="width:' + r.pct + '%"></i></span>' +
+            '<span class="mv">' + r.pct + "%" + (r.expN ? " · 经验 " + r.expN : "") + " ›</span></button>";
+        });
         var errs = ERR_DEF.filter(function (e) { return S.errTags && S.errTags[e[0]] > 0; })
-          .sort(function (a, b) { return S.errTags[b[0]] - S.errTags[a[0]]; });
-        if (errs.length) h += '<h3 style="margin-top:16px;">错因分布</h3>' + errs.map(function (e) {
-          return '<div class="mrow"><span class="mn">' + e[1] + '</span><span class="mv">' + S.errTags[e[0]] + " 次</span></div>";
-        }).join("");
+          .sort(function (a, b) { return S.errTags[b[0]] - S.errTags[a[0]]; }).slice(0, 3);
+        if (errs.length) h += '<p class="muted" style="margin:10px 0 0;">错因：' + errs.map(function (e) { return e[1] + " " + S.errTags[e[0]]; }).join(" · ") + "</p>";
         return h + "</div>";
       }
       /* ================= 模拟考试入口 ================= */

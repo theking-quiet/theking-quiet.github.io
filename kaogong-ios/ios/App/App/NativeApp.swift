@@ -849,11 +849,11 @@ final class Store: ObservableObject {
             guard let r = lessonProg[l.id], r.attempts > 0 else { continue }
             if !r.passed {
                 out.append(WeakSpot(id: "lesson-\(l.id)", level: 2, title: "\(l.id) \(l.title)",
-                    reason: "测过\(r.attempts)次最高\(r.best)/\(r.total),未过关线\(lessonPassLine(l))",
+                    reason: "\(r.best)/\(r.total)",
                     kind: "lesson", ref: l.id))
             } else if isRoundPassed(l.id) && r.last <= lessonPassLine(l) {
                 out.append(WeakSpot(id: "lesson-\(l.id)", level: 1, title: "\(l.id) \(l.title)",
-                    reason: "本轮擦线过关(\(r.last)/\(r.total)),复测盯紧",
+                    reason: "\(r.last)/\(r.total)",
                     kind: "lesson", ref: l.id))
             }
         }
@@ -868,17 +868,17 @@ final class Store: ObservableObject {
             if out.contains(where: { $0.title == title }) { continue }
             kpTitles.insert(title)
             out.append(WeakSpot(id: "kp-\(kp)", level: acc < 60 ? 2 : 1, title: title,
-                reason: "知识点正确率\(acc)%(\(st.correct)/\(st.attempts))",
+                reason: "\(acc)%",
                 kind: "kp", ref: kp))
         }
         let byMod = Dictionary(grouping: wrong, by: { $0.module })
         for (mod, items) in byMod where items.count >= 3 && !kpTitles.contains(mod) {
             out.append(WeakSpot(id: "wrong-\(mod)", level: 2, title: mod,
-                reason: "错题本积压\(items.count)道", kind: "wrong", ref: mod))
+                reason: "\(items.count)道", kind: "wrong", ref: mod))
         }
         if let top = topErr, top.1 >= 3 {
             out.append(WeakSpot(id: "err-\(top.0)", level: top.1 >= 5 ? 2 : 1,
-                title: "错因·\(errName(top.0))", reason: "重复错\(top.1)次,经验树修剪这一枝",
+                title: "错因·\(errName(top.0))", reason: "\(top.1)次",
                 kind: "err", ref: top.0))
         }
         for d in essayDue where nativeDayString(d.due) <= todayString() {
@@ -888,8 +888,8 @@ final class Store: ObservableObject {
         }
         let noExp = wrong.filter { ($0.exp ?? "").isEmpty }.count
         if noExp >= 3 {
-            out.append(WeakSpot(id: "exp-none", level: 1, title: "一句话经验未写",
-                reason: "\(noExp)道错题还没写经验,写了才挂得上经验树",
+            out.append(WeakSpot(id: "exp-none", level: 1, title: "经验未写",
+                reason: "\(noExp)道",
                 kind: "exp", ref: ""))
         }
         return out.sorted { ($0.level, $0.title) > ($1.level, $1.title) }
@@ -1174,14 +1174,14 @@ struct WeakSpotCard: View {
     var limit: Int = 5
     private var emptyText: String {
         if store.doneCount == 0 {
-            return "还没做题,暂无红标。先学一课或刷一组题摸底,弱项会自动标红。"
+            return "暂无红标。"
         }
-        return "✓ 无红标弱项,保持复测不断线。"
+        return "✓ 暂无红标。"
     }
     var body: some View {
         let spots: [WeakSpot] = store.weakSpots()
         VStack(alignment: .leading, spacing: 8) {
-            Text("红标弱项 · 经验树").font(.headline)
+            Text("经验树").font(.headline)
             if spots.isEmpty {
                 Text(emptyText).font(.subheadline).foregroundColor(.secondary)
             } else {
@@ -1216,11 +1216,9 @@ struct WeakSpotRowView: View {
     private var rowContent: some View {
         HStack(alignment: .top, spacing: 8) {
             Text("●").foregroundColor(sp.level == 2 ? .red : kTeal)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(sp.title).font(.subheadline.bold()).foregroundColor(.primary)
-                Text(sp.reason).font(.caption).foregroundColor(.secondary)
-            }
+            Text(sp.title).font(.subheadline.bold()).foregroundColor(.primary).lineLimit(1)
             Spacer()
+            Text(sp.reason).font(.caption).foregroundColor(.secondary)
             Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
         }.padding(.vertical, 2)
     }
