@@ -10,6 +10,15 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,6 +86,69 @@ var Teal by mutableStateOf(Color(0xFF1D4ED8))
 fun applyUiVersion(v: Int) {
     Teal = when (v) { 1 -> Color(0xFF2563EB); 2 -> Color(0xFF475569); else -> Color(0xFF1D4ED8) }
 }
+// 2026-12-21 安卓 UI 优化（四方评审）：完整蓝白灰配色，禁止 Material 默认紫基线漏出。
+// 此前只设 primary，其余 surfaceVariant/secondary/底栏容器全是默认淡紫，是紫卡根因。
+fun appLightColors() = lightColorScheme(
+    primary = Teal, onPrimary = Color.White,
+    primaryContainer = Color(0xFFDBEAFE), onPrimaryContainer = Color(0xFF1E3A8A),
+    secondary = Color(0xFF475569), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE2E8F0), onSecondaryContainer = Color(0xFF334155),
+    tertiary = Color(0xFF475569), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFE2E8F0), onTertiaryContainer = Color(0xFF334155),
+    background = Color(0xFFF5F7FA), onBackground = Color(0xFF111827),
+    surface = Color.White, onSurface = Color(0xFF111827),
+    surfaceVariant = Color(0xFFEEF2F7), onSurfaceVariant = Color(0xFF64748B),
+    surfaceTint = Color.Transparent,
+    surfaceBright = Color.White, surfaceDim = Color(0xFFEEF2F7),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF8FAFC),
+    surfaceContainer = Color(0xFFF1F5F9), surfaceContainerHigh = Color(0xFFEEF2F7),
+    surfaceContainerHighest = Color(0xFFE2E8F0),
+    outline = Color(0xFFCBD5E1), outlineVariant = Color(0xFFE2E8F0),
+    error = Color(0xFFC62828), onError = Color.White,
+    errorContainer = Color(0xFFFEE2E2), onErrorContainer = Color(0xFF7F1D1D),
+    inverseSurface = Color(0xFF111827), inverseOnSurface = Color(0xFFF8FAFC),
+    inversePrimary = Color(0xFF93C5FD), scrim = Color(0xFF0F172A)
+)
+fun appDarkColors() = darkColorScheme(
+    primary = Color(0xFF60A5FA), onPrimary = Color(0xFF0B1220),
+    primaryContainer = Color(0xFF1E3A8A), onPrimaryContainer = Color(0xFFDBEAFE),
+    secondary = Color(0xFF94A3B8), onSecondary = Color(0xFF0B1220),
+    secondaryContainer = Color(0xFF1E293B), onSecondaryContainer = Color(0xFFE2E8F0),
+    tertiary = Color(0xFF94A3B8), onTertiary = Color(0xFF0B1220),
+    tertiaryContainer = Color(0xFF1E293B), onTertiaryContainer = Color(0xFFE2E8F0),
+    background = Color(0xFF0B0E13), onBackground = Color(0xFFE5E7EB),
+    surface = Color(0xFF11161D), onSurface = Color(0xFFE5E7EB),
+    surfaceVariant = Color(0xFF1A212B), onSurfaceVariant = Color(0xFF94A3B8),
+    surfaceTint = Color.Transparent,
+    surfaceBright = Color(0xFF1A212B), surfaceDim = Color(0xFF0B0E13),
+    surfaceContainerLowest = Color(0xFF0B0E13), surfaceContainerLow = Color(0xFF11161D),
+    surfaceContainer = Color(0xFF151C25), surfaceContainerHigh = Color(0xFF1A212B),
+    surfaceContainerHighest = Color(0xFF232D3A),
+    outline = Color(0xFF334155), outlineVariant = Color(0xFF243041),
+    error = Color(0xFFF87171), onError = Color(0xFF450A0A),
+    errorContainer = Color(0xFF7F1D1D), onErrorContainer = Color(0xFFFEE2E2),
+    inverseSurface = Color(0xFFE5E7EB), inverseOnSurface = Color(0xFF111827),
+    inversePrimary = Color(0xFF1D4ED8), scrim = Color.Black
+)
+// 字号层级对齐 iOS 精致感：标题 20/17/15，正文 14/13，辅助 12，行高约 1.45 倍
+val AppTypography = Typography(
+    headlineSmall = TextStyle(fontSize = 20.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold),
+    titleLarge = TextStyle(fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold),
+    titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold),
+    titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 23.sp),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
+    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 19.sp),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
+    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp)
+)
+// 卡片统一：白/深面 + 1dp 细边框 + 16dp 圆角（iOS 式细分隔、克制层次）
+@Composable
+fun Modifier.cardSurface(radius: Dp = 16.dp): Modifier = this
+    .clip(RoundedCornerShape(radius))
+    .background(MaterialTheme.colorScheme.surface)
+    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(radius))
 // 间隔复习说明：借 FSRS 的到期复测思路，当前是 1/3/7 固定档位，不冒充完整 FSRS 参数模型
 const val FSRS_NOTE = "间隔复习（FSRS 思路）：错题与收藏按 1/3/7 天到期复测，答对且不超时才拉长间隔，再错回到 1 天。当前是固定档位，不是完整 FSRS 参数模型。"
 const val FILTER_NOTE = "多维筛选：申论按年份/地区/关键词搜索（如「2025 河南」），行测按模块树。河南标注59道覆盖有限已标注；申论索引3562条（与3566差4待核）；难度无数据不提供。"
@@ -1572,10 +1644,15 @@ class NativeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyUiVersion(getSharedPreferences("kaogong", Context.MODE_PRIVATE).getInt("uiVersion", 0))
+        // 全屏沉浸：启动图只在冷启动出现，之后切 postSplashScreenTheme 纯色底，
+        // 状态栏/导航栏透明与 App 背景融为一体，不再露青绿启动图色带。
+        installSplashScreen()
+        enableEdgeToEdge()
         setContent {
             val dark = isSystemInDarkTheme()
             MaterialTheme(
-                colorScheme = if (dark) darkColorScheme(primary = Teal) else lightColorScheme(primary = Teal)
+                colorScheme = if (dark) appDarkColors() else appLightColors(),
+                typography = AppTypography
             ) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     RootView()
@@ -1688,6 +1765,59 @@ fun decodeScreen(route: String, store: Store): Screen? {
     }
 }
 
+// 底栏图标：自绘矢量（24dp 描边），语义与 iOS 一致：首页/反复/刷题/申论(文档)/我的(人像)。
+// 不再用文字符号，避免小米字体渲染不齐、申论汉堡菜单、我的像靶心。
+@Composable
+fun TabIcon(index: Int, color: Color) {
+    Canvas(Modifier.size(24.dp)) {
+        val w = size.width; val h = size.height; val sw = w * 0.085f
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(color, Offset(w * x1, h * y1), Offset(w * x2, h * y2), strokeWidth = sw)
+        when (index) {
+            0 -> { // 首页：屋顶+墙体+门
+                val path = Path().apply {
+                    moveTo(w * 0.14f, h * 0.46f); lineTo(w * 0.5f, h * 0.14f); lineTo(w * 0.86f, h * 0.46f)
+                    moveTo(w * 0.24f, h * 0.38f); lineTo(w * 0.24f, h * 0.86f); lineTo(w * 0.76f, h * 0.86f); lineTo(w * 0.76f, h * 0.38f)
+                }
+                drawPath(path, color, style = Stroke(sw))
+                line(0.43f, 0.86f, 0.43f, 0.62f); line(0.57f, 0.86f, 0.57f, 0.62f); line(0.43f, 0.62f, 0.57f, 0.62f)
+            }
+            1 -> { // 反复：双向循环箭头
+                drawArc(color, startAngle = -40f, sweepAngle = 250f, useCenter = false,
+                    topLeft = Offset(w * 0.18f, h * 0.18f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.64f, h * 0.64f), style = Stroke(sw))
+                line(0.82f, 0.16f, 0.82f, 0.36f); line(0.82f, 0.16f, 0.62f, 0.16f)
+                line(0.18f, 0.84f, 0.18f, 0.64f); line(0.18f, 0.84f, 0.38f, 0.84f)
+            }
+            2 -> { // 刷题：铅笔
+                val path = Path().apply {
+                    moveTo(w * 0.18f, h * 0.82f); lineTo(w * 0.24f, h * 0.60f)
+                    lineTo(w * 0.66f, h * 0.18f); lineTo(w * 0.82f, h * 0.34f)
+                    lineTo(w * 0.40f, h * 0.76f); close()
+                }
+                drawPath(path, color, style = Stroke(sw))
+                line(0.58f, 0.26f, 0.74f, 0.42f)
+            }
+            3 -> { // 申论：文档+文字行
+                val path = Path().apply {
+                    moveTo(w * 0.28f, h * 0.12f); lineTo(w * 0.60f, h * 0.12f)
+                    lineTo(w * 0.76f, h * 0.28f); lineTo(w * 0.76f, h * 0.88f)
+                    lineTo(w * 0.28f, h * 0.88f); close()
+                    moveTo(w * 0.60f, h * 0.12f); lineTo(w * 0.60f, h * 0.28f); lineTo(w * 0.76f, h * 0.28f)
+                }
+                drawPath(path, color, style = Stroke(sw))
+                line(0.38f, 0.46f, 0.66f, 0.46f); line(0.38f, 0.60f, 0.66f, 0.60f); line(0.38f, 0.74f, 0.56f, 0.74f)
+            }
+            else -> { // 我的：人像
+                drawCircle(color, radius = w * 0.17f, center = Offset(w * 0.5f, h * 0.32f), style = Stroke(sw))
+                drawArc(color, startAngle = 200f, sweepAngle = 140f, useCenter = false,
+                    topLeft = Offset(w * 0.20f, h * 0.52f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.60f, h * 0.56f), style = Stroke(sw))
+            }
+        }
+    }
+}
+
 @Composable
 fun RootView() {
     val ctx = LocalContext.current
@@ -1726,16 +1856,29 @@ fun RootView() {
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (current == null) {
-                NavigationBar {
-                    listOf("首页", "反复", "刷题", "申论", "我的").forEachIndexed { i, label ->
-                        NavigationBarItem(
-                            selected = tab == i,
-                            onClick = { tab = i },
-                            icon = { Text(listOf("⌂", "↻", "✎", "☰", "◉")[i], fontSize = 18.sp, color = if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) },
-                            label = { Text(label, fontSize = 12.sp, color = if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) }
-                        )
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp
+                    ) {
+                        listOf("首页", "反复", "刷题", "申论", "我的").forEachIndexed { i, label ->
+                            NavigationBarItem(
+                                selected = tab == i,
+                                onClick = { tab = i },
+                                icon = { TabIcon(i, if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) },
+                                label = { Text(label, fontSize = 11.sp, color = if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedIconColor = Teal, selectedTextColor = Teal,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -1858,16 +2001,22 @@ fun RootView() {
 
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) {
-            Text("‹ 返回", color = Teal, fontSize = 16.sp,
-                modifier = Modifier.clickable { onBack() }.padding(8.dp))
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
+                Text("‹ 返回", color = Teal, fontSize = 15.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                        .clickable { onBack() }.padding(horizontal = 4.dp, vertical = 8.dp))
+            }
+            Text(title, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+                    .padding(start = if (onBack == null) 0.dp else 6.dp))
         }
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-                .padding(start = if (onBack == null) 8.dp else 4.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
     }
 }
 
@@ -1949,10 +2098,9 @@ fun TodayTasksCard(store: Store, openLesson: (Lesson) -> Unit,
     val due = store.reviewDue.size
     val flags = redFlags(store)
     val fresh = store.doneCount == 0 && store.roundPassed.isEmpty() && store.wrong.isEmpty()
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+    Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("今日任务 · 按进度生成 · 约110/120分钟", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text("今日任务 · 按进度生成 · 约110/120分钟", fontWeight = FontWeight.Bold, fontSize = 16.sp)
         if (LESSONS.isEmpty()) {
             Text("课程数据加载失败，请更新到最新版。", color = MaterialTheme.colorScheme.error,
                 fontSize = 13.sp)
@@ -2011,11 +2159,10 @@ fun RoundHeaderCard(store: Store, openLesson: (Lesson) -> Unit) {
     val flags = redFlags(store)
     val next = nextUnpassedLesson(store.roundPassed)
     val fresh = store.doneCount == 0 && store.roundPassed.isEmpty() && store.wrong.isEmpty()
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(Teal.copy(alpha = 0.10f)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("第 ${store.lessonRound} 轮 · 本轮 ${store.roundPassedCount}/66 课 · 掌握度 ${store.roundMastery}%",
-            fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
         LinearProgressIndicator(
             progress = { store.roundPassedCount.toFloat() / 66f },
             modifier = Modifier.fillMaxWidth(), color = Teal)
@@ -2026,7 +2173,8 @@ fun RoundHeaderCard(store: Store, openLesson: (Lesson) -> Unit) {
             Text("还没开始：先摸底不计时定位弱项，从第一课一课一概念往下学，学完一轮再开新一轮。",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text("待加强", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFFC62828))
+        Text("待加强", fontWeight = FontWeight.Bold, fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurface)
         if (flags.isEmpty()) {
             Text(if (fresh) "暂无红标：做随堂测和刷题后，未过关、低正确率、错题多的知识点会自动标红。"
                  else "暂无红标弱项，继续按今日任务轮回保持。",
@@ -2037,9 +2185,14 @@ fun RoundHeaderCard(store: Store, openLesson: (Lesson) -> Unit) {
                     .then(if (f.lesson != null) Modifier.clickable { openLesson(f.lesson) }
                           else Modifier)
                     .padding(vertical = 2.dp)) {
-                    Text("• ${f.title}" + if (f.lesson != null) " ›" else "",
-                        fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                        color = Color(0xFFC62828))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(6.dp).clip(RoundedCornerShape(99.dp))
+                            .background(Color(0xFFC62828)))
+                        Text("  ${f.title}" + if (f.lesson != null) " ›" else "",
+                            fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     Text(f.detail, fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -2109,25 +2262,31 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
              openEssay: () -> Unit = {}) {
     Column(Modifier.fillMaxSize()) {
         TopBar("考公学习·反复学")
-        Column(Modifier.weight(1f).fillMaxWidth().widthIn(max = 860.dp).align(Alignment.CenterHorizontally)
-            .verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().widthIn(max = 640.dp).align(Alignment.CenterHorizontally)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             RoundHeaderCard(store, openLesson)
             // 时政横幅：蓝底横幅 + 角标（有时政错题显示红色错题数，否则显示去刷题）
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Teal)
-                .clickable { openShizheng() }.padding(16.dp),
+            Row(Modifier.fillMaxWidth().cardSurface()
+                .clickable { openShizheng() }.padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("每月时政", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("2026 年条目 + 刷题 · 先看条目再刷题", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+                Box(Modifier.width(3.dp).height(36.dp).clip(RoundedCornerShape(99.dp))
+                    .background(Teal))
+                Column(Modifier.weight(1f).padding(start = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("每月时政", color = Teal, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("2026 年条目 + 刷题 · 先看条目再刷题",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
                 Text(if (store.szWrongs.isEmpty()) "去刷题" else "错题 ${store.szWrongs.size}",
-                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    color = if (store.szWrongs.isEmpty()) Teal else Color.White,
+                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clip(RoundedCornerShape(99.dp))
-                        .background(if (store.szWrongs.isEmpty()) Color.White.copy(alpha = 0.25f)
-                                    else Color(0xFFC62828))
-                        .padding(horizontal = 8.dp, vertical = 4.dp))
-                Text("  ›", color = Color.White, fontSize = 20.sp)
+                        .background(if (store.szWrongs.isEmpty())
+                            MaterialTheme.colorScheme.primaryContainer else Color(0xFFC62828))
+                        .padding(horizontal = 10.dp, vertical = 5.dp))
+                Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
             }
             TodayTasksCard(store, openLesson, openQuiz, openWrongRedo, openReview,
                 openEssay, openMock)
@@ -2144,13 +2303,12 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text(if (store.checkedToday) "今日已打卡 ✓" else "今日打卡", fontSize = 16.sp)
             }
-            Text("视频与申论", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("视频与申论", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             // B站外露卡：首页直接露出下一条未看视频，先读方法总结，再去 B 站看原视频
             val biliCtx = LocalContext.current
                 val all = BILI_STAGES.flatMap { it.items }
                 val v = all.firstOrNull { it.bv !in store.biliWatched } ?: all.firstOrNull()
-                if (v != null) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+                if (v != null) Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("B站精选 · 先总结后视频", fontWeight = FontWeight.Bold, fontSize = 16.sp,
@@ -2179,13 +2337,13 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
                 }
             EntryRow("视", "B站汇总 · 先总结后视频", "24 条：先读方法总结，再看原视频，看完练题") { openBili() }
             EntryRow("申", "申论弱项教程", "8 节：诊断/概括/分析/对策/公文/作文") { openShenlun() }
-            Text("学习入口", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("学习入口", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             EntryRow("课", "66 微课讲解 + 随堂测（22专题）",
                 "第 ${store.lessonRound} 轮 · 本轮 ${store.roundPassedCount}/66 课 · 掌握度 ${store.roundMastery}%") { openLessons() }
             EntryRow("考", "模拟考试", "6 套完整卷 · 120 题 120 分钟" +
                 (store.mockHistory.lastOrNull()?.let { " · 最近 ${it.score} 分" } ?: "")) { openMock() }
             EntryRow("政", "每月时政（条目+刷题）", "2026 年条目 + 刷题 · 云端更新") { openShizheng() }
-            Text("行测刷题", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("行测刷题", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             EntryRow("类", "行测分类刷题", "政治理论 / 常识 / 言语 / 数量 / 判断 / 资料 · 大类下小类") { openCats() }
             Text("题库 39,276 道 · 申论 3,562 道 · 同步状态：${store.syncStatus} · 数据首次按需下载后离线可用",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2195,12 +2353,12 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
 
 @Composable
 fun EntryRow(icon: String, title: String, sub: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(MaterialTheme.colorScheme.surfaceVariant)
-        .clickable { onClick() }.padding(horizontal = 14.dp, vertical = 12.dp),
+    Row(Modifier.fillMaxWidth().cardSurface()
+        .clickable { onClick() }.padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(icon, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Teal.copy(alpha = 0.10f)).padding(top = 8.dp))
+        Text(icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer).padding(top = 8.dp))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2211,9 +2369,8 @@ fun EntryRow(icon: String, title: String, sub: String, onClick: () -> Unit) {
 
 @Composable
 fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(16.dp))
-        .background(MaterialTheme.colorScheme.surfaceVariant)
-        .padding(vertical = 12.dp),
+    Column(modifier.cardSurface()
+        .padding(vertical = 11.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         Text(title, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2222,12 +2379,12 @@ fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun ModuleRow(m: ModuleInfo, store: Store, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(MaterialTheme.colorScheme.surfaceVariant)
-        .clickable { onClick() }.padding(16.dp),
+    Row(Modifier.fillMaxWidth().cardSurface()
+        .clickable { onClick() }.padding(14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(m.icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Teal.copy(alpha = 0.10f)).padding(top = 8.dp))
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer).padding(top = 8.dp))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(m.name, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Text("${m.count} 道" + if (m.chunks.any { store.cached(it) }) " · 已下载可离线" else "",
