@@ -350,6 +350,7 @@ struct NativeState: Codable {
     var lessonRound: Int? = nil // 反复学当前轮次(旧数据 nil=第1轮)
     var reviewDeleted: [String: Double]? = nil // v45 复测掌握移出墓碑 key->ms,防云同步复活
     var flushedSessionIds: [String]? = nil // v45 已落盘会话答题 id,防杀进程恢复重复计分
+    var dailyEssay: [String: DailyEssayState]? = nil // v60 每日范文已看/仿写
 }
 // v45 逐题会话缓冲:答题中只写独立文件(不碰@Published,不触发导航弹回),
 // 正常离开时 flush;杀进程则下次启动恢复 flush,已 flush 的靠 flushedSessionIds 跳过
@@ -429,6 +430,7 @@ final class Store: ObservableObject {
     @Published var reviewQueue: [ReviewItem] = []
     @Published var kpStats: [String: KpStat] = [:]
     @Published var essayDue: [EssayDue] = []
+    @Published var dailyEssay: [String: DailyEssayState] = [:] // v60 每日范文
     @Published var syncEnabled: Bool = true
     @Published var syncStatus: String = "未同步"
     @Published var deepseekSaved: Bool = false
@@ -491,6 +493,7 @@ final class Store: ObservableObject {
             errTags = st.errTags ?? [:]; reviewQueue = st.reviewQueue ?? []
             kpStats = st.kpStats ?? [:]; essayDue = st.essayDue ?? []
             reviewDeleted = st.reviewDeleted ?? [:]; flushedSessionIds = st.flushedSessionIds ?? []
+            dailyEssay = st.dailyEssay ?? [:]
             lessonRound = max(1, st.lessonRound ?? 1)
         } else {
             // 早期旧数据迁移：wrong.json + UserDefaults 计数
@@ -535,7 +538,7 @@ final class Store: ObservableObject {
                              log: Array(log.prefix(200)), syncEnabled: syncEnabled,
                              errTags: errTags, reviewQueue: reviewQueue, kpStats: kpStats, essayDue: essayDue,
                              lessonRound: lessonRound, reviewDeleted: reviewDeleted,
-                             flushedSessionIds: Array(flushedSessionIds.suffix(500)))
+                             flushedSessionIds: Array(flushedSessionIds.suffix(500)), dailyEssay: dailyEssay)
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
         do {
             let data = try enc.encode(st)
@@ -1538,6 +1541,7 @@ struct HomeView: View {
                     statsRow
                     checkinButton
                     TodayTasksView()
+                    DailyEssayHomeCard()
                     WeakSpotCard(limit: 5)
                     biliCard
                     videoSection
@@ -3016,6 +3020,49 @@ struct EssayEntry: Codable, Identifiable {
 }
 struct EssayIndex: Codable { let entries: [EssayEntry] }
 
+// v60 每日范文:真题28+官方12逐日交替,北京时间确定性选卡,三端同算法
+struct DailyRubric: Codable { let name: String; let max: Double; let desc: String }
+struct DailyCard: Codable, Identifiable {
+    var id: String { cardId }
+    let cardId: String; let essayId: String; let kind: String?
+    let title: String; let short: String; let source: String; let prompt: String
+    let materialAnchor: String; let thesis: String; let subPoints: [String]
+    let scoringPoints: [String]; let normWords: [String]; let modelIdea: String
+    let task: String; let checklist: [String]; let selfRubric: [DailyRubric]
+    let hasFull: Bool; let note: String
+}
+struct DailyEssayFile: Codable { let version: String; let cards: [DailyCard] }
+struct DailyEssayState: Codable {
+    var cardId: String = ""; var seen: Double = 0; var imitated: Double = 0
+    var chars: Int = 0; var checks: [Bool] = []; var rubric: [Double?] = []
+    var text: String = ""; var updatedAt: Double = 0
+}
+func beijingDay(offset: Int = 0) -> (days: Int, key: String) {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+    let d = Date().addingTimeInterval(Double(offset) * 86400)
+    let c = cal.dateComponents([.year, .month, .day], from: d)
+    let y = c.year ?? 1970, m = c.month ?? 1, dd = c.day ?? 1
+    // civil-from-days inverse (Howard Hinnant), 与网页 Date.UTC 天数一致
+    let yy = m <= 2 ? y - 1 : y
+    let era = (yy >= 0 ? yy : yy - 399) / 400
+    let yoe = yy - era * 400
+    let mp = (m + 9) % 12
+    let doy = (153 * mp + 2) / 5 + dd - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    let days = era * 146097 + doe - 719468
+    return (days, String(format: "%04d-%02d-%02d", y, m, dd))
+}
+func dailyEssayPick(_ cards: [DailyCard], days: Int) -> DailyCard? {
+    let trues = cards.filter { $0.kind != "official" }
+    let offs = cards.filter { $0.kind == "official" }
+    if days % 2 == 0 || offs.isEmpty {
+        guard !trues.isEmpty else { return nil }
+        return trues[((days / 2) * 11 + 5) % trues.count]
+    }
+    return offs[(((days - 1) / 2) * 5 + 1) % offs.count]
+}
+
 struct EssayView: View {
     @EnvironmentObject var store: Store
     @State var entries: [EssayEntry] = []
@@ -3052,6 +3099,9 @@ struct EssayView: View {
                                     }
                                 }
                             }
+                        }
+                        Section(header: Text("每日范文")) {
+                            DailyEssayHomeCard()
                         }
                         Section(header: Text("今日一题 + 弱项")) {
                             VStack(alignment: .leading, spacing: 4) {
@@ -3095,6 +3145,170 @@ struct EssayView: View {
             entries = idx.entries
         } else { loadFailed = true }
         loading = false
+    }
+}
+
+
+struct DailyEssayHomeCard: View {
+    @EnvironmentObject var store: Store
+    @State var card: DailyCard? = nil
+    @State var dayKey = ""
+    var body: some View {
+        Group {
+            if let card = card {
+                NavigationLink(destination: DailyEssayDetailView(card: card, dayKey: dayKey).environmentObject(store)) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("每日范文 · \(card.kind == "official" ? "官方文本" : "真题范文")\(statusText)").font(.subheadline).bold()
+                        Text(card.title).font(.subheadline).lineLimit(2)
+                        Text(card.thesis).font(.caption).foregroundColor(.secondary).lineLimit(2)
+                        Text("规范词：\(card.normWords.joined(separator: " · ")) · 点开拆解＋10分钟仿写 ›")
+                            .font(.caption).foregroundColor(.secondary).lineLimit(2)
+                    }.padding(.vertical, 4)
+                }
+            } else {
+                Text("每日范文加载中…").font(.caption).foregroundColor(.secondary)
+            }
+        }.task { await load() }
+    }
+    var statusText: String {
+        let st = store.dailyEssay[dayKey]
+        if (st?.imitated ?? 0) > 0 { return " · ✓已仿写" }
+        if (st?.seen ?? 0) > 0 { return " · ✓已看" }
+        return ""
+    }
+    func load() async {
+        guard card == nil else { return }
+        let today = beijingDay()
+        dayKey = today.key
+        if let data = try? await store.fetchData("daily-essays-v1.json"),
+           let file = try? JSONDecoder().decode(DailyEssayFile.self, from: data) {
+            card = dailyEssayPick(file.cards, days: today.days)
+        }
+    }
+}
+
+struct DailyEssayDetailView: View {
+    @EnvironmentObject var store: Store
+    let card: DailyCard
+    let dayKey: String
+    @State var text = ""
+    @State var checks: [Bool] = []
+    @State var rubricText: [String] = []
+    @State var note = ""
+    @State var history: [(String, DailyCard)] = []
+    @State var entry: EssayEntry? = nil
+    var state: DailyEssayState { store.dailyEssay[dayKey] ?? DailyEssayState(cardId: card.cardId) }
+    var body: some View {
+        List {
+            Section(header: Text("每日范文 · \(dayKey)")) {
+                Text(card.title).font(.headline)
+                Text(card.source).font(.caption).foregroundColor(.secondary)
+                if state.imitated > 0 { Text("✓ 今日已仿写").foregroundColor(.green) }
+                else if state.seen > 0 { Text("✓ 今日已看").foregroundColor(.secondary) }
+                if let entry = entry {
+                    NavigationLink(destination: EssayDetailView(entry: entry)) {
+                        Text("进原题看材料范文").foregroundColor(kTeal)
+                    }
+                } else if card.kind == "official" {
+                    Text("官方文本 · 只学结构/规范词/句式，不整篇转载").font(.caption).foregroundColor(.secondary)
+                }
+            }
+            Section(header: Text("拆解（AI辅助，非官方范文）")) {
+                Text("题目：\(card.prompt)")
+                Text("立意：\(card.thesis)")
+                ForEach(card.subPoints, id: \.self) { Text("分论点：\($0)") }
+                ForEach(card.scoringPoints, id: \.self) { Text("采分点：\($0)").font(.subheadline) }
+                Text("范文思路：\(card.modelIdea)")
+                Text("3个规范词：\(card.normWords.joined(separator: " · "))")
+                Text(card.note).font(.caption).foregroundColor(.secondary)
+            }
+            Section(header: Text("10分钟仿写（≥80字或勾满要素清单）")) {
+                Text(card.task).font(.subheadline)
+                TextEditor(text: $text).frame(minHeight: 120)
+                Text("\(text.filter { !$0.isWhitespace }.count) 字（下限 80 字）").font(.caption).foregroundColor(.secondary)
+                ForEach(Array(card.checklist.enumerated()), id: \.offset) { i, item in
+                    Toggle(item, isOn: Binding(get: { i < checks.count && checks[i] },
+                        set: { v in while checks.count <= i { checks.append(false) }; checks[i] = v }))
+                }
+                ForEach(Array(card.selfRubric.enumerated()), id: \.offset) { i, r in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(r.name); Text(r.desc).font(.caption).foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        TextField("自评", text: Binding(get: { i < rubricText.count ? rubricText[i] : "" },
+                            set: { v in while rubricText.count <= i { rubricText.append("") }; rubricText[i] = v }))
+                            .keyboardType(.decimalPad).frame(width: 56).multilineTextAlignment(.trailing)
+                        Text("/ \(Int(r.max)) 分").font(.caption).foregroundColor(.secondary)
+                    }
+                }
+                if !note.isEmpty { Text(note).font(.caption).foregroundColor(.orange) }
+                HStack {
+                    Button("标记已看") { mark(seenOnly: true) }
+                    Spacer()
+                    Button("标记已仿写") { mark(seenOnly: false) }.bold()
+                }
+            }
+            Section(header: Text("最近7天回看")) {
+                ForEach(history, id: \.0) { h in
+                    HStack {
+                        Text(h.0).font(.caption).foregroundColor(.secondary)
+                        Text(h.1.title).font(.subheadline).lineLimit(1)
+                        Spacer()
+                        Text(statusOf(h.0)).font(.caption).foregroundColor(.secondary)
+                    }
+                }
+            }
+        }.navigationTitle("每日范文")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await setup() }
+    }
+    func statusOf(_ key: String) -> String {
+        let st = store.dailyEssay[key]
+        if (st?.imitated ?? 0) > 0 { return "已仿写" }
+        if (st?.seen ?? 0) > 0 { return "已看" }
+        return "未看"
+    }
+    func setup() async {
+        let st = state
+        text = st.text; checks = st.checks
+        rubricText = st.rubric.map { $0.map { String($0) } ?? "" }
+        if let data = try? await store.fetchData("daily-essays-v1.json"),
+           let file = try? JSONDecoder().decode(DailyEssayFile.self, from: data) {
+            history = (1...7).compactMap { i in
+                let d = beijingDay(offset: -i)
+                return dailyEssayPick(file.cards, days: d.days).map { (d.key, $0) }
+            }
+        }
+        if !card.essayId.isEmpty,
+           let data = try? await store.fetchData("essays-index.json"),
+           let idx = try? JSONDecoder().decode(EssayIndex.self, from: data) {
+            entry = idx.entries.first { $0.id == card.essayId }
+        }
+    }
+    func mark(seenOnly: Bool) {
+        var st = state
+        st.cardId = card.cardId
+        st.text = text
+        st.chars = text.filter { !$0.isWhitespace }.count
+        st.checks = checks
+        st.rubric = rubricText.map { Double($0) }
+        st.updatedAt = Date().timeIntervalSince1970 * 1000
+        if seenOnly {
+            if st.seen == 0 { st.seen = st.updatedAt }
+            note = "已标记已看。"
+        } else {
+            let allChecked = checks.count >= 6 && checks.allSatisfy { $0 }
+            if st.chars < 80 && !allChecked {
+                note = "打卡≠学会：先仿写≥80字（当前\(st.chars)字），或勾满6项要素清单，才能标记已仿写。"
+                store.dailyEssay[dayKey] = st; store.saveAll(); return
+            }
+            st.imitated = st.updatedAt
+            if st.seen == 0 { st.seen = st.updatedAt }
+            note = "已标记已仿写。"
+        }
+        store.dailyEssay[dayKey] = st
+        store.saveAll()
     }
 }
 
@@ -5602,6 +5816,22 @@ extension Store {
                 } else { essayDue.append(due) }
             }
         }
+        if let v = cloud["dailyEssay"], let d = try? JSONEncoder().encode(v),
+           let states = try? JSONDecoder().decode([String: DailyEssayState].self, from: d) {
+            for (k, inS) in states {
+                if let cur = dailyEssay[k] {
+                    if inS.updatedAt >= cur.updatedAt {
+                        var merged = inS
+                        merged.seen = max(cur.seen, inS.seen); merged.imitated = max(cur.imitated, inS.imitated)
+                        dailyEssay[k] = merged
+                    } else {
+                        var merged = cur
+                        merged.seen = max(cur.seen, inS.seen); merged.imitated = max(cur.imitated, inS.imitated)
+                        dailyEssay[k] = merged
+                    }
+                } else { dailyEssay[k] = inS }
+            }
+        }
         for (k, v) in cloud["szWrong"]?.obj ?? [:] {
             szWrong[k] = max(szWrong[k] ?? 0, Int(v.num ?? 0))
         }
@@ -5811,6 +6041,7 @@ extension Store {
         s["errTags"] = .object(errTags.mapValues { .number(Double($0)) })
         s["kpStats"] = JSONValue.from(kpStats)
         s["essayDue"] = JSONValue.from(essayDue)
+        s["dailyEssay"] = JSONValue.from(dailyEssay)
         s["szWrong"] = .object(szWrong.mapValues { .number(Double($0)) })
         s["szHistory"] = JSONValue.from(szHistory)
         return s

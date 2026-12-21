@@ -1174,6 +1174,7 @@
           <div id="repeatTodayBar"></div>
           <div id="repeatExtra"></div>
           <div id="dailyCard" style="margin-top:16px;"></div>
+          <div id="dailyEssayHome" style="margin-top:16px;"></div>
           <div id="wrongReviewCard" style="margin-top:16px;"></div>
         </div>
         <div class="learn-panel" id="learnPanel-course">
@@ -1264,6 +1265,7 @@
           <h2>申论写作</h2>
           <span class="sub">3,566 道写作题</span>
         </div>
+        <div id="dailyEssay"></div>
         <div id="essayBody"></div>
         <div id="essayMaterials"></div>
       </section>
@@ -4853,6 +4855,7 @@ function renderMaterials() {
         expPending: {},  // v39 答题中途先写的经验 {qkey:text}，交卷入错题本时挂上
         quizSession: null, // v45 非模考答题会话（逐题落盘，刷新恢复；交卷/主动退出即清，防重复计分）
         reviewDeleted: {}, // v45 复测队列删除墓碑 {key:ms}，防旧云端/旧备份复活已掌握题
+        dailyEssay: {},  // v60 每日范文 {YYYY-MM-DD:{cardId,seen,imitated,chars,checks,rubric,text,updatedAt}}
         essayWeak: {}    // v45 申论批改弱项 {essayId:{tags:[],day,total,max}}
       };
       var checkinDates = {};   // "YYYY-M-D" -> true，全部历史打卡
@@ -5464,7 +5467,7 @@ function renderMaterials() {
         if (name === "shizheng") renderShizheng();
         if (name === "eval") { renderEval(); if (S.log.length) { S.flags.reviewed = true; saveState(); renderToday(); } }
         if (name === "exam") renderExamIntro();
-        if (name === "essay") { renderEssayList(); renderEssayMaterials(); ensureEssayData(function () { renderEssayList(); }); }
+        if (name === "essay") { renderDailyEssay(); renderEssayList(); renderEssayMaterials(); ensureEssayData(function () { renderEssayList(); }); }
         /* v27: 空闲时预取申论题库进缓存，进页签即开；省流量/慢网跳过 */
         if (!window.__essayPrefetch) { window.__essayPrefetch = 1;
           var prefetchEssay = function () {
@@ -5535,6 +5538,7 @@ function renderMaterials() {
         renderLoopToday();
         renderRepeatToday();
         renderDailyCard();
+        renderDailyEssayHome();
         renderWrongReviewCard();
         updateAppBar();
       }
@@ -6613,6 +6617,136 @@ function essayClassify(e) {
   }
   e._cat = c; return c;
 }
+
+/* ---- v60 每日范文：40卡池(真题28+官方12逐日交替)，北京时间确定性选卡，三端同算法 ----
+   偶数日真题((days/2*11)+5)%28、奇数日官方(((days-1)/2*5)+1)%12，days=北京时间日期距1970-01-01天数，7天不重复 */
+var DAILY_ESSAY_CACHE = null, DAILY_ESSAY_OPEN = false;
+function beijingDays(offset) {
+  var d = new Date(Date.now() + 8 * 3600000 + (offset || 0) * 86400000);
+  return { days: Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 86400000),
+           key: d.getUTCFullYear() + "-" + ("0" + (d.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + d.getUTCDate()).slice(-2) };
+}
+function dailyEssayPick(cards, days) {
+  var trues = cards.filter(function (c) { return c.kind !== "official"; });
+  var offs = cards.filter(function (c) { return c.kind === "official"; });
+  if (days % 2 === 0 || !offs.length) return trues[(((days / 2) * 11) + 5) % trues.length];
+  return offs[((((days - 1) / 2) * 5) + 1) % offs.length];
+}
+function loadDailyEssays(cb) {
+  if (DAILY_ESSAY_CACHE) return cb(DAILY_ESSAY_CACHE);
+  fetch("data/daily-essays-v1.json").then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+    .then(function (d) { DAILY_ESSAY_CACHE = d; cb(d); }).catch(function () { cb(null); });
+}
+function dailyEssayState(key, cardId) {
+  if (!S.dailyEssay) S.dailyEssay = {};
+  if (!S.dailyEssay[key]) S.dailyEssay[key] = { cardId: cardId, seen: 0, imitated: 0, chars: 0, checks: [], rubric: [], text: "", updatedAt: 0 };
+  return S.dailyEssay[key];
+}
+
+function renderDailyEssayHome() {
+  var box = $("dailyEssayHome"); if (!box) return;
+  loadDailyEssays(function (d) {
+    var b = $("dailyEssayHome"); if (!b || !d || !d.cards || !d.cards.length) return;
+    var today = beijingDays(0), card = dailyEssayPick(d.cards, today.days);
+    var st = (S.dailyEssay && S.dailyEssay[today.key]) || {};
+    b.innerHTML = '<button type="button" class="card" data-act="daily-essay-home" style="display:block;width:100%;text-align:left;cursor:pointer;">' +
+      '<h3>每日范文 · ' + (card.kind === "official" ? "官方文本" : "真题范文") +
+      (st.imitated ? " · ✓已仿写" : st.seen ? " · ✓已看" : "") + '</h3>' +
+      '<p><b>' + esc(card.title) + '</b></p><p class="set-note">' + esc(card.thesis) + '</p>' +
+      '<p class="set-note">规范词：' + card.normWords.map(esc).join(" · ") + ' · 点开拆解＋10分钟仿写 ›</p></button>';
+  });
+}
+function renderDailyEssay() {
+  var box = $("dailyEssay"); if (!box) return;
+  loadDailyEssays(function (d) {
+    var b = $("dailyEssay"); if (!b) return;
+    if (!d || !d.cards || !d.cards.length) { b.innerHTML = ""; return; }
+    var today = beijingDays(0), card = dailyEssayPick(d.cards, today.days);
+    var st = (S.dailyEssay && S.dailyEssay[today.key]) || {};
+    var hist = "";
+    for (var i = 1; i <= 7; i++) {
+      var hd = beijingDays(-i), hc = dailyEssayPick(d.cards, hd.days);
+      var hs = (S.dailyEssay && S.dailyEssay[hd.key]) || {};
+      hist += '<div class="mat-item"><span class="chip ' + (hs.imitated ? "ok" : hs.seen ? "gold" : "now") + '">' +
+        (hs.imitated ? "已仿写" : hs.seen ? "已看" : "未看") + '</span><p>' + hd.key + " · " + esc(hc.title) + "</p></div>";
+    }
+    var detail = "";
+    if (DAILY_ESSAY_OPEN) {
+      var subs = card.subPoints.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("");
+      var scoring = card.scoringPoints.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("");
+      var checks = card.checklist.map(function (x, ci) {
+        return '<label style="display:block;margin:4px 0;"><input type="checkbox" class="de-check" data-i="' + ci + '"' +
+          ((st.checks && st.checks[ci]) ? " checked" : "") + "> " + esc(x) + "</label>";
+      }).join("");
+      var rub = card.selfRubric.map(function (r, ri) {
+        return '<div class="rub-row"><span class="rn2">' + esc(r.name) + '</span><span class="rd">' + esc(r.desc) + '</span>' +
+          '<input type="number" class="rub-in de-rub" data-i="' + ri + '" min="0" max="' + r.max + '" step="0.5" value="' +
+          ((st.rubric && typeof st.rubric[ri] === "number") ? st.rubric[ri] : "") + '" inputmode="decimal" aria-label="' + esc(r.name) + '自评" /><span class="rmax">/ ' + r.max + " 分</span></div>";
+      }).join("");
+      detail = '<div style="margin-top:10px;">' +
+        '<p><b>题目</b>（' + esc(card.source) + '）</p><p>' + esc(card.prompt).replace(/\n/g, "<br>") + "</p>" +
+        '<p><b>立意</b>：' + esc(card.thesis) + "</p>" +
+        '<p><b>分论点</b></p><ul>' + subs + "</ul>" +
+        '<p><b>采分点</b></p><ul>' + scoring + "</ul>" +
+        '<p><b>范文思路</b>：' + esc(card.modelIdea) + "</p>" +
+        '<p><b>3个规范词（分论点总括语）</b>：' + card.normWords.map(esc).join(" · ") + "</p>" +
+        '<p><b>10分钟仿写</b>：' + esc(card.task) + "</p>" +
+        '<textarea class="essay-area" id="dailyEssayText" placeholder="在这里仿写一段，≥80字后可标记已仿写（或勾满要素清单）">' +
+          esc(st.text || "") + "</textarea>" +
+        '<div class="essay-count"><span id="dailyEssayCount">' + (st.text ? st.text.length : 0) + "</span> 字（下限 80 字）</div>" +
+        '<p><b>要素清单</b>（勾满也可标记）</p>' + checks +
+        '<p><b>自评量规</b>（四项，仿写后自打）</p>' + rub +
+        '<p class="set-note">' + esc(card.note) + "</p></div>";
+    }
+    b.innerHTML = '<div class="card" style="margin-bottom:16px;"><h3>每日范文 · ' + today.key + "</h3>" +
+      '<p><b>' + esc(card.title) + "</b></p>" +
+      '<p class="set-note">立意：' + esc(card.thesis) + "</p>" +
+      '<p class="set-note">规范词：' + card.normWords.map(esc).join(" · ") + " · 锚定" + esc(card.materialAnchor) +
+      (st.imitated ? " · ✓ 今日已仿写" : st.seen ? " · ✓ 今日已看" : "") + "</p>" +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">' +
+      '<button type="button" class="btn accent" data-act="daily-essay-toggle">' + (DAILY_ESSAY_OPEN ? "收起拆解" : "展开拆解＋仿写") + "</button>" +
+      (card.essayId ? '<button type="button" class="btn" data-act="daily-essay-open" data-arg="' + card.essayId + '">进原题看材料范文</button>' : '<span class="chip gold">官方文本·只学结构</span>') +
+      '<button type="button" class="btn ghost" data-act="daily-essay-seen">标记已看</button>' +
+      '<button type="button" class="btn ghost" data-act="daily-essay-imitate">标记已仿写</button></div>' +
+      '<p class="note-line" id="dailyEssayNote"></p>' + detail +
+      '<details class="more-stages" style="margin-top:10px;"><summary><span class="ms-title">最近7天回看</span><span class="ms-chev">▸</span></summary>' +
+      '<div style="margin-top:8px;">' + hist + "</div></details></div>";
+    var ta = $("dailyEssayText");
+    if (ta) ta.addEventListener("input", function () {
+      var c = $("dailyEssayCount"); if (c) c.textContent = ta.value.length;
+    });
+  });
+}
+function dailyEssayCollect() {
+  var today = beijingDays(0);
+  var card = DAILY_ESSAY_CACHE && dailyEssayPick(DAILY_ESSAY_CACHE.cards, today.days);
+  var st = dailyEssayState(today.key, card ? card.cardId : "");
+  var ta = $("dailyEssayText");
+  if (ta) { st.text = ta.value; st.chars = ta.value.replace(/\s/g, "").length; }
+  var cks = document.querySelectorAll(".de-check");
+  if (cks.length) { st.checks = []; for (var i = 0; i < cks.length; i++) st.checks[i] = !!cks[i].checked; }
+  var rubs = document.querySelectorAll(".de-rub");
+  if (rubs.length) { st.rubric = []; for (var j = 0; j < rubs.length; j++) { var v = parseFloat(rubs[j].value); st.rubric[j] = isNaN(v) ? null : v; } }
+  st.updatedAt = Date.now();
+  return st;
+}
+function dailyEssayMarkSeen() {
+  var st = dailyEssayCollect(); if (!st.seen) st.seen = Date.now();
+  saveState(); renderDailyEssay();
+}
+function dailyEssayMarkImitated() {
+  var st = dailyEssayCollect();
+  var allChecked = st.checks && st.checks.length >= 6 && st.checks.every(Boolean);
+  if ((st.chars || 0) < 80 && !allChecked) {
+    var note = $("dailyEssayNote");
+    if (note) note.textContent = "打卡≠学会：先展开拆解仿写≥80字（当前" + (st.chars || 0) + "字），或勾满6项要素清单，才能标记已仿写。";
+    if (!DAILY_ESSAY_OPEN) { DAILY_ESSAY_OPEN = true; renderDailyEssay(); }
+    saveState(); return;
+  }
+  st.imitated = Date.now(); if (!st.seen) st.seen = st.imitated;
+  saveState(); renderDailyEssay();
+}
+
 function renderEssayList() {
 var body = $("essayBody");
 if (!body) return;
@@ -7190,7 +7324,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           diagnosis: S.diagnosis, daily: S.daily, reviewQueue: S.reviewQueue, customMocks: S.customMocks,
           pilot: S.pilot, errTags: S.errTags, attempts: S.attempts, kpStats: S.kpStats, essayDue: S.essayDue,
           round: ensureRound(), expTree: ensureExpTree(), expPending: S.expPending || {},
-          quizSession: S.quizSession || null, reviewDeleted: S.reviewDeleted || {}, essayWeak: S.essayWeak || {}, schema: 3,
+          quizSession: S.quizSession || null, reviewDeleted: S.reviewDeleted || {}, essayWeak: S.essayWeak || {}, dailyEssay: S.dailyEssay || {}, schema: 3,
           day: todayKey(), checkins: checkinDates
         };
       }
@@ -7265,6 +7399,23 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (d.essayWeak && typeof d.essayWeak === "object") {
           if (!S.essayWeak) S.essayWeak = {};
           for (var ewk in d.essayWeak) if (!S.essayWeak[ewk] || (d.essayWeak[ewk].ts || 0) > (S.essayWeak[ewk].ts || 0)) S.essayWeak[ewk] = d.essayWeak[ewk];
+        }
+        if (d.dailyEssay && typeof d.dailyEssay === "object") {
+          if (!S.dailyEssay) S.dailyEssay = {};
+          for (var dek in d.dailyEssay) {
+            var curD = S.dailyEssay[dek], inD = d.dailyEssay[dek];
+            if (!inD || typeof inD !== "object") continue;
+            if (!curD || (inD.updatedAt || 0) >= (curD.updatedAt || 0)) {
+              var seenMax = Math.max((curD && curD.seen) || 0, inD.seen || 0);
+              var imiMax = Math.max((curD && curD.imitated) || 0, inD.imitated || 0);
+              S.dailyEssay[dek] = inD;
+              if (seenMax) S.dailyEssay[dek].seen = seenMax;
+              if (imiMax) S.dailyEssay[dek].imitated = imiMax;
+            } else {
+              if ((inD.seen || 0) > (curD.seen || 0)) curD.seen = inD.seen;
+              if ((inD.imitated || 0) > (curD.imitated || 0)) curD.imitated = inD.imitated;
+            }
+          }
         }
         if (d.quizSession && d.quizSession.items && d.quizSession.items.length && (d.quizSession.savedAt || 0) > Date.now() - 7 * 86400000) {
           if (!S.quizSession || (d.quizSession.savedAt || 0) > (S.quizSession.savedAt || 0)) S.quizSession = d.quizSession;
@@ -7474,6 +7625,11 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "essay-cat-back") { ESSAY_CAT = ""; renderEssayList(); }
         else if (act === "essay-toggle-ref") { var rf = $("essayRef"); if (rf) { var on = rf.classList.toggle("show"); t.textContent = on ? "收起参考要点与范文思路" : "看参考要点与范文思路"; } }
         else if (act === "essay-save-score") saveEssayScore();
+        else if (act === "daily-essay-open") openEssay(arg);
+        else if (act === "daily-essay-home") { DAILY_ESSAY_OPEN = true; showView("essay"); }
+        else if (act === "daily-essay-seen") dailyEssayMarkSeen();
+        else if (act === "daily-essay-imitate") dailyEssayMarkImitated();
+        else if (act === "daily-essay-toggle") { DAILY_ESSAY_OPEN = !DAILY_ESSAY_OPEN; renderDailyEssay(); }
         else if (act === "offline-download") downloadOffline();
         else if (act === "export-json") downloadFile("考公进度备份-" + todayKey() + ".json", JSON.stringify({ schema: 1, kind: "kaogong-closedloop-backup", exportedAt: new Date().toISOString(), app: snapshotState(), shared: (function () { try { return JSON.parse(localStorage.getItem(SHARED_KEY) || "null"); } catch (e) { return null; } })() }, null, 2), "application/json;charset=utf-8");
         else if (act === "restore-backup") {

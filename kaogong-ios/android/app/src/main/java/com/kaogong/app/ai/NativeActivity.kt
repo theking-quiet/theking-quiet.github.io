@@ -1,4 +1,4 @@
-// v59 rebuild trigger
+// v60 每日范文 rebuild trigger
 package com.kaogong.app.ai
 
 import android.content.Context
@@ -254,6 +254,55 @@ fun webDay(d: Date = Date()): String {
 }
 data class EssayEntry(val id: String, val title: String, val type: String, val cat: String, val mins: Int, val max: Int)
 
+// v60 每日范文:真题28+官方12逐日交替,北京时间确定性选卡,三端同算法
+data class DailyCard(val cardId: String, val essayId: String, val kind: String, val title: String,
+    val source: String, val prompt: String, val materialAnchor: String, val thesis: String,
+    val subPoints: List<String>, val scoringPoints: List<String>, val normWords: List<String>,
+    val modelIdea: String, val task: String, val checklist: List<String>,
+    val rubric: List<Triple<String, Int, String>>, val note: String)
+fun parseDailyCards(text: String): List<DailyCard> {
+    val arr = JSONObject(text).optJSONArray("cards") ?: return emptyList()
+    fun strs(o: JSONObject, k: String): List<String> {
+        val a = o.optJSONArray(k) ?: return emptyList()
+        return (0 until a.length()).map { a.optString(it) }
+    }
+    return (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        val rub = o.optJSONArray("selfRubric")
+        DailyCard(o.optString("cardId"), o.optString("essayId"), o.optString("kind", "true"),
+            o.optString("title"), o.optString("source"), o.optString("prompt"),
+            o.optString("materialAnchor"), o.optString("thesis"), strs(o, "subPoints"),
+            strs(o, "scoringPoints"), strs(o, "normWords"), o.optString("modelIdea"),
+            o.optString("task"), strs(o, "checklist"),
+            if (rub == null) emptyList() else (0 until rub.length()).map { j ->
+                val r = rub.optJSONObject(j) ?: JSONObject()
+                Triple(r.optString("name"), r.optInt("max"), r.optString("desc")) },
+            o.optString("note"))
+    }
+}
+fun beijingDay(offset: Int = 0): Pair<Int, String> {
+    val c = Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Shanghai"))
+    c.add(Calendar.DAY_OF_YEAR, offset)
+    val y = c.get(Calendar.YEAR); val m = c.get(Calendar.MONTH) + 1; val d = c.get(Calendar.DAY_OF_MONTH)
+    val yy = if (m <= 2) y - 1 else y
+    val era = (if (yy >= 0) yy else yy - 399) / 400
+    val yoe = yy - era * 400
+    val mp = (m + 9) % 12
+    val doy = (153 * mp + 2) / 5 + d - 1
+    val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    val days = era * 146097 + doe - 719468
+    return days to "%04d-%02d-%02d".format(y, m, d)
+}
+fun dailyEssayPick(cards: List<DailyCard>, days: Int): DailyCard? {
+    val trues = cards.filter { it.kind != "official" }
+    val offs = cards.filter { it.kind == "official" }
+    if (days % 2 == 0 || offs.isEmpty()) {
+        if (trues.isEmpty()) return null
+        return trues[((days / 2) * 11 + 5) % trues.size]
+    }
+    return offs[(((days - 1) / 2) * 5 + 1) % offs.size]
+}
+
 val MODULES = listOf(
     ModuleInfo("verbal", "言语理解", 11466, listOf("verbal-01.json","verbal-02.json","verbal-03.json","verbal-04.json","verbal-05.json"), "言"),
     ModuleInfo("logic", "判断推理", 14895, listOf("logic-01.json","logic-02.json","logic-03.json","logic-04.json","logic-05.json","logic-06.json"), "判"),
@@ -366,6 +415,17 @@ class Store(ctx: Context) {
     var essayDrafts by mutableStateOf(loadStringMap("essay-drafts.json"))
     var aiGrades by mutableStateOf(loadStringMap("ai-grades.json"))
     var essayWeak by mutableStateOf(loadStringMap("essay-weak.json"))
+    // v60 每日范文:{YYYY-MM-DD:{cardId,seen,imitated,chars,checks,rubric,text,updatedAt}}
+    var dailyEssay by mutableStateOf(loadDailyEssay())
+    var dailyEssayOpen by mutableStateOf(false)
+    private fun loadDailyEssay(): JSONObject = try {
+        JSONObject(readFileOrNull("daily-essay.json") ?: "{}")
+    } catch (e: Exception) { JSONObject() }
+    fun saveDailyEssay() {
+        writeFile("daily-essay.json", dailyEssay.toString())
+        dailyEssay = try { JSONObject(dailyEssay.toString()) } catch (e: Exception) { dailyEssay }
+        markDirty()
+    }
     var essayDraftAt: MutableMap<String, Long> = loadDeleted("essay-draft-at.json")
     var writeError by mutableStateOf("")
     var mockHistory by mutableStateOf(loadMockHistory())
@@ -1167,6 +1227,22 @@ class Store(ctx: Context) {
         fullReviewJson?.let {
             try { s.put("fullExamReview", JSONObject(it)) } catch (e: Exception) { }
         }
+        // v60 每日范文按日期合并,冲突取较新,seen/imitated 取大
+        val deObj = try { JSONObject(cloudBase.optJSONObject("dailyEssay")?.toString() ?: "{}") }
+            catch (e: Exception) { JSONObject() }
+        dailyEssay.keys().forEach { k ->
+            val local = dailyEssay.optJSONObject(k) ?: return@forEach
+            val cloud = deObj.optJSONObject(k)
+            if (cloud == null || local.optLong("updatedAt") >= cloud.optLong("updatedAt")) {
+                val merged = try { JSONObject(local.toString()) } catch (e: Exception) { local }
+                if (cloud != null) {
+                    merged.put("seen", maxOf(local.optLong("seen"), cloud.optLong("seen")))
+                    merged.put("imitated", maxOf(local.optLong("imitated"), cloud.optLong("imitated")))
+                }
+                deObj.put(k, merged)
+            }
+        }
+        s.put("dailyEssay", deObj)
         val checkinObj = try { JSONObject(cloudBase.optJSONObject("checkins")?.toString() ?: "{}") }
             catch (e: Exception) { JSONObject() }
         checkins.forEach { d ->
@@ -1200,6 +1276,24 @@ class Store(ctx: Context) {
         wrong = wrong.filter { wrongDeleted[it.key] == null }
         cloudBase = state
         writeFile("cloud-base.json", state.toString())
+        // v60 每日范文云合并:冲突取较新,seen/imitated 取大
+        state.optJSONObject("dailyEssay")?.let { cloudDe ->
+            val merged = try { JSONObject(dailyEssay.toString()) } catch (e: Exception) { JSONObject() }
+            cloudDe.keys().forEach { k ->
+                val cloud = cloudDe.optJSONObject(k) ?: return@forEach
+                val local = merged.optJSONObject(k)
+                if (local == null || cloud.optLong("updatedAt") >= local.optLong("updatedAt")) {
+                    val m = try { JSONObject(cloud.toString()) } catch (e: Exception) { cloud }
+                    if (local != null) {
+                        m.put("seen", maxOf(local.optLong("seen"), cloud.optLong("seen")))
+                        m.put("imitated", maxOf(local.optLong("imitated"), cloud.optLong("imitated")))
+                    }
+                    merged.put(k, m)
+                }
+            }
+            dailyEssay = merged
+            writeFile("daily-essay.json", merged.toString())
+        }
         // 反复学轮次同步：云端轮次更高则整轮采用；同轮取并集；更低忽略
         state.optJSONObject("repeat")?.let { r ->
             val cloudRound = r.optInt("round", 1).coerceAtLeast(1)
@@ -2045,7 +2139,7 @@ fun RootView() {
                         { push(Screen.Lessons) }, { push(Screen.MockList) },
                         { push(Screen.Shizheng) }, { push(Screen.Tools) },
                         { push(Screen.Cats) })
-                    3 -> EssayView(store) { cat, entries -> push(Screen.EssayList(cat, entries)) }
+                    3 -> EssayView(store, { cat, entries -> push(Screen.EssayList(cat, entries)) }, { push(Screen.EssayDetail(it)) })
                     else -> MineView(store, { push(Screen.WrongCats) },
                         { push(Screen.FavList) })
                 }
@@ -2355,6 +2449,7 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
             }
             TodayTasksCard(store, openLesson, openQuiz, openWrongRedo, openReview,
                 openEssay, openMock)
+            DailyEssayHomeCard(store) { store.dailyEssayOpen = true; openEssay() }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard("已做", "${store.doneCount} 题", Modifier.weight(1f))
                 StatCard("正确率",
@@ -3947,8 +4042,177 @@ fun SiyiluView(store: Store, onBack: () -> Unit) {
     }
 }
 
+
 @Composable
-fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit) {
+fun DailyEssayHomeCard(store: Store, onOpen: () -> Unit) {
+    var card by remember { mutableStateOf<DailyCard?>(null) }
+    var dayKey by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        try {
+            val cards = withContext(Dispatchers.Default) { parseDailyCards(store.fetchData("daily-essays-v1.json")) }
+            val (days, key) = beijingDay(); dayKey = key
+            card = dailyEssayPick(cards, days)
+        } catch (e: Exception) { }
+    }
+    val c = card ?: return
+    val st = store.dailyEssay.optJSONObject(dayKey)
+    val status = when {
+        (st?.optLong("imitated") ?: 0) > 0 -> " · ✓已仿写"
+        (st?.optLong("seen") ?: 0) > 0 -> " · ✓已看"
+        else -> ""
+    }
+    Column(Modifier.fillMaxWidth().cardSurface()
+        .clickable(role = Role.Button) { onOpen() }.padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("每日范文 · " + (if (c.kind == "official") "官方文本" else "真题范文") + status,
+            fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(c.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2,
+            overflow = TextOverflow.Ellipsis)
+        Text(c.thesis, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("规范词：" + c.normWords.joinToString(" · ") + " · 点开拆解＋10分钟仿写 ›",
+            fontSize = 12.sp, color = Teal)
+    }
+}
+
+@Composable
+fun DailyEssayFullCard(store: Store, entries: List<EssayEntry>, openEntry: (EssayEntry) -> Unit) {
+    var cards by remember { mutableStateOf<List<DailyCard>>(emptyList()) }
+    var expanded by remember { mutableStateOf(store.dailyEssayOpen) }
+    var text by remember { mutableStateOf("") }
+    var checks by remember { mutableStateOf<List<Boolean>>(emptyList()) }
+    var rubricText by remember { mutableStateOf<List<String>>(emptyList()) }
+    var note by remember { mutableStateOf("") }
+    val (days, dayKey) = remember { beijingDay() }
+    LaunchedEffect(Unit) {
+        try {
+            cards = withContext(Dispatchers.Default) { parseDailyCards(store.fetchData("daily-essays-v1.json")) }
+            val st = store.dailyEssay.optJSONObject(dayKey)
+            if (st != null) {
+                text = st.optString("text")
+                val ca = st.optJSONArray("checks")
+                checks = if (ca == null) emptyList() else (0 until ca.length()).map { ca.optBoolean(it) }
+                val ra = st.optJSONArray("rubric")
+                rubricText = if (ra == null) emptyList() else (0 until ra.length()).map {
+                    if (ra.isNull(it)) "" else ra.optDouble(it).toString().removeSuffix(".0") }
+            }
+            if (store.dailyEssayOpen) expanded = true
+        } catch (e: Exception) { }
+    }
+    val card = dailyEssayPick(cards, days) ?: return
+    val st = store.dailyEssay.optJSONObject(dayKey)
+    fun collect(): JSONObject {
+        val o = JSONObject()
+        o.put("cardId", card.cardId)
+        o.put("seen", st?.optLong("seen") ?: 0)
+        o.put("imitated", st?.optLong("imitated") ?: 0)
+        o.put("text", text)
+        o.put("chars", text.count { !it.isWhitespace() })
+        o.put("checks", JSONArray(checks))
+        val ra = JSONArray(); rubricText.forEach { v ->
+            val d = v.toDoubleOrNull(); if (d == null) ra.put(JSONObject.NULL) else ra.put(d) }
+        o.put("rubric", ra)
+        o.put("updatedAt", System.currentTimeMillis())
+        return o
+    }
+    fun save(o: JSONObject) {
+        val all = try { JSONObject(store.dailyEssay.toString()) } catch (e: Exception) { JSONObject() }
+        all.put(dayKey, o); store.dailyEssay = all; store.saveDailyEssay()
+    }
+    Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("每日范文 · $dayKey", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(card.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Text(card.source, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("立意：" + card.thesis, fontSize = 13.sp)
+        Text("规范词：" + card.normWords.joinToString(" · ") + " · 锚定" + card.materialAnchor +
+            when { (st?.optLong("imitated") ?: 0) > 0 -> " · ✓今日已仿写"
+                   (st?.optLong("seen") ?: 0) > 0 -> " · ✓今日已看"; else -> "" },
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { expanded = !expanded },
+                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                Text(if (expanded) "收起拆解" else "展开拆解＋仿写") }
+            val entry = entries.firstOrNull { it.id == card.essayId }
+            if (entry != null) OutlinedButton(onClick = { openEntry(entry) }) { Text("进原题看材料范文") }
+            else if (card.kind == "official") Text("官方文本·只学结构", fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp))
+        }
+        if (expanded) {
+            Text("题目：" + card.prompt, fontSize = 13.sp, lineHeight = 19.sp)
+            card.subPoints.forEach { Text("分论点：$it", fontSize = 13.sp, lineHeight = 19.sp) }
+            card.scoringPoints.forEach { Text("采分点：$it", fontSize = 13.sp, lineHeight = 19.sp) }
+            Text("范文思路：" + card.modelIdea, fontSize = 13.sp, lineHeight = 19.sp)
+            Text("10分钟仿写：" + card.task, fontSize = 13.sp, lineHeight = 19.sp)
+            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 110.dp),
+                placeholder = { Text("在这里仿写一段，≥80字后可标记已仿写（或勾满要素清单）") })
+            Text("${text.count { !it.isWhitespace() }} 字（下限 80 字）", fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            card.checklist.forEachIndexed { i, item ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = checks.getOrElse(i) { false }, onCheckedChange = { v ->
+                        checks = List(maxOf(checks.size, card.checklist.size)) { j ->
+                            if (j == i) v else checks.getOrElse(j) { false } } })
+                    Text(item, fontSize = 13.sp)
+                }
+            }
+            Text("自评量规（四项）", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            card.rubric.forEachIndexed { i, r ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(r.first, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(r.third, fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedTextField(rubricText.getOrElse(i) { "" }, { v ->
+                        rubricText = List(maxOf(rubricText.size, card.rubric.size)) { j ->
+                            if (j == i) v else rubricText.getOrElse(j) { "" } } },
+                        Modifier.width(72.dp), singleLine = true)
+                    Text(" / ${r.second} 分", fontSize = 12.sp)
+                }
+            }
+            if (note.isNotEmpty()) Text(note, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = {
+                    val o = collect()
+                    if (o.optLong("seen") == 0L) o.put("seen", System.currentTimeMillis())
+                    save(o); note = "已标记已看。"
+                }) { Text("标记已看") }
+                Button(onClick = {
+                    val o = collect()
+                    val allChecked = checks.size >= 6 && checks.all { it }
+                    if (o.optInt("chars") < 80 && !allChecked) {
+                        save(o)
+                        note = "打卡≠学会：先仿写≥80字（当前${o.optInt("chars")}字），或勾满6项要素清单，才能标记已仿写。"
+                    } else {
+                        val now = System.currentTimeMillis()
+                        o.put("imitated", now)
+                        if (o.optLong("seen") == 0L) o.put("seen", now)
+                        save(o); note = "已标记已仿写。"
+                    }
+                }, colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("标记已仿写") }
+            }
+            Text(card.note, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        var histOpen by remember { mutableStateOf(false) }
+        Text(if (histOpen) "最近7天回看 ⌃" else "最近7天回看 ⌄", fontSize = 13.sp,
+            fontWeight = FontWeight.Bold, color = Teal,
+            modifier = Modifier.clickable { histOpen = !histOpen }.padding(vertical = 4.dp))
+        if (histOpen) for (i in 1..7) {
+            val (hd, hk) = beijingDay(-i)
+            val hc = dailyEssayPick(cards, hd) ?: continue
+            val hs = store.dailyEssay.optJSONObject(hk)
+            Text("$hk · ${hc.title} · " + when {
+                (hs?.optLong("imitated") ?: 0) > 0 -> "已仿写"
+                (hs?.optLong("seen") ?: 0) > 0 -> "已看"; else -> "未看" },
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEntry: (EssayEntry) -> Unit = {}) {
     var entries by remember { mutableStateOf<List<EssayEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
@@ -4006,6 +4270,7 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit) {
                             modifier = Modifier.padding(vertical = 6.dp))
                     }
                 }
+                item { DailyEssayFullCard(store, entries, openEntry) }
                 item {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(Teal.copy(alpha = 0.12f)).padding(14.dp),
