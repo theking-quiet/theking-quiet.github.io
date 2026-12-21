@@ -258,8 +258,8 @@ data class EssayEntry(val id: String, val title: String, val type: String, val c
 data class DailyCard(val cardId: String, val essayId: String, val kind: String, val title: String,
     val source: String, val prompt: String, val materialAnchor: String, val thesis: String,
     val subPoints: List<String>, val scoringPoints: List<String>, val normWords: List<String>,
-    val modelIdea: String, val task: String, val checklist: List<String>, val short: String = "", val url: String = "",
-    val rubric: List<Triple<String, Int, String>>, val note: String)
+    val modelIdea: String, val task: String, val checklist: List<String>,
+    val rubric: List<Triple<String, Int, String>>, val note: String, val short: String = "", val url: String = "")
 fun parseDailyCards(text: String): List<DailyCard> {
     val arr = JSONObject(text).optJSONArray("cards") ?: return emptyList()
     fun strs(o: JSONObject, k: String): List<String> {
