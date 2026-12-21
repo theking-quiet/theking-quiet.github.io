@@ -2510,7 +2510,7 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
             }
             if (flags.isEmpty()) {
                 item {
-                    Text("暂无红标弱项。随堂测未过关、本课错题≥2 道、知识点正确率<60% 会自动标红。",
+                    Text("暂无红标弱项。随堂测未过关、本课错题≥2 道、知识点正确率<60\u2060% 会自动标红。",
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

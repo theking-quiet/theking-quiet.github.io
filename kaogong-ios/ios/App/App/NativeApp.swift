@@ -2000,7 +2000,7 @@ struct QuizView: View {
                     VStack(spacing: 16) {
                         Text("本组完成").font(.title).bold()
                         Text("\(score) / \(questions.count)").font(.largeTitle).bold().foregroundColor(kTeal)
-                        Text("练后小报告：正确率 \(questions.isEmpty ? 0 : score * 100 / questions.count)% · 总用时 \(times.reduce(0, +)) 秒 · 平均 \(times.isEmpty ? 0 : times.reduce(0, +) / times.count) 秒/题 · 错题 \(questions.count - score) 道已进错题本")
+                        Text("练后小报告：正确率 \(questions.isEmpty ? 0 : score * 100 / questions.count)\u{2060}% · 总用时 \(times.reduce(0, +)) 秒 · 平均 \(times.isEmpty ? 0 : times.reduce(0, +) / times.count) 秒/题 · 错题 \(questions.count - score) 道已进错题本")
                             .font(.subheadline).foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
                         Button("再来一组") { Task { await load() } }
@@ -3135,7 +3135,7 @@ struct MineView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("第\(store.lessonRound)轮 · 本轮过关 \(store.roundPassedCount)/\(kLessons.count) · 历史过关 \(store.historyPassedCount)/\(kLessons.count) · 红标 \(store.redSpotCount) · 已做 \(store.doneCount) · 正确率 \(store.doneCount == 0 ? "—" : "\(store.rightCount * 100 / max(store.doneCount,1))%") · 打卡 \(store.checkins.count) 天")
+                    Text("第\(store.lessonRound)轮 · 本轮过关 \(store.roundPassedCount)/\(kLessons.count) · 历史过关 \(store.historyPassedCount)/\(kLessons.count) · 红标 \(store.redSpotCount) · 已做 \(store.doneCount) · 正确率 \(store.doneCount == 0 ? "—" : "\(store.rightCount * 100 / max(store.doneCount,1))\u{2060}%") · 打卡 \(store.checkins.count) 天")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Section {
@@ -3172,7 +3172,7 @@ struct MineView: View {
                                     : st.attempts >= 5 && st.correct * 100 / max(st.attempts, 1) < 75 ? kTeal : .green)
                             Text(st.title.isEmpty ? kp : st.title).font(.subheadline)
                             Spacer()
-                            Text("\(st.attempts > 0 ? st.correct * 100 / st.attempts : 0)% · \(st.correct)/\(st.attempts)")
+                            Text("\(st.attempts > 0 ? st.correct * 100 / st.attempts : 0)\u{2060}% · \(st.correct)/\(st.attempts)")
                                 .font(.caption).foregroundColor(.secondary)
                         }
                     }
