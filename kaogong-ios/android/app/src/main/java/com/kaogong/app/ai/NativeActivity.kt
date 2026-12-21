@@ -2558,8 +2558,8 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
             items(flags) { f ->
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f))
-                    .then(if (f.lesson != null) Modifier.clickable { openLesson(f.lesson) }
-                          else Modifier)
+                    .then(f.lesson?.let { lesson -> Modifier.clickable { openLesson(lesson) } }
+                          ?: Modifier)
                     .padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("🔴 ${f.title}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
