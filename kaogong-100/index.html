@@ -1777,15 +1777,16 @@
         var wrongN = S.wrong.filter(function (w) { return w.kpId === kp; }).length;
         var dueN = (S.reviewQueue || []).filter(function (r) { return r.kpId === kp && r.next <= todayKey(); }).length;
         var lv = 0;
-        if (att >= 15 && acc >= 85 && wrongN === 0 && dueN === 0) lv = 4;
-        else if (att >= 10 && acc >= 80 && wrongN <= 1) lv = 3;
-        else if ((S.passed[l.id] && (acc === null || acc >= 60)) || (att >= 5 && acc >= 60)) lv = 2;
+        var reviewedLater = !!(st && st.lastDay && st.lastDay < todayKey());
+        if (att >= 20 && acc >= 85 && wrongN === 0 && dueN === 0 && reviewedLater) lv = 4;
+        else if (att >= 15 && acc >= 85 && wrongN <= 1 && dueN === 0) lv = 3;
+        else if (att >= 8 && acc >= 80) lv = 2;
         else if (S.passed[l.id] || att > 0 || wrongN > 0) lv = 1;
         return { lv: lv, dueN: dueN, wrongN: wrongN, acc: acc, att: att };
       }
       function kpBadgeHtml(l) {
         var info = kpLevelInfo(l);
-        return ' <span class="t5-lv" title="掌握度 L0未学 L1学过 L2基本会 L3稳 L4掌握">L' + info.lv + '</span>' +
+        return ' <span class="t5-lv" title="掌握度 L0未学 L1初步 L2基本(≥8题80%) L3熟练(≥15题85%) L4稳定(跨天复测仍对)">L' + info.lv + '</span>' +
           (info.dueN ? ' <span class="t5-dot" title="有待复测">● 待复测' + info.dueN + '</span>' : "");
       }
 
@@ -2683,8 +2684,8 @@ function renderLessonView(l, idx) {
         dq.o.map(function (o, oi) { return '<button class="opt" data-act="teach-opt" data-arg="' + l.id + "|diag" + di + "|" + oi + '"><span class="ol">' + LETTERS[oi] + "</span><span>" + o + "</span></button>"; }).join("") +
         '</div><div class="why" id="teachFb-' + l.id + "-diag" + di + '"></div></div>';
     }).join("");
-  steps.push({ title: "苏格拉底卡", html: teachStepHtml("苏格拉底卡 · 先想再学", socraticHtml(l)) });
-  steps.push({ title: "微诊断", html: teachStepHtml("微诊断 · 先测后学", diagHtml) });
+  steps.push({ title: "摸底诊断", html: teachStepHtml("摸底诊断 · 先测后学", diagHtml) });
+  steps.push({ title: "主动回忆", html: teachStepHtml("主动回忆 · 苏格拉底卡先想再学", socraticHtml(l)) });
   steps.push({ title: "认知导入", html: teachStepHtml("认知导入 · 概念与方法", introHtml + "<ol>" + mHtml + "</ol>") });
   steps.push({ title: "例题精讲", html: teachStepHtml("例题精讲",
     '<p class="ex-q">' + l.ex.s + '</p><div class="opts">' +
@@ -2693,14 +2694,14 @@ function renderLessonView(l, idx) {
     '<p style="margin-top:12px;"><button class="btn ghost sm" data-act="ex-toggle">直接看答案与解析</button></p>' +
     '<div class="ex-a" id="exAnswer"><b>答案：' + LETTERS[l.ex.a] + "。</b>" + l.ex.w + "</div>" + ex2Html) });
   steps.push({ title: "易错点与小结", html: teachStepHtml("易错点", "<ul>" + tHtml + "</ul>") + (l.sum ? teachStepHtml("本课小结", "<p>" + l.sum + "</p>") : "") });
+  steps.push({ title: "模仿变式·独立测试", html: '<div class="quiz-start"><h3>讲后练 · ' + qn + ' 道（前5模仿变式/后5独立）</h3>' +
+    '<p class="set-note">讲后即时练（对齐样本：讲完做题、当场批改）：前 5 题模仿+变式、后 5 题独立做，' + qn + ' 道对口题≥' + qp + ' 分过关解锁下一课；4/5 是好信号但不等于掌握，错题进错因+1/3/7复测。每题当场给对错和解析。</p>' +
+    (lastR ? '<p class="set-note">上次成绩：' + lastR.score + ' / ' + lastR.total + (ensureRound().passed[l.id] ? ' · 本轮已过关' : (S.passed[l.id] ? ' · 累计已过关，本轮待学' : ' · 未过关')) + '。</p>' : '') +
+    '<button class="btn accent" data-act="start-lesson-quiz" data-arg="' + l.id + '">开始随堂测（' + qn + ' 道）</button></div>' });
   steps.push({ title: "错因复盘与复测", html: teachStepHtml("错因复盘 · 复测计划",
     '<p>随堂测答错的题自动进错题本，每道题选一个错因（概念不清 / 审题漏条件 / 步骤漏一步 / 计算错 / 选项陷阱）；答对但超时的题算「假会」。课前2题摸底、课后随堂新题；错题改对、假会题按 <b>1 天重做 → 3 天变式新题 → 7 天回测</b> 复测，对且不超时才算掌握。每道错题写一条一句话经验挂到经验树，重复错因会合并。</p>' +
     '<p class="set-note">本课知识点 ID：' + kpIdForLesson(l.id) + ' · 当前错题 ' + S.wrong.filter(function (w) { return w.kpId === kpIdForLesson(l.id); }).length + ' 道 · 待复测 ' + (S.reviewQueue || []).filter(function (r) { return r.kpId === kpIdForLesson(l.id); }).length + ' 道。</p>' +
     '<button class="btn tint" data-act="tab" data-arg="wrong">去错题本复盘</button>') });
-  steps.push({ title: "随堂测", html: '<div class="quiz-start"><h3>随堂测 · ' + qn + ' 道对口题</h3>' +
-    '<p class="set-note">学完再做题：' + qn + ' 道和本课知识点对口的题，≥' + qp + ' 分过关解锁下一课。每题当场给对错和解析；答完最后一题先看本题反馈，再点「查看结果」看总结。</p>' +
-    (lastR ? '<p class="set-note">上次成绩：' + lastR.score + ' / ' + lastR.total + (ensureRound().passed[l.id] ? ' · 本轮已过关' : (S.passed[l.id] ? ' · 累计已过关，本轮待学' : ' · 未过关')) + '。</p>' : '') +
-    '<button class="btn accent" data-act="start-lesson-quiz" data-arg="' + l.id + '">开始随堂测（' + qn + ' 道）</button></div>' });
   var stepsHtml = '<div class="lesson-steps">';
   for (var si = 0; si < steps.length; si++) {
     stepsHtml += '<section class="lstep' + (si === 0 ? " on" : "") + '" data-step="' + si + '" data-title="' + steps[si].title + '">' + steps[si].html + "</section>";
@@ -2710,7 +2711,7 @@ function renderLessonView(l, idx) {
     '<div class="crumb"><button class="back" data-act="tab" data-arg="learn">← 学习</button>' +
     '<span class="where">第 ' + (idx + 1) + " 课 / 共 " + LESSONS.length + " 课 · " + l.mod + "</span></div>" +
     '<div class="teach"><h2>' + l.title + '</h2><div class="t-meta">建议学习 ' + l.mins + " 分钟 · 学完做 " + qn + " 道对口题 · " + qp + " 分过关 · " + kpIdForLesson(l.id) + '</div>' +
-    '<div class="loop-steps"><span>苏格拉底卡</span><span>微诊断</span><span>认知导入</span><span>例题带做</span><span>易错点</span><span>随堂测</span><span>错因复盘</span><span>1/3/7复测</span></div>' +
+    '<div class="loop-steps"><span>摸底</span><span>主动回忆</span><span>讲解</span><span>例题带做</span><span>模仿变式</span><span>独立测试</span><span>错因</span><span>1/3/7复测</span></div>' +
     stepsHtml +
     '<div class="stepper"><button class="btn tint" data-act="lesson-step-prev">上一步</button><span class="step-ind"></span><button class="btn accent" data-act="lesson-step-next">下一步</button></div>' +
     (ensureRound().passed[l.id] ? '<div style="margin-top:10px;"><span class="chip ok">✓ 本轮已过关，重测可刷新成绩</span></div>'
@@ -3389,7 +3390,7 @@ function parseAiGrade(content, es) {
         scores.push({ name: r.name, score: sc, max: r.max, comment: found && found.comment ? String(found.comment) : "" });
         total += sc;
       }
-      return { scores: scores, total: total, max: rubricTotal(es), feedback: d.feedback ? String(d.feedback) : "", rewrite: d.rewrite ? String(d.rewrite) : "", missing: Array.isArray(d.missing) ? d.missing.slice(0, 4).map(String) : [], followUps: Array.isArray(d.followUps) ? d.followUps.slice(0, 2).map(String) : [], raw: null }; /* v66 追问批改 */
+      return { scores: scores, total: total, max: rubricTotal(es), feedback: d.feedback ? String(d.feedback) : "", rewrite: d.rewrite ? String(d.rewrite) : "", pointsCheck: Array.isArray(d.pointsCheck) ? d.pointsCheck.slice(0, 12) : [], technique: d.technique ? String(d.technique) : "", missing: Array.isArray(d.missing) ? d.missing.slice(0, 4).map(String) : [], followUps: Array.isArray(d.followUps) ? d.followUps.slice(0, 2).map(String) : [], raw: null }; /* v66 追问批改 */
     }
   } catch (e) {}
   return { scores: null, total: 0, max: rubricTotal(es), feedback: "", rewrite: "", missing: [], followUps: [], raw: content };
@@ -3408,6 +3409,8 @@ function aiGradeHtml(g, essayId) {
     if (g.weakTags && g.weakTags.length) h += '<div class="ai-sec"><b>弱项（先攻）</b>' + esc(g.weakTags.join("、")) + ' · 已排二稿复测</div>';
     if (g.feedback) h += '<div class="ai-sec"><b>丢分原因</b>' + esc(g.feedback) + '</div>';
     if (g.rewrite) h += '<div class="ai-sec"><b>改写建议</b>' + esc(g.rewrite) + '</div>';
+    if (g.pointsCheck && g.pointsCheck.length) { h += '<div class="ai-sec"><b>逐项采分点</b>'; g.pointsCheck.forEach(function (pc) { h += '<div>' + (pc.hit ? "✓ " : "✗ ") + esc(pc.point || "") + (pc.evidence ? "｜" + esc(pc.evidence) : "") + (!pc.hit && pc.fix ? "｜补：" + esc(pc.fix) : "") + '</div>'; }); h += '</div>'; }
+    if (g.technique) h += '<div class="ai-sec"><b>本题技巧</b>' + esc(g.technique) + '</div>';
     if (g.missing && g.missing.length) h += '<div class="ai-sec"><b>查漏（对照材料原词）</b>' + esc(g.missing.join("；")) + '</div>';
   } else {
     h += '<div class="ai-sec">AI 没按标准格式返回，以下是原文（分数请自己对照打分表）：\n' + esc(g.raw || "") + '</div>';
@@ -3461,7 +3464,7 @@ function aiGradeEssay() {
   var body = {
     model: cfg.model, temperature: 0.3, max_tokens: 1600,
     messages: [
-      { role: "system", content: "你是一位公务员考试申论阅卷老师。按给定的参考要点和评分标准批改考生作答。只输出 JSON，不要任何解释，不要 markdown 代码块。JSON 结构：{\"scores\":[{\"name\":\"评分项名称\",\"score\":数字,\"max\":数字,\"comment\":\"一句话点评\"}],\"total\":数字,\"feedback\":\"总体点评：主要丢分原因\",\"rewrite\":\"改写建议：给一段可直接用的改进表述或开头\",\"missing\":[\"漏掉的材料要点（标材料原词），最多4条\"],\"followUps\":[\"追问1\",\"追问2\"]}。scores 里的 name 必须和评分标准里的名称一字不差，score 不超过 max。followUps 最多2个、一次只问一个关键问题，只查漏（材料要点/逻辑衔接）不判分不评价分数，问句要能让考生点选确认先补什么。" },
+      { role: "system", content: "你是一位公务员考试申论阅卷老师。按给定的参考要点和评分标准批改考生作答。只输出 JSON，不要任何解释，不要 markdown 代码块。JSON 结构：{\"scores\":[{\"name\":\"评分项名称\",\"score\":数字,\"max\":数字,\"comment\":\"一句话点评\"}],\"total\":数字,\"feedback\":\"总体点评：主要丢分原因\",\"rewrite\":\"改写建议：给一段可直接用的改进表述或开头\",\"pointsCheck\":[{\"point\":\"参考要点原文\",\"hit\":true,\"evidence\":\"考生原句或未写\",\"fix\":\"补法一句\"}],\"technique\":\"本题技巧一句（原因题:主体→原因→材料原词→规范表达）\",\"missing\":[\"漏掉的材料要点（标材料原词），最多4条\"],\"followUps\":[\"追问1\",\"追问2\"]}。scores 里的 name 必须和评分标准里的名称一字不差，score 不超过 max。pointsCheck 必须逐条对照【参考要点】每一条给 hit/evidence/fix，hit=false 的 fix 标材料原词；technique 按题型给一句可复用技巧。followUps 最多2个、一次只问一个关键问题，只查漏（材料要点/逻辑衔接）不判分不评价分数，问句要能让考生点选确认先补什么。" },
       { role: "user", content: "【题目】" + es.title + "（" + es.type + "）\n【给定材料】\n" + es.materials + "\n【作答要求】\n" + es.prompt + "\n【参考要点】\n" + pointsText + "\n【评分标准】\n" + rubricText + "\n【考生作答】\n" + answer }
     ]
   };
