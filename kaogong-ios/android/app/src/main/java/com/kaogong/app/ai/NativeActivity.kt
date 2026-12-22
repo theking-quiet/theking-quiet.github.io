@@ -2269,7 +2269,7 @@ fun RootView() {
                         { push(Screen.Lessons) }, { push(Screen.MockList) },
                         { push(Screen.Shizheng) }, { push(Screen.Tools) },
                         { push(Screen.Cats) })
-                    3 -> EssayView(store, { cat, entries -> push(Screen.EssayList(cat, entries)) }, { push(Screen.EssayDetail(it)) })
+                    3 -> EssayView(store, { cat, entries -> push(Screen.EssayList(cat, entries)) }, { push(Screen.EssayDetail(it)) }, { push(Screen.Coach(it)) })
                     else -> MineView(store, { push(Screen.WrongCats) },
                         { push(Screen.FavList) })
                 }
@@ -4452,7 +4452,7 @@ fun DailyEssayFullCard(store: Store, entries: List<EssayEntry>, openEntry: (Essa
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEntry: (EssayEntry) -> Unit = {}) {
+fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEntry: (EssayEntry) -> Unit = {}, openCoach: (Lesson) -> Unit = {}) {
     var entries by remember { mutableStateOf<List<EssayEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
@@ -4499,6 +4499,24 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
             else -> LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
                 contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    // v82 申论页顶部审题四步直达卡:一键进L13私教,不用翻66课
+                    val l13 = LESSONS.firstOrNull { it.id == "L13" }
+                    if (l13 != null) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(Teal.copy(alpha = 0.10f))
+                        .border(1.dp, Teal.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                        .clickable(role = Role.Button) { openCoach(l13) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("✍️ 审题四步私教带练（L13 归纳概括）›", fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp, color = Teal)
+                        Text("判题型 → 圈限定 → 分段找点 → 定输出，点错纠偏，审题卡带入初写。看完材料不知道干什么，先走这四步。",
+                            fontSize = 13.sp, lineHeight = 19.sp)
+                        Text("🎯65分：申论每天50分（审题找点15书写20查漏重写15），小题踩点优先。估算不保证。",
+                            fontSize = 12.sp, lineHeight = 18.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 item {
                     OutlinedTextField(essayQuery, { essayQuery = it }, Modifier.fillMaxWidth(),
                         placeholder = { Text("筛选：年份 / 地区 / 关键词，如 2025 河南") }, singleLine = true)
@@ -5765,6 +5783,28 @@ fun coachValidQ(store: Store, q: Question): Boolean =
     q.s.isNotBlank() && q.o.size >= 2 && q.a in q.o.indices &&
         q.o.any { it.isNotBlank() } && !store.isBad(q.id)
 
+// v82 同步网页v81:动手练+申论审题四步数据(原创数字/短句,不标真题出处)
+data class CoachDrill(val title: String, val q: String, val o: List<String>, val a: Int, val why: String, val wrong: String)
+fun coachDrill(id: String, seed: Long): CoachDrill? = when (id) {
+    "L9","L10","L19","L48","L49","L50","L51","L52" -> listOf(
+        CoachDrill("资料·差距先行", "先别算。四个选项是 12.4% / 18.9% / 25.6% / 31.2%，差距这么大，你第一步怎么做？", listOf("精算到小数点后两位","先用下限/上限估算排除，界限够了就收手","随便蒙中间的","把四个选项都验算一遍"), 1, "差距大不精算：各部分至少增多少，合计下限已越过某选项就排掉。差距先看再动笔，界限够了就收手。", "见选项就精算，是资料慢的主因。先判差距档位。"),
+        CoachDrill("资料·截位定精度", "选项是 23.1% / 23.8% / 24.5% / 25.0%，首位相同、第二位也接近。截位直除该怎么定精度？", listOf("分母截两位、商到第一位就停","分母截三位、商到第三位再分家","不算了，选最接近整数的","分子分母都截一位"), 1, "选项第几位分家，就商到第几位停下。这组第二位才分开且接近，要多商一位防落邻项。", "收手太早会落进相邻选项；精度由选项差距定。"),
+        CoachDrill("资料·百化分判偏向", "百化分：增长率 16.9% 近似成 1/6（≈16.7%）算增长量。近似值偏大还是偏小？", listOf("r被改小，增长量估计偏小，贴近选项要往上修正","r被改大，估计偏大","近似不影响方向","只看现期大小"), 0, "16.9%→16.7% 是把 r 改小，增量估计偏小。百化分先判偏向，贴近选项再修正。", "只记对应表不判方向，近似值贴选项时最容易误选邻项。")
+    )[(seed % 3).toInt().let { if (it < 0) -it else it }]
+    "L6","L36" -> CoachDrill("判断·作用位置", "加强削弱先标什么，再看选项？", listOf("先看哪个选项语气最强","先标论点、论据和两者之间的桥，再看选项打在哪一处","先数选项字数","先找绝对化词语就排"), 1, "选项分三处打：直接否定论点、拆桥、削弱论据本身。先标点据与桥，再看选项打哪儿。", "凭语气强弱选，会把无关或重复论据当加强。")
+    "L5","L34" -> CoachDrill("判断·定义对表", "定义判断正确顺序是？", listOf("先通读长定义凭印象选","先抓定义要点（主体/对象/条件/中心语），再逐项对选项、比差异","先看哪个选项最长","先排除带数字的选项"), 1, "先拆定义要点再对表：主体偷换、条件缺失、中心语偏移、问法反转逐项查。", "只比选项差异不回定义，容易反序误判。")
+    "L1","L23","L24" -> CoachDrill("言语·二选一决胜", "逻辑填空只剩两个近义词，你先做什么？", listOf("选更熟悉、更高级的那个","回文找照应词和搭配对象，再比两词适用对象与轻重","看哪个在选项里出现次数多","凭语感读一遍顺口就选"), 1, "剩二莫凭感觉选，回文找照应定盘：先点照应成分，再比搭配对象、词义侧重，最后代入复读。", "意思近但对象不合，是二选一最常见的栽法。")
+    "L3","L27" -> CoachDrill("言语·排序捆绑", "语句排序第一步怎么做？", listOf("通读一遍凭语感排","比选项定首尾候选，再找指代/关联/关键词复现的捆绑对","先找最长的句子放中间","俗语谚语一定是首句"), 1, "先定头尾比选项，再把指代关联绑成串，最后时间/因果/总分复核整串。", "指代词必须有先行词，关联词必须成对相邻，拆散捆绑必错。")
+    "L8","L41" -> CoachDrill("数量·工程三格", "工程题给了小时又给了分钟，第一步？（只限工程题）", listOf("直接列式算","先统一时间单位，再填总量/效率/时间三格列式","先猜整数答案","把提前完工时间当工作时间"), 1, "先统单位再列式，总量除时得效率；多主体效率相加。提前量不是工作时间。", "单位不统一、效率与总量比例倒置，是工程题两大坑。")
+    else -> null
+}
+val SHENTI_TYPES = listOf("问题/不足/表现","原因/成因","对策/建议/措施","做法/经验/成效","解释/分析/评价","公文/文章")
+val SHENTI_EXPECT = mapOf("L13" to listOf(0,3),"L61" to listOf(0,3),"L14" to listOf(2,5),"L63" to listOf(2),"L64" to listOf(5,2),"L21" to listOf(4),"L62" to listOf(4),"L22" to listOf(5),"L65" to listOf(5),"L66" to listOf(5))
+val SHENTI_FIND = listOf("问题句：不足/困难/滞后/缺失/矛盾","原因句：因为/由于/根源/导致","对策句：应/要/建议/采取/建立","做法成效句：采取了…/实现/提升/改善","观点句：认为/说明/表明/评价","立意句：核心观点/分论点/对策落点")
+val SHENTI_CMD = listOf("找负面词，一句一问题短语化；不写原因对策。","找因为/由于/根源，原因与问题分栏；不把表现当原因。","找应/要/建议，写谁+做什么；材料没对策就问题反推。","找主体+动作+效果连成链；不堆现象套话。","先表态/释义，再找依据，最后结论；不只抄材料。","先定立意分论点，材料只作论据；公文先看身份格式。")
+val SHENTI_OUTPUT = listOf("分条短语：每条前置词+材料原词，不写原因对策","分栏写：问题一栏、原因一栏，不混写","逐条对策：谁+做什么+效果，不空喊口号","做法成效链：主体+动作+效果分条","先表态/释义，再依据，最后结论","先身份格式/立意分论点，材料作论据")
+val SHENTI_LIMITS = listOf("对象/主体：谁的事","材料范围：根据哪则","身份/读者：我是谁写给谁","文体/格式","字数/条数/分条")
+
 // 首页私教 hero：第一屏唯一主按钮进教练页；刷题等原入口在下方保留二级不动
 @Composable
 fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
@@ -6060,7 +6100,10 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
               openNextCoach: (Lesson) -> Unit, openEssay: () -> Unit,
               openLessonQuiz: (Lesson) -> Unit, onBack: () -> Unit) {
     val isEssay = lesson.mod == "申论"
-    val checklist = lesson.method.ifEmpty { lesson.traps }
+    val checklist = listOf("审题卡对上了：题型没答偏、限定没丢",
+        "每个要点都有材料原词、前置词下有动词",
+        "标了漏/多/错位：成效没误入做法、背景没混入") +
+        lesson.method.ifEmpty { lesson.traps }
     val stState = remember(lesson.id) {
         mutableStateOf(coachObj(store, lesson.id)?.let {
             try { JSONObject(it.toString()) } catch (e: Exception) { JSONObject() }
@@ -6068,6 +6111,17 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
     }
     val st by stState
     val vSeed = remember(lesson.id) { lesson.id.hashCode().toLong() * 31 + System.currentTimeMillis() / 86400000L } // v77 洗牌种子
+    var coachWarn by remember(lesson.id) { mutableStateOf("") } // v82 动手练/审题点错纠偏
+    // v82 角色轮换(同步网页v77):诊断/示范/模仿/变式按种子错位,独立首题不轮换
+    val frontPool = remember(lesson.id) {
+        listOfNotNull(lesson.ex, lesson.ex2, lesson.quiz.getOrNull(0), lesson.quiz.getOrNull(1))
+            .distinctBy { it.s }
+    }
+    fun frontQ(n: Int): Question? {
+        if (frontPool.isEmpty()) return null
+        val off = ((vSeed % frontPool.size) + frontPool.size) % frontPool.size
+        return coachVariant(frontPool[((off + n) % frontPool.size).toInt()], vSeed)
+    }
     fun save(mut: (JSONObject) -> Unit) {
         val o = try { JSONObject(stState.value.toString()) } catch (e: Exception) { JSONObject() }
         mut(o); stState.value = o
@@ -6193,8 +6247,8 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
     }
     val fixQ = lesson.quiz.getOrNull(3) ?: drawn.getOrNull(2) ?: drawn.firstOrNull()
         ?: lesson.quiz.firstOrNull()
-    val scoredTotal = (if (lesson.ex2?.let { coachValidQ(store, it) } == true) 1 else 0) +
-        (if (lesson.quiz.getOrNull(1)?.let { coachValidQ(store, it) } == true) 1 else 0) +
+    val scoredTotal = (if (frontQ(2)?.let { coachValidQ(store, it) } == true) 1 else 0) +
+        (if (frontQ(3)?.let { coachValidQ(store, it) } == true) 1 else 0) +
         if (isEssay) 0 else indQs.size
     // 正常 5 计分题 ≥4 过关；题目缺失降级时全对才过，不降低标准冒充过关
     val passLine = if (scoredTotal >= 5) 4 else scoredTotal
@@ -6285,7 +6339,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                     lesson.intro.firstOrNull()?.let {
                         Text(it, fontSize = 15.sp, lineHeight = 23.sp)
                     }
-                    val q = lesson.quiz.getOrNull(0)?.let { coachVariant(it, vSeed) }
+                    val q = frontQ(0)
                     if (q != null && coachValidQ(store, q)) {
                         CoachQuestion(q, answered("diag"), scored = false,
                             sourceLabel = "诊断题 · 不计分", hintText = null, showHint = false,
@@ -6338,15 +6392,48 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                         Text("本课讲解数据缺失，请更新到最新版。", fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.error)
                     }
+                    // v82 动手练:点错纠偏,点对才走(同步网页v81)
+                    coachDrill(lesson.id, vSeed)?.let { dr ->
+                        Text("动手练 · ${dr.title}（点错纠偏，点对才走）", fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp, color = Teal)
+                        Text(dr.q, fontSize = 15.sp, lineHeight = 23.sp)
+                        dr.o.forEachIndexed { i, opt ->
+                            val done = st.optBoolean("drillDone")
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .background(if (done && i == dr.a) Teal.copy(alpha = 0.12f)
+                                    else MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable(role = Role.Button) {
+                                    if (i == dr.a) {
+                                        coachWarn = ""
+                                        save { o -> o.put("drillDone", true) }
+                                    } else coachWarn = "不对：" + dr.wrong + " 再点一次。"
+                                }.padding(horizontal = 14.dp, vertical = 12.dp)
+                                .heightIn(min = 56.dp),
+                                verticalAlignment = Alignment.Top) {
+                                Text("ABCD"[i].toString(), fontWeight = FontWeight.Bold,
+                                    color = Teal, modifier = Modifier.width(28.dp))
+                                Text(opt, fontSize = 15.sp, lineHeight = 22.sp,
+                                    modifier = Modifier.weight(1f))
+                                if (done && i == dr.a) Text("✓", fontWeight = FontWeight.Bold, color = Teal)
+                            }
+                        }
+                        if (coachWarn.isNotEmpty() && !st.optBoolean("drillDone")) {
+                            Text(coachWarn, fontSize = 14.sp, lineHeight = 21.sp,
+                                color = MaterialTheme.colorScheme.error)
+                        }
+                        if (st.optBoolean("drillDone")) {
+                            Text("✅ 动手练对了：${dr.why}", fontSize = 14.sp, lineHeight = 21.sp, color = Teal)
+                        }
+                    }
                 }
                 2 -> {
-                    val q = (lesson.ex ?: lesson.quiz.getOrNull(0))?.let { coachVariant(it, vSeed) }
+                    val q = frontQ(1)
                     if (q != null && coachValidQ(store, q)) CoachDemo(q, demoPick = if (st.has("demoPick")) st.optInt("demoPick") else null, onDemoPick = { save { o -> o.put("demoPick", it) } })
                     else Text("本课示范题缺失，直接模仿。", fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 3 -> {
-                    val q = lesson.ex2?.let { coachVariant(it, vSeed) }
+                    val q = frontQ(2)
                     if (q != null && coachValidQ(store, q)) {
                         CoachQuestion(q, answered("mimic"), scored = true,
                             sourceLabel = "模仿题 · 计分",
@@ -6364,7 +6451,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                     }
                 }
                 4 -> {
-                    val q = lesson.quiz.getOrNull(1)?.let { coachVariant(it, vSeed) }
+                    val q = frontQ(3)
                     if (q != null && coachValidQ(store, q)) {
                         CoachQuestion(q, answered("variant"), scored = true,
                             sourceLabel = "变式题 · 计分", hintText = null, showHint = false,
@@ -6380,6 +6467,121 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                 }
                 5 -> {
                     if (isEssay) {
+                      val shentiPhase = if (st.has("shentiPhase")) st.optInt("shentiPhase")
+                          else if (essayFirst.isNotBlank()) 4 else 0 // 旧进度不打回重审
+                      if (shentiPhase < 4) {
+                        // v82 申论审题四步交互(同步网页v81):一次一问,选错拦截
+                        fun shentiOpts(opts: List<String>, onPick: (Int) -> Unit) {
+                            opts.forEachIndexed { i, t ->
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable(role = Role.Button) { onPick(i) }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .heightIn(min = 56.dp),
+                                    verticalAlignment = Alignment.Top) {
+                                    Text("ABCDEF"[i].toString(), fontWeight = FontWeight.Bold,
+                                        color = Teal, modifier = Modifier.width(28.dp))
+                                    Text(t, fontSize = 15.sp, lineHeight = 22.sp,
+                                        modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        when (shentiPhase) {
+                            0 -> {
+                                Text("审题第一步 · 判题型：先别读材料。只看题干最后一句，它到底要你交什么？点一个最像的。口诀：问问题找负面，问原因找因为，问对策找要/应。",
+                                    fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+                                shentiOpts(SHENTI_TYPES) { i ->
+                                    val exp = SHENTI_EXPECT[lesson.id] ?: (0..5).toList()
+                                    if (i in exp) {
+                                        coachWarn = ""
+                                        save { o -> o.put("shentiType", i); o.put("shentiPhase", 1) }
+                                    } else coachWarn = "这课先按「${exp.joinToString(" / ") { SHENTI_TYPES[it] }}」练：说因为不是办法，说要才是对策；问问题只找负面。再选一次。"
+                                }
+                                OutlinedButton(onClick = {
+                                    coachWarn = "看题干动词：概括问题=问题类；为什么/成因=原因类；建议/怎么办=对策类；做法经验=成效类；谈理解评价=分析类；写一篇/公文=文章公文类。"
+                                }, shape = RoundedCornerShape(14.dp)) {
+                                    Text("拿不准，给我提示", color = Teal)
+                                }
+                            }
+                            1 -> {
+                                Text("审题第二步 · 圈限定：题干里必须圈住的限定，点你要圈的（至少3个，对象和材料范围不能丢）。",
+                                    fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+                                val lims = st.optJSONArray("shentiLimits")?.let { arr ->
+                                    (0 until arr.length()).map { arr.optString(it) }
+                                } ?: emptyList()
+                                SHENTI_LIMITS.forEach { v ->
+                                    val sel = v in lims
+                                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                        .background(if (sel) Teal.copy(alpha = 0.12f)
+                                            else MaterialTheme.colorScheme.surfaceVariant)
+                                        .clickable(role = Role.Button) {
+                                            val next = if (sel) lims - v else lims + v
+                                            coachWarn = ""
+                                            save { o -> o.put("shentiLimits", JSONArray(next)) }
+                                        }.padding(horizontal = 14.dp, vertical = 12.dp)
+                                        .heightIn(min = 52.dp),
+                                        verticalAlignment = Alignment.Top) {
+                                        Text(if (sel) "☑" else "☐", fontWeight = FontWeight.Bold,
+                                            color = if (sel) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.width(28.dp))
+                                        Text(v, fontSize = 15.sp, lineHeight = 22.sp,
+                                            modifier = Modifier.weight(1f))
+                                    }
+                                }
+                                val limOk = lims.size >= 3 && SHENTI_LIMITS[0] in lims && SHENTI_LIMITS[1] in lims
+                                Button(onClick = {
+                                    coachWarn = ""
+                                    save { o -> o.put("shentiPhase", 2) }
+                                }, enabled = limOk,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                                    Text(if (limOk) "圈好了，去分段找点" else "至少圈3个，对象+范围不能丢",
+                                        fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            2 -> {
+                                Text("审题第三步 · 分段找点：带着任务读材料，每段先贴一个主标签。按你刚判的题型，你先找哪类句？一段一标签，先看段首段尾，案例只提炼，背景不写。",
+                                    fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+                                shentiOpts(SHENTI_FIND) { i ->
+                                    val ty = if (st.has("shentiType")) st.optInt("shentiType") else -1
+                                    if (ty >= 0 && i != ty) {
+                                        coachWarn = "找点要对题型：你判的是「${SHENTI_TYPES[ty]}」，先找对应句，别把原因当对策、表现当原因。再选。"
+                                    } else {
+                                        coachWarn = ""
+                                        save { o -> o.put("shentiFind", i); o.put("shentiPhase", 3) }
+                                    }
+                                }
+                            }
+                            else -> {
+                                Text("审题第四步 · 定输出：几问就分几部分，每部分分条写。按你判的题型，最后交哪种？动词解码：概括=摘原词分条；分析=表态+依据+结论；对策=谁+做什么；公文文章=先格式立意。",
+                                    fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+                                shentiOpts(SHENTI_OUTPUT) { i ->
+                                    val ty = if (st.has("shentiType")) st.optInt("shentiType") else -1
+                                    if (ty >= 0 && i != ty) {
+                                        coachWarn = "输出要对题型：你判的是「${SHENTI_TYPES[ty]}」，交「${SHENTI_OUTPUT[ty]}」。问题/原因/对策别混交。再选。"
+                                    } else {
+                                        coachWarn = ""
+                                        save { o -> o.put("shentiOutput", i); o.put("shentiPhase", 4) }
+                                    }
+                                }
+                            }
+                        }
+                        if (coachWarn.isNotEmpty()) {
+                            Text(coachWarn, fontSize = 14.sp, lineHeight = 21.sp,
+                                color = MaterialTheme.colorScheme.error)
+                        }
+                      } else {
+                        if (st.has("shentiType")) {
+                            val ty = st.optInt("shentiType").coerceIn(0, 5)
+                            val lims = st.optJSONArray("shentiLimits")?.let { arr ->
+                                (0 until arr.length()).map { arr.optString(it) }
+                            } ?: emptyList()
+                            Text("审题卡（照这个写，别答偏）：题型「${SHENTI_TYPES[ty]}」· 限定：${lims.joinToString("、")}。找点：${SHENTI_CMD[ty]} 定输出：${SHENTI_OUTPUT[st.optInt("shentiOutput", ty).coerceIn(0, 5)]}。先摘材料原词保分，再安前置词，帽下必须有动词。",
+                                fontSize = 14.sp, lineHeight = 21.sp, color = Teal,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                    .background(Teal.copy(alpha = 0.10f)).padding(14.dp))
+                        }
                         lesson.ex?.let {
                             Text("参照题面：${cleanHtml(it.s)}", fontSize = 14.sp,
                                 lineHeight = 21.sp,
@@ -6427,6 +6629,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                             shape = RoundedCornerShape(14.dp)) {
                             Text("去申论页 AI 逐采分批改", color = Teal, fontSize = 15.sp)
                         }
+                      }
                     } else if (sub < indQs.size) {
                         val (q, label) = indQs[sub]
                         Text("独立 ${sub + 1}/${indQs.size} · 无提示",
@@ -6558,12 +6761,14 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
 
             if (step < 7) {
                 val canNext = when (step) {
-                    0 -> lesson.quiz.getOrNull(0) == null ||
+                    0 -> frontQ(0) == null ||
                         (answered("diag") != null && st.optString("diagSelf").isNotEmpty())
-                    2 -> !st.has("demoPick") && (lesson.ex ?: lesson.quiz.getOrNull(0)) == null || st.has("demoPick")
-                    3 -> lesson.ex2 == null || answered("mimic") != null
-                    4 -> lesson.quiz.getOrNull(1) == null || answered("variant") != null
-                    5 -> if (isEssay) essayFirst.trim().length >= 20 &&
+                    1 -> coachDrill(lesson.id, vSeed) == null || st.optBoolean("drillDone")
+                    2 -> !st.has("demoPick") && frontQ(1) == null || st.has("demoPick")
+                    3 -> frontQ(2) == null || answered("mimic") != null
+                    4 -> frontQ(3) == null || answered("variant") != null
+                    5 -> if (isEssay) (if (st.has("shentiPhase")) st.optInt("shentiPhase") else 4) >= 4 &&
+                        essayFirst.trim().length >= 20 &&
                         essayRewrite.trim().length >= 20 &&
                         essayRewrite.trim() != essayFirst.trim()
                          else (sub >= indQs.size || answered("ind$sub") != null) &&

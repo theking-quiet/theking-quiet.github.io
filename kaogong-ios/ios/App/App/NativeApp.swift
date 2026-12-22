@@ -3386,6 +3386,19 @@ struct EssayView: View {
                     }
                 } else {
                     List {
+                        Section(header: Text("审题四步 · 直达")) {
+                            if let l13 = kLessons.first(where: { $0.id == "L13" }) {
+                                NavigationLink(destination: CoachView(lesson: l13).environmentObject(store)) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("✍️ 审题四步私教带练（L13 归纳概括）").font(.subheadline.bold()).foregroundColor(kTeal)
+                                        Text("判题型 → 圈限定 → 分段找点 → 定输出，点错纠偏，审题卡带入初写。看完材料不知道干什么，先走这四步。")
+                                            .font(.caption).foregroundColor(.secondary)
+                                        Text("🎯65分：申论每天50分（审题找点15书写20查漏重写15），小题踩点优先。估算不保证。")
+                                            .font(.caption).foregroundColor(.secondary)
+                                    }.padding(.vertical, 4)
+                                }
+                            }
+                        }
                         Section {
                             TextField("筛选：年份 / 地区 / 关键词，如 2025 河南", text: $search)
                                 .textFieldStyle(.roundedBorder)
@@ -4923,6 +4936,12 @@ struct CoachSession: Codable {
     var confidence: [String: String]? = nil // v76 计分题把握度,蒙对不计掌握
     var demoPick: Int? = nil          // v76 示范先预测再揭晓
     var variantSeed: Int? = nil       // v77 防背答案:本轮选项洗牌种子,续学锁定,重开换新
+    var drillDone: Bool? = nil        // v82 动手练点对才走(同步网页v81)
+    var shentiPhase: Int? = nil       // v82 申论审题四步 0判题型1圈限定2分段找点3定输出4完成
+    var shentiType: Int? = nil
+    var shentiLimits: [String]? = nil
+    var shentiFind: Int? = nil
+    var shentiOutput: Int? = nil
     var finished: Bool = false
     var day: String = todayString()
     var updatedAt: Double = 0
@@ -5053,6 +5072,36 @@ struct CoachPickerView: View {
     }
 }
 
+// v82 同步网页v81:动手练+申论审题四步数据(原创数字/短句,不标真题出处)
+struct CoachDrill { let title: String; let q: String; let o: [String]; let a: Int; let why: String; let wrong: String }
+func coachDrill(_ id: String, _ seed: Int) -> CoachDrill? {
+    switch id {
+    case "L9","L10","L19","L48","L49","L50","L51","L52":
+        let items = [
+            CoachDrill(title: "资料·差距先行", q: "先别算。四个选项是 12.4% / 18.9% / 25.6% / 31.2%，差距这么大，你第一步怎么做？", o: ["精算到小数点后两位","先用下限/上限估算排除，界限够了就收手","随便蒙中间的","把四个选项都验算一遍"], a: 1, why: "差距大不精算：各部分至少增多少，合计下限已越过某选项就排掉。差距先看再动笔，界限够了就收手。", wrong: "见选项就精算，是资料慢的主因。先判差距档位。"),
+            CoachDrill(title: "资料·截位定精度", q: "选项是 23.1% / 23.8% / 24.5% / 25.0%，首位相同、第二位也接近。截位直除该怎么定精度？", o: ["分母截两位、商到第一位就停","分母截三位、商到第三位再分家","不算了，选最接近整数的","分子分母都截一位"], a: 1, why: "选项第几位分家，就商到第几位停下。这组第二位才分开且接近，要多商一位防落邻项。", wrong: "收手太早会落进相邻选项；精度由选项差距定。"),
+            CoachDrill(title: "资料·百化分判偏向", q: "百化分：增长率 16.9% 近似成 1/6（≈16.7%）算增长量。近似值偏大还是偏小？", o: ["r被改小，增长量估计偏小，贴近选项要往上修正","r被改大，估计偏大","近似不影响方向","只看现期大小"], a: 0, why: "16.9%→16.7% 是把 r 改小，增量估计偏小。百化分先判偏向，贴近选项再修正。", wrong: "只记对应表不判方向，近似值贴选项时最容易误选邻项。")]
+        return items[abs(seed) % items.count]
+    case "L6","L36":
+        return CoachDrill(title: "判断·作用位置", q: "加强削弱先标什么，再看选项？", o: ["先看哪个选项语气最强","先标论点、论据和两者之间的桥，再看选项打在哪一处","先数选项字数","先找绝对化词语就排"], a: 1, why: "选项分三处打：直接否定论点、拆桥、削弱论据本身。先标点据与桥，再看选项打哪儿。", wrong: "凭语气强弱选，会把无关或重复论据当加强。")
+    case "L5","L34":
+        return CoachDrill(title: "判断·定义对表", q: "定义判断正确顺序是？", o: ["先通读长定义凭印象选","先抓定义要点（主体/对象/条件/中心语），再逐项对选项、比差异","先看哪个选项最长","先排除带数字的选项"], a: 1, why: "先拆定义要点再对表：主体偷换、条件缺失、中心语偏移、问法反转逐项查。", wrong: "只比选项差异不回定义，容易反序误判。")
+    case "L1","L23","L24":
+        return CoachDrill(title: "言语·二选一决胜", q: "逻辑填空只剩两个近义词，你先做什么？", o: ["选更熟悉、更高级的那个","回文找照应词和搭配对象，再比两词适用对象与轻重","看哪个在选项里出现次数多","凭语感读一遍顺口就选"], a: 1, why: "剩二莫凭感觉选，回文找照应定盘：先点照应成分，再比搭配对象、词义侧重，最后代入复读。", wrong: "意思近但对象不合，是二选一最常见的栽法。")
+    case "L3","L27":
+        return CoachDrill(title: "言语·排序捆绑", q: "语句排序第一步怎么做？", o: ["通读一遍凭语感排","比选项定首尾候选，再找指代/关联/关键词复现的捆绑对","先找最长的句子放中间","俗语谚语一定是首句"], a: 1, why: "先定头尾比选项，再把指代关联绑成串，最后时间/因果/总分复核整串。", wrong: "指代词必须有先行词，关联词必须成对相邻，拆散捆绑必错。")
+    case "L8","L41":
+        return CoachDrill(title: "数量·工程三格", q: "工程题给了小时又给了分钟，第一步？（只限工程题）", o: ["直接列式算","先统一时间单位，再填总量/效率/时间三格列式","先猜整数答案","把提前完工时间当工作时间"], a: 1, why: "先统单位再列式，总量除时得效率；多主体效率相加。提前量不是工作时间。", wrong: "单位不统一、效率与总量比例倒置，是工程题两大坑。")
+    default: return nil
+    }
+}
+let kShentiTypes = ["问题/不足/表现","原因/成因","对策/建议/措施","做法/经验/成效","解释/分析/评价","公文/文章"]
+let kShentiExpect: [String: [Int]] = ["L13":[0,3],"L61":[0,3],"L14":[2,5],"L63":[2],"L64":[5,2],"L21":[4],"L62":[4],"L22":[5],"L65":[5],"L66":[5]]
+let kShentiFind = ["问题句：不足/困难/滞后/缺失/矛盾","原因句：因为/由于/根源/导致","对策句：应/要/建议/采取/建立","做法成效句：采取了…/实现/提升/改善","观点句：认为/说明/表明/评价","立意句：核心观点/分论点/对策落点"]
+let kShentiCmd = ["找负面词，一句一问题短语化；不写原因对策。","找因为/由于/根源，原因与问题分栏；不把表现当原因。","找应/要/建议，写谁+做什么；材料没对策就问题反推。","找主体+动作+效果连成链；不堆现象套话。","先表态/释义，再找依据，最后结论；不只抄材料。","先定立意分论点，材料只作论据；公文先看身份格式。"]
+let kShentiOutput = ["分条短语：每条前置词+材料原词，不写原因对策","分栏写：问题一栏、原因一栏，不混写","逐条对策：谁+做什么+效果，不空喊口号","做法成效链：主体+动作+效果分条","先表态/释义，再依据，最后结论","先身份格式/立意分论点，材料作论据"]
+let kShentiLimits = ["对象/主体：谁的事","材料范围：根据哪则","身份/读者：我是谁写给谁","文体/格式","字数/条数/分条"]
+
 struct CoachView: View {
     @EnvironmentObject var theme: ThemeStore
     @EnvironmentObject var store: Store
@@ -5065,6 +5114,7 @@ struct CoachView: View {
     @State private var reviewSkipped = false
     @State private var overwriteOK = false
     @State private var confirmRestart = false
+    @State private var coachWarn = "" // v82 动手练/审题点错纠偏(不落盘)
     init(lesson: Lesson) {
         self.lesson = lesson
         _session = State(initialValue: CoachSession(lessonId: lesson.id))
@@ -5109,15 +5159,24 @@ struct CoachView: View {
         q.kpId = kpIdForLesson(lesson.id)
         return shuffledQ(q)
     }
-    private var demoQ: QuizQ { exampleQ(lesson.ex) }
-    private var diagQ: QuizQ? { lesson.quiz.indices.contains(0) ? builtinQ(lesson.quiz[0]) : nil }
-    private var variantQ: QuizQ? { lesson.quiz.indices.contains(1) ? builtinQ(lesson.quiz[1]) : nil }
-    private var ind0Q: QuizQ? { lesson.quiz.indices.contains(2) ? builtinQ(lesson.quiz[2]) : nil }
-    private var mimicQ: QuizQ {
-        if let ex2 = lesson.ex2 { return exampleQ(ex2) }
-        if lesson.quiz.indices.contains(3) { return builtinQ(lesson.quiz[3]) }
-        return exampleQ(lesson.ex)
+    // v82 角色轮换(同步网页v77):诊断/示范/模仿/变式题池按本轮种子错位,背位置没用;独立首题不轮换(申论写作题面)
+    private var frontPool: [QuizQ] {
+        var pool: [QuizQ] = [exampleQ(lesson.ex)]
+        if let ex2 = lesson.ex2 { pool.append(exampleQ(ex2)) }
+        if lesson.quiz.indices.contains(0) { pool.append(builtinQ(lesson.quiz[0])) }
+        if lesson.quiz.indices.contains(1) { pool.append(builtinQ(lesson.quiz[1])) }
+        var seen = Set<String>(); return pool.filter { seen.insert($0.stem).inserted }
     }
+    private func frontQ(_ n: Int) -> QuizQ? {
+        let pool = frontPool; if pool.isEmpty { return nil }
+        let off = abs(session.variantSeed ?? 1) % pool.count
+        return pool[(off + n) % pool.count]
+    }
+    private var demoQ: QuizQ { frontQ(1) ?? exampleQ(lesson.ex) }
+    private var diagQ: QuizQ? { frontQ(0) }
+    private var variantQ: QuizQ? { frontQ(3) }
+    private var ind0Q: QuizQ? { lesson.quiz.indices.contains(2) ? builtinQ(lesson.quiz[2]) : nil }
+    private var mimicQ: QuizQ { frontQ(2) ?? exampleQ(lesson.ex) }
     private func question(forKey key: String) -> QuizQ? {
         switch key {
         case "diag": return diagQ
@@ -5342,7 +5401,36 @@ private func sampleCardText(_ id: String) -> String? {
                     }.font(.subheadline)
                 }
             }
-            nextButton("懂了，看我示范", enabled: true) { goStep(2) }
+            if let dr = coachDrill(lesson.id, session.variantSeed ?? 1) {
+                card {
+                    Text("动手练 · \(dr.title)（点错纠偏，点对才走）").font(.caption.bold()).foregroundColor(kTeal)
+                    Text(dr.q).font(.subheadline)
+                    ForEach(Array(dr.o.enumerated()), id: \.offset) { i, opt in
+                        Button(action: {
+                            if i == dr.a { session.drillDone = true; coachWarn = "" }
+                            else { coachWarn = "不对：" + dr.wrong + " 再点一次。" }
+                            persist()
+                        }) {
+                            HStack(alignment: .top, spacing: 12) {
+                                Text(letter(i)).font(.subheadline.bold())
+                                    .frame(width: 30, height: 30)
+                                    .background(session.drillDone == true && i == dr.a ? Color.green : Color(.tertiarySystemBackground))
+                                    .foregroundColor(session.drillDone == true && i == dr.a ? .white : .primary)
+                                    .clipShape(Circle())
+                                Text(opt).font(.subheadline).multilineTextAlignment(.leading)
+                                Spacer()
+                            }.padding(.horizontal, 14).padding(.vertical, 12)
+                             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                             .background(Color(.systemBackground))
+                             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(.separator), lineWidth: 1.5))
+                             .cornerRadius(14)
+                        }.buttonStyle(.plain)
+                    }
+                    if !coachWarn.isEmpty { Text(coachWarn).font(.subheadline).foregroundColor(.red) }
+                    if session.drillDone == true { Text("✅ 动手练对了：\(dr.why)").font(.subheadline).foregroundColor(kTeal) }
+                }
+            }
+            nextButton("懂了，看我示范", enabled: coachDrill(lesson.id, session.variantSeed ?? 1) == nil || session.drillDone == true) { goStep(2) }
         }
     }
     private var stepDemo: some View {
@@ -5449,14 +5537,99 @@ private func sampleCardText(_ id: String) -> String? {
     }
     // 申论独立段:初写 -> 逐采分自查(方法=采分点,traps=避坑项) -> 二次重写
     private var essayCheckItems: [String] {
-        lesson.method.map { "采分点：\($0)" } + lesson.traps.map { "避坑：\($0)" }
+        ["审题卡对上了：题型没答偏、限定没丢",
+         "每个要点都有材料原词、前置词下有动词",
+         "标了漏/多/错位：成效没误入做法、背景没混入"]
+        + lesson.method.map { "采分点：\($0)" } + lesson.traps.map { "避坑：\($0)" }
+    }
+    private var shentiPhaseEff: Int {
+        if let ph = session.shentiPhase { return ph }
+        return (session.essayPhase > 0 || !session.essayDraft.isEmpty) ? 4 : 0 // 旧进度不打回重审
+    }
+    private func shentiOption(_ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).font(.subheadline).multilineTextAlignment(.leading)
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                .background(Color(.systemBackground))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(.separator), lineWidth: 1.5))
+                .cornerRadius(14)
+        }.buttonStyle(.plain)
+    }
+    private var stepShenti: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if shentiPhaseEff == 0 {
+                coachLine("审题第一步 · 判题型：先别读材料。只看题干最后一句，它到底要你交什么？点一个最像的。口诀：问问题找负面，问原因找因为，问对策找要/应。")
+                ForEach(Array(kShentiTypes.enumerated()), id: \.offset) { i, t in
+                    shentiOption("\(letter(i))  \(t)") {
+                        let exp = kShentiExpect[lesson.id] ?? Array(0...5)
+                        if exp.contains(i) { session.shentiType = i; session.shentiPhase = 1; coachWarn = "" }
+                        else { coachWarn = "这课先按「\(exp.map { kShentiTypes[$0] }.joined(separator: " / "))」练：说因为不是办法，说要才是对策；问问题只找负面。再选一次。" }
+                        persist()
+                    }
+                }
+                Button("拿不准，给我提示") { coachWarn = "看题干动词：概括问题=问题类；为什么/成因=原因类；建议/怎么办=对策类；做法经验=成效类；谈理解评价=分析类；写一篇/公文=文章公文类。" }
+                    .font(.subheadline.bold()).foregroundColor(kTeal)
+            } else if shentiPhaseEff == 1 {
+                coachLine("审题第二步 · 圈限定：题干里必须圈住的限定，点你要圈的（至少3个，对象和材料范围不能丢）。")
+                ForEach(kShentiLimits, id: \.self) { v in
+                    let sel = (session.shentiLimits ?? []).contains(v)
+                    Button(action: {
+                        var arr = session.shentiLimits ?? []
+                        if let ix = arr.firstIndex(of: v) { arr.remove(at: ix) } else { arr.append(v) }
+                        session.shentiLimits = arr; coachWarn = ""; persist()
+                    }) {
+                        HStack { Text(sel ? "☑" : "☐").bold().foregroundColor(sel ? kTeal : .secondary)
+                            Text(v).font(.subheadline); Spacer() }
+                        .padding(.horizontal, 14).padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                        .background(sel ? kTeal.opacity(0.12) : Color(.systemBackground))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(sel ? kTeal : Color(.separator), lineWidth: 1.5))
+                        .cornerRadius(14)
+                    }.buttonStyle(.plain)
+                }
+                let lims = session.shentiLimits ?? []
+                nextButton(lims.count >= 3 && lims.contains(kShentiLimits[0]) && lims.contains(kShentiLimits[1]) ? "圈好了，去分段找点" : "至少圈3个，对象+范围不能丢",
+                           enabled: lims.count >= 3 && lims.contains(kShentiLimits[0]) && lims.contains(kShentiLimits[1])) {
+                    session.shentiPhase = 2; persist()
+                }
+            } else if shentiPhaseEff == 2 {
+                coachLine("审题第三步 · 分段找点：带着任务读材料，每段先贴一个主标签。按你刚判的题型，你先找哪类句？一段一标签，先看段首段尾，案例只提炼，背景不写。")
+                ForEach(Array(kShentiFind.enumerated()), id: \.offset) { i, t in
+                    shentiOption("\(letter(i))  \(t)") {
+                        if let ty = session.shentiType, i != ty {
+                            coachWarn = "找点要对题型：你判的是「\(kShentiTypes[ty])」，先找对应句，别把原因当对策、表现当原因。再选。"
+                        } else { session.shentiFind = i; session.shentiPhase = 3; coachWarn = "" }
+                        persist()
+                    }
+                }
+            } else {
+                coachLine("审题第四步 · 定输出：几问就分几部分，每部分分条写。按你判的题型，最后交哪种？动词解码：概括=摘原词分条；分析=表态+依据+结论；对策=谁+做什么；公文文章=先格式立意。")
+                ForEach(Array(kShentiOutput.enumerated()), id: \.offset) { i, t in
+                    shentiOption("\(letter(i))  \(t)") {
+                        if let ty = session.shentiType, i != ty {
+                            coachWarn = "输出要对题型：你判的是「\(kShentiTypes[ty])」，交「\(kShentiOutput[ty])」。问题/原因/对策别混交。再选。"
+                        } else { session.shentiOutput = i; session.shentiPhase = 4; coachWarn = "" }
+                        persist()
+                    }
+                }
+            }
+            if !coachWarn.isEmpty { Text(coachWarn).font(.subheadline).foregroundColor(.red) }
+        }
     }
     private var stepEssay: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if shentiPhaseEff < 4 {
+                stepShenti
+            } else {
             coachLine("申论审题第一步（写前四问）：①判题型——问题找负面/原因找因为/对策找要应；②圈限定——对象、材料范围、身份文体字数；③分段找点——一段一标签，先段首段尾；④定输出——几问分几部分、分条交，先摘材料原词保分再安前置词，帽下必须有动词。审题卡对上再初写，查漏标漏/多/错位。申论独立段不判分：先初写，再逐采分自查查漏，最后二次重写。计分 3-5/5 按完成计，质量去申论页 AI 逐采分批改（只查漏、不判分）。")
             if session.essayPhase == 0 {
                 card {
                     Text("初写 · 计分 3/5").font(.caption.bold()).foregroundColor(kTeal)
+                    if let ty = session.shentiType {
+                        Text("审题卡（照这个写，别答偏）：题型「\(kShentiTypes[ty])」· 限定：\((session.shentiLimits ?? []).joined(separator: "、"))。找点：\(kShentiCmd[ty]) 定输出：\(kShentiOutput[session.shentiOutput ?? ty])。先摘材料原词保分，再安前置词，帽下必须有动词。")
+                            .font(.subheadline).foregroundColor(kTeal)
+                    }
                     if let q = ind0Q {
                         if let m = q.material, !m.isEmpty { RichText(html: m, font: .subheadline) }
                         RichText(html: q.stem)
@@ -5521,6 +5694,7 @@ private func sampleCardText(_ id: String) -> String? {
                                    != session.essayDraft.trimmingCharacters(in: .whitespacesAndNewlines)) {
                     session.essayPhase = 3; goStep(6)
                 }
+            }
             }
         }
     }
