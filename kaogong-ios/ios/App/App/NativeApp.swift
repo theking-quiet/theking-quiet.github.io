@@ -1960,6 +1960,8 @@ struct HomeView: View {
                 Text("66课选课 · 任意挑一课私教带练 ›")
                     .font(.caption.bold()).foregroundColor(.white)
             }
+            Text("🎯65分拆解：资料80–85%第一优先·判断70–75%·言语72–75%·数量只保基础·常识55–60%。每天120分：行测70（资料25判断15言语15错题10数量/常识隔日5）+申论50（审题找点15书写20查漏重写15）。估算不保证，以模考为准。")
+                .font(.caption).foregroundColor(.white.opacity(0.92)).fixedSize(horizontal: false, vertical: true)
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
          .background(kTeal).cornerRadius(16)
     }
@@ -5451,7 +5453,7 @@ private func sampleCardText(_ id: String) -> String? {
     }
     private var stepEssay: some View {
         VStack(alignment: .leading, spacing: 12) {
-            coachLine("申论独立段不判分：先初写，再逐采分自查查漏，最后二次重写。计分 3-5/5 按完成计，质量去申论页 AI 逐采分批改（只查漏、不判分）。")
+            coachLine("申论审题第一步（写前四问）：①判题型——问题找负面/原因找因为/对策找要应；②圈限定——对象、材料范围、身份文体字数；③分段找点——一段一标签，先段首段尾；④定输出——几问分几部分、分条交，先摘材料原词保分再安前置词，帽下必须有动词。审题卡对上再初写，查漏标漏/多/错位。申论独立段不判分：先初写，再逐采分自查查漏，最后二次重写。计分 3-5/5 按完成计，质量去申论页 AI 逐采分批改（只查漏、不判分）。")
             if session.essayPhase == 0 {
                 card {
                     Text("初写 · 计分 3/5").font(.caption.bold()).foregroundColor(kTeal)

@@ -5798,6 +5798,8 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text("开始今天的训练", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
+            Text("🎯65分拆解：资料80–85%第一优先·判断70–75%·言语72–75%·数量只保基础·常识55–60%。每天120分：行测70（资料25判断15言语15错题10数量/常识隔日5）+申论50（审题找点15书写20查漏重写15）。估算不保证，以模考为准。",
+                fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (store.reviewDue.isNotEmpty()) {
                 Text("先清到期复测 ${store.reviewDue.size} 道 ›", color = Teal,
                     fontWeight = FontWeight.Bold, fontSize = 13.sp,
@@ -6234,7 +6236,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
         "我示范一遍：看题干、选项和解析怎么对上。",
         "你模仿做一道，计分；卡住可以要提示。",
         "换个变式，计分；方法还是刚才那一句。",
-        if (isEssay) "独立写：初写→逐采分自查→二次重写，我只查漏不判分。"
+        if (isEssay) "审题第一步四问：判题型(问题负面/原因因为/对策要应)→圈限定(对象/范围/身份文体字数)→分段找点(一段一标签)→定输出(几问分几部分分条交，先摘原词再安前置词)。再独立写：初写→逐采分自查标漏/多/错位→二次重写，我只查漏不判分。🎯65分：资料80–85%第一优先，每天行测70+申论50(审题找点15书写20查漏重写15)，估算不保证。"
         else "独立做 3 道，无提示，逐题当场批改。",
         "纠错：先看本课易错点，再二次改一题。",
         "结课分流：过关进下一课，没过明天同型再带。"

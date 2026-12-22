@@ -1185,6 +1185,7 @@
         <div class="learn-panel on" id="learnPanel-today">
           <a href="coach.html" style="display:block;text-decoration:none;color:inherit"><div class="card" style="border:2px solid var(--accent,#0284c7)"><h3>🧑‍🏫 私人教练在等你</h3><p class="duo-title">样板课：增长率 · 老师一步步带你，约12分钟</p><p class="set-note">不用自己翻知识点，点进去只点「开始」 · 可暂停续学 · 刷题在下方二级入口保留</p></div></a>
           
+          <details class="more-stages card" style="margin-top:12px;"><summary><span class="ms-title">🎯 65分目标拆解（裸考40多→行测65·申论60）</span><span class="ms-chev">▸</span></summary><p class="set-note">60%正确率不够（约55–60分）。65分需对约80–83/120题（估算）：资料80–85%（16–17/20，第一优先）·判断70–75%·言语72–75%·数量只保基础题约4题、难题放弃·常识55–60%。每天120分（v81四方审查改）：行测70（资料25+判断15+言语15+错题复盘10+数量/常识隔日轮换5）+申论50（审题找点15+小题书写20+逐点查漏二次重写15）。申论最卡，先练审题找点再书写；数量常识不每天硬挤。验收：基础期独立题言语/判断≥65%、资料≥70%；强化期资料≥80%、判断/言语≥70%；冲刺模考两次均分行测≥63再冲65、申论≥60。未达线只回炉错题复测，不赶新课。每周一次同结构验收（题库抽题），蒙对/提示题强制回流复测不计掌握，例题曝光多次自动换题洗牌防背。分数为估算不保证，以模考为准。</p></details>
           <div id="loopTodayCard"></div>
           <div id="repeatTodayBar"></div>
           <div id="repeatExtra"></div>
@@ -8358,6 +8359,40 @@ function variantQ(q,seed,salt){
  var out={};for(var k in q)out[k]=q[k];
  out.o=idx.map(function(i){return q.o[i]});out.a=idx.indexOf(q.a);out.w=w;return out;
 }
+
+/* v80 审题三问数据:题型期望按课(归纳可问题/做法),找点句按所判题型 */
+var SHENTI_TYPES=["问题/不足/表现","原因/成因","对策/建议/措施","做法/经验/成效","解释/分析/评价","公文/文章"];
+var SHENTI_EXPECT={"L13":[0,3],"L61":[0,3],"L14":[2,5],"L63":[2],"L64":[5,2],"L21":[4],"L62":[4],"L22":[5],"L65":[5],"L66":[5]};
+var SHENTI_FIND=["问题句：不足/困难/滞后/缺失/矛盾","原因句：因为/由于/根源/导致","对策句：应/要/建议/采取/建立","做法成效句：采取了…/实现/提升/改善","观点句：认为/说明/表明/评价","立意句：核心观点/分论点/对策落点"];
+var SHENTI_CMD=["找负面词，一句一问题短语化；不写原因对策。","找因为/由于/根源，原因与问题分栏；不把表现当原因。","找应/要/建议，写谁+做什么；材料没对策就问题反推。","找主体+动作+效果连成链；不堆现象套话。","先表态/释义，再找依据，最后结论；不只抄材料。","先定立意分论点，材料只作论据；公文先看身份格式。"];
+var SHENTI_OUTPUT=["分条短语：每条前置词+材料原词，不写原因对策","分栏写：问题一栏、原因一栏，不混写","逐条对策：谁+做什么+效果，不空喊口号","做法成效链：主体+动作+效果分条","先表态/释义，再依据，最后结论","先身份格式/立意分论点，材料作论据"];
+var SHENTI_LIMITS=["对象/主体：谁的事","材料范围：根据哪则","身份/读者：我是谁写给谁","文体/格式","字数/条数/分条"];
+function shentiCardHtml(){
+ var sh=(cur&&cur.shenti)||{};if(sh.type===undefined&&!sh.limits)return"";
+ var t=SHENTI_TYPES[sh.type]||"未判";
+ return '<div class="coach-feed"><p class="feed-head">审题卡（照这个写，别答偏）</p><p>题型：<b>'+escH(t)+'</b> · 限定：'+escH((sh.limits||[]).join("、")||"未圈")+'</p><p>找点指令：'+escH(SHENTI_CMD[sh.type]||"")+'</p>'+(sh.output!==undefined?'<p>定输出：<b>'+escH(SHENTI_OUTPUT[sh.output]||"")+'</b>。先摘材料原词保分，再给每组安前置词，帽下必须有动词。</p>':"")+'</div>';
+}
+
+/* v81 18:00集合:今日三段采样(12:30/14:30/16:30跳段,未连续看满)原创改写成可点击动手练,不是只加卡。
+   四方审查取舍:资料差距/截位/百化分方向、加强削弱作用位置、定义先抓要点再对选项(纠正差异先行反序)、
+   逻辑填空二选一先点照应、语句排序捆绑、工程三格只限工程题。原创数字/短句,不标真题出处。 */
+var DRILLS=[
+ {ids:["L9","L10","L19","L48","L49","L50","L51","L52"],title:"资料·差距先行",items:[
+  {q:"先别算。四个选项是 12.4% / 18.9% / 25.6% / 31.2%，差距这么大，你第一步怎么做？",o:["精算到小数点后两位","先用下限/上限估算排除，界限够了就收手","随便蒙中间的","把四个选项都验算一遍"],a:1,why:"差距大不精算：各部分至少增多少，合计下限已越过某选项就排掉。口诀：差距先看再动笔，界限够了就收手。",wrong:"见选项就精算，是资料慢的主因。先判差距档位。"},
+  {q:"选项是 23.1% / 23.8% / 24.5% / 25.0%，首位相同、第二位也接近。截位直除该怎么定精度？",o:["分母截两位、商到第一位就停","分母截三位、商到第三位再分家","不算了，选最接近整数的","分子分母都截一位"],a:1,why:"选项第几位分家，就商到第几位停下。这组第二位才分开且接近，要多商一位防落邻项。",wrong:"收手太早会落进相邻选项；精度由选项差距定，不由习惯定。"},
+  {q:"百化分：增长率 16.9% 近似成 1/6（≈16.7%）算增长量。近似值偏大还是偏小？",o:["r被改小，增长量估计偏小，贴近选项要往上修正","r被改大，估计偏大","近似不影响方向","只看现期大小"],a:0,why:"16.9%→16.7% 是把 r 改小，增量估计偏小。百化分先判偏向，贴近选项再修正。",wrong:"只记对应表不判方向，近似值贴选项时最容易误选邻项。"}]},
+ {ids:["L6","L36"],title:"判断·作用位置",items:[
+  {q:"加强削弱先标什么，再看选项？",o:["先看哪个选项语气最强","先标论点、论据和两者之间的桥，再看选项打在哪一处","先数选项字数","先找绝对化词语就排"],a:1,why:"选项分三处打：直接否定论点、拆桥（切断论据→论点）、削弱论据本身。先标点据与桥，再看选项打哪儿。",wrong:"凭语气强弱选，会把无关或重复论据当加强。"}]},
+ {ids:["L5","L34"],title:"判断·定义对表",items:[
+  {q:"定义判断正确顺序是？",o:["先通读长定义凭印象选","先抓定义要点（主体/对象/条件/中心语），再逐项对选项、比差异","先看哪个选项最长","先排除带数字的选项"],a:1,why:"先拆定义要点再对表：主体偷换、条件缺失、中心语偏移、问法反转（属于/不属于）逐项查。",wrong:"只比选项差异不回定义，容易反序误判；通读凭印象更漏限定。"}]},
+ {ids:["L1","L23","L24"],title:"言语·二选一决胜",items:[
+  {q:"逻辑填空只剩两个近义词，你先做什么？",o:["选更熟悉、更高级的那个","回文找照应词和搭配对象，再比两词适用对象与轻重","看哪个在选项里出现次数多","凭语感读一遍顺口就选"],a:1,why:"剩二莫凭感觉选，回文找照应定盘：先点照应成分，再比搭配对象、词义侧重，最后代入复读。",wrong:"意思近但对象不合，是二选一最常见的栽法。"}]},
+ {ids:["L3","L27"],title:"言语·排序捆绑",items:[
+  {q:"语句排序第一步怎么做？",o:["通读一遍凭语感排","比选项定首尾候选，再找指代/关联/关键词复现的捆绑对","先找最长的句子放中间","俗语谚语一定是首句"],a:1,why:"先定头尾比选项，再把指代关联绑成串，最后时间/因果/总分复核整串。下定义/俗语适合做首句，但适合≠一定。",wrong:"指代词必须有先行词，关联词必须成对相邻，拆散捆绑必错。"}]},
+ {ids:["L8","L41"],title:"数量·工程三格",items:[
+  {q:"工程题给了小时又给了分钟，第一步？（只限工程题）",o:["直接列式算","先统一时间单位，再填总量/效率/时间三格列式","先猜整数答案","把提前完工时间当工作时间"],a:1,why:"先统单位再列式，总量除时得效率；多主体效率相加。提前量不是工作时间。",wrong:"单位不统一、效率与总量比例倒置，是工程题两大坑。"}]}
+];
+function drillFor(l,seed){for(var i=0;i<DRILLS.length;i++){if(DRILLS[i].ids.indexOf(l.id)>=0){var g=DRILLS[i];return{title:g.title,item:g.items[Math.abs(seed||0)%g.items.length]}}}return null}
 function buildSteps(l,bankQs,seed){
  var quiz=l.quiz||[],steps=[];seed=seed||1;
  /* 前段题池轮换:诊断/示范/模仿/变式每轮错位换题,不再固定ex当示范 */
@@ -8369,12 +8404,18 @@ function buildSteps(l,bankQs,seed){
  if(diagQ)steps.push(qStep("① 诊断 · 先摸底",variantQ(diagQ,seed,"diag"),{src:"quiz",material:l.data||"",diag:true}));
  steps.push({tag:"② 讲解 · 按诊断带",kind:"say",dynamicExplain:true,say:""});
  var sc=sampleCard(l);if(sc)steps.push({tag:"②+ 采样改写卡 · "+sc.title,kind:"say",say:sc.say+"\n（静音采样学法原创改写，未看满；下面示范就按这三步走）"});
+ var dr=drillFor(l,seed);if(dr)steps.push({tag:"②++ 动手练 · "+dr.title,kind:"drill",drill:dr.item,say:"光看不算会，你先点一个（点错我纠偏，点对才走）：\n"+dr.item.q});
  if(demoQ)steps.push({tag:"③ 示范 · 换一题跟我走",kind:"demo",q:variantQ(demoQ,seed,"demo"),src:"ex"});
  if(mimicQ)steps.push(qStep("④ 模仿 · 第1题",variantQ(mimicQ,seed,"mimic"),{score:true,hint:(l.method&&l.method[0])||"",src:"ex2"}));
  if(variantQq)steps.push(qStep("⑤ 变式 · 第2题",variantQ(variantQq,seed,"variant"),{score:true,hint:(l.method&&l.method[1])||"",src:"quiz",material:l.data||""}));
  if(l.mod==="申论"){
+  /* v80 申论审题第一步(写前三问,一次一问):判题型->圈限定->分段找点;审题卡带入初写。老板没思路看材料不知道干什么,先判交什么再读材料 */
+  steps.push({tag:"⑥ 审题第一步 · 判题型",kind:"shenti",phase:1,say:"先别读材料。只看题干最后一句：它到底要你交什么？点一个最像的。\n口诀：问问题找负面，问原因找因为，问对策找要/应。"});
+  steps.push({tag:"⑥ 审题第二步 · 圈限定",kind:"shenti",phase:2,say:"题干里必须圈住的限定，点你要圈的（至少3个，对象和材料范围不能丢）。\n对象=谁的事；范围=根据哪则材料；身份/文体/字数有就圈。"});
+  steps.push({tag:"⑥ 审题第三步 · 分段找点",kind:"shenti",phase:3,say:"现在带着任务读材料：每段先贴一个主标签。按你刚判的题型，你先找哪类句？\n一段一标签，先看段首段尾，案例只提炼做法/结果，背景过渡不写。"});
+  steps.push({tag:"⑥ 审题第四步 · 定输出",kind:"shenti",phase:4,say:"最后定交什么样：几问就分几部分，每部分分条写。按你判的题型，最后交哪种？\n动词解码：概括=摘原词分条；分析=表态+依据+结论；对策=谁+做什么；公文文章=先格式立意。"});
   steps.push({tag:"⑥ 独立 · 初写",kind:"write",say:"独立写一段（不用长，抓住要点）：按刚才的方法，写你的答案。写完我陪你逐采分点查漏，再二次重写。",field:"draft1"});
-  steps.push({tag:"⑥ 逐采分点查漏",kind:"checklist",items:["每个要点都有材料原词","没有重复表达","写了原因/机制，不只写现象","表达规范、条理清楚"],say:"逐项标：已写 / 未写 / 不适用。未写的，二次重写必须补；查漏不判分。需要 AI 逐采分点批改：去申论页点「AI 批改」（DeepSeek，只查漏标原词）。"});
+  steps.push({tag:"⑥ 逐采分点查漏",kind:"checklist",items:["审题卡对上了：题型没答偏、限定没丢","每个要点都有材料原词、前置词下有动词","标了漏/多/错位：成效没误入做法、背景没混入","写了原因/机制，不只写现象","表达规范、条理清楚"],say:"逐项标：已写 / 未写 / 不适用。未写的，二次重写必须补；查漏不判分。需要 AI 逐采分点批改：去申论页点「AI 批改」（DeepSeek，只查漏标原词）。"});
   steps.push({tag:"⑦ 二次重写",kind:"write",say:"现在二次重写一遍：补漏点、换材料原词、删重复。重写完对比初稿，看自己进步在哪。",field:"draft2"});
  }else{
   var indepPool=[quiz[2],quiz[3],quiz[4]].filter(Boolean);
@@ -8415,11 +8456,11 @@ function openCoach(id){
  function start(bankQs){
   var rec=DB.lessons[l.id]||{step:0,score:0,answered:0,done:false};
   var fresh=!(rec.step>0&&!rec.done);
-  if(fresh){rec.attempts=(rec.attempts||0)+1;rec.seed=seedHash(l.id+"|"+rec.attempts+"|"+todayStr(0));rec.step=0;rec.score=0;rec.answered=0;rec.indepScore=0;rec.indepAnswered=0;rec.guessRight=0;rec.hintedCount=0;rec.diag=null;rec.checkSel={}}
+  if(fresh){rec.attempts=(rec.attempts||0)+1;rec.seed=seedHash(l.id+"|"+rec.attempts+"|"+todayStr(0));rec.step=0;rec.score=0;rec.answered=0;rec.indepScore=0;rec.indepAnswered=0;rec.guessRight=0;rec.hintedCount=0;rec.diag=null;rec.checkSel={};rec.shenti={}}
   else if(!rec.seed)rec.seed=seedHash(l.id+"|"+(rec.attempts||1));
   if(bankQs&&bankQs.length){rec.bankQs=bankQs}
   DB.lessons[l.id]=rec;save();
-  cur={lesson:l,seed:rec.seed,attempts:rec.attempts||1,steps:buildSteps(l,bankQs,rec.seed),i:Math.min(rec.step||0,99),score:rec.score||0,answered:rec.answered||0,indepScore:rec.indepScore||0,indepAnswered:rec.indepAnswered||0,guessRight:rec.guessRight||0,hintedCount:rec.hintedCount||0,diag:rec.diag||null,checkSel:rec.checkSel||{},feed:null,causeSel:null,confidence:null,demoPicked:null,stepSeen:-1,stepAt:Date.now()};
+  cur={lesson:l,seed:rec.seed,attempts:rec.attempts||1,steps:buildSteps(l,bankQs,rec.seed),i:Math.min(rec.step||0,99),score:rec.score||0,answered:rec.answered||0,indepScore:rec.indepScore||0,indepAnswered:rec.indepAnswered||0,guessRight:rec.guessRight||0,hintedCount:rec.hintedCount||0,diag:rec.diag||null,checkSel:rec.checkSel||{},shenti:rec.shenti||{},feed:null,causeSel:null,confidence:null,demoPicked:null,stepSeen:-1,stepAt:Date.now()};
   if(cur.i>=cur.steps.length)cur.i=0;
   render();
  }
@@ -8442,7 +8483,7 @@ function heroRefresh(){var a=document.querySelector('a[data-v71]');if(a){delete 
 function persist(){
  if(!cur)return;var l=cur.lesson;
  DB.lessons[l.id]=DB.lessons[l.id]||{};
- var r=DB.lessons[l.id];r.step=cur.i;r.seed=cur.seed;r.attempts=cur.attempts;r.score=cur.score;r.answered=cur.answered;r.indepScore=cur.indepScore;r.indepAnswered=cur.indepAnswered;r.guessRight=cur.guessRight;r.hintedCount=cur.hintedCount;if(cur.diag)r.diag=cur.diag;r.checkSel=cur.checkSel||{};
+ var r=DB.lessons[l.id];r.step=cur.i;r.seed=cur.seed;r.attempts=cur.attempts;r.score=cur.score;r.answered=cur.answered;r.indepScore=cur.indepScore;r.indepAnswered=cur.indepAnswered;r.guessRight=cur.guessRight;r.hintedCount=cur.hintedCount;if(cur.diag)r.diag=cur.diag;r.checkSel=cur.checkSel||{};r.shenti=cur.shenti||{};
  if(cur.i>=cur.steps.length&&!cur.reviewAdvanced){cur.reviewAdvanced=true;var pass=coachPass();r.done=pass;r.doneDay=todayStr(0);r.lastPass=pass;
   var due=r.reviews&&r.reviews.length&&!r.reviewDone&&normDay(r.reviews[0])<=todayStr(0);
   if(due&&pass){r.reviews=r.reviews.slice(1);if(!r.reviews.length)r.reviewDone=true}
@@ -8531,8 +8572,56 @@ function render(){
   app.querySelectorAll("[data-conf]").forEach(function(b){b.onclick=function(){cur.confidence=b.getAttribute("data-conf");render()}});
   app.querySelectorAll("[data-pick]").forEach(function(b){b.onclick=function(){pick(parseInt(b.getAttribute("data-pick"),10))}});
   var hb=app.querySelector("[data-hint]");if(hb)hb.onclick=function(){cur.hintText=st.hint;cur.hinted=true;render()};
+ }else if(st.kind==="shenti"){
+  if(cur.warn)h+='<div class="coach-feed"><p>'+escH(cur.warn)+"</p></div>";
+  cur.shenti=cur.shenti||{};
+  if(st.phase===1){
+   h+='<div class="coach-opts">'+SHENTI_TYPES.map(function(o,i){return '<button data-shenti-type="'+i+'"><span class="coach-ol">'+("ABCDEF"[i])+'</span><span class="coach-ot">'+escH(o)+"</span></button>"}).join("")
+    +'<button class="ghost" data-shenti-hint="1">拿不准，给我提示</button></div>';
+   app.innerHTML=h;
+   app.querySelectorAll("[data-shenti-type]").forEach(function(b){b.onclick=function(){
+    var j=parseInt(b.getAttribute("data-shenti-type"),10);
+    var exp=SHENTI_EXPECT[cur.lesson.id]||[0,1,2,3,4,5];
+    if(exp.indexOf(j)<0){cur.warn="这课先按「"+exp.map(function(x){return SHENTI_TYPES[x]}).join(" / ")+"」练：说因为不是办法，说要才是对策；问问题只找负面。再选一次。";render();return}
+    cur.shenti.type=j;cur.warn=null;cur.i++;persist();render();}});
+   var hb2=app.querySelector("[data-shenti-hint]");if(hb2)hb2.onclick=function(){cur.warn="看题干动词：概括问题=问题类；为什么/成因=原因类；建议/怎么办=对策类；做法经验=成效类；谈理解评价=分析类；写一篇/公文=文章公文类。";render()};
+  }else if(st.phase===2){
+   cur.shenti.limits=cur.shenti.limits||[];
+   h+='<div class="coach-chips">'+SHENTI_LIMITS.map(function(o){return '<button data-shenti-limit="'+escH(o)+'" class="'+(cur.shenti.limits.indexOf(o)>=0?"sel":"")+'">'+escH(o)+"</button>"}).join("")+"</div>";
+   var limOk=cur.shenti.limits.length>=3&&cur.shenti.limits.indexOf(SHENTI_LIMITS[0])>=0&&cur.shenti.limits.indexOf(SHENTI_LIMITS[1])>=0;
+   h+='<div class="coach-opts"><button class="primary" id="coachNext"'+(limOk?"":" disabled")+'>'+(limOk?"圈好了，去分段找点":"至少圈3个，对象+范围不能丢")+"</button></div>";
+   app.innerHTML=h;
+   app.querySelectorAll("[data-shenti-limit]").forEach(function(b){b.onclick=function(){
+    var v=b.getAttribute("data-shenti-limit"),ix=cur.shenti.limits.indexOf(v);
+    if(ix>=0)cur.shenti.limits.splice(ix,1);else cur.shenti.limits.push(v);
+    cur.warn=null;persist();render();}});
+   document.getElementById("coachNext").onclick=function(){cur.warn=null;cur.i++;persist();render()};
+  }else if(st.phase===3){
+   h+='<div class="coach-opts">'+SHENTI_FIND.map(function(o,i){return '<button data-shenti-find="'+i+'"><span class="coach-ol">'+("ABCDEF"[i])+'</span><span class="coach-ot">'+escH(o)+"</span></button>"}).join("")+"</div>";
+   app.innerHTML=h;
+   app.querySelectorAll("[data-shenti-find]").forEach(function(b){b.onclick=function(){
+    var j=parseInt(b.getAttribute("data-shenti-find"),10);
+    if(cur.shenti.type!==undefined&&j!==cur.shenti.type){cur.warn="找点要对题型：你判的是「"+SHENTI_TYPES[cur.shenti.type]+"」，先找对应句，别把原因当对策、表现当原因。再选。";render();return}
+    cur.shenti.find=j;cur.warn=null;cur.i++;persist();render();}});
+  }else{
+   h+='<div class="coach-opts">'+SHENTI_OUTPUT.map(function(o,i){return '<button data-shenti-out="'+i+'"><span class="coach-ol">'+("ABCDEF"[i])+'</span><span class="coach-ot">'+escH(o)+"</span></button>"}).join("")+"</div>";
+   app.innerHTML=h;
+   app.querySelectorAll("[data-shenti-out]").forEach(function(b){b.onclick=function(){
+    var j=parseInt(b.getAttribute("data-shenti-out"),10);
+    if(cur.shenti.type!==undefined&&j!==cur.shenti.type){cur.warn="输出要对题型：你判的是「"+SHENTI_TYPES[cur.shenti.type]+"」，交「"+SHENTI_OUTPUT[cur.shenti.type]+"」。问题/原因/对策别混交。再选。";render();return}
+    cur.shenti.output=j;cur.warn=null;cur.i++;persist();render();}});
+  }
+ }else if(st.kind==="drill"){
+  if(cur.warn)h+='<div class="coach-feed"><p>'+escH(cur.warn)+"</p></div>";
+  h+='<div class="coach-opts">'+st.drill.o.map(function(o,i){return '<button data-drill="'+i+'"><span class="coach-ol">'+("ABCD"[i])+'</span><span class="coach-ot">'+escH(o)+"</span></button>"}).join("")+"</div>";
+  app.innerHTML=h;
+  app.querySelectorAll("[data-drill]").forEach(function(b){b.onclick=function(){
+   var j=parseInt(b.getAttribute("data-drill"),10);
+   if(j!==st.drill.a){cur.warn="不对："+st.drill.wrong+" 再点一次。";render();return}
+   cur.warn=null;cur.feed='<p class="feed-head">✅ 动手练对了</p><p>'+escH(st.drill.why)+"</p>";render();}});
  }else if(st.kind==="write"){
   var r=DB.lessons[cur.lesson.id]||{};
+  if(st.field==="draft1")h+=shentiCardHtml();
   if(cur.warn)h+='<div class="coach-feed"><p>'+escH(cur.warn)+"</p></div>";
   if(st.field==="draft2"){
    var missing=(cur.steps.filter(function(x){return x.kind==="checklist"})[0]||{items:[]}).items.filter(function(it){return cur.checkSel[it]==="未写"});
