@@ -5072,7 +5072,7 @@ struct CoachPickerView: View {
     }
 }
 
-// v82 同步网页v81:动手练+申论审题四步数据(原创数字/短句,不标真题出处)
+// v82.2 同步网页v81:动手练+申论审题四步数据(iOS runner排队取消后重触发)(原创数字/短句,不标真题出处)
 struct CoachDrill { let title: String; let q: String; let o: [String]; let a: Int; let why: String; let wrong: String }
 func coachDrill(_ id: String, _ seed: Int) -> CoachDrill? {
     switch id {
