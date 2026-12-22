@@ -5678,6 +5678,14 @@ fun LessonQuizView(lesson: Lesson, store: Store, onBack: () -> Unit) {
 // 自查+二次重写（查漏不判分）。进度存 teach5.coach[课id]（本地文件+云同步现成机制）：
 // {step,sub,score,answered:{槽位:所选},errTags:{槽位:错因码},hint,drawn:[题],drawnSrc,
 //  essayFirst,essayChecks,essayRewrite,done,pass,total,recorded,retryDay}，返回再进续上。
+// v74 B站抖音静音采样原创改写卡(未看满18点;不抄原题原话)
+fun sampleCardText(id: String): String? = when (id) {
+    "L4","L31","L32","L33" -> "采样改写卡·图推拆元素：先拆元素，再数关系。①圈独立小元素，嵌套也拆；②数种类个数，看位置朝向；③选项逐个对元素，缺一就排。易栽：整图数笔画漏小元素。"
+    "L9","L10","L19","L48","L49","L50","L51","L52" -> "采样改写卡·资料结构阅读：先看结构后找数。①扫标题段首尾分块；②圈时间指标分同比环比；③定位再列式，按选项差距定精度。易栽：逐字硬算混绝对相对。"
+    "L13","L21","L61","L62","L63" -> "采样改写卡·申论机制：主体—做法—结果连成链。①定任务对象；②划主体动词按事前事中事后排；③主体+动作+效果，逐采分查漏后二次重写。易栽：堆现象套话无流程。"
+    "L1","L23","L24" -> "采样改写卡·逻辑填空搭配：先锁搭配对象，再比轻重照应。①圈搭配与关联词定倾向；②排不搭再比轻重色彩；③代入读，卡顿即断裂。易栽：凭语感选高级词。"
+    else -> null
+}
 val COACH_STEP_NAMES = listOf("诊断", "讲解", "示范", "模仿", "变式", "独立", "纠错", "结课")
 
 fun coachObj(store: Store, lessonId: String): JSONObject? = store.teach5Obj("coach", lessonId)
@@ -6236,6 +6244,9 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                     if (lesson.sum.isNotEmpty()) {
                         Text(lesson.sum, fontSize = 17.sp, lineHeight = 26.sp,
                             fontWeight = FontWeight.Bold)
+                    }
+                    sampleCardText(lesson.id)?.let {
+                        Text(it, fontSize = 15.sp, lineHeight = 23.sp)
                     }
                     lesson.method.firstOrNull()?.let {
                         Text("第一步：$it", fontSize = 15.sp, lineHeight = 23.sp)

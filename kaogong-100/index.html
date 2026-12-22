@@ -8337,11 +8337,20 @@ function qStep(tag,q,opts){
  return{tag:tag,kind:"q",q:q,score:!!opts.score,hint:opts.hint||"",bank:!!opts.bank,
   material:opts.material||q.d||"",src:opts.src||"lesson"};
 }
+/* v74 B站抖音静音采样原创改写卡(未看满18点,标签页保留静音;不抄原题原话) */
+var SAMPLE_CARDS={
+ "tu":{ids:["L4","L31","L32","L33"],title:"图推拆元素",say:"采样改写卡 · <b>图推拆元素</b>\n口诀：先拆元素，再数关系，不凭感觉猜。\n①圈出独立小元素（点/线/封闭块），嵌套的也拆；②数种类与个数，看位置/朝向怎么变；③拿选项逐个对元素，缺一个就排。\n易栽：把整图当一块数笔画，漏掉小元素平移旋转。"},
+ "zi":{ids:["L9","L10","L19","L48","L49","L50","L51","L52"],title:"资料结构阅读",say:"采样改写卡 · <b>资料结构阅读</b>\n口诀：先看结构后找数，时间指标先定性。\n①扫标题与段首尾，材料分几块、每块讲谁；②圈时间与指标（现期/基期/同比环比）；③定位到块再列式，选项差距定精度，不硬算。\n易栽：一上来逐字算，同比环比、绝对相对混了。"},
+ "shen":{ids:["L13","L21","L61","L62","L63"],title:"申论机制",say:"采样改写卡 · <b>申论机制</b>\n口诀：主体—做法—结果，连成链才算机制。\n①先定任务：概括/分析/对策，对象是谁；②材料里划主体与动词，事前—事中—事后排顺序；③写成主体+动作+效果，逐采分查漏标原词，再二次重写。\n易栽：堆现象和套话，没主体没流程。"},
+ "tian":{ids:["L1","L23","L24"],title:"逻辑填空搭配",say:"采样改写卡 · <b>逻辑填空搭配</b>\n口诀：先锁搭配对象，再比轻重照应。\n①圈空前后搭配对象与关联词，先定正反倾向；②排不搭的，再比近义轻重与色彩对象；③代入读一遍，卡顿处就是断裂处。\n易栽：凭语感选顺口高级词，忽略固定搭配。"}
+};
+function sampleCard(l){for(var k in SAMPLE_CARDS){if(SAMPLE_CARDS[k].ids.indexOf(l.id)>=0)return SAMPLE_CARDS[k]}return null}
 function buildSteps(l,bankQs){
  var quiz=l.quiz||[],steps=[];
  steps.push({tag:"开始",kind:"say",say:"老板，我等你半天了。今天只练一件事：<b>"+escH(l.title)+"</b>，约20分钟，中途随时暂停。别的先不学，我带你一步步来。"});
  if(quiz[0])steps.push(qStep("① 诊断 · 不判分",quiz[0],{src:"quiz",material:l.data||""}));
  steps.push({tag:"② 讲解 · 只记一句",kind:"say",say:"只记这一句：<b>"+escH(l.sum||"")+"</b>"+(l.method&&l.method[0]?"\n第一步打法："+escH(l.method[0]):"")});
+ var sc=sampleCard(l);if(sc)steps.push({tag:"②+ 采样改写卡 · "+sc.title,kind:"say",say:sc.say+"\n（静音采样学法原创改写，未看满；下面示范就按这三步走）"});
  if(l.ex)steps.push({tag:"③ 示范 · 跟我走",kind:"demo",q:l.ex,src:"ex"});
  if(l.ex2)steps.push(qStep("④ 模仿 · 第1题",l.ex2,{score:true,hint:(l.method&&l.method[0])||"",src:"ex2"}));
  if(quiz[1])steps.push(qStep("⑤ 变式 · 第2题",quiz[1],{score:true,hint:(l.method&&l.method[1])||"",src:"quiz",material:l.data||""}));

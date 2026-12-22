@@ -5249,6 +5249,16 @@ struct CoachView: View {
             }
         }
     }
+// v74 B站抖音静音采样原创改写卡(未看满18点;不抄原题原话)
+private func sampleCardText(_ id: String) -> String? {
+    switch id {
+    case "L4","L31","L32","L33": return "采样改写卡·图推拆元素：先拆元素，再数关系。①圈独立小元素，嵌套也拆；②数种类个数，看位置朝向；③选项逐个对元素，缺一就排。易栽：整图数笔画漏小元素。"
+    case "L9","L10","L19","L48","L49","L50","L51","L52": return "采样改写卡·资料结构阅读：先看结构后找数。①扫标题段首尾分块；②圈时间指标分同比环比；③定位再列式，按选项差距定精度。易栽：逐字硬算混绝对相对。"
+    case "L13","L21","L61","L62","L63": return "采样改写卡·申论机制：主体—做法—结果连成链。①定任务对象；②划主体动词按事前事中事后排；③主体+动作+效果，逐采分查漏后二次重写。易栽：堆现象套话无流程。"
+    case "L1","L23","L24": return "采样改写卡·逻辑填空搭配：先锁搭配对象，再比轻重照应。①圈搭配与关联词定倾向；②排不搭再比轻重色彩；③代入读，卡顿即断裂。易栽：凭语感选高级词。"
+    default: return nil
+    }
+}
     private var stepTeach: some View {
         VStack(alignment: .leading, spacing: 12) {
             coachLine("一句话记住这课，再看方法第一步。今天所有题都走这条路。")
@@ -5256,6 +5266,10 @@ struct CoachView: View {
                 if let sum = lesson.sum, !sum.isEmpty {
                     Text("本课小结").font(.caption.bold()).foregroundColor(kTeal)
                     RichText(html: sum)
+                }
+                if let sc = sampleCardText(lesson.id) {
+                    Text("采样改写卡（静音采样，未看满）").font(.caption.bold()).foregroundColor(kTeal)
+                    Text(sc).font(.subheadline)
                 }
                 if let first = lesson.method.first {
                     Text("方法第一步").font(.caption.bold()).foregroundColor(kTeal)
