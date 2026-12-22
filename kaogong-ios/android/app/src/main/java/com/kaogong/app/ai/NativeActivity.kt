@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -4878,11 +4879,12 @@ val ZERO_STEPS = listOf("读懂概念（不懂的词先圈出来）", "记住方
     "随堂测过关（没过关就回看再测）")
 
 fun parseLessons(): List<Lesson> {
-    fun qOf(o: JSONObject?, mod: String): Question? {
+    fun qOf(o: JSONObject?, mod: String, d: String = ""): Question? {
         if (o == null) return null
         val optsArr = o.optJSONArray("o") ?: return null
         val opts = (0 until optsArr.length()).map { optsArr.optString(it) }
-        return Question(0, o.optString("s"), opts, o.optInt("a", -1), o.optString("w"), "", mod)
+        return Question(0, o.optString("s"), opts, o.optInt("a", -1), o.optString("w"),
+            o.optString("d").ifEmpty { d }, mod)
     }
     fun strList(o: JSONObject, k: String): List<String> {
         val a = o.optJSONArray(k) ?: return emptyList()
@@ -4897,7 +4899,9 @@ fun parseLessons(): List<Lesson> {
             strList(o, "intro"), strList(o, "method"),
             qOf(o.optJSONObject("ex"), mod), qOf(o.optJSONObject("ex2"), mod),
             strList(o, "traps"), o.optString("sum"),
-            (0 until quizArr.length()).mapNotNull { qOf(quizArr.optJSONObject(it), mod) },
+            (0 until quizArr.length()).mapNotNull {
+                qOf(quizArr.optJSONObject(it), mod, o.optString("data"))
+            },
             o.optString("data"))
     }
 }
@@ -5828,6 +5832,25 @@ fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, onBack: () -> Unit)
     }
 }
 
+// 解析分段(同步网页v72 paras):按句切,约两句一段,不再一堵墙
+fun coachParas(text: String): List<String> {
+    val plain = text.replace(Regex("<[^>]+>"), " ").trim()
+    if (plain.isEmpty()) return emptyList()
+    val parts = mutableListOf<String>(); val buf = StringBuilder()
+    for (ch in plain) {
+        buf.append(ch)
+        if (ch in "。！？；") { parts.add(buf.toString()); buf.clear() }
+    }
+    if (buf.isNotBlank()) parts.add(buf.toString())
+    val out = mutableListOf<String>(); val cur = StringBuilder()
+    for (x in parts) {
+        cur.append(x)
+        if (cur.length >= 56) { out.add(cur.toString().trim()); cur.clear() }
+    }
+    if (cur.isNotBlank()) out.add(cur.toString().trim())
+    return if (out.isEmpty()) listOf(text) else out
+}
+
 // 私教题目卡：一次一题，选完当场批改；答错可选错因（7 类）记录
 @Composable
 fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
@@ -5856,10 +5879,28 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
                 i == picked -> MaterialTheme.colorScheme.error.copy(alpha = 0.20f)
                 else -> MaterialTheme.colorScheme.surfaceVariant
             }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(bg)
-                .clickable(enabled = picked == null) { onPick(i) }.padding(16.dp)) {
-                Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(), fontWeight = FontWeight.Bold,
-                    modifier = Modifier.width(28.dp))
+            val bd = when {
+                picked != null && i == q.a -> correctColor()
+                picked == i -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.outlineVariant
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .clip(RoundedCornerShape(14.dp)).background(bg)
+                .border(1.5.dp, bd, RoundedCornerShape(14.dp))
+                .clickable(enabled = picked == null) { onPick(i) }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(30.dp).clip(CircleShape)
+                    .background(if (picked != null && i == q.a) correctColor()
+                                else MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center) {
+                    Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(),
+                        fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                        color = if (picked != null && i == q.a)
+                            MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurface)
+                }
                 Box(Modifier.weight(1f)) { RichText(opt, 15) }
                 if (picked != null && i == q.a)
                     Text("✓", color = correctColor(), fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -5895,8 +5936,9 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
             if (q.w.isNotEmpty()) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)) {
-                    RichText(q.w, 14)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    coachParas(q.w).forEach { RichText(it, 14) }
                 }
             }
             if (!ok) ErrTagRow(errSelected) { code -> onErr(code) }
@@ -5919,12 +5961,26 @@ fun CoachDemo(q: Question) {
         }
         RichText(q.s, 16)
         q.o.forEachIndexed { i, opt ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .clip(RoundedCornerShape(14.dp))
                 .background(if (i == q.a) correctColor().copy(alpha = 0.20f)
                             else MaterialTheme.colorScheme.surfaceVariant)
-                .padding(16.dp)) {
-                Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(), fontWeight = FontWeight.Bold,
-                    modifier = Modifier.width(28.dp))
+                .border(1.5.dp,
+                    if (i == q.a) correctColor()
+                    else MaterialTheme.colorScheme.outlineVariant,
+                    RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(30.dp).clip(CircleShape)
+                    .background(if (i == q.a) correctColor()
+                                else MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center) {
+                    Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(),
+                        fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                        color = if (i == q.a) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurface)
+                }
                 Box(Modifier.weight(1f)) { RichText(opt, 15) }
                 if (i == q.a) Text("✓", color = correctColor(),
                     fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -5934,8 +5990,9 @@ fun CoachDemo(q: Question) {
         if (q.w.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 14.dp, vertical = 12.dp)) {
-                RichText(q.w, 14)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                coachParas(q.w).forEach { RichText(it, 14) }
             }
         }
     }
@@ -6142,6 +6199,13 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                         .padding(horizontal = 8.dp, vertical = 6.dp))
             }
             AppProgress((step + 1) / 8f, Modifier.fillMaxWidth())
+            if (step == 0 && store.reviewDue.isNotEmpty()) {
+                Text("⏰ 到期复测 ${store.reviewDue.size} 道 · 回首页私教卡先清",
+                    fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(99.dp))
+                        .background(Teal.copy(alpha = 0.10f))
+                        .padding(horizontal = 14.dp, vertical = 9.dp))
+            }
             Text("🧑‍🏫 ${coachLines[step]}", fontSize = 15.sp, lineHeight = 22.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))

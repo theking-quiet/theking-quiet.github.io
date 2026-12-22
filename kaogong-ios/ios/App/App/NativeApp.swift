@@ -5104,11 +5104,20 @@ struct CoachView: View {
     }
     private func isCorrect(_ key: String) -> Bool {
         guard let q = question(forKey: key), let picked = session.answers[key] else { return false }
-        if !coachValid(q) { return true } // 坏题隔离:不因题目数据异常扣分
+        if !coachValid(q) { return false } // 坏题隔离:不进计分(见validScoredKeys),不冒充答对
         return picked == q.answer
     }
+    // 计分只算有效题:坏题/缺题剔除分母,过关线随有效题数(>=5题需4对,不足全对)
+    private var validScoredKeys: [String] {
+        scoredKeys.filter { k in
+            guard let q = question(forKey: k) else { return false }
+            return coachValid(q)
+        }
+    }
+    private var validTotal: Int { validScoredKeys.count + (isShenlun ? 3 : 0) }
+    private var passLine: Int { validTotal >= 5 ? 4 : validTotal }
     private var score: Int {
-        var s = scoredKeys.filter { isCorrect($0) }.count
+        var s = validScoredKeys.filter { isCorrect($0) }.count
         if isShenlun {
             if session.essayPhase >= 1 { s += 1 } // 初写完成
             if session.essayPhase >= 2 { s += 1 } // 逐采分自查完成(漏项如实标,不扣诚实分)
@@ -5117,7 +5126,7 @@ struct CoachView: View {
         return s
     }
     private var answeredScored: Int {
-        var n = scoredKeys.filter { session.answers[$0] != nil }.count
+        var n = validScoredKeys.filter { session.answers[$0] != nil }.count
         if isShenlun { n += min(session.essayPhase, 3) }
         return n
     }
@@ -5132,7 +5141,7 @@ struct CoachView: View {
                 if let c = conflictSession, !overwriteOK, session.answers.isEmpty, session.step == 0 {
                     conflictCard(c)
                 } else {
-                    if !store.reviewDue.isEmpty && !reviewSkipped { reviewCard }
+                    if session.step == 0 && !store.reviewDue.isEmpty && !reviewSkipped { reviewStrip }
                     stepContent
                 }
             }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
@@ -5153,7 +5162,7 @@ struct CoachView: View {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("🧑‍🏫 \(lesson.id) \(lesson.title)").font(.headline)
-                    Text("第 \(min(session.step + 1, 8))/8 步 · \(stepNames[min(session.step, 7)]) · 计分题已对 \(score)/\(answeredScored)（共 5 题，4 题过关）")
+                    Text("第 \(min(session.step + 1, 8))/8 步 · \(stepNames[min(session.step, 7)]) · 计分题已对 \(score)/\(answeredScored)（共 \(validTotal) 题，\(passLine) 题过关）")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Spacer()
@@ -5190,21 +5199,20 @@ struct CoachView: View {
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
          .background(Color(.secondarySystemBackground)).cornerRadius(16)
     }
-    private var reviewCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("⏰ 先清到期复测 \(store.reviewDue.count) 道").font(.subheadline.bold())
-            Text("复测到期优先于新课：空白重做，不看答案。清完回来接着私教。")
+    // v73:复测提醒只在第一步一行小条,后续步不重复占屏(同步网页v72)
+    private var reviewStrip: some View {
+        HStack(spacing: 10) {
+            Text("⏰ 到期复测 \(store.reviewDue.count) 道").font(.caption.bold())
+            Spacer()
+            Button("开始复测") {
+                store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
+                                            questions: coachReviewQuestions())
+            }.font(.caption.bold()).foregroundColor(kTeal)
+            Button("稍后") { reviewSkipped = true }
                 .font(.caption).foregroundColor(.secondary)
-            HStack(spacing: 14) {
-                Button("开始复测") {
-                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
-                                                questions: coachReviewQuestions())
-                }.font(.subheadline.bold()).foregroundColor(kTeal)
-                Button("先上课，复测稍后") { reviewSkipped = true }
-                    .font(.subheadline).foregroundColor(.secondary)
-            }
-        }.padding().frame(maxWidth: .infinity, alignment: .leading)
-         .background(kTeal.opacity(0.10)).cornerRadius(16)
+        }.padding(.horizontal, 14).padding(.vertical, 9)
+         .frame(maxWidth: .infinity)
+         .background(kTeal.opacity(0.10)).cornerRadius(99)
     }
     private func coachReviewQuestions() -> [QuizQ] {
         store.reviewDue.map { r in
@@ -5282,18 +5290,24 @@ struct CoachView: View {
                 if let data = lesson.data, !data.isEmpty { RichText(html: data, font: .subheadline) }
                 RichText(html: lesson.ex.s)
                 ForEach(Array(lesson.ex.o.enumerated()), id: \.offset) { i, opt in
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(letter(i) + ".").bold()
-                            .foregroundColor(i == lesson.ex.a ? .green : .primary)
+                    HStack(alignment: .top, spacing: 12) {
+                        Text(letter(i)).font(.subheadline.bold())
+                            .frame(width: 30, height: 30)
+                            .background(i == lesson.ex.a ? Color.green : Color(.tertiarySystemBackground))
+                            .foregroundColor(i == lesson.ex.a ? .white : .primary)
+                            .clipShape(Circle())
                         RichText(html: opt)
                         Spacer()
                         if i == lesson.ex.a { Text("✓").bold().foregroundColor(.green) }
-                    }.padding(8)
-                     .background(i == lesson.ex.a ? Color.green.opacity(0.12) : Color.clear)
-                     .cornerRadius(8)
+                    }.padding(.horizontal, 14).padding(.vertical, 12)
+                     .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                     .background(i == lesson.ex.a ? Color.green.opacity(0.12) : Color(.systemBackground))
+                     .overlay(RoundedRectangle(cornerRadius: 14)
+                        .stroke(i == lesson.ex.a ? Color.green : Color(.separator), lineWidth: 1.5))
+                     .cornerRadius(14)
                 }
                 Text("解析").font(.caption.bold()).foregroundColor(kTeal)
-                RichText(html: lesson.ex.w, font: .subheadline)
+                explainParas(lesson.ex.w)
             }
             nextButton("轮到我模仿", enabled: true) { goStep(3) }
         }
@@ -5462,7 +5476,7 @@ struct CoachView: View {
             .cornerRadius(99)
     }
     private var wrongScoredKeys: [String] {
-        scoredKeys.filter { session.answers[$0] != nil && !isCorrect($0) }
+        validScoredKeys.filter { session.answers[$0] != nil && !isCorrect($0) }
     }
     private var stepFix: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -5522,14 +5536,14 @@ struct CoachView: View {
         ["mimic": "模仿", "variant": "变式", "ind0": "独立1", "ind1": "独立2", "ind2": "独立3"][key] ?? key
     }
     private var stepFinish: some View {
-        let passed = score >= 4
+        let passed = validTotal > 0 && score >= passLine
         return VStack(alignment: .leading, spacing: 12) {
             coachLine(passed ? "过关。今天这课的方法你已经能自己走一遍了。"
                              : "还没过关，不硬进下一课。明天我用同型题再带你一遍。")
             card {
-                Text(passed ? "🎉 结课过关 \(score)/5" : "结课 \(score)/5 · 未过关（4/5 过关）")
+                Text(passed ? "🎉 结课过关 \(score)/\(validTotal)" : "结课 \(score)/\(validTotal) · 未过关（\(passLine)/\(validTotal) 过关）")
                     .font(.title3.bold()).foregroundColor(passed ? .green : .red)
-                ForEach(scoredKeys, id: \.self) { k in
+                ForEach(validScoredKeys, id: \.self) { k in
                     HStack(spacing: 8) {
                         Text(isCorrect(k) ? "✓" : "✗").bold()
                             .foregroundColor(isCorrect(k) ? .green : .red)
@@ -5581,6 +5595,32 @@ struct CoachView: View {
     }
     // MARK: 通用件
     private func letter(_ i: Int) -> String { ["A", "B", "C", "D", "E", "F"][min(max(i, 0), 5)] }
+    // 解析分段(同步网页v72 paras):按句切,约两句一段,不再一堵墙
+    private func coachParas(_ text: String) -> [String] {
+        let plain = text.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+        var parts: [String] = []; var buf = ""
+        for ch in plain {
+            buf.append(ch)
+            if "。！？；".contains(ch) { parts.append(buf); buf = "" }
+        }
+        if !buf.trimmingCharacters(in: .whitespaces).isEmpty { parts.append(buf) }
+        var out: [String] = []; var cur = ""
+        for x in parts {
+            cur += x
+            if cur.count >= 56 { out.append(cur.trimmingCharacters(in: .whitespaces)); cur = "" }
+        }
+        if !cur.trimmingCharacters(in: .whitespaces).isEmpty {
+            out.append(cur.trimmingCharacters(in: .whitespaces))
+        }
+        return out.isEmpty ? [text] : out
+    }
+    private func explainParas(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(coachParas(text).enumerated()), id: \.offset) { _, p in
+                RichText(html: p, font: .subheadline)
+            }
+        }
+    }
     private func coachLine(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Text("🧑‍🏫").font(.title3)
@@ -5620,10 +5660,13 @@ struct CoachView: View {
                 }
                 ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
                     Button(action: { pick(key: key, q: q, idx: i, scored: scored) }) {
-                        HStack(alignment: .top, spacing: 8) {
-                            Text(letter(i) + ".").bold()
-                                .foregroundColor(picked != nil && i == q.answer ? .green
-                                                 : (picked == i ? .red : .primary))
+                        HStack(alignment: .top, spacing: 12) {
+                            Text(letter(i)).font(.subheadline.bold())
+                                .frame(width: 30, height: 30)
+                                .background(picked != nil && i == q.answer ? Color.green
+                                            : Color(.tertiarySystemBackground))
+                                .foregroundColor(picked != nil && i == q.answer ? .white : .primary)
+                                .clipShape(Circle())
                             RichText(html: opt)
                             Spacer()
                             if picked != nil && i == q.answer {
@@ -5631,17 +5674,21 @@ struct CoachView: View {
                             } else if picked == i {
                                 Text("✗").bold().foregroundColor(.red)
                             }
-                        }.padding(8)
+                        }.padding(.horizontal, 14).padding(.vertical, 12)
+                         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                          .background(picked != nil && i == q.answer ? Color.green.opacity(0.12)
-                                     : (picked == i ? Color.red.opacity(0.10) : Color.clear))
-                         .cornerRadius(8)
+                                     : (picked == i ? Color.red.opacity(0.10) : Color(.systemBackground)))
+                         .overlay(RoundedRectangle(cornerRadius: 14)
+                            .stroke(picked != nil && i == q.answer ? Color.green
+                                    : (picked == i ? Color.red : Color(.separator)), lineWidth: 1.5))
+                         .cornerRadius(14)
                          .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
                 if let pk = picked {
                     Text(pk == q.answer ? "选对了 ✓" : "选错了 ✗ 看解析错在哪一步")
                         .bold().foregroundColor(pk == q.answer ? .green : .red)
-                    if !q.explain.isEmpty { RichText(html: q.explain, font: .subheadline) }
+                    if !q.explain.isEmpty { explainParas(q.explain) }
                     if scored && pk != q.answer {
                         ErrTagRow(selected: errBinding(key: key, q: q))
                         if let code = session.errTags[key] {
@@ -5697,8 +5744,8 @@ struct CoachView: View {
         session.finished = true
         session.day = todayString()
         store.recordCoachLesson(id: lesson.id, title: lesson.title,
-                                score: score, total: 5, passLine: 4)
-        CoachStore.setRetest(lesson.id, score >= 4 ? addDaysString(14) : addDaysString(1))
+                                score: score, total: max(validTotal, 1), passLine: passLine)
+        CoachStore.setRetest(lesson.id, (validTotal > 0 && score >= passLine) ? addDaysString(14) : addDaysString(1))
         store.checkinToday()
         persist()
     }
