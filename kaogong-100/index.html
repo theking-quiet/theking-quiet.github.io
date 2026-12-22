@@ -8364,7 +8364,7 @@ function buildSteps(l,bankQs){
    steps.push(qStep("⑥ 独立 · 第"+(4+i)+"题（题库抽题）",q,{score:true,bank:true,src:"bank"}));
   });
   if(!(bankQs&&bankQs.length)&&quiz[3])steps.push(qStep("⑥ 独立 · 第4题",quiz[3],{score:true,src:"quiz",material:l.data||""}));
-  if(!(bankQs&&bankQs.length)&&quiz[4])steps.push(qStep("⑥ 独立 · 第5题",quiz[4],{score:true,src:"quiz",material:l.data||""}));
+  if((!(bankQs&&bankQs.length)&&quiz[4])||((bankQs||[]).length===1&&quiz[3]))steps.push(qStep("⑥ 独立 · 第5题",((bankQs||[]).length===1?quiz[3]:quiz[4]),{score:true,src:"quiz",material:l.data||""}));
   steps.push({tag:"⑦ 纠错 · 易错点",kind:"say",say:"这课最容易栽在这：\n"+(l.traps||[]).map(function(t){return"· "+escH(t)}).join("\n")});
  }
  steps.push({tag:"⑧ 复测排期",kind:"say",say:"收尾记住：<b>"+escH(l.sum||"")+"</b>\n复测已排：1天、3天、7天、14天，到期我在首页等你，用新题查你还记不记得。"});
@@ -8385,7 +8385,12 @@ function openCoach(id){
  if(l.mod!=="申论"&&typeof drawLessonQuiz==="function"){
   var done=false;var timer=setTimeout(function(){if(!done){done=true;start([])}},8000);
   try{drawLessonQuiz(l,function(items){if(done)return;done=true;clearTimeout(timer);
-   var qs=(items||[]).filter(function(q){return q&&q.o&&q.o.length>=2&&typeof q.a==="number"&&q.w});
+   var qs=(items||[]).filter(function(q){if(!(q&&q.o&&q.o.length>=2&&typeof q.a==="number"&&q.w))return false;
+    var stem=String(q.s||"");if(stem.length>320)return false; /* v75独立题防长文墙/难度跳变 */
+    if(q.o.some(function(o){return String(o).length>80}))return false;
+    if(l.title.indexOf("逻辑填空")>=0&&q.o.some(function(o){return String(o).length>30}))return false; /* 长句选项=语句填入,不是逻辑填空 */
+    if(l.title.indexOf("逻辑填空")>=0&&!(/_{2,}|＿|填入画横线|依次填入/.test(stem)))return false; /* 逻辑填空必须有填空标记,防主旨题错配;长文段靠320字上限挡 */
+    return true});
    start(qs.slice(0,2));});}catch(e){if(!done){done=true;start([])}}
  }else start([]);
 }
@@ -8431,7 +8436,7 @@ function render(){
  }
  var st=cur.steps[cur.i],dueN=dueReviews().length;
  var h=(cur.i===0&&dueN?'<div class="coach-due-strip">到期复测 '+dueN+' 课在首页等你 · 先走完这课，不用每步惦记</div>':"")
-  +'<div class="coach-teacher"><div class="coach-avatar">师</div><div class="coach-bubble"><div class="coach-step">'+escH(st.tag)+"</div>";
+  +'<div class="coach-teacher"><div class="coach-avatar">师</div><div class="coach-bubble"><div class="coach-step">'+escH(st.tag)+" · 第"+(cur.i+1)+"/"+cur.steps.length+"步</div>";
  if(st.kind==="say")h+=sayParas(st.say);
  else if(st.kind==="demo")h+="<p>我示范一遍，你跟我的思路走：</p>"+paras(st.q.s)
   +'<div class="coach-demo-opts">'+st.q.o.map(function(o,i){return '<div class="coach-demo-opt'+(i===st.q.a?" is-answer":"")+'"><span class="coach-ol">'+("ABCD"[i])+'</span><span class="coach-ot">'+escH(o)+"</span></div>"}).join("")+"</div>"
@@ -8445,11 +8450,12 @@ function render(){
    h+='<p class="coach-small">这题栽在哪？点一个，我记下专门练：</p><div class="coach-chips">'
      +CAUSES.map(function(c){return '<button data-cause="'+escH(c)+'" class="'+(cur.causeSel===c?"sel":"")+'">'+escH(c)+"</button>"}).join("")+"</div>";
   }
-  h+='<div class="coach-opts"><button class="primary" id="coachNext">继续</button></div>';
+  var causeBlock=cur.needCause&&!cur.causeSel;
+  h+='<div class="coach-opts"><button class="primary" id="coachNext"'+(causeBlock?" disabled":"")+'>'+(causeBlock?"点一个错因再继续":"继续")+'</button></div>';
   app.innerHTML=h;
   app.querySelectorAll("[data-cause]").forEach(function(b){b.onclick=function(){
-   cur.causeSel=b.getAttribute("data-cause");
-   var r=DB.lessons[cur.lesson.id]=DB.lessons[cur.lesson.id]||{};r.causes=r.causes||[];r.causes.push({cause:cur.causeSel,day:todayStr(0)});save();render();}});
+   var nc=b.getAttribute("data-cause");if(cur.causeSel!==nc){cur.causeSel=nc;
+   var r=DB.lessons[cur.lesson.id]=DB.lessons[cur.lesson.id]||{};r.causes=r.causes||[];r.causes.push({cause:nc,day:todayStr(0)});save()}render();}});
   document.getElementById("coachNext").onclick=function(){cur.feed=null;cur.hintText=null;cur.needCause=false;cur.causeSel=null;cur.i++;persist();render()};
   return;
  }
@@ -8483,10 +8489,12 @@ function pick(j){
  else if(st.score&&cur.hinted){cur.answered++}
  cur.hinted=false;cur.hintText=null;persist();
  cur.needCause=!ok&&st.score;
- cur.feed='<p class="feed-head">'+(ok?"✅ 对":"❌ 这题栽在这")+" · 正确答案 <b>"+("ABCD"[st.q.a])+"</b></p>"+paras(st.q.w||"（无解析，待人工核，不进过关判定）");
+ var _w=String(st.q.w||"（无解析，待人工核，不进过关判定）");
+ cur.feed='<p class="feed-head">'+(ok?"✅ 对":"❌ 这题栽在这")+" · 正确答案 <b>"+("ABCD"[st.q.a])+"</b></p>"+(_w.length>240?paras(_w.slice(0,180)+"…")+'<details class="coach-more"><summary>展开完整解析</summary>'+paras(_w)+"</details>":paras(_w));
  render();
 }
 window.openCoach=openCoach;
+document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-act='tab']");if(t){var ov=document.getElementById("coachOverlay");if(ov&&ov.classList.contains("on"))closeCoach()}},true);
 function tick(){try{hero()}catch(e){}}
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",tick);else tick();
 setInterval(tick,1500);
@@ -8523,6 +8531,7 @@ setInterval(tick,1500);
 .coach-done-stat span{font-size:13px;color:var(--muted,#64748b)}
 .coach-dir button{min-height:52px;border-radius:14px;line-height:1.55}
 .coach-chips button{min-height:44px}
+.coach-more summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}
 /* 通用选项/解析:触控与分段限宽(刷题/课内/全卷解析) */
 .opts{gap:12px}.opt{min-height:56px;border-radius:14px;line-height:1.65}
 .why,.rev-why,.ex-a{line-height:1.82;max-width:42em}
