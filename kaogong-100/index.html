@@ -1548,7 +1548,7 @@
         tasks.push({
           on: st.due.length > 0, done: !st.due.length,
           title: st.due.length ? "到期复测 " + st.due.length + " 道" : "到期复测已清",
-          desc: st.due.length ? "1/3/7 天空白重做，不看答案；对且不超时才算掌握。" : (st.queueTotal ? "队列里还有 " + st.queueTotal + " 道未到期，到期会自动排到这里。" : "现在没有待复测。答错、答对超时的题会自动排进复测。"),
+          desc: st.due.length ? "1/3/7/14 天空白重做，不看答案；对且不超时才算掌握。" : (st.queueTotal ? "队列里还有 " + st.queueTotal + " 道未到期，到期会自动排到这里。" : "现在没有待复测。答错、答对超时的题会自动排进复测。"),
           btn: st.due.length ? '<button type="button" class="btn accent" data-act="review-start">开始复测</button>' : ""
         });
         tasks.push({
@@ -1614,7 +1614,7 @@
             (st.red.length ? "开新轮前，先把上面红标弱项和错题攻一遍。" : "没有红标弱项，可以直接开新一轮比掌握度。") + '</p>' +
             '<div class="repeat-cta"><button type="button" class="btn accent" data-act="round-new">一键开第 ' + (r.n + 1) + ' 轮</button></div></div>' + th;
         }
-        extra.innerHTML = th;
+        extra.innerHTML = pilotCardHtml() + th;
       }
 
 
@@ -1630,6 +1630,8 @@
         if (!t.essayAsk || typeof t.essayAsk !== "object") t.essayAsk = {};
         if (!t.dailyCheck || typeof t.dailyCheck !== "object") t.dailyCheck = null;
         if (!t.resume || typeof t.resume !== "object") t.resume = null;
+        if (!t.pilot || typeof t.pilot !== "object") t.pilot = { startDay: "", lessons: {} };
+        if (!t.pilot.lessons || typeof t.pilot.lessons !== "object") t.pilot.lessons = {};
         return t;
       }
       function t5SetResume(r) { ensureTeach5().resume = r ? Object.assign({}, r, { savedAt: Date.now() }) : null; }
@@ -1783,6 +1785,52 @@
         else if (att >= 8 && acc >= 80) lv = 2;
         else if (S.passed[l.id] || att > 0 || wrongN > 0) lv = 1;
         return { lv: lv, dueN: dueN, wrongN: wrongN, acc: acc, att: att };
+      }
+      /* ---- v69 GPT全盘试点：3课14天（L3语句/L9资料/L13申论归纳） ----
+         四方商量：DeepSeek/Gemini建议资料分析替代图推(压舱+可量化)，千问课号有误剔除；
+         ChatGPT设计为统一知识点ID+35分钟模板+掌握度公式+1/3/7/14+申论逐采分二次重写+每日120。
+         35分钟=微诊断3+讲解5+主动回忆2+例题带做4+模仿3+变式3+独立5题逐题批改15（申论独立段换初写6+逐采分5+二次重写4）。
+         掌握度M=50%独立5题+20%变式+15%模仿+15%独立耗时达标；硬门禁独立>=4/5且M>=80才算试点掌握，复测1/3/7/14再验。 */
+      var PILOT_IDS = ["L3", "L9", "L13"];
+      function isPilotLesson(id) { return PILOT_IDS.indexOf(id) >= 0; }
+      function pilotStage(idx, total) {
+        if (total !== 10) return "";
+        if (idx < 2) return "模仿 " + (idx + 1) + "/2 · 照例题顺序做";
+        if (idx < 5) return "变式 " + (idx - 1) + "/3 · 条件变了，方法不变";
+        return "独立 " + (idx - 4) + "/5 · 无提示，逐题批改";
+      }
+      function pilotBenchmark(id) { return id === "L9" ? 120 : 90; }
+      function pilotRecord(id, picked, items, qTimes) {
+        if (!isPilotLesson(id) || !items || items.length !== 10) return null;
+        function seg(a, b) { var sc = 0; for (var i = a; i < b; i++) if (picked[i] === items[i].a) sc++; return [sc, b - a]; }
+        var mimic = seg(0, 2), variant = seg(2, 5), indep = seg(5, 10), timeOk = 0;
+        for (var i = 5; i < 10; i++) if (qTimes && qTimes[i] != null && qTimes[i] <= pilotBenchmark(id)) timeOk++;
+        var M = Math.round((0.5 * indep[0] / 5 + 0.2 * variant[0] / 3 + 0.15 * mimic[0] / 2 + 0.15 * timeOk / 5) * 100);
+        var t = ensureTeach5();
+        if (!t.pilot.startDay) t.pilot.startDay = todayKey();
+        var rec = { day: todayKey(), mimic: mimic, variant: variant, indep: indep, timeOk: timeOk, M: M,
+          gate: indep[0] >= 4 && M >= 80, kpId: kpIdForLesson(id) };
+        t.pilot.lessons[id] = rec;
+        return rec;
+      }
+      function pilotDayNo() {
+        var t = ensureTeach5();
+        if (!t.pilot.startDay) return 0;
+        var d = Math.round((new Date(todayKey()) - new Date(t.pilot.startDay)) / 86400000) + 1;
+        return d > 0 ? d : 1;
+      }
+      function pilotCardHtml() {
+        var t = ensureTeach5(), dayNo = pilotDayNo();
+        var rows = PILOT_IDS.map(function (id) {
+          var l = lessonById(id), rec = t.pilot.lessons[id];
+          var state = rec ? ("独立 " + rec.indep[0] + "/5 · 变式 " + rec.variant[0] + "/3 · 模仿 " + rec.mimic[0] + "/2 · M=" + rec.M + (rec.gate ? " ✓试点掌握" : " · 待巩固")) : "未测（35分钟模板走完一课）";
+          return '<div class="task-card repeat-task' + (rec && rec.gate ? " done" : " on") + '"><span class="rt-no" aria-hidden="true">' + (rec && rec.gate ? "✓" : "试") + '</span>' +
+            '<div class="rt-main"><b>' + esc(l ? l.title : id) + ' <span class="muted">' + kpIdForLesson(id) + '</span></b><span class="muted">' + state + '</span>' +
+            '<div class="repeat-cta" style="margin-top:6px;"><button type="button" class="btn ' + (rec ? "tint" : "accent") + '" data-act="open-lesson" data-arg="' + id + '">' + (rec ? "再走一遍35分钟" : "开始试点课") + '</button></div></div></div>';
+        }).join("");
+        return '<div class="card" style="margin-top:16px;"><h3>GPT教学试点 · 3课14天' + (dayNo ? " · 第 " + dayNo + " 天" : " · 点任意一课开始计时") + '</h3>' +
+          '<p class="muted" style="margin-top:4px;">不是把知识点放那自己刷：每课35分钟带做（微诊断3→讲解5→主动回忆2→例题带做4→模仿3→变式3→独立5题逐题批改15；申论独立段换初写+逐采分+二次重写）。每日120分钟：复测15+错题15+试点课35+申论小题35+独立验收5+练习/范文15。掌握度 M=50%独立+20%变式+15%模仿+15%耗时，独立≥4/5且M≥80才算掌握，错题按1/3/7/14复测。14天验收：3课至少2课达门禁、独立首答均≥70%、复测保持≥70%才推广66课；2课M&lt;65或完课率&lt;60%回滚精简。</p>' +
+          '<div class="today-tasks">' + rows + '</div></div>';
       }
       function kpBadgeHtml(l) {
         var info = kpLevelInfo(l);
@@ -2277,7 +2325,7 @@ function startDailyQuiz() {
   } else drawBase();
 }
 function startReviewQuiz() {
-  // P-6：遗忘曲线复核——今天到期的待复核题（1/3/7 天）
+  // P-6：遗忘曲线复核——今天到期的待复核题（1/3/7/14 天）
   var due = reviewDue();
   if (!due.length) { alert("今天没有到期的复核题。"); return; }
   var items = due.slice(0, 10).map(function (en) {
@@ -2287,7 +2335,7 @@ function startReviewQuiz() {
       real: en.real === true, year: en.year || null, region: en.region || null };
   });
   currentTab = "wrong";
-  startQuiz({ kind: "review", id: "REVIEW-" + todayKey(), title: "错题复核 · " + items.length + " 道（1/3/7 天）", mod: null, items: items, mode: "instant" });
+  startQuiz({ kind: "review", id: "REVIEW-" + todayKey(), title: "错题复核 · " + items.length + " 道（1/3/7/14 天）", mod: null, items: items, mode: "instant" });
 }
 
 /* ---- 随堂测并入课内：学完一块练 1–2 题（2026-12-04 改） ---- */
@@ -2623,7 +2671,7 @@ function startLessonQuiz(lid) {
 function openLessonInline(id) {
   var l = lessonById(id); if (!l) return;
   var idx = lessonIndex(id);
-  if (!isUnlocked(idx)) return;
+  if (!isUnlocked(idx) && !isPilotLesson(id)) return; // v69试点课可直达，不打乱主线解锁
   S.flags.learned = true;
   if (l.mod === "常识判断" || l.mod === "申论") S.flags.accum = true;
   saveState();
@@ -2694,8 +2742,8 @@ function renderLessonView(l, idx) {
     '<p style="margin-top:12px;"><button class="btn ghost sm" data-act="ex-toggle">直接看答案与解析</button></p>' +
     '<div class="ex-a" id="exAnswer"><b>答案：' + LETTERS[l.ex.a] + "。</b>" + l.ex.w + "</div>" + ex2Html) });
   steps.push({ title: "易错点与小结", html: teachStepHtml("易错点", "<ul>" + tHtml + "</ul>") + (l.sum ? teachStepHtml("本课小结", "<p>" + l.sum + "</p>") : "") });
-  steps.push({ title: "模仿变式·独立测试", html: '<div class="quiz-start"><h3>讲后练 · ' + qn + ' 道（前5模仿变式/后5独立）</h3>' +
-    '<p class="set-note">讲后即时练（对齐样本：讲完做题、当场批改）：前 5 题模仿+变式、后 5 题独立做，' + qn + ' 道对口题≥' + qp + ' 分过关解锁下一课；4/5 是好信号但不等于掌握，错题进错因+1/3/7复测。每题当场给对错和解析。</p>' +
+  steps.push({ title: "模仿变式·独立测试", html: '<div class="quiz-start"><h3>讲后练 · ' + qn + ' 道（模仿2/变式3/独立5）</h3>' +
+    '<p class="set-note">讲后即时练（对齐样本：讲完做题、当场批改）：模仿2题照例题顺序、变式3题换条件、独立5题无提示逐题批改，' + qn + ' 道对口题≥' + qp + ' 分过关解锁下一课；独立≥4/5且掌握度M≥80才算试点掌握，4/5 是好信号但不等于掌握，错题进错因+1/3/7/14复测。每题当场给对错和解析。</p>' +
     (lastR ? '<p class="set-note">上次成绩：' + lastR.score + ' / ' + lastR.total + (ensureRound().passed[l.id] ? ' · 本轮已过关' : (S.passed[l.id] ? ' · 累计已过关，本轮待学' : ' · 未过关')) + '。</p>' : '') +
     '<button class="btn accent" data-act="start-lesson-quiz" data-arg="' + l.id + '">开始随堂测（' + qn + ' 道）</button></div>' });
   steps.push({ title: "错因复盘与复测", html: teachStepHtml("错因复盘 · 复测计划",
@@ -2710,8 +2758,9 @@ function renderLessonView(l, idx) {
   $("playerBody").innerHTML =
     '<div class="crumb"><button class="back" data-act="tab" data-arg="learn">← 学习</button>' +
     '<span class="where">第 ' + (idx + 1) + " 课 / 共 " + LESSONS.length + " 课 · " + l.mod + "</span></div>" +
-    '<div class="teach"><h2>' + l.title + '</h2><div class="t-meta">建议学习 ' + l.mins + " 分钟 · 学完做 " + qn + " 道对口题 · " + qp + " 分过关 · " + kpIdForLesson(l.id) + '</div>' +
-    '<div class="loop-steps"><span>摸底</span><span>主动回忆</span><span>讲解</span><span>例题带做</span><span>模仿变式</span><span>独立测试</span><span>错因</span><span>1/3/7复测</span></div>' +
+    '<div class="teach"><h2>' + l.title + '</h2><div class="t-meta">建议学习 ' + (isPilotLesson(l.id) ? 35 : l.mins) + " 分钟 · 学完做 " + qn + " 道对口题 · " + qp + " 分过关 · " + kpIdForLesson(l.id) + '</div>' +
+    '<div class="loop-steps"><span>微诊断3′</span><span>讲解5′</span><span>主动回忆2′</span><span>例题带做4′</span><span>模仿3′</span><span>变式3′</span><span>独立5题15′</span><span>1/3/7/14复测</span></div>' +
+    (isPilotLesson(l.id) ? '<p class="set-note">🧪 GPT试点课 · 35分钟带做模板（知识点 ' + kpIdForLesson(l.id) + '）：老师带一步你做一步，不自己对着知识点刷。' + (l.id === "L13" ? '申论独立段：小题初写6′→逐采分批改5′→二次重写4′，去申论页完成。' : '独立5题无提示、逐题当场批改。') + '中间可暂停，回来续上。</p>' : '') +
     stepsHtml +
     '<div class="stepper"><button class="btn tint" data-act="lesson-step-prev">上一步</button><span class="step-ind"></span><button class="btn accent" data-act="lesson-step-next">下一步</button></div>' +
     (ensureRound().passed[l.id] ? '<div style="margin-top:10px;"><span class="chip ok">✓ 本轮已过关，重测可刷新成绩</span></div>'
@@ -2944,7 +2993,7 @@ function renderGuide() {
   var box = $("guideBody");
   if (!box) return;
   box.innerHTML =
-    '<div class="card"><h3>反复学 · 轮回经验树法</h3><p class="set-note">不按日期赶进度，按掌握度反复学：①摸底定位弱项；②一课一概念，微诊断→带做→模仿→变式→独立限时；③错题必写一条一句话经验，挂到知识点经验树，重复错因合并修剪；④1/3/7 天空白重做，对且不超时才算掌握，答对超时算假会；⑤66 微课一轮，轮末只攻红标弱项和错题，再开新一轮比掌握度；⑥借鉴B站/抖音公开课的短课节奏与错题当天复盘（只借方法不抄原文）；模考只练节奏，复盘时间至少是做题时间的一半。每天打开「学习」→「今天」，任务按到期复测→错题→下一课→练习自动排好，做不完明天接着来。</p></div>' +
+    '<div class="card"><h3>反复学 · 轮回经验树法</h3><p class="set-note">不按日期赶进度，按掌握度反复学：①摸底定位弱项；②一课一概念，微诊断→带做→模仿→变式→独立限时；③错题必写一条一句话经验，挂到知识点经验树，重复错因合并修剪；④1/3/7/14 天空白重做，对且不超时才算掌握，答对超时算假会；⑤66 微课一轮，轮末只攻红标弱项和错题，再开新一轮比掌握度；⑥借鉴B站/抖音公开课的短课节奏与错题当天复盘（只借方法不抄原文）；模考只练节奏，复盘时间至少是做题时间的一半。每天打开「学习」→「今天」，任务按到期复测→错题→下一课→练习自动排好，做不完明天接着来。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>课程与解锁</h3><p class="set-note">66 微课按 L1→L66 单线排列（22骨架+44细分）：基础 11 课（L1–L5、L7、L9、L11–L13、L20，直接上手，不需要前置基础）、进阶 11 课（L6、L8、L10、L14–L19、L21、L22，在基础之上加深），基础/进阶只是难度标签；基础课随堂测 ≥70%、进阶课 ≥80% 过关才解锁下一课。66 微课学完一轮可开新一轮重学，累计过关、错题、复测、收藏都保留，只重置本轮进度；以前过关的课随时能回看重学。课程在「学习」→「课程」里，可按模块筛选；强化是 7 组按模块的训练；模考只在底栏「模考」页签。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>随堂测</h3><p class="set-note">学完一课再做题：每课 10 道和本课知识点对口的题（申论课用本课内置题，L13 是 5 道），基础课 ≥70%、进阶课 ≥80% 过关；每题当场判分给解析；答完最后一题先看本题反馈，再点「查看结果」看总结；每次重测都重新随机抽；答错自动进错题本。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>练习池</h3><p class="set-note">按模块从完整题库随机抽 10 道；答错进错题本。图形推理题干图含四个选项图，点选项字母作答。</p></div>' +
@@ -3213,7 +3262,7 @@ function weakestSubcats(n) {
   stats.sort(function (a, b) { return subcatWeight(b, wm) - subcatWeight(a, wm); });
   return stats.slice(0, n || 3);
 }
-/* P-6 遗忘曲线：答对移出错题本的题进待复核队列，按 1/3/7 天复核（答对进阶、答错回错题本） */
+/* P-6 遗忘曲线：答对移出错题本的题进待复核队列，按 1/3/7/14/14 天复核（答对进阶、答错回错题本） */
 function reviewQueueAdd(en, reset) {
   if (!en || !en.key) return;
   if (!S.reviewQueue) S.reviewQueue = [];
@@ -3503,7 +3552,7 @@ function aiGradeEssay() {
     renderAiGradeBox(currentEssay);
     if (typeof renderToday === "function") renderToday();
     if (hint) hint.textContent = g.scores
-      ? "批改完成（" + cfg.name + "），结果已保存。" + (g.weakTags.length ? "弱项：" + g.weakTags.join("、") + "。" : "") + "已排二稿复测：明天对照要点重写扣分项（1/3/7 天提醒）。"
+      ? "批改完成（" + cfg.name + "），结果已保存。" + (g.weakTags.length ? "弱项：" + g.weakTags.join("、") + "。" : "") + "已排二稿复测：明天对照要点重写扣分项（1/3/7/14 天提醒）。"
       : "批改完成，但 AI 返回格式不标准，已显示原文。已排二稿复测提醒。";
     done();
   }).catch(function (err) {
@@ -5789,7 +5838,7 @@ function renderMaterials() {
         box.innerHTML = '<details class="more-stages card"><summary><span class="ms-title">' + REPEAT_METHOD + ' · 打法</span>' +
           (topErr ? '<span class="ms-sub">最常错因「' + (ERR_CN[topErr] || topErr) + '」' + topN + ' 次</span>' : '') +
           '<span class="ms-chev">▸</span></summary>' +
-          '<div class="loop-steps"><span>摸底定位弱项</span><span>一课一概念</span><span>错题写一句话经验</span><span>1/3/7 天空白重做</span><span>轮末攻红标</span><span>模考只练节奏</span></div>' +
+          '<div class="loop-steps"><span>摸底定位弱项</span><span>一课一概念</span><span>错题写一句话经验</span><span>1/3/7/14 天空白重做</span><span>轮末攻红标</span><span>模考只练节奏</span></div>' +
           '<p class="muted" style="margin:0;">忙日保底 3 分钟：只做到期复测，没到期就重做 3 道错题。</p></details>';
       }
       /* ---- v15：今天页第三块「错题复习」——待重做错题数，点进去直接开练；没有就显示没有到期复习 ---- */
@@ -6050,7 +6099,7 @@ function renderMaterials() {
         var head =
           /* §34 v18：做题页顶栏包进 .quiz-top（sticky 钉顶，见样式段） */
           '<div class="quiz-top"><div class="crumb"><button class="back" data-act="quit-quiz">← 退出</button><span class="where">' + Q.title + "</span></div>" +
-          '<div class="quiz-head"><div class="qprog"><div class="lab" style="display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:6px;"><span>第 ' + (Q.idx + 1) + " / " + total + ' 题</span><span>' + (Q.mode === "exam" ? "先选答案，最后统一交卷" : Q.mode === "recite" ? "背题模式：直接看答案与解析" : "点选后立即判分") + '</span></div><div class="track"><i style="width:' + ((Q.idx + 1) / total * 100) + '%"></i></div></div>' +
+          '<div class="quiz-head"><div class="qprog"><div class="lab" style="display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:6px;"><span>第 ' + (Q.idx + 1) + " / " + total + ' 题' + (Q.kind === "lesson" && typeof isPilotLesson === "function" && isPilotLesson(Q.id) ? " · " + pilotStage(Q.idx, total) : "") + '</span><span>' + (Q.mode === "exam" ? "先选答案，最后统一交卷" : Q.mode === "recite" ? "背题模式：直接看答案与解析" : "点选后立即判分") + '</span></div><div class="track"><i style="width:' + ((Q.idx + 1) / total * 100) + '%"></i></div></div>' +
           (Q.mode === "exam" && Q.seconds > 0 ? '<span class="timer-chip' + (Q.seconds <= 300 ? " warn" : "") + '" id="examClock">' + fmtClock(Q.seconds) + "</span>" + (Q.kind === "fullexam" ? '<button class="btn" data-act="mock-pause" style="padding:6px 10px;font-size:13px;white-space:nowrap;">' + (Q.paused ? "▶ 继续" : "⏸ 暂停") + "</button>" : "") : "") + "</div></div>";
         var dataHtml = (q.d || Q.data) ? '<div class="qdata">' + (q.d || Q.data) + "</div>" : "";
         var opts = "";
@@ -6074,7 +6123,7 @@ function renderMaterials() {
           var qk2 = qKey(q), wen2 = findWrong(qk2);
           why = '<div class="why show"><div class="verdict ' + (right ? "good" : "no") + '">' + (right ? "✓ 答对了" : "✗ 答错了 · 正确答案 " + LETTERS[q.a]) + '</div>' + q.w +
             (!right ? errRowHtml(qk2, wen2 ? wen2.errTag : q.errTag) : "") +
-            (right && isFakeMastery(q, Q, Q.qTimes ? Q.qTimes[Q.idx] : null) ? '<div class="fake-warn">⚠️ 答对但超时（' + fmtSecs(Q.qTimes[Q.idx]) + '），算「假会」：已排进 1/3/7 天复测，复测限时答对才算掌握。</div>' : "") + "</div>";
+            (right && isFakeMastery(q, Q, Q.qTimes ? Q.qTimes[Q.idx] : null) ? '<div class="fake-warn">⚠️ 答对但超时（' + fmtSecs(Q.qTimes[Q.idx]) + '），算「假会」：已排进 1/3/7/14 天复测，复测限时答对才算掌握。</div>' : "") + "</div>";
         }
         var foot = '<div class="quiz-foot">';
         if (Q.mode === "exam") {
@@ -6233,7 +6282,7 @@ function renderMaterials() {
         if (Q.kind === "wrongbook") {
           for (var wi = 0; wi < Q.items.length; wi++) {
             var wq = Q.items[wi], wen = findWrong(wq._key);
-            /* v17（P-6）：错题本里答对移出的题，进待复核队列（1/3/7 天），不是彻底消失 */
+            /* v17（P-6）：错题本里答对移出的题，进待复核队列（1/3/7/14 天），不是彻底消失 */
             if (Q.picked[wi] === wq.a) {
               if (wen) {
                 if (isFakeMastery(wq, Q, Q.qTimes ? Q.qTimes[wi] : null)) Q._fakeCount++; // v45 答对超时=假会，结果页明示
@@ -6255,12 +6304,12 @@ function renderMaterials() {
               }
             } else if (Q.picked[ri] === rq.a) {
               rvAdvanced++;
-              if (rq.step >= 2) { reviewQueueRemove(rq.key); }
+              if (rq.step >= 3) { reviewQueueRemove(rq.key); } // v69: 1/3/7/14四档全过才消失
               else {
                 for (var qi = 0; qi < S.reviewQueue.length; qi++) {
                   if (S.reviewQueue[qi].key === rq.key) {
                     S.reviewQueue[qi].step = rq.step + 1;
-                    S.reviewQueue[qi].next = addDaysStr(todayKey(), rq.step === 0 ? 3 : 7);
+                    S.reviewQueue[qi].next = addDaysStr(todayKey(), rq.step === 0 ? 3 : rq.step === 1 ? 7 : 14);
                     break;
                   }
                 }
@@ -6311,7 +6360,7 @@ function renderMaterials() {
             if (Q.picked[ci] === cq.a) {
               var wenC = findWrong(qKey(cq)), wasWrong = !!wenC;
               removeWrong(qKey(cq));
-              /* v38 对错×耗时：答对超时=假会、错题改对，都进1/3/7复测队列 */
+              /* v38 对错×耗时：答对超时=假会、错题改对，都进1/3/7/14/14复测队列 */
               if (wasWrong || isFakeMastery(cq, Q, Q.qTimes ? Q.qTimes[ci] : null) || (Q.kind === "dailycheck" && Q._reasons && Q._reasons[ci] === "guess")) { /* v66 蒙对排复测 */
                 if (!wasWrong) Q._fakeCount++;
                 reviewQueueAdd({ key: qKey(cq), s: cq.s, o: cq.o, a: cq.a, w: cq.w, f: cq.f || null, d: cq.d || Q.data || null,
@@ -6366,6 +6415,7 @@ function renderMaterials() {
           checkinDates[todayKey()] = true;
         }
         if (isLesson && passed) { S.passed[Q.id] = true; ensureRound().passed[Q.id] = true; }
+        if (isLesson && typeof pilotRecord === "function") Q._pilot = pilotRecord(Q.id, Q.picked, Q.items, Q.qTimes); // v69试点分段+掌握度M
         if (Q.kind === "similartopic" && Q.topic) {
           if (!S.topicMaster) S.topicMaster = {};
           S.topicMaster[Q.topic] = (S.topicMaster[Q.topic] || 0) + score; // v16：同类题练对累计，≥3 算考点掌握
@@ -6392,6 +6442,7 @@ function renderMaterials() {
           if (passed && roundComplete()) { verdict = "🎉 第 " + ensureRound().n + " 轮学完了"; advice = "66 微课本轮全部过关。先攻红标弱项和错题，再一键开新一轮比掌握度；错题、复测、收藏都会保留。"; }
           else if (passed) { verdict = "过关！这一课掌握了"; advice = "本轮已记过关，下一课已解锁（本轮还剩 " + (LESSONS.length - roundPassedCount()) + " 课）。错的那几道写一条一句话经验，明天学新课前再回想一遍。"; }
           else { verdict = "还差一点，未过关"; advice = "先别急着重测：回到本课教学，把错题对应的知识点再看一遍，想通了再测。连错两次的题，就是你的薄弱点，记下来。"; }
+          if (Q._pilot) advice += "【试点】模仿 " + Q._pilot.mimic[0] + "/2 · 变式 " + Q._pilot.variant[0] + "/3 · 独立 " + Q._pilot.indep[0] + "/5 · 耗时达标 " + Q._pilot.timeOk + "/5 · 掌握度 M=" + Q._pilot.M + (Q._pilot.gate ? "，达试点门禁（独立≥4/5且M≥80）；1/3/7/14复测仍对才算稳。" : "，未达门禁（独立≥4/5且M≥80），错题已排1/3/7/14/14复测，先攻错因再重走35分钟。");
         } else if (Q.kind === "fullexam") {
           var pct = total ? Math.round(score / total * 100) : 0;
           if (pct >= 75) { verdict = "状态很好"; advice = "正确率 " + pct + "%。下面有分模块成绩和全卷逐题解析，先看错得最集中的模块。行测只是半程，接着把申论部分写完，才是一次完整的模拟。"; }
@@ -6407,8 +6458,8 @@ function renderMaterials() {
           else { verdict = "这轮一道都没消灭"; advice = "别硬刷：先回错题本逐道看解析，把错因想清楚（是概念没懂、方法用错，还是粗心），再来重做。"; }
         } else if (Q.kind === "review") {
           var rva = Q._rvAdvanced || 0, rvb = Q._rvBack || 0;
-          if (!rvb) { verdict = "复核全部通过！"; advice = "这 " + rva + " 道题在 1/3/7 天的复核里都答对了，算真正掌握了，不会再出现。"; }
-          else { verdict = "复核通过 " + rva + " 道，" + rvb + " 道回错题本"; advice = "答错的 " + rvb + " 道已回错题本：先看解析想通错因，再重做；答对后还会按 1/3/7 天再复核一遍。"; }
+          if (!rvb) { verdict = "复核全部通过！"; advice = "这 " + rva + " 道题在 1/3/7/14 天的复核里都答对了，算真正掌握了，不会再出现。"; }
+          else { verdict = "复核通过 " + rva + " 道，" + rvb + " 道回错题本"; advice = "答错的 " + rvb + " 道已回错题本：先看解析想通错因，再重做；答对后还会按 1/3/7/14/14 天再复核一遍。"; }
         } else if (Q.kind === "diagnosis") {
           verdict = "摸底完成 · " + score + " / " + total;
           advice = "这只是摸底，不计成绩、不进错题本。下面按模块列了各科正确率，最弱的小题型和建议先学的课已生成：去「学习」按推荐顺序上课，强化抽题也会优先推最弱的小题型。";
@@ -6520,7 +6571,7 @@ function renderMaterials() {
           '<div class="quiz-top"><div class="crumb"><button class="back" data-act="tab" data-arg="learn">← 学习</button><span class="where">' + Q.title + " · 结果</span></div></div>" +
           '<div class="qcard result"><div class="score">' + score + "<small> / " + total + '</small></div>' +
           '<div class="verdict-t ' + (passed ? "pass" : "fail") + '">' + verdict + "</div><p>" + advice + '</p>' +
-          '<div class="acts">' + acts + "</div>" + (Q._fakeCount ? '<div class="fake-warn">⚠️ 本次有 ' + Q._fakeCount + ' 道答对但超时（假会），已排进 1/3/7 天复测。</div>' : "") + timeReportHtml() + wrongHtml + "</div>";
+          '<div class="acts">' + acts + "</div>" + (Q._fakeCount ? '<div class="fake-warn">⚠️ 本次有 ' + Q._fakeCount + ' 道答对但超时（假会），已排进 1/3/7/14 天复测。</div>' : "") + timeReportHtml() + wrongHtml + "</div>";
         Q = null;
         renderToday();
         window.scrollTo(0, 0);
@@ -7263,14 +7314,14 @@ var ta = $("essayText"); if (ta) st.text = ta.value;
 S.results["ESSAY-" + es.id] = { score: sum, total: st.max, mod: "申论", name: es.title};
 S.log.unshift({ name: es.title + " · 自评", score: sum, total: st.max, day: todayKey()});
 S.flags.quizzed = true;
-/* v38 申论闭环：自评后排二稿复测 1/3/7 天，扣分项重写 */
+/* v38 申论闭环：自评后排二稿复测 1/3/7/14 天，扣分项重写 */
 if (!S.essayDue) S.essayDue = [];
 S.essayDue = S.essayDue.filter(function (e) { return e.id !== es.id; });
 S.essayDue.push({ id: es.id, title: es.title, step: 0, due: addDaysStr(todayKey(), 1) });
 saveState(); renderStatus(); renderEssayList(); renderToday();
 var rt = $("rubTotal"); if (rt) rt.textContent = sum;
 var note = $("essaySaveNote");
-if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " 分。已排二稿复测：明天对照参考要点把扣分最多的那一项重写一遍（1/3/7 天），今日最小闭环会提醒。";
+if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " 分。已排二稿复测：明天对照参考要点把扣分最多的那一项重写一遍（1/3/7/14 天），今日最小闭环会提醒。";
 }
 
       /* ================= 完整模拟考（行测 120 题 + 申论） ================= */
@@ -7450,7 +7501,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
 
       /* ================= v38 全App教学闭环核心 =================
          统一知识点 kp-l1..kp-l22（课程）/ kp-mod-*（模块刷题）；统一题目ID：题库qid或 app:kind:id:qN；
-         统一错因 ERR_*；对错×耗时：答对超时=假会进1/3/7复测；掌握图谱 kpStats。 */
+         统一错因 ERR_*；对错×耗时：答对超时=假会进1/3/7/14/14复测；掌握图谱 kpStats。 */
       var ERR_DEF = [["ERR_CONCEPT","概念不清"],["ERR_READ","审题漏条件"],["ERR_STEP","步骤漏一步"],["ERR_CALC","计算错"],["ERR_TRAP","选项陷阱"],["ERR_TIME","时间不够"],["ERR_GUESS","蒙的/没思路"]]; /* v66 错因扩到7类 */
       var ERR_CN_ALL = { ERR_CONCEPT:"概念不清", ERR_READ:"审题漏条件", ERR_STEP:"步骤漏一步", ERR_CALC:"计算错", ERR_TRAP:"选项陷阱", ERR_TIME:"时间不够", ERR_GUESS:"蒙的/没思路" };
       function kpIdForLesson(id) { return "kp-" + String(id || "").toLowerCase(); }
