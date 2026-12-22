@@ -8345,26 +8345,47 @@ var SAMPLE_CARDS={
  "tian":{ids:["L1","L23","L24"],title:"逻辑填空搭配",say:"采样改写卡 · <b>逻辑填空搭配</b>\n口诀：先锁搭配对象，再比轻重照应。\n①圈空前后搭配对象与关联词，先定正反倾向；②排不搭的，再比近义轻重与色彩对象；③代入读一遍，卡顿处就是断裂处。\n易栽：凭语感选顺口高级词，忽略固定搭配。"}
 };
 function sampleCard(l){for(var k in SAMPLE_CARDS){if(SAMPLE_CARDS[k].ids.indexOf(l.id)>=0)return SAMPLE_CARDS[k]}return null}
-function buildSteps(l,bankQs){
- var quiz=l.quiz||[],steps=[];
- steps.push({tag:"开始",kind:"say",say:"老板，我等你半天了。今天只练一件事：<b>"+escH(l.title)+"</b>，约20分钟，中途随时暂停。别的先不学，我带你一步步来。"});
- if(quiz[0])steps.push(qStep("① 诊断 · 先摸底",quiz[0],{src:"quiz",material:l.data||"",diag:true}));
+/* v77 防背答案:每轮换题+选项洗牌。只换展示不改数不造题;种子随本轮锁定,续学不换题;顺序依赖选项锁定不洗 */
+function seedHash(t){var h=2166136261;for(var i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function rng(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function variantQ(q,seed,salt){
+ if(!q||!q.o||q.o.length<2)return q;
+ var lock=q.o.some(function(o){return /以上|以下|上述|前三项|后三项/.test(String(o))});
+ var idx=q.o.map(function(_,i){return i});
+ if(!lock){var r=rng(seedHash(String(seed)+"|"+salt+"|"+String(q.s||"").slice(0,40)));
+  for(var i=idx.length-1;i>0;i--){var j=Math.floor(r()*(i+1));var t=idx[i];idx[i]=idx[j];idx[j]=t}}
+ var w=String(q.w||"").replace(/选\s*[ABCD]/g,"选这一项").replace(/答案[是为]?\s*[ABCD]/g,"答案是这一项");
+ var out={};for(var k in q)out[k]=q[k];
+ out.o=idx.map(function(i){return q.o[i]});out.a=idx.indexOf(q.a);out.w=w;return out;
+}
+function buildSteps(l,bankQs,seed){
+ var quiz=l.quiz||[],steps=[];seed=seed||1;
+ /* 前段题池轮换:诊断/示范/模仿/变式每轮错位换题,不再固定ex当示范 */
+ var front=[l.ex,l.ex2,quiz[0],quiz[1]].filter(Boolean);
+ var off=front.length?seed%front.length:0;
+ var role=function(n){return front.length?front[(off+n)%front.length]:null};
+ var diagQ=role(0),demoQ=role(1),mimicQ=role(2),variantQq=role(3);
+ steps.push({tag:"开始",kind:"say",say:"老板，我等你半天了。今天只练一件事：<b>"+escH(l.title)+"</b>，约20分钟，中途随时暂停。这一轮题目和选项顺序都换过了，背字母没用，咱们真练。"});
+ if(diagQ)steps.push(qStep("① 诊断 · 先摸底",variantQ(diagQ,seed,"diag"),{src:"quiz",material:l.data||"",diag:true}));
  steps.push({tag:"② 讲解 · 按诊断带",kind:"say",dynamicExplain:true,say:""});
  var sc=sampleCard(l);if(sc)steps.push({tag:"②+ 采样改写卡 · "+sc.title,kind:"say",say:sc.say+"\n（静音采样学法原创改写，未看满；下面示范就按这三步走）"});
- if(l.ex)steps.push({tag:"③ 示范 · 跟我走",kind:"demo",q:l.ex,src:"ex"});
- if(l.ex2)steps.push(qStep("④ 模仿 · 第1题",l.ex2,{score:true,hint:(l.method&&l.method[0])||"",src:"ex2"}));
- if(quiz[1])steps.push(qStep("⑤ 变式 · 第2题",quiz[1],{score:true,hint:(l.method&&l.method[1])||"",src:"quiz",material:l.data||""}));
+ if(demoQ)steps.push({tag:"③ 示范 · 换一题跟我走",kind:"demo",q:variantQ(demoQ,seed,"demo"),src:"ex"});
+ if(mimicQ)steps.push(qStep("④ 模仿 · 第1题",variantQ(mimicQ,seed,"mimic"),{score:true,hint:(l.method&&l.method[0])||"",src:"ex2"}));
+ if(variantQq)steps.push(qStep("⑤ 变式 · 第2题",variantQ(variantQq,seed,"variant"),{score:true,hint:(l.method&&l.method[1])||"",src:"quiz",material:l.data||""}));
  if(l.mod==="申论"){
   steps.push({tag:"⑥ 独立 · 初写",kind:"write",say:"独立写一段（不用长，抓住要点）：按刚才的方法，写你的答案。写完我陪你逐采分点查漏，再二次重写。",field:"draft1"});
   steps.push({tag:"⑥ 逐采分点查漏",kind:"checklist",items:["每个要点都有材料原词","没有重复表达","写了原因/机制，不只写现象","表达规范、条理清楚"],say:"逐项标：已写 / 未写 / 不适用。未写的，二次重写必须补；查漏不判分。需要 AI 逐采分点批改：去申论页点「AI 批改」（DeepSeek，只查漏标原词）。"});
   steps.push({tag:"⑦ 二次重写",kind:"write",say:"现在二次重写一遍：补漏点、换材料原词、删重复。重写完对比初稿，看自己进步在哪。",field:"draft2"});
  }else{
-  if(quiz[2])steps.push(qStep("⑥ 独立 · 第3题（无提示）",quiz[2],{score:true,indep:true,src:"quiz",material:l.data||""}));
+  var indepPool=[quiz[2],quiz[3],quiz[4]].filter(Boolean);
+  var ioff=indepPool.length?seed%indepPool.length:0;
+  var indepRot=indepPool.map(function(_,i){return indepPool[(ioff+i)%indepPool.length]});
+  if(indepRot[0])steps.push(qStep("⑥ 独立 · 第3题（无提示）",variantQ(indepRot[0],seed,"ind0"),{score:true,indep:true,src:"quiz",material:l.data||""}));
   (bankQs||[]).slice(0,2).forEach(function(q,i){
-   steps.push(qStep("⑥ 独立 · 第"+(4+i)+"题（题库抽题）",q,{score:true,indep:true,bank:true,src:"bank"}));
+   steps.push(qStep("⑥ 独立 · 第"+(4+i)+"题（题库抽题）",variantQ(q,seed,"bank"+i),{score:true,indep:true,bank:true,src:"bank"}));
   });
-  if(!(bankQs&&bankQs.length)&&quiz[3])steps.push(qStep("⑥ 独立 · 第4题",quiz[3],{score:true,indep:true,src:"quiz",material:l.data||""}));
-  if((!(bankQs&&bankQs.length)&&quiz[4])||((bankQs||[]).length===1&&quiz[3]))steps.push(qStep("⑥ 独立 · 第5题",((bankQs||[]).length===1?quiz[3]:quiz[4]),{score:true,indep:true,src:"quiz",material:l.data||""}));
+  if(!(bankQs&&bankQs.length)&&indepRot[1])steps.push(qStep("⑥ 独立 · 第4题",variantQ(indepRot[1],seed,"ind1"),{score:true,indep:true,src:"quiz",material:l.data||""}));
+  if((!(bankQs&&bankQs.length)&&indepRot[2])||((bankQs||[]).length===1&&indepRot[1]))steps.push(qStep("⑥ 独立 · 第5题",variantQ((bankQs||[]).length===1?indepRot[1]:indepRot[2],seed,"ind2"),{score:true,indep:true,src:"quiz",material:l.data||""}));
   steps.push({tag:"⑦ 纠错 · 易错点",kind:"say",say:"这课最容易栽在这：\n"+(l.traps||[]).map(function(t){return"· "+escH(t)}).join("\n")});
  }
  steps.push({tag:"⑧ 复测排期",kind:"say",say:"收尾记住：<b>"+escH(l.sum||"")+"</b>\n复测已排：1天、3天、7天、14天，到期我在首页等你，用新题查你还记不记得。"});
@@ -8393,8 +8414,12 @@ function openCoach(id){
  document.getElementById("coachDirBtn").onclick=showDir;
  function start(bankQs){
   var rec=DB.lessons[l.id]||{step:0,score:0,answered:0,done:false};
-  if(bankQs&&bankQs.length){rec.bankQs=bankQs;DB.lessons[l.id]=rec;save()}
-  cur={lesson:l,steps:buildSteps(l,bankQs),i:Math.min(rec.step||0,99),score:rec.score||0,answered:rec.answered||0,indepScore:rec.indepScore||0,indepAnswered:rec.indepAnswered||0,guessRight:rec.guessRight||0,hintedCount:rec.hintedCount||0,diag:rec.diag||null,checkSel:rec.checkSel||{},feed:null,causeSel:null,confidence:null,demoPicked:null,stepSeen:-1,stepAt:Date.now()};
+  var fresh=!(rec.step>0&&!rec.done);
+  if(fresh){rec.attempts=(rec.attempts||0)+1;rec.seed=seedHash(l.id+"|"+rec.attempts+"|"+todayStr(0));rec.step=0;rec.score=0;rec.answered=0;rec.indepScore=0;rec.indepAnswered=0;rec.guessRight=0;rec.hintedCount=0;rec.diag=null;rec.checkSel={}}
+  else if(!rec.seed)rec.seed=seedHash(l.id+"|"+(rec.attempts||1));
+  if(bankQs&&bankQs.length){rec.bankQs=bankQs}
+  DB.lessons[l.id]=rec;save();
+  cur={lesson:l,seed:rec.seed,attempts:rec.attempts||1,steps:buildSteps(l,bankQs,rec.seed),i:Math.min(rec.step||0,99),score:rec.score||0,answered:rec.answered||0,indepScore:rec.indepScore||0,indepAnswered:rec.indepAnswered||0,guessRight:rec.guessRight||0,hintedCount:rec.hintedCount||0,diag:rec.diag||null,checkSel:rec.checkSel||{},feed:null,causeSel:null,confidence:null,demoPicked:null,stepSeen:-1,stepAt:Date.now()};
   if(cur.i>=cur.steps.length)cur.i=0;
   render();
  }
@@ -8417,7 +8442,7 @@ function heroRefresh(){var a=document.querySelector('a[data-v71]');if(a){delete 
 function persist(){
  if(!cur)return;var l=cur.lesson;
  DB.lessons[l.id]=DB.lessons[l.id]||{};
- var r=DB.lessons[l.id];r.step=cur.i;r.score=cur.score;r.answered=cur.answered;r.indepScore=cur.indepScore;r.indepAnswered=cur.indepAnswered;r.guessRight=cur.guessRight;r.hintedCount=cur.hintedCount;if(cur.diag)r.diag=cur.diag;r.checkSel=cur.checkSel||{};
+ var r=DB.lessons[l.id];r.step=cur.i;r.seed=cur.seed;r.attempts=cur.attempts;r.score=cur.score;r.answered=cur.answered;r.indepScore=cur.indepScore;r.indepAnswered=cur.indepAnswered;r.guessRight=cur.guessRight;r.hintedCount=cur.hintedCount;if(cur.diag)r.diag=cur.diag;r.checkSel=cur.checkSel||{};
  if(cur.i>=cur.steps.length&&!cur.reviewAdvanced){cur.reviewAdvanced=true;var pass=coachPass();r.done=pass;r.doneDay=todayStr(0);r.lastPass=pass;
   var due=r.reviews&&r.reviews.length&&!r.reviewDone&&normDay(r.reviews[0])<=todayStr(0);
   if(due&&pass){r.reviews=r.reviews.slice(1);if(!r.reviews.length)r.reviewDone=true}
@@ -8453,7 +8478,7 @@ function render(){
    +(cur.guessRight||cur.hintedCount?'<p class="coach-small">蒙对 '+cur.guessRight+' 道 · 用提示 '+cur.hintedCount+' 道：这些不算独立掌握，复测用新题再查。</p>':"")
    +'<div class="coach-opts"><button class="primary" id="coachHome">回 App，今天到这</button><button class="ghost" id="coachAgain">再练一遍这课</button></div>';
   document.getElementById("coachHome").onclick=closeCoach;
-  document.getElementById("coachAgain").onclick=function(){DB.lessons[cur.lesson.id]={step:0,score:0,answered:0,indepScore:0,indepAnswered:0,guessRight:0,hintedCount:0,done:false};save();openCoach(cur.lesson.id)};
+  document.getElementById("coachAgain").onclick=function(){DB.lessons[cur.lesson.id]={step:0,score:0,answered:0,indepScore:0,indepAnswered:0,guessRight:0,hintedCount:0,done:false,attempts:cur.attempts||0,reviews:(DB.lessons[cur.lesson.id]||{}).reviews,reviewDone:(DB.lessons[cur.lesson.id]||{}).reviewDone};save();openCoach(cur.lesson.id)};
   return;
  }
  var st=cur.steps[cur.i],dueN=dueReviews().length;

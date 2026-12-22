@@ -4920,6 +4920,7 @@ struct CoachSession: Codable {
     var diagSelf: String? = nil       // v76 诊断自评 会/半会/不会,决定讲解深度
     var confidence: [String: String]? = nil // v76 计分题把握度,蒙对不计掌握
     var demoPick: Int? = nil          // v76 示范先预测再揭晓
+    var variantSeed: Int? = nil       // v77 防背答案:本轮选项洗牌种子,续学锁定,重开换新
     var finished: Bool = false
     var day: String = todayString()
     var updatedAt: Double = 0
@@ -5071,18 +5072,42 @@ struct CoachView: View {
         ["诊断", "讲解", "示范", "模仿", "变式", isShenlun ? "独立写作" : "独立", "纠错", "结课"]
     }
     // 字段映射:quiz[0]诊断 quiz[1]变式 quiz[2]独立首题/申论写作题面
+    // v77 防背答案:选项洗牌(顺序依赖选项锁定),答案随内容走,解析选X字样清洗;不改数不造题
+    private func shuffledQ(_ q0: QuizQ) -> QuizQ {
+        var q = q0
+        let lock = q.options.contains { $0.contains("以上") || $0.contains("以下") || $0.contains("上述") }
+        if !lock && q.options.count >= 2 {
+            var seed = UInt64(abs(session.variantSeed ?? 1)) &+ 146959
+            for u in q.stem.unicodeScalars.prefix(40) { seed = (seed ^ UInt64(u.value)) &* 1099511628211 }
+            var idx = Array(q.options.indices)
+            var i = idx.count - 1
+            while i > 0 {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                let j = Int((seed >> 33) % UInt64(i + 1))
+                idx.swapAt(i, j); i -= 1
+            }
+            q.options = idx.map { q0.options[$0] }
+            q.answer = idx.firstIndex(of: q0.answer) ?? q0.answer
+        }
+        for L in ["A", "B", "C", "D"] {
+            q.explain = q.explain.replacingOccurrences(of: "选" + L, with: "选这一项")
+            q.explain = q.explain.replacingOccurrences(of: "选 " + L, with: "选这一项")
+        }
+        return q
+    }
     private func builtinQ(_ b: LessonBuiltinQ) -> QuizQ {
         var q = QuizQ(key: stableIntKey(b.s, b.o, b.a), stem: b.s, options: b.o, answer: b.a,
                       explain: b.w, material: b.d ?? lesson.data, module: lesson.mod, qid: nil)
         q.kpId = kpIdForLesson(lesson.id)
-        return q
+        return shuffledQ(q)
     }
     private func exampleQ(_ e: LessonExample) -> QuizQ {
         var q = QuizQ(key: stableIntKey(e.s, e.o, e.a), stem: e.s, options: e.o, answer: e.a,
                       explain: e.w, material: lesson.data, module: lesson.mod, qid: nil)
         q.kpId = kpIdForLesson(lesson.id)
-        return q
+        return shuffledQ(q)
     }
+    private var demoQ: QuizQ { exampleQ(lesson.ex) }
     private var diagQ: QuizQ? { lesson.quiz.indices.contains(0) ? builtinQ(lesson.quiz[0]) : nil }
     private var variantQ: QuizQ? { lesson.quiz.indices.contains(1) ? builtinQ(lesson.quiz[1]) : nil }
     private var ind0Q: QuizQ? { lesson.quiz.indices.contains(2) ? builtinQ(lesson.quiz[2]) : nil }
@@ -5324,31 +5349,31 @@ private func sampleCardText(_ id: String) -> String? {
             card {
                 Text("示范题 · 不计分").font(.caption.bold()).foregroundColor(kTeal)
                 if let data = lesson.data, !data.isEmpty { RichText(html: data, font: .subheadline) }
-                RichText(html: lesson.ex.s)
-                ForEach(Array(lesson.ex.o.enumerated()), id: \.offset) { i, opt in
+                RichText(html: demoQ.stem)
+                ForEach(Array(demoQ.options.enumerated()), id: \.offset) { i, opt in
                     Button(action: { if session.demoPick == nil { session.demoPick = i; persist() } }) {
                     HStack(alignment: .top, spacing: 12) {
                         Text(letter(i)).font(.subheadline.bold())
                             .frame(width: 30, height: 30)
-                            .background(session.demoPick != nil && i == lesson.ex.a ? Color.green : Color(.tertiarySystemBackground))
-                            .foregroundColor(session.demoPick != nil && i == lesson.ex.a ? .white : .primary)
+                            .background(session.demoPick != nil && i == demoQ.answer ? Color.green : Color(.tertiarySystemBackground))
+                            .foregroundColor(session.demoPick != nil && i == demoQ.answer ? .white : .primary)
                             .clipShape(Circle())
                         RichText(html: opt)
                         Spacer()
-                        if session.demoPick != nil && i == lesson.ex.a { Text("✓").bold().foregroundColor(.green) }
+                        if session.demoPick != nil && i == demoQ.answer { Text("✓").bold().foregroundColor(.green) }
                     }.padding(.horizontal, 14).padding(.vertical, 12)
                      .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                     .background(session.demoPick != nil && i == lesson.ex.a ? Color.green.opacity(0.12) : Color(.systemBackground))
+                     .background(session.demoPick != nil && i == demoQ.answer ? Color.green.opacity(0.12) : Color(.systemBackground))
                      .overlay(RoundedRectangle(cornerRadius: 14)
-                        .stroke(session.demoPick != nil && i == lesson.ex.a ? Color.green : Color(.separator), lineWidth: 1.5))
+                        .stroke(session.demoPick != nil && i == demoQ.answer ? Color.green : Color(.separator), lineWidth: 1.5))
                      .cornerRadius(14)
                     }.buttonStyle(.plain)
                 }
                 if session.demoPick != nil {
-                    Text(session.demoPick == lesson.ex.a ? "预测对了，看我怎么走到这一步：" : "预测错了，正好对照我怎么排除：")
+                    Text(session.demoPick == demoQ.answer ? "预测对了，看我怎么走到这一步：" : "预测错了，正好对照我怎么排除：")
                         .font(.subheadline.bold()).foregroundColor(kTeal)
                     Text("解析").font(.caption.bold()).foregroundColor(kTeal)
-                    explainParas(lesson.ex.w)
+                    explainParas(demoQ.explain)
                 }
             }
             nextButton("轮到我模仿", enabled: session.demoPick != nil) { goStep(3) }
@@ -5768,6 +5793,11 @@ private func sampleCardText(_ id: String) -> String? {
         if let s = CoachStore.load(), s.lessonId == lesson.id, !s.finished || s.day == todayString() {
             session = s
         }
+        if session.variantSeed == nil {
+            var h = 7
+            for u in (lesson.id + session.day).unicodeScalars { h = h &* 31 &+ Int(u.value) }
+            session.variantSeed = abs(h % 999999) + 1
+        }
         if session.step == 5 && !isShenlun && session.bankQs.count < 2 {
             Task { await drawBank() }
         }
@@ -5813,6 +5843,7 @@ private func sampleCardText(_ id: String) -> String? {
     }
     private func restart() {
         session = CoachSession(lessonId: lesson.id)
+        session.variantSeed = Int.random(in: 1...999999) // v77 重开换洗牌种子
         overwriteOK = true
         persist()
     }

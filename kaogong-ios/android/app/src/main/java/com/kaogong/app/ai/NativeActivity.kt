@@ -5727,6 +5727,28 @@ fun coachTodayLesson(store: Store): Pair<Lesson, String>? {
     return next?.let { it to (dueNote + "新课 · 一次一问带你过") }
 }
 
+// v77 防背答案:选项洗牌(顺序依赖选项锁定),答案随内容走,解析选X清洗;种子按课+日期,续学同日稳定
+fun coachVariant(q: Question, seed: Long): Question {
+    val lock = q.o.any { it.contains("以上") || it.contains("以下") || it.contains("上述") }
+    var w = q.w
+    for (L in listOf("A", "B", "C", "D")) {
+        w = w.replace("选" + L, "选这一项").replace("选 " + L, "选这一项")
+    }
+    if (lock || q.o.size < 2 || q.a !in q.o.indices) {
+        return Question(q.id, q.s, q.o, q.a, w, q.d, q.mod)
+    }
+    var st = seed + 146959L
+    for (c in q.s.take(40)) st = (st xor c.code.toLong()) * 1099511628211L
+    val idx = q.o.indices.toMutableList()
+    var i = idx.size - 1
+    while (i > 0) {
+        st = st * 6364136223846793005L + 1442695040888963407L
+        val j = ((st ushr 33) % (i + 1)).toInt()
+        val t = idx[i]; idx[i] = idx[j]; idx[j] = t; i--
+    }
+    return Question(q.id, q.s, idx.map { q.o[it] }, idx.indexOf(q.a), w, q.d, q.mod)
+}
+
 fun coachQToJson(q: Question): JSONObject = JSONObject()
     .put("id", q.id).put("s", q.s).put("o", JSONArray(q.o)).put("a", q.a)
     .put("w", q.w).put("d", q.d).put("mod", q.mod)
@@ -6043,6 +6065,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
         } ?: JSONObject())
     }
     val st by stState
+    val vSeed = remember(lesson.id) { lesson.id.hashCode().toLong() * 31 + System.currentTimeMillis() / 86400000L } // v77 洗牌种子
     fun save(mut: (JSONObject) -> Unit) {
         val o = try { JSONObject(stState.value.toString()) } catch (e: Exception) { JSONObject() }
         mut(o); stState.value = o
@@ -6157,9 +6180,10 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
     // 独立 3 题：quiz[2] + 题库抽 2 道（申论不用，走写作段）
     val indQs: List<Pair<Question, String>> = mutableListOf<Pair<Question, String>>().apply {
         lesson.quiz.getOrNull(2)?.takeIf { coachValidQ(store, it) }?.let {
-            add(it to "课内题·知识点:${lesson.title}·用途:独立·难度:估")
+            add(coachVariant(it, vSeed) to "课内题·知识点:${lesson.title}·用途:独立·难度:估")
         }
-        drawn.take(2).forEach { q ->
+        drawn.take(2).forEach { q0 ->
+            val q = coachVariant(q0, vSeed)
             add(q to if (drawnSrc == "bank" && !isEssay)
                 "题库39,276·知识点:${lesson.title}·用途:独立·难度:估"
             else "课内题·知识点:${lesson.title}·用途:独立·难度:估")
@@ -6259,7 +6283,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                     lesson.intro.firstOrNull()?.let {
                         Text(it, fontSize = 15.sp, lineHeight = 23.sp)
                     }
-                    val q = lesson.quiz.getOrNull(0)
+                    val q = lesson.quiz.getOrNull(0)?.let { coachVariant(it, vSeed) }
                     if (q != null && coachValidQ(store, q)) {
                         CoachQuestion(q, answered("diag"), scored = false,
                             sourceLabel = "诊断题 · 不计分", hintText = null, showHint = false,
@@ -6314,13 +6338,13 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                     }
                 }
                 2 -> {
-                    val q = lesson.ex ?: lesson.quiz.getOrNull(0)
+                    val q = (lesson.ex ?: lesson.quiz.getOrNull(0))?.let { coachVariant(it, vSeed) }
                     if (q != null && coachValidQ(store, q)) CoachDemo(q, demoPick = if (st.has("demoPick")) st.optInt("demoPick") else null, onDemoPick = { save { o -> o.put("demoPick", it) } })
                     else Text("本课示范题缺失，直接模仿。", fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 3 -> {
-                    val q = lesson.ex2
+                    val q = lesson.ex2?.let { coachVariant(it, vSeed) }
                     if (q != null && coachValidQ(store, q)) {
                         CoachQuestion(q, answered("mimic"), scored = true,
                             sourceLabel = "模仿题 · 计分",
@@ -6338,7 +6362,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                     }
                 }
                 4 -> {
-                    val q = lesson.quiz.getOrNull(1)
+                    val q = lesson.quiz.getOrNull(1)?.let { coachVariant(it, vSeed) }
                     if (q != null && coachValidQ(store, q)) {
                         CoachQuestion(q, answered("variant"), scored = true,
                             sourceLabel = "变式题 · 计分", hintText = null, showHint = false,
