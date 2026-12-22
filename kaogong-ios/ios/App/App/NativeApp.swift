@@ -5019,7 +5019,7 @@ struct CoachPickerView: View {
     var body: some View {
         List {
             Section {
-                Text("私教 8 步：诊断（不计分）→讲解→示范→模仿（带提示）→变式→独立 3 题（无提示）→纠错二次改→结课。5 道计分题对 4 道过关，错题进错题本并排 1/3/7/14 天复测。中途退出回来接着学。")
+                Text("私教 8 步：诊断（不计分）→讲解→动手练→示范→模仿（带提示）→变式→独立（申论先审题四步再初写）→纠错→结课。5 道计分题对 4 道过关，错题进错题本并排 1/3/7/14 天复测。中途退出回来接着学。🎯65分：资料80–85%第一优先，每天行测70+申论50，估算不保证。")
                     .font(.caption).foregroundColor(.secondary)
             }
             if let s = CoachStore.load(), !s.finished,
@@ -5165,6 +5165,7 @@ struct CoachView: View {
         if let ex2 = lesson.ex2 { pool.append(exampleQ(ex2)) }
         if lesson.quiz.indices.contains(0) { pool.append(builtinQ(lesson.quiz[0])) }
         if lesson.quiz.indices.contains(1) { pool.append(builtinQ(lesson.quiz[1])) }
+        if pool.count < 4 && lesson.quiz.indices.contains(3) { pool.append(builtinQ(lesson.quiz[3])) }
         var seen = Set<String>(); return pool.filter { seen.insert($0.stem).inserted }
     }
     private func frontQ(_ n: Int) -> QuizQ? {
@@ -5405,17 +5406,20 @@ private func sampleCardText(_ id: String) -> String? {
                 card {
                     Text("动手练 · \(dr.title)（点错纠偏，点对才走）").font(.caption.bold()).foregroundColor(kTeal)
                     Text(dr.q).font(.subheadline)
-                    ForEach(Array(dr.o.enumerated()), id: \.offset) { i, opt in
+                    let rot = abs(session.variantSeed ?? 1) % dr.o.count // 选项轮换防背字母
+                    let drillOpts = dr.o.indices.map { dr.o[($0 + rot) % dr.o.count] }
+                    let drillAns = (dr.a - rot + dr.o.count) % dr.o.count
+                    ForEach(Array(drillOpts.enumerated()), id: \.offset) { i, opt in
                         Button(action: {
-                            if i == dr.a { session.drillDone = true; coachWarn = "" }
+                            if i == drillAns { session.drillDone = true; coachWarn = "" }
                             else { coachWarn = "不对：" + dr.wrong + " 再点一次。" }
                             persist()
                         }) {
                             HStack(alignment: .top, spacing: 12) {
                                 Text(letter(i)).font(.subheadline.bold())
                                     .frame(width: 30, height: 30)
-                                    .background(session.drillDone == true && i == dr.a ? Color.green : Color(.tertiarySystemBackground))
-                                    .foregroundColor(session.drillDone == true && i == dr.a ? .white : .primary)
+                                    .background(session.drillDone == true && i == drillAns ? Color.green : Color(.tertiarySystemBackground))
+                                    .foregroundColor(session.drillDone == true && i == drillAns ? .white : .primary)
                                     .clipShape(Circle())
                                 Text(opt).font(.subheadline).multilineTextAlignment(.leading)
                                 Spacer()
@@ -5626,8 +5630,9 @@ private func sampleCardText(_ id: String) -> String? {
             if session.essayPhase == 0 {
                 card {
                     Text("初写 · 计分 3/5").font(.caption.bold()).foregroundColor(kTeal)
-                    if let ty = session.shentiType {
-                        Text("审题卡（照这个写，别答偏）：题型「\(kShentiTypes[ty])」· 限定：\((session.shentiLimits ?? []).joined(separator: "、"))。找点：\(kShentiCmd[ty]) 定输出：\(kShentiOutput[session.shentiOutput ?? ty])。先摘材料原词保分，再安前置词，帽下必须有动词。")
+                    if let ty0 = session.shentiType {
+                        let ty = min(max(ty0, 0), 5)
+                        Text("审题卡（照这个写，别答偏）：题型「\(kShentiTypes[ty])」· 限定：\((session.shentiLimits ?? []).joined(separator: "、"))。找点：\(kShentiCmd[ty]) 定输出：\(kShentiOutput[min(max(session.shentiOutput ?? ty, 0), 5)])。先摘材料原词保分，再安前置词，帽下必须有动词。")
                             .font(.subheadline).foregroundColor(kTeal)
                     }
                     if let q = ind0Q {
@@ -5968,6 +5973,14 @@ private func sampleCardText(_ id: String) -> String? {
         loaded = true
         if let s = CoachStore.load(), s.lessonId == lesson.id, !s.finished || s.day == todayString() {
             session = s
+        }
+        // v82 自查清单前置3项:旧勾选下标后移3,防错位(只迁一次,迁后shentiPhase落盘标记)
+        if isShenlun && session.shentiPhase == nil && !session.essayChecks.isEmpty {
+            var shifted: [String: Bool] = [:]
+            for (k, v) in session.essayChecks { if let i = Int(k) { shifted[String(i + 3)] = v } }
+            session.essayChecks = shifted
+            session.shentiPhase = session.essayDraft.isEmpty && session.essayPhase == 0 ? 0 : 4
+            persist()
         }
         if session.variantSeed == nil {
             var h = 7
