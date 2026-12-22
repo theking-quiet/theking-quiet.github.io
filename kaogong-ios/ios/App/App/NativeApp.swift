@@ -4917,6 +4917,9 @@ struct CoachSession: Codable {
     var essayDraft: String = ""
     var essayRewrite: String = ""
     var essayChecks: [String: Bool] = [:] // 自查项下标 -> true做到/false漏了
+    var diagSelf: String? = nil       // v76 诊断自评 会/半会/不会,决定讲解深度
+    var confidence: [String: String]? = nil // v76 计分题把握度,蒙对不计掌握
+    var demoPick: Int? = nil          // v76 示范先预测再揭晓
     var finished: Bool = false
     var day: String = todayString()
     var updatedAt: Double = 0
@@ -5117,7 +5120,9 @@ struct CoachView: View {
     private var validTotal: Int { validScoredKeys.count + (isShenlun ? 3 : 0) }
     private var passLine: Int { validTotal >= 5 ? 4 : validTotal }
     private var score: Int {
-        var s = validScoredKeys.filter { isCorrect($0) }.count
+        var s = validScoredKeys.filter { k in
+            isCorrect(k) && session.confidence?[k] != "蒙的" && !(k == "mimic" && session.hintUsed)
+        }.count
         if isShenlun {
             if session.essayPhase >= 1 { s += 1 } // 初写完成
             if session.essayPhase >= 2 { s += 1 } // 逐采分自查完成(漏项如实标,不扣诚实分)
@@ -5244,7 +5249,19 @@ struct CoachView: View {
             } else {
                 Text("本课诊断题数据异常，已隔离，直接进讲解。").font(.subheadline).foregroundColor(.secondary)
             }
-            nextButton("开始讲解", enabled: session.answers["diag"] != nil || diagQ == nil || !coachValid(diagQ!)) {
+            if session.answers["diag"] != nil {
+                Text("你自己感觉这课现在是？点一个，我按这个带：").font(.subheadline.bold())
+                HStack(spacing: 10) {
+                    ForEach(["会", "半会", "不会"], id: \.self) { v in
+                        Button(v) { session.diagSelf = v; persist() }
+                            .font(.subheadline.bold()).padding(.horizontal, 16).padding(.vertical, 10)
+                            .background(session.diagSelf == v ? kTeal : Color(.secondarySystemBackground))
+                            .foregroundColor(session.diagSelf == v ? .white : .primary)
+                            .cornerRadius(99)
+                    }
+                }
+            }
+            nextButton("开始讲解", enabled: (session.answers["diag"] != nil && session.diagSelf != nil) || diagQ == nil || !coachValid(diagQ!)) {
                 goStep(1)
             }
         }
@@ -5261,7 +5278,7 @@ private func sampleCardText(_ id: String) -> String? {
 }
     private var stepTeach: some View {
         VStack(alignment: .leading, spacing: 12) {
-            coachLine("一句话记住这课，再看方法第一步。今天所有题都走这条路。")
+            coachLine(session.diagSelf == "不会" ? "诊断暴露了起点：我把方法拆成三步慢慢带。" : session.diagSelf == "会" ? "诊断不错：讲解快过，重点看示范怎么走。" : "一句话记住这课，再看方法三步。今天所有题都走这条路。")
             card {
                 if let sum = lesson.sum, !sum.isEmpty {
                     Text("本课小结").font(.caption.bold()).foregroundColor(kTeal)
@@ -5271,11 +5288,16 @@ private func sampleCardText(_ id: String) -> String? {
                     Text("采样改写卡（静音采样，未看满）").font(.caption.bold()).foregroundColor(kTeal)
                     Text(sc).font(.subheadline)
                 }
-                if let first = lesson.method.first {
-                    Text("方法第一步").font(.caption.bold()).foregroundColor(kTeal)
-                    RichText(html: first)
+                if !lesson.method.isEmpty {
+                    Text("打法步骤").font(.caption.bold()).foregroundColor(kTeal)
+                    ForEach(Array(lesson.method.prefix(session.diagSelf == "会" ? 1 : 3).enumerated()), id: \.offset) { i, p in
+                        HStack(alignment: .top, spacing: 8) {
+                            Text("\(i + 1).").bold().foregroundColor(kTeal)
+                            RichText(html: p)
+                        }.padding(.vertical, 2)
+                    }
                 }
-                if lesson.method.count > 1 {
+                if lesson.method.count > 3 {
                     DisclosureGroup("展开完整方法（共 \(lesson.method.count) 步）") {
                         ForEach(Array(lesson.method.enumerated()), id: \.offset) { i, p in
                             HStack(alignment: .top, spacing: 8) {
@@ -5298,37 +5320,43 @@ private func sampleCardText(_ id: String) -> String? {
     }
     private var stepDemo: some View {
         VStack(alignment: .leading, spacing: 12) {
-            coachLine("我先做一遍：看题干、选项和解析怎么对上方法。看完你照着做。")
+            coachLine(session.demoPick == nil ? "先别看答案：你先预测选哪个？选完我再示范。" : "对照我怎么排除，再照着做。")
             card {
                 Text("示范题 · 不计分").font(.caption.bold()).foregroundColor(kTeal)
                 if let data = lesson.data, !data.isEmpty { RichText(html: data, font: .subheadline) }
                 RichText(html: lesson.ex.s)
                 ForEach(Array(lesson.ex.o.enumerated()), id: \.offset) { i, opt in
+                    Button(action: { if session.demoPick == nil { session.demoPick = i; persist() } }) {
                     HStack(alignment: .top, spacing: 12) {
                         Text(letter(i)).font(.subheadline.bold())
                             .frame(width: 30, height: 30)
-                            .background(i == lesson.ex.a ? Color.green : Color(.tertiarySystemBackground))
-                            .foregroundColor(i == lesson.ex.a ? .white : .primary)
+                            .background(session.demoPick != nil && i == lesson.ex.a ? Color.green : Color(.tertiarySystemBackground))
+                            .foregroundColor(session.demoPick != nil && i == lesson.ex.a ? .white : .primary)
                             .clipShape(Circle())
                         RichText(html: opt)
                         Spacer()
-                        if i == lesson.ex.a { Text("✓").bold().foregroundColor(.green) }
+                        if session.demoPick != nil && i == lesson.ex.a { Text("✓").bold().foregroundColor(.green) }
                     }.padding(.horizontal, 14).padding(.vertical, 12)
                      .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                     .background(i == lesson.ex.a ? Color.green.opacity(0.12) : Color(.systemBackground))
+                     .background(session.demoPick != nil && i == lesson.ex.a ? Color.green.opacity(0.12) : Color(.systemBackground))
                      .overlay(RoundedRectangle(cornerRadius: 14)
-                        .stroke(i == lesson.ex.a ? Color.green : Color(.separator), lineWidth: 1.5))
+                        .stroke(session.demoPick != nil && i == lesson.ex.a ? Color.green : Color(.separator), lineWidth: 1.5))
                      .cornerRadius(14)
+                    }.buttonStyle(.plain)
                 }
-                Text("解析").font(.caption.bold()).foregroundColor(kTeal)
-                explainParas(lesson.ex.w)
+                if session.demoPick != nil {
+                    Text(session.demoPick == lesson.ex.a ? "预测对了，看我怎么走到这一步：" : "预测错了，正好对照我怎么排除：")
+                        .font(.subheadline.bold()).foregroundColor(kTeal)
+                    Text("解析").font(.caption.bold()).foregroundColor(kTeal)
+                    explainParas(lesson.ex.w)
+                }
             }
-            nextButton("轮到我模仿", enabled: true) { goStep(3) }
+            nextButton("轮到我模仿", enabled: session.demoPick != nil) { goStep(3) }
         }
     }
     private var stepMimic: some View {
         VStack(alignment: .leading, spacing: 12) {
-            coachLine("照刚才的路子做这题。计分题 1/5，可以点提示，提示不扣分。")
+            coachLine("照刚才的路子做这题。计分题 1/5，可以点提示，但提示后答对不计掌握。")
             if session.hintUsed {
                 card {
                     Text("提示").font(.caption.bold()).foregroundColor(kTeal)
@@ -5451,6 +5479,9 @@ private func sampleCardText(_ id: String) -> String? {
                             RichText(html: "• " + item, font: .subheadline)
                         }
                     }
+                    DisclosureGroup("对照初写") {
+                        Text(session.essayDraft).font(.subheadline).padding(.vertical, 2)
+                    }.font(.subheadline)
                     essayEditor(text: rewriteBinding, placeholder: "在这里二次重写…")
                     Text("\(session.essayRewrite.trimmingCharacters(in: .whitespacesAndNewlines).count) 字")
                         .font(.caption).foregroundColor(.secondary)
@@ -5458,7 +5489,9 @@ private func sampleCardText(_ id: String) -> String? {
                         .font(.caption).foregroundColor(kTeal)
                 }
                 nextButton("重写完成，去纠错",
-                           enabled: session.essayRewrite.trimmingCharacters(in: .whitespacesAndNewlines).count >= 20) {
+                           enabled: session.essayRewrite.trimmingCharacters(in: .whitespacesAndNewlines).count >= 20
+                               && session.essayRewrite.trimmingCharacters(in: .whitespacesAndNewlines)
+                                   != session.essayDraft.trimmingCharacters(in: .whitespacesAndNewlines)) {
                     session.essayPhase = 3; goStep(6)
                 }
             }
@@ -5573,7 +5606,7 @@ private func sampleCardText(_ id: String) -> String? {
                         .font(.caption).foregroundColor(.secondary)
                 }
                 if session.hintUsed {
-                    Text("模仿步用了提示（不扣分）；独立段无提示做对才算真会。")
+                    Text("模仿步用了提示：该题不计掌握分；独立段无提示做对才算真会。")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Divider()
@@ -5669,7 +5702,21 @@ private func sampleCardText(_ id: String) -> String? {
             } else {
                 if let m = q.material, !m.isEmpty { RichText(html: m, font: .subheadline) }
                 RichText(html: q.stem)
-                if picked == nil {
+                if picked == nil && scored {
+                    Text("先标把握，再选：蒙对不算掌握。").font(.caption.bold()).foregroundColor(kTeal)
+                    HStack(spacing: 10) {
+                        ForEach(["确定", "不确定", "蒙的"], id: \.self) { v in
+                            Button(v) {
+                                var m = session.confidence ?? [:]; m[key] = v
+                                session.confidence = m; persist()
+                            }
+                            .font(.caption.bold()).padding(.horizontal, 14).padding(.vertical, 9)
+                            .background(session.confidence?[key] == v ? kTeal : Color(.secondarySystemBackground))
+                            .foregroundColor(session.confidence?[key] == v ? .white : .primary)
+                            .cornerRadius(99)
+                        }
+                    }
+                } else if picked == nil {
                     Text("先自己选一个，选完当场批改 👇").font(.caption.bold()).foregroundColor(kTeal)
                 }
                 ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
@@ -5698,12 +5745,13 @@ private func sampleCardText(_ id: String) -> String? {
                          .cornerRadius(14)
                          .contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                     .disabled(picked == nil && scored && session.confidence?[key] == nil)
                 }
                 if let pk = picked {
-                    Text(pk == q.answer ? "选对了 ✓" : "选错了 ✗ 看解析错在哪一步")
+                    Text(pk == q.answer ? (session.confidence?[key] == "蒙的" ? "蒙对了，不算掌握" : "选对了 ✓") : "选错了 ✗ 看解析错在哪一步")
                         .bold().foregroundColor(pk == q.answer ? .green : .red)
                     if !q.explain.isEmpty { explainParas(q.explain) }
-                    if scored && pk != q.answer {
+                    if scored && (pk != q.answer || session.confidence?[key] == "蒙的") {
                         ErrTagRow(selected: errBinding(key: key, q: q))
                         if let code = session.errTags[key] {
                             Text(errAdvice(code)).font(.caption).foregroundColor(.secondary)

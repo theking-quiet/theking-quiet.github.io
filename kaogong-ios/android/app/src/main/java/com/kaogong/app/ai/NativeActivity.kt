@@ -5865,7 +5865,8 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
                   sourceLabel: String?, hintText: String?, showHint: Boolean,
                   onHint: () -> Unit, onPick: (Int) -> Unit,
                   errSelected: String?, onErr: (String) -> Unit,
-                  onBad: (() -> Unit)? = null) {
+                  onBad: (() -> Unit)? = null,
+                  confidence: String? = null, onConfidence: (String) -> Unit = {}) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (sourceLabel != null) {
             Text(sourceLabel, fontSize = 12.sp, color = Teal, fontWeight = FontWeight.Bold)
@@ -5880,6 +5881,22 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
             }
         }
         RichText(q.s, 16)
+        if (scored && picked == null) {
+            Text("先标把握，再选：蒙对不算掌握。", fontSize = 13.sp,
+                fontWeight = FontWeight.Bold, color = Teal)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("确定", "不确定", "蒙的").forEach { v ->
+                    Text(v, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                        color = if (confidence == v) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.clip(RoundedCornerShape(99.dp))
+                            .background(if (confidence == v) Teal
+                                        else MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable(role = Role.Button) { onConfidence(v) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp))
+                }
+            }
+        }
         q.o.forEachIndexed { i, opt ->
             val bg = when {
                 picked == null -> MaterialTheme.colorScheme.surfaceVariant
@@ -5895,7 +5912,7 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .clip(RoundedCornerShape(14.dp)).background(bg)
                 .border(1.5.dp, bd, RoundedCornerShape(14.dp))
-                .clickable(enabled = picked == null) { onPick(i) }
+                .clickable(enabled = picked == null && (!scored || confidence != null)) { onPick(i) }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -5938,7 +5955,8 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
         if (picked != null) {
             val ok = picked == q.a
             Text((if (scored) "" else "不计分 · ") +
-                if (ok) "选对了 ✓ 方法对上了" else "选错了 ✗ 看解析错在哪一步",
+                if (ok && confidence == "蒙的") "蒙对了，不算掌握"
+                else if (ok) "选对了 ✓ 方法对上了" else "选错了 ✗ 看解析错在哪一步",
                 fontWeight = FontWeight.Bold,
                 color = if (ok) correctColor() else MaterialTheme.colorScheme.error)
             if (q.w.isNotEmpty()) {
@@ -5949,14 +5967,14 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
                     coachParas(q.w).forEach { RichText(it, 14) }
                 }
             }
-            if (!ok) ErrTagRow(errSelected) { code -> onErr(code) }
+            if (!ok || confidence == "蒙的") ErrTagRow(errSelected) { code -> onErr(code) }
         }
     }
 }
 
 // 示范题：题干+选项+解析直接展示，教练带看
 @Composable
-fun CoachDemo(q: Question) {
+fun CoachDemo(q: Question, demoPick: Int? = null, onDemoPick: (Int) -> Unit = {}) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (q.d.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -5967,33 +5985,39 @@ fun CoachDemo(q: Question) {
                 RichText(q.d, 15)
             }
         }
+        if (demoPick == null) Text("先别看答案：你先预测选哪个？选完我再示范。",
+            fontWeight = FontWeight.Bold, color = Teal, fontSize = 15.sp)
         RichText(q.s, 16)
         q.o.forEachIndexed { i, opt ->
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(if (i == q.a) correctColor().copy(alpha = 0.20f)
+                .background(if (demoPick != null && i == q.a) correctColor().copy(alpha = 0.20f)
                             else MaterialTheme.colorScheme.surfaceVariant)
                 .border(1.5.dp,
-                    if (i == q.a) correctColor()
+                    if (demoPick != null && i == q.a) correctColor()
                     else MaterialTheme.colorScheme.outlineVariant,
                     RoundedCornerShape(14.dp))
+                .clickable(enabled = demoPick == null) { onDemoPick(i) }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(30.dp).clip(CircleShape)
-                    .background(if (i == q.a) correctColor()
+                    .background(if (demoPick != null && i == q.a) correctColor()
                                 else MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center) {
                     Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(),
                         fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                        color = if (i == q.a) MaterialTheme.colorScheme.onPrimary
+                        color = if (demoPick != null && i == q.a) MaterialTheme.colorScheme.onPrimary
                             else MaterialTheme.colorScheme.onSurface)
                 }
                 Box(Modifier.weight(1f)) { RichText(opt, 15) }
-                if (i == q.a) Text("✓", color = correctColor(),
+                if (demoPick != null && i == q.a) Text("✓", color = correctColor(),
                     fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
         }
+        if (demoPick != null) {
+        Text(if (demoPick == q.a) "预测对了，看我怎么走到这一步：" else "预测错了，正好对照我怎么排除：",
+            fontWeight = FontWeight.Bold, color = Teal)
         Text("答案：${"ABCDEFGH"[q.a.coerceIn(0, 7)]}", fontWeight = FontWeight.Bold, color = Teal)
         if (q.w.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -6002,6 +6026,7 @@ fun CoachDemo(q: Question) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 coachParas(q.w).forEach { RichText(it, 14) }
             }
+        }
         }
     }
 }
@@ -6094,13 +6119,18 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
         return if (a != null && a.has(slot)) a.optInt(slot) else null
     }
     fun errOf(slot: String): String? = st.optJSONObject("errTags")?.optString(slot)?.ifEmpty { null }
+    fun confOf(slot: String): String? = st.optJSONObject("confidence")?.optString(slot)?.ifEmpty { null }
+    fun setConf(slot: String, v: String) = save { o ->
+        val m = o.optJSONObject("confidence") ?: JSONObject().also { o.put("confidence", it) }
+        m.put(slot, v)
+    }
     fun pick(slot: String, q: Question, i: Int, scored: Boolean) {
         if (answered(slot) != null) return
         val ok = i == q.a
         save { o ->
             val a = o.optJSONObject("answered") ?: JSONObject().also { o.put("answered", it) }
             a.put(slot, i)
-            if (scored && ok) o.put("score", o.optInt("score") + 1)
+            if (scored && ok && confOf(slot) != "蒙的" && !(slot == "mimic" && st.optBoolean("hint"))) o.put("score", o.optInt("score") + 1)
         }
         // 先落盘再记账，防进程回收后重复计分；诊断不记账，其余进错题/复测体系
         if (scored || slot == "fix") {
@@ -6146,7 +6176,8 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
     val nextLesson = seq.getOrNull(seq.indexOfFirst { it.id == lesson.id } + 1)
     fun finish() {
         val pass = if (isEssay)
-            essayChecks.isNotEmpty() && essayChecks.all { it } && essayRewrite.isNotBlank()
+            essayFirst.trim().length >= 20 && essayRewrite.trim().length >= 20 &&
+                essayRewrite.trim() != essayFirst.trim()
         else scoredTotal >= 3 && score >= passLine
         val wasRecorded = st.optBoolean("recorded")
         save { o ->
@@ -6235,6 +6266,24 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                             onHint = {}, onPick = { pick("diag", q, it, scored = false) },
                             errSelected = errOf("diag"),
                             onErr = { pickErr("diag", q, it) })
+                        if (answered("diag") != null) {
+                            Text("你自己感觉这课现在是？点一个，我按这个带：",
+                                fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                listOf("会", "半会", "不会").forEach { v ->
+                                    Text(v, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                                        color = if (st.optString("diagSelf") == v)
+                                            MaterialTheme.colorScheme.onPrimary
+                                            else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.clip(RoundedCornerShape(99.dp))
+                                            .background(if (st.optString("diagSelf") == v) Teal
+                                                else MaterialTheme.colorScheme.surfaceVariant)
+                                            .clickable(role = Role.Button) {
+                                                save { o -> o.put("diagSelf", v) }
+                                            }.padding(horizontal = 16.dp, vertical = 10.dp))
+                                }
+                            }
+                        }
                     } else {
                         Text("本课诊断题缺失，直接看讲解。", fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -6248,9 +6297,17 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                     sampleCardText(lesson.id)?.let {
                         Text(it, fontSize = 15.sp, lineHeight = 23.sp)
                     }
-                    lesson.method.firstOrNull()?.let {
-                        Text("第一步：$it", fontSize = 15.sp, lineHeight = 23.sp)
+                    if (st.optString("diagSelf").isNotEmpty()) {
+                        Text(when (st.optString("diagSelf")) {
+                            "不会" -> "诊断暴露了起点：方法拆成三步慢慢带。"
+                            "会" -> "诊断不错：讲解快过，重点看示范。"
+                            else -> "半会：补齐步骤链再练。"
+                        }, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Teal)
                     }
+                    lesson.method.take(if (st.optString("diagSelf") == "会") 1 else 3)
+                        .forEachIndexed { i, m ->
+                            Text("${i + 1}. $m", fontSize = 15.sp, lineHeight = 23.sp)
+                        }
                     if (lesson.sum.isEmpty() && lesson.method.isEmpty()) {
                         Text("本课讲解数据缺失，请更新到最新版。", fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.error)
@@ -6258,7 +6315,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                 }
                 2 -> {
                     val q = lesson.ex ?: lesson.quiz.getOrNull(0)
-                    if (q != null && coachValidQ(store, q)) CoachDemo(q)
+                    if (q != null && coachValidQ(store, q)) CoachDemo(q, demoPick = if (st.has("demoPick")) st.optInt("demoPick") else null, onDemoPick = { save { o -> o.put("demoPick", it) } })
                     else Text("本课示范题缺失，直接模仿。", fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -6272,7 +6329,9 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                             onHint = { save { o -> o.put("hint", true) } },
                             onPick = { pick("mimic", q, it, scored = true) },
                             errSelected = errOf("mimic"),
-                            onErr = { pickErr("mimic", q, it) })
+                            onErr = { pickErr("mimic", q, it) },
+                            confidence = confOf("mimic"),
+                            onConfidence = { setConf("mimic", it) })
                     } else {
                         Text("本课模仿题缺失，直接变式。", fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -6285,7 +6344,9 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                             sourceLabel = "变式题 · 计分", hintText = null, showHint = false,
                             onHint = {}, onPick = { pick("variant", q, it, scored = true) },
                             errSelected = errOf("variant"),
-                            onErr = { pickErr("variant", q, it) })
+                            onErr = { pickErr("variant", q, it) },
+                            confidence = confOf("variant"),
+                            onConfidence = { setConf("variant", it) })
                     } else {
                         Text("本课变式题缺失，直接独立。", fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -6323,7 +6384,11 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                                     modifier = Modifier.weight(1f))
                             }
                         }
-                        Text("二次重写（${essayRewrite.length} 字）",
+                        if (essayFirst.isNotBlank()) {
+                            Text("对照初写：${essayFirst}", fontSize = 13.sp, lineHeight = 19.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("二次重写（${essayRewrite.length} 字，不能和初写一字不改）",
                             fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
                         OutlinedTextField(essayRewrite, { essayRewrite = it },
                             Modifier.fillMaxWidth().height(150.dp),
@@ -6345,6 +6410,8 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                             onHint = {}, onPick = { pick("ind$sub", q, it, scored = true) },
                             errSelected = errOf("ind$sub"),
                             onErr = { pickErr("ind$sub", q, it) },
+                            confidence = confOf("ind$sub"),
+                            onConfidence = { setConf("ind$sub", it) },
                             onBad = if (q.id != 0 && sub > 0) ({ replaceBad(q) }) else null)
                         if (drawing && indQs.size < 3) {
                             Row(verticalAlignment = Alignment.CenterVertically,
@@ -6465,10 +6532,14 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
 
             if (step < 7) {
                 val canNext = when (step) {
-                    0 -> lesson.quiz.getOrNull(0) == null || answered("diag") != null
+                    0 -> lesson.quiz.getOrNull(0) == null ||
+                        (answered("diag") != null && st.optString("diagSelf").isNotEmpty())
+                    2 -> !st.has("demoPick") && (lesson.ex ?: lesson.quiz.getOrNull(0)) == null || st.has("demoPick")
                     3 -> lesson.ex2 == null || answered("mimic") != null
                     4 -> lesson.quiz.getOrNull(1) == null || answered("variant") != null
-                    5 -> if (isEssay) essayFirst.isNotBlank() && essayRewrite.isNotBlank()
+                    5 -> if (isEssay) essayFirst.trim().length >= 20 &&
+                        essayRewrite.trim().length >= 20 &&
+                        essayRewrite.trim() != essayFirst.trim()
                          else (sub >= indQs.size || answered("ind$sub") != null) &&
                              !(drawing && indQs.size < 3 && sub >= indQs.size - 1)
                     6 -> fixQ == null || answered("fix") != null
