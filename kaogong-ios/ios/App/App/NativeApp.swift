@@ -171,7 +171,8 @@ struct WrongItem: Codable, Identifiable {
 }
 // v38 教学闭环：错因编码 / 复测队列 / 知识点掌握（与网页版同名同义）
 let kErrDef: [(String, String)] = [("ERR_CONCEPT","概念不清"),("ERR_READ","审题漏条件"),
-    ("ERR_STEP","步骤漏一步"),("ERR_CALC","计算错"),("ERR_TRAP","选项陷阱")]
+    ("ERR_STEP","步骤漏一步"),("ERR_CALC","计算错"),("ERR_TRAP","选项陷阱"),
+    ("ERR_TIME","时间不够"),("ERR_GUESS","蒙的/没思路")] // 7类错因,与网页版一致
 func errName(_ code: String?) -> String { kErrDef.first { $0.0 == code }?.1 ?? (code ?? "") }
 func errAdvice(_ code: String?) -> String {
     switch code {
@@ -180,6 +181,8 @@ func errAdvice(_ code: String?) -> String {
     case "ERR_STEP": return "对策:把方法步骤写成清单,每步打勾再下一步。"
     case "ERR_CALC": return "对策:先估算量级再精算,算完反代检查。"
     case "ERR_TRAP": return "对策:逐项排除并说出每个错项错在哪,不凭眼熟选。"
+    case "ERR_TIME": return "对策:先跳难题保简单题,练速算与限时,超时先标记回头。"
+    case "ERR_GUESS": return "对策:回炉本课方法,先能说清第一步再做同型题,不靠蒙。"
     default: return ""
     }
 }
@@ -872,6 +875,24 @@ final class Store: ObservableObject {
         guard roundAllPassed else { return }
         lessonRound += 1
         for lid in Array(lessonProg.keys) { lessonProg[lid]?.roundPassed = false }
+        saveAll()
+    }
+    // 私教结课记录:5计分题>=4过关,更新轮次过关状态;与随堂测10题不同量尺,
+    // 已有随堂测成绩时不覆盖best/last/total(防出现最高8/5),只更新过关/次数
+    func recordCoachLesson(id: String, title: String, score: Int, total: Int, passLine: Int) {
+        let old = lessonProg[id]
+        let wasRoundPassed = isRoundPassed(id)
+        let nowPass = score >= passLine
+        let basePass = old?.passCount ?? ((old?.passed == true) ? 1 : 0)
+        var best = max(old?.best ?? 0, score); var last = score; var tot = total
+        if let o = old, o.total != total { best = o.best; last = o.last; tot = o.total }
+        lessonProg[id] = LessonResult(best: best, last: last, total: tot,
+                                      passed: (old?.passed ?? false) || nowPass,
+                                      attempts: (old?.attempts ?? 0) + 1, lastDay: todayString(),
+                                      round: nowPass ? lessonRound : old?.round,
+                                      roundPassed: wasRoundPassed || nowPass,
+                                      passCount: basePass + ((nowPass && !wasRoundPassed) ? 1 : 0))
+        log.insert(LogEntry(name: title + " · 私教", score: score, total: total, day: webDayString(todayString())), at: 0)
         saveAll()
     }
     // MARK: GPT教学五项(teach5):苏格拉底/变式/每日验收/申论追问/L0-L4/暂停续学
@@ -1807,6 +1828,7 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    coachHero
                     RoundHeaderCard()
                     statsRow
                     checkinButton
@@ -1918,6 +1940,35 @@ struct HomeView: View {
             Text(t).font(.caption).foregroundColor(.secondary)
         }.frame(maxWidth: .infinity).padding(.vertical, 10)
          .background(Color(.secondarySystemBackground)).cornerRadius(14)
+    }
+    // 私教hero:第一屏唯一主按钮,目标按复测到期>续学>新课(见coachHeroTarget);
+    // 刷题/范文/时政等原入口保留在下方二级,不动
+    private var coachHero: some View {
+        let t = coachHeroTarget(store)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("🧑‍🏫 私人教练在等你").font(.headline).foregroundColor(.white)
+            Text(t.title).font(.title3.bold()).foregroundColor(.white)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(t.sub).font(.caption).foregroundColor(.white.opacity(0.9))
+                .fixedSize(horizontal: false, vertical: true)
+            NavigationLink(destination: coachDestination(t.lesson)) {
+                Text("开始今天的训练").font(.headline)
+                    .frame(maxWidth: .infinity).padding()
+                    .background(Color.white).foregroundColor(kTeal).cornerRadius(14)
+            }
+            NavigationLink(destination: CoachPickerView().environmentObject(store)) {
+                Text("66课选课 · 任意挑一课私教带练 ›")
+                    .font(.caption.bold()).foregroundColor(.white)
+            }
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+         .background(kTeal).cornerRadius(16)
+    }
+    @ViewBuilder func coachDestination(_ l: Lesson?) -> some View {
+        if let l = l {
+            CoachView(lesson: l).environmentObject(store)
+        } else {
+            CoachPickerView().environmentObject(store)
+        }
     }
 }
 
@@ -4848,6 +4899,865 @@ func drawLessonQuestions(_ lesson: Lesson, store: Store) async throws -> [QuizQ]
     return out
 }
 
+
+
+// MARK: - 私教教练（GPT私教模式：8步一次一问，字段映射 intro/method/ex/ex2/quiz/traps/sum，不编造）
+// 流程:①诊断quiz[0]不计分 ②讲解sum+method首条 ③示范ex ④模仿ex2计分带提示
+// ⑤变式quiz[1]计分 ⑥独立3题(quiz[2]+题库抽2,无提示逐题批改;申论课改初写+逐采分自查+二次重写)
+// ⑦纠错traps+二次改1题 ⑧结课5计分题>=4过关,复测1/3/7/14排期。进度存UserDefaults,暂停续学。
+struct CoachSession: Codable {
+    var lessonId: String
+    var step: Int = 0                 // 0诊断 1讲解 2示范 3模仿 4变式 5独立 6纠错 7结课
+    var answers: [String: Int] = [:]  // diag/mimic/variant/ind0/ind1/ind2/redo -> 所选下标
+    var errTags: [String: String] = [:] // 计分题key -> 7类错因code
+    var bankQs: [QuizQ] = []          // 独立段题库抽的2道(抽到即落盘,续学不换题)
+    var indIdx: Int = 0               // 独立段当前第几题0-2
+    var hintUsed: Bool = false        // 模仿步用了提示(不扣分,结课如实标注)
+    var essayPhase: Int = 0           // 申论独立段:0初写 1逐采分自查 2二次重写 3完成
+    var essayDraft: String = ""
+    var essayRewrite: String = ""
+    var essayChecks: [String: Bool] = [:] // 自查项下标 -> true做到/false漏了
+    var finished: Bool = false
+    var day: String = todayString()
+    var updatedAt: Double = 0
+}
+enum CoachStore {
+    static let sessionKey = "native.coach.session.v1"
+    static let retestKey = "native.coach.retest.v1" // lessonId -> 私教复测日期yyyy-MM-dd
+    static func load() -> CoachSession? {
+        guard let d = UserDefaults.standard.data(forKey: sessionKey) else { return nil }
+        return try? JSONDecoder().decode(CoachSession.self, from: d)
+    }
+    static func save(_ s: CoachSession) {
+        if let d = try? JSONEncoder().encode(s) { UserDefaults.standard.set(d, forKey: sessionKey) }
+    }
+    static func retests() -> [String: String] {
+        UserDefaults.standard.dictionary(forKey: retestKey) as? [String: String] ?? [:]
+    }
+    static func setRetest(_ id: String, _ day: String) {
+        var m = retests(); m[id] = day
+        UserDefaults.standard.set(m, forKey: retestKey)
+    }
+    static func dueRetestLessonId() -> String? {
+        let today = todayString()
+        return retests().filter { $0.value <= today }.sorted { $0.value < $1.value }.first?.key
+    }
+}
+// 坏题隔离:题干空/选项<2/答案越界的题不进私教计分
+func coachValid(_ q: QuizQ) -> Bool {
+    !q.stem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        && q.options.count >= 2 && q.answer >= 0 && q.answer < q.options.count
+}
+// 首页私教hero目标:复测到期 > 续学 > 新课
+struct CoachHeroTarget { let lesson: Lesson?; let title: String; let sub: String }
+func coachHeroTarget(_ store: Store) -> CoachHeroTarget {
+    let stored = CoachStore.load()
+    var resume: Lesson? = nil
+    if let s = stored, !s.finished { resume = kLessons.first { $0.id == s.lessonId } }
+    let retestId = CoachStore.dueRetestLessonId()
+    var reviewLesson: Lesson? = nil
+    if let rid = retestId { reviewLesson = kLessons.first { $0.id == rid } }
+    if reviewLesson == nil {
+        for r in store.reviewDue {
+            if let l = kLessons.first(where: { kpIdForLesson($0.id) == (r.kpId ?? "") }) {
+                reviewLesson = l; break
+            }
+        }
+    }
+    let next = store.nextRoundLesson
+    if !store.reviewDue.isEmpty || retestId != nil {
+        let l = resume ?? reviewLesson ?? next
+        let title = store.reviewDue.isEmpty ? "私教复测到期" : "先清到期复测 \(store.reviewDue.count) 道"
+        var sub = "复测优先，清完再上新课"
+        if let l = l { sub = "然后私教带练 \(l.id) \(l.title)" }
+        return CoachHeroTarget(lesson: l, title: title, sub: sub)
+    }
+    if let resume = resume, let s = stored {
+        return CoachHeroTarget(lesson: resume,
+            title: "续学 \(resume.id) \(resume.title)",
+            sub: "上次停在第 \(min(s.step + 1, 8))/8 步，接着来，不重头学")
+    }
+    if let next = next {
+        return CoachHeroTarget(lesson: next,
+            title: "今日课 \(next.id) \(next.title)",
+            sub: "\(next.mod) · 约 \(next.mins) 分钟 · 诊断→讲解→示范→模仿→变式→独立→纠错→结课")
+    }
+    return CoachHeroTarget(lesson: nil, title: "本轮 66 课已全部过关",
+                           sub: "挑一课私教复练，或去反复学攻红标、开新一轮")
+}
+
+// 66课选课:按模块分组,任意课都能开私教(不强拦顺序)
+struct CoachPickerView: View {
+    @EnvironmentObject var theme: ThemeStore
+    @EnvironmentObject var store: Store
+    private let mods = ["言语理解", "判断推理", "数量关系", "资料分析", "常识判断", "申论"]
+    var body: some View {
+        List {
+            Section {
+                Text("私教 8 步：诊断（不计分）→讲解→示范→模仿（带提示）→变式→独立 3 题（无提示）→纠错二次改→结课。5 道计分题对 4 道过关，错题进错题本并排 1/3/7/14 天复测。中途退出回来接着学。")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            if let s = CoachStore.load(), !s.finished,
+               let l = kLessons.first(where: { $0.id == s.lessonId }) {
+                Section(header: Text("暂停续学")) {
+                    NavigationLink(destination: CoachView(lesson: l).environmentObject(store)) {
+                        Text("▶ 继续 \(l.id) \(l.title)（第 \(min(s.step + 1, 8))/8 步）")
+                            .font(.subheadline.bold()).foregroundColor(kTeal)
+                    }
+                }
+            }
+            ForEach(mods, id: \.self) { mod in
+                Section(header: Text("\(mod) · \(kLessons.filter { $0.mod == mod }.count) 课")) {
+                    ForEach(lessonSequence().filter { $0.mod == mod }) { l in
+                        NavigationLink(destination: CoachView(lesson: l).environmentObject(store)) {
+                            coachRow(l)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("私教选课 · 66课")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+    func coachRow(_ l: Lesson) -> some View {
+        HStack(spacing: 12) {
+            Text("\(lessonNumber(l.id))").font(.caption).bold().foregroundColor(.white)
+                .frame(width: 26, height: 26)
+                .background(store.isRoundPassed(l.id) ? Color.green : kTeal)
+                .cornerRadius(13)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(l.title).font(.subheadline)
+                Text(rowSub(l)).font(.caption).foregroundColor(.secondary)
+            }
+            Spacer()
+            if store.isRoundPassed(l.id) {
+                Text("本轮已过关").font(.caption2.bold()).foregroundColor(.green)
+            }
+        }
+    }
+    func rowSub(_ l: Lesson) -> String {
+        var s = "\(l.id) · 约 \(l.mins) 分钟"
+        if let d = CoachStore.retests()[l.id] {
+            s += d <= todayString() ? " · 私教复测已到期" : " · 私教复测 \(d)"
+        }
+        if let p = store.lessonProg[l.id], p.attempts > 0 {
+            s += " · 测过 \(p.attempts) 次"
+        }
+        return s
+    }
+}
+
+struct CoachView: View {
+    @EnvironmentObject var theme: ThemeStore
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    let lesson: Lesson
+    @State private var session: CoachSession
+    @State private var loaded = false
+    @State private var loadingBank = false
+    @State private var bankError = ""
+    @State private var reviewSkipped = false
+    @State private var overwriteOK = false
+    @State private var confirmRestart = false
+    init(lesson: Lesson) {
+        self.lesson = lesson
+        _session = State(initialValue: CoachSession(lessonId: lesson.id))
+    }
+    private var isShenlun: Bool { lesson.mod == "申论" }
+    private var stepNames: [String] {
+        ["诊断", "讲解", "示范", "模仿", "变式", isShenlun ? "独立写作" : "独立", "纠错", "结课"]
+    }
+    // 字段映射:quiz[0]诊断 quiz[1]变式 quiz[2]独立首题/申论写作题面
+    private func builtinQ(_ b: LessonBuiltinQ) -> QuizQ {
+        var q = QuizQ(key: stableIntKey(b.s, b.o, b.a), stem: b.s, options: b.o, answer: b.a,
+                      explain: b.w, material: b.d ?? lesson.data, module: lesson.mod, qid: nil)
+        q.kpId = kpIdForLesson(lesson.id)
+        return q
+    }
+    private func exampleQ(_ e: LessonExample) -> QuizQ {
+        var q = QuizQ(key: stableIntKey(e.s, e.o, e.a), stem: e.s, options: e.o, answer: e.a,
+                      explain: e.w, material: lesson.data, module: lesson.mod, qid: nil)
+        q.kpId = kpIdForLesson(lesson.id)
+        return q
+    }
+    private var diagQ: QuizQ? { lesson.quiz.indices.contains(0) ? builtinQ(lesson.quiz[0]) : nil }
+    private var variantQ: QuizQ? { lesson.quiz.indices.contains(1) ? builtinQ(lesson.quiz[1]) : nil }
+    private var ind0Q: QuizQ? { lesson.quiz.indices.contains(2) ? builtinQ(lesson.quiz[2]) : nil }
+    private var mimicQ: QuizQ {
+        if let ex2 = lesson.ex2 { return exampleQ(ex2) }
+        if lesson.quiz.indices.contains(3) { return builtinQ(lesson.quiz[3]) }
+        return exampleQ(lesson.ex)
+    }
+    private func question(forKey key: String) -> QuizQ? {
+        switch key {
+        case "diag": return diagQ
+        case "mimic": return mimicQ
+        case "variant": return variantQ
+        case "ind0": return ind0Q
+        case "ind1": return session.bankQs.indices.contains(0) ? session.bankQs[0] : nil
+        case "ind2": return session.bankQs.indices.contains(1) ? session.bankQs[1] : nil
+        default: return nil
+        }
+    }
+    private var scoredKeys: [String] {
+        isShenlun ? ["mimic", "variant"] : ["mimic", "variant", "ind0", "ind1", "ind2"]
+    }
+    private func isCorrect(_ key: String) -> Bool {
+        guard let q = question(forKey: key), let picked = session.answers[key] else { return false }
+        if !coachValid(q) { return true } // 坏题隔离:不因题目数据异常扣分
+        return picked == q.answer
+    }
+    private var score: Int {
+        var s = scoredKeys.filter { isCorrect($0) }.count
+        if isShenlun {
+            if session.essayPhase >= 1 { s += 1 } // 初写完成
+            if session.essayPhase >= 2 { s += 1 } // 逐采分自查完成(漏项如实标,不扣诚实分)
+            if session.essayPhase >= 3 { s += 1 } // 二次重写完成
+        }
+        return s
+    }
+    private var answeredScored: Int {
+        var n = scoredKeys.filter { session.answers[$0] != nil }.count
+        if isShenlun { n += min(session.essayPhase, 3) }
+        return n
+    }
+    private var conflictSession: CoachSession? {
+        guard let s = CoachStore.load(), !s.finished, s.lessonId != lesson.id else { return nil }
+        return s
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                if let c = conflictSession, !overwriteOK, session.answers.isEmpty, session.step == 0 {
+                    conflictCard(c)
+                } else {
+                    if !store.reviewDue.isEmpty && !reviewSkipped { reviewCard }
+                    stepContent
+                }
+            }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
+             .frame(maxWidth: 860).frame(maxWidth: .infinity)
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("私教 · \(lesson.id)")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { loadOnce() }
+        .confirmationDialog("重开本课？当前私教进度清零", isPresented: $confirmRestart,
+                            titleVisibility: .visible) {
+            Button("重开本课", role: .destructive) { restart() }
+            Button("取消", role: .cancel) {}
+        }
+    }
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("🧑‍🏫 \(lesson.id) \(lesson.title)").font(.headline)
+                    Text("第 \(min(session.step + 1, 8))/8 步 · \(stepNames[min(session.step, 7)]) · 计分题已对 \(score)/\(answeredScored)（共 5 题，4 题过关）")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                Spacer()
+                NavigationLink(destination: CoachPickerView().environmentObject(store)) {
+                    Text("换一课").font(.caption.bold()).foregroundColor(kTeal)
+                }
+                Button("重开") { confirmRestart = true }
+                    .font(.caption.bold()).foregroundColor(.secondary)
+            }
+            SafeProgressBar(value: Double(session.step), total: 7)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 6)], alignment: .leading, spacing: 6) {
+                ForEach(Array(stepNames.enumerated()), id: \.offset) { i, name in
+                    Text("\(i + 1)\(name)").font(.caption2.bold())
+                        .padding(.horizontal, 6).padding(.vertical, 5)
+                        .frame(maxWidth: .infinity)
+                        .background(i == session.step ? kTeal : kTeal.opacity(0.12))
+                        .foregroundColor(i == session.step ? .white : kTeal)
+                        .cornerRadius(99)
+                }
+            }
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+         .background(Color(.secondarySystemBackground)).cornerRadius(16)
+    }
+    private func conflictCard(_ c: CoachSession) -> some View {
+        let other = kLessons.first { $0.id == c.lessonId }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("你有一节没上完的私教课").font(.headline)
+            Text("\(c.lessonId) \(other?.title ?? "") 停在第 \(min(c.step + 1, 8))/8 步。开始本课会覆盖那节的进度；想接着上就返回，从首页「开始今天的训练」进。")
+                .font(.subheadline).foregroundColor(.secondary)
+            Button("覆盖旧进度，开始本课") { overwriteOK = true; persist() }
+                .frame(maxWidth: .infinity).padding()
+                .background(kTeal).foregroundColor(.white).cornerRadius(16)
+            Button("返回") { dismiss() }.frame(maxWidth: .infinity).foregroundColor(.secondary)
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+         .background(Color(.secondarySystemBackground)).cornerRadius(16)
+    }
+    private var reviewCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("⏰ 先清到期复测 \(store.reviewDue.count) 道").font(.subheadline.bold())
+            Text("复测到期优先于新课：空白重做，不看答案。清完回来接着私教。")
+                .font(.caption).foregroundColor(.secondary)
+            HStack(spacing: 14) {
+                Button("开始复测") {
+                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
+                                                questions: coachReviewQuestions())
+                }.font(.subheadline.bold()).foregroundColor(kTeal)
+                Button("先上课，复测稍后") { reviewSkipped = true }
+                    .font(.subheadline).foregroundColor(.secondary)
+            }
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+         .background(kTeal.opacity(0.10)).cornerRadius(16)
+    }
+    private func coachReviewQuestions() -> [QuizQ] {
+        store.reviewDue.map { r in
+            var q = QuizQ(key: r.qid, stem: r.stem, options: r.options, answer: r.answer,
+                          explain: r.explain, material: r.material, module: r.module, qid: r.qid)
+            q.kpId = r.kpId
+            return q
+        }
+    }
+    // AnyView切断8分支类型推断(同TodayTaskRowView.titleLink写法,防云编类型检查超时)
+    private var stepContent: some View {
+        switch session.step {
+        case 0: return AnyView(stepDiag)
+        case 1: return AnyView(stepTeach)
+        case 2: return AnyView(stepDemo)
+        case 3: return AnyView(stepMimic)
+        case 4: return AnyView(stepVariant)
+        case 5: return isShenlun ? AnyView(stepEssay) : AnyView(stepIndependent)
+        case 6: return AnyView(stepFix)
+        default: return AnyView(stepFinish)
+        }
+    }
+    // MARK: 8步
+    private var stepDiag: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            coachLine("先摸个底：这题不计分，选错正好知道今天补哪。凭感觉选，别查。")
+            if let q = diagQ, coachValid(q) {
+                questionCard(key: "diag", q: q, scored: false, tag: "诊断 · 不计分")
+            } else {
+                Text("本课诊断题数据异常，已隔离，直接进讲解。").font(.subheadline).foregroundColor(.secondary)
+            }
+            nextButton("开始讲解", enabled: session.answers["diag"] != nil || diagQ == nil || !coachValid(diagQ!)) {
+                goStep(1)
+            }
+        }
+    }
+    private var stepTeach: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            coachLine("一句话记住这课，再看方法第一步。今天所有题都走这条路。")
+            card {
+                if let sum = lesson.sum, !sum.isEmpty {
+                    Text("本课小结").font(.caption.bold()).foregroundColor(kTeal)
+                    RichText(html: sum)
+                }
+                if let first = lesson.method.first {
+                    Text("方法第一步").font(.caption.bold()).foregroundColor(kTeal)
+                    RichText(html: first)
+                }
+                if lesson.method.count > 1 {
+                    DisclosureGroup("展开完整方法（共 \(lesson.method.count) 步）") {
+                        ForEach(Array(lesson.method.enumerated()), id: \.offset) { i, p in
+                            HStack(alignment: .top, spacing: 8) {
+                                Text("\(i + 1).").bold().foregroundColor(kTeal)
+                                RichText(html: p)
+                            }.padding(.vertical, 2)
+                        }
+                    }.font(.subheadline)
+                }
+                if !lesson.intro.isEmpty {
+                    DisclosureGroup("本课导入（这类题长什么样）") {
+                        ForEach(Array(lesson.intro.enumerated()), id: \.offset) { _, p in
+                            RichText(html: p).padding(.vertical, 2)
+                        }
+                    }.font(.subheadline)
+                }
+            }
+            nextButton("懂了，看我示范", enabled: true) { goStep(2) }
+        }
+    }
+    private var stepDemo: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            coachLine("我先做一遍：看题干、选项和解析怎么对上方法。看完你照着做。")
+            card {
+                Text("示范题 · 不计分").font(.caption.bold()).foregroundColor(kTeal)
+                if let data = lesson.data, !data.isEmpty { RichText(html: data, font: .subheadline) }
+                RichText(html: lesson.ex.s)
+                ForEach(Array(lesson.ex.o.enumerated()), id: \.offset) { i, opt in
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(letter(i) + ".").bold()
+                            .foregroundColor(i == lesson.ex.a ? .green : .primary)
+                        RichText(html: opt)
+                        Spacer()
+                        if i == lesson.ex.a { Text("✓").bold().foregroundColor(.green) }
+                    }.padding(8)
+                     .background(i == lesson.ex.a ? Color.green.opacity(0.12) : Color.clear)
+                     .cornerRadius(8)
+                }
+                Text("解析").font(.caption.bold()).foregroundColor(kTeal)
+                RichText(html: lesson.ex.w, font: .subheadline)
+            }
+            nextButton("轮到我模仿", enabled: true) { goStep(3) }
+        }
+    }
+    private var stepMimic: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            coachLine("照刚才的路子做这题。计分题 1/5，可以点提示，提示不扣分。")
+            if session.hintUsed {
+                card {
+                    Text("提示").font(.caption.bold()).foregroundColor(kTeal)
+                    RichText(html: hintText, font: .subheadline)
+                }
+            } else {
+                Button("给个提示") { session.hintUsed = true; persist() }
+                    .font(.subheadline.bold()).foregroundColor(kTeal)
+            }
+            questionCard(key: "mimic", q: mimicQ, scored: true, tag: "模仿 · 计分 1/5")
+            nextButton("下一题：变式", enabled: session.answers["mimic"] != nil || !coachValid(mimicQ)) { goStep(4) }
+        }
+    }
+    private var hintText: String {
+        if lesson.method.indices.contains(1) { return lesson.method[1] }
+        return lesson.sum ?? lesson.method.first ?? "回看讲解里的方法第一步。"
+    }
+    private var stepVariant: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            coachLine("换个样子再来：方法不变，题面变了。计分题 2/5，这次没提示。")
+            if let q = variantQ {
+                questionCard(key: "variant", q: q, scored: true, tag: "变式 · 计分 2/5")
+            } else {
+                Text("本课变式题数据异常，已隔离。").font(.subheadline).foregroundColor(.secondary)
+            }
+            nextButton(isShenlun ? "下一段：独立写作" : "下一段：独立 3 题",
+                       enabled: session.answers["variant"] != nil || variantQ == nil || !coachValid(variantQ!)) {
+                goStep(5)
+            }
+        }
+    }
+    private var stepIndependent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            coachLine("独立做 3 题：无提示，逐题当场批改。计分题 3-5/5。")
+            if loadingBank {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("正在从题库抽本课对口题…").font(.subheadline).foregroundColor(.secondary)
+                }.padding()
+            } else if session.bankQs.count < 2 {
+                card {
+                    Text(bankError.isEmpty ? "独立题还没抽好。" : bankError)
+                        .font(.subheadline).foregroundColor(.red)
+                    Button("重新抽题") { Task { await drawBank() } }
+                        .font(.subheadline.bold()).foregroundColor(kTeal)
+                }
+            } else {
+                let idx = min(session.indIdx, 2)
+                let key = ["ind0", "ind1", "ind2"][idx]
+                if let q = question(forKey: key) {
+                    let src = (idx == 0 || q.qid == nil) ? "本课内置" : "题库39,276" // 离线兜底内置题如实标注,不冒充题库抽题
+                    questionCard(key: key, q: q, scored: true,
+                                 tag: "\(src)·知识点:\(lesson.title)·用途:独立·难度:估")
+                    Text("独立 \(idx + 1)/3 · 计分 \(idx + 3)/5")
+                        .font(.caption).foregroundColor(.secondary)
+                    nextButton(idx < 2 ? "下一题" : "独立做完，去纠错",
+                               enabled: session.answers[key] != nil || !coachValid(q)) {
+                        if idx < 2 { session.indIdx = idx + 1; persist() } else { goStep(6) }
+                    }
+                }
+            }
+        }
+    }
+    // 申论独立段:初写 -> 逐采分自查(方法=采分点,traps=避坑项) -> 二次重写
+    private var essayCheckItems: [String] {
+        lesson.method.map { "采分点：\($0)" } + lesson.traps.map { "避坑：\($0)" }
+    }
+    private var stepEssay: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            coachLine("申论独立段不判分：先初写，再逐采分自查查漏，最后二次重写。计分 3-5/5 按完成计，质量去申论页 AI 逐采分批改（只查漏、不判分）。")
+            if session.essayPhase == 0 {
+                card {
+                    Text("初写 · 计分 3/5").font(.caption.bold()).foregroundColor(kTeal)
+                    if let q = ind0Q {
+                        if let m = q.material, !m.isEmpty { RichText(html: m, font: .subheadline) }
+                        RichText(html: q.stem)
+                    }
+                    Text("不看选项，用自己的话分条写要点。这就是考场上的采分点。")
+                        .font(.caption).foregroundColor(.secondary)
+                    essayEditor(text: draftBinding, placeholder: "在这里初写…")
+                    Text("\(session.essayDraft.trimmingCharacters(in: .whitespacesAndNewlines).count) 字（至少 20 字）")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                nextButton("初写完成，逐采分自查",
+                           enabled: session.essayDraft.trimmingCharacters(in: .whitespacesAndNewlines).count >= 20) {
+                    session.essayPhase = 1; persist()
+                }
+            } else if session.essayPhase == 1 {
+                card {
+                    Text("逐采分自查 · 计分 4/5").font(.caption.bold()).foregroundColor(kTeal)
+                    Text("逐项表态：初写里做到了点「做到」，没做到点「漏了」。如实标，漏项就是二次重写要补的。")
+                        .font(.caption).foregroundColor(.secondary)
+                    ForEach(Array(essayCheckItems.enumerated()), id: \.offset) { i, item in
+                        VStack(alignment: .leading, spacing: 6) {
+                            RichText(html: item, font: .subheadline)
+                            HStack(spacing: 10) {
+                                checkChip(i, true, "做到 ✓")
+                                checkChip(i, false, "漏了 ✗")
+                            }
+                        }.padding(.vertical, 4)
+                    }
+                    Text("已表态 \(session.essayChecks.count)/\(essayCheckItems.count) · 漏 \(session.essayChecks.values.filter { !$0 }.count) 项")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                nextButton("自查完成，二次重写",
+                           enabled: session.essayChecks.count >= essayCheckItems.count) {
+                    if session.essayRewrite.isEmpty { session.essayRewrite = session.essayDraft }
+                    session.essayPhase = 2; persist()
+                }
+            } else {
+                card {
+                    Text("二次重写 · 计分 5/5").font(.caption.bold()).foregroundColor(kTeal)
+                    let missed = essayCheckItems.enumerated().filter { session.essayChecks[String($0.offset)] == false }
+                    if missed.isEmpty {
+                        Text("自查无漏项：重写时把表述再压紧一遍，分条更清楚。")
+                            .font(.subheadline).foregroundColor(.secondary)
+                    } else {
+                        Text("这次必须补上 \(missed.count) 个漏项：").font(.subheadline.bold())
+                        ForEach(Array(missed), id: \.offset) { _, item in
+                            RichText(html: "• " + item, font: .subheadline)
+                        }
+                    }
+                    essayEditor(text: rewriteBinding, placeholder: "在这里二次重写…")
+                    Text("\(session.essayRewrite.trimmingCharacters(in: .whitespacesAndNewlines).count) 字")
+                        .font(.caption).foregroundColor(.secondary)
+                    Text("写完去底部「申论」页签选同题型真题，粘贴重写稿让 AI 逐采分批改：只查漏、不判分。")
+                        .font(.caption).foregroundColor(kTeal)
+                }
+                nextButton("重写完成，去纠错",
+                           enabled: session.essayRewrite.trimmingCharacters(in: .whitespacesAndNewlines).count >= 20) {
+                    session.essayPhase = 3; goStep(6)
+                }
+            }
+        }
+    }
+    private var draftBinding: Binding<String> {
+        Binding(get: { session.essayDraft },
+                set: { session.essayDraft = $0; persist() })
+    }
+    private var rewriteBinding: Binding<String> {
+        Binding(get: { session.essayRewrite },
+                set: { session.essayRewrite = $0; persist() })
+    }
+    private func essayEditor(text: Binding<String>, placeholder: String) -> some View {
+        ZStack(alignment: .topLeading) {
+            TextEditor(text: text).frame(minHeight: 150)
+            if text.wrappedValue.isEmpty {
+                Text(placeholder).foregroundColor(.secondary).padding(.top, 8).padding(.leading, 5)
+            }
+        }.padding(6).background(Color(.systemBackground)).cornerRadius(10)
+         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator), lineWidth: 1))
+    }
+    private func checkChip(_ i: Int, _ value: Bool, _ label: String) -> some View {
+        let selected = session.essayChecks[String(i)] == value
+        return Button(label) { session.essayChecks[String(i)] = value; persist() }
+            .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 8)
+            .background(selected ? (value ? Color.green : Color.red) : Color(.secondarySystemBackground))
+            .foregroundColor(selected ? .white : .primary)
+            .cornerRadius(99)
+    }
+    private var wrongScoredKeys: [String] {
+        scoredKeys.filter { session.answers[$0] != nil && !isCorrect($0) }
+    }
+    private var stepFix: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            coachLine(isShenlun ? "最后看易错点，确认重写稿避开了这些坑。"
+                                : "看看最容易栽的坑，再把错题二次改对。改对不等于掌握，错题仍进复测。")
+            card {
+                Text("易错点").font(.caption.bold()).foregroundColor(kTeal)
+                ForEach(Array(lesson.traps.enumerated()), id: \.offset) { _, p in
+                    HStack(alignment: .top, spacing: 8) {
+                        Text("•").bold().foregroundColor(kTeal)
+                        RichText(html: p)
+                    }
+                }
+            }
+            if isShenlun {
+                card {
+                    Text("初写 vs 二次重写").font(.caption.bold()).foregroundColor(kTeal)
+                    DisclosureGroup("看初写") {
+                        Text(session.essayDraft).font(.subheadline).padding(.vertical, 2)
+                    }.font(.subheadline)
+                    DisclosureGroup("看二次重写") {
+                        Text(session.essayRewrite).font(.subheadline).padding(.vertical, 2)
+                    }.font(.subheadline)
+                    Text("去底部「申论」页签：选同题型真题写作，AI 逐采分批改只查漏、不判分；批改后按弱项改二稿。")
+                        .font(.caption).foregroundColor(kTeal)
+                }
+                nextButton("去结课", enabled: true) { goStep(7) }
+            } else if let redoKey = wrongScoredKeys.first, let q = question(forKey: redoKey) {
+                card {
+                    Text("错题回顾 · 补选错因").font(.caption.bold()).foregroundColor(kTeal)
+                    ForEach(wrongScoredKeys, id: \.self) { k in
+                        if let wq = question(forKey: k) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("\(keyName(k))：\(session.errTags[k].map { errName($0) } ?? "还没选错因")")
+                                    .font(.subheadline.bold())
+                                if session.errTags[k] == nil {
+                                    ErrTagRow(selected: errBinding(key: k, q: wq))
+                                }
+                            }.padding(.vertical, 2)
+                        }
+                    }
+                }
+                Text("二次改 1 题（不计分）：刚才错的这题，遮住解析重新选。")
+                    .font(.subheadline.bold())
+                questionCard(key: "redo", q: q, scored: false, tag: "二次改 · 不计分")
+                nextButton("去结课", enabled: session.answers["redo"] != nil) { goStep(7) }
+            } else {
+                card {
+                    Text("计分题全对，没有要二次改的题。易错点再扫一遍，别在考场上栽。")
+                        .font(.subheadline).foregroundColor(.secondary)
+                }
+                nextButton("去结课", enabled: true) { goStep(7) }
+            }
+        }
+    }
+    private func keyName(_ key: String) -> String {
+        ["mimic": "模仿", "variant": "变式", "ind0": "独立1", "ind1": "独立2", "ind2": "独立3"][key] ?? key
+    }
+    private var stepFinish: some View {
+        let passed = score >= 4
+        return VStack(alignment: .leading, spacing: 12) {
+            coachLine(passed ? "过关。今天这课的方法你已经能自己走一遍了。"
+                             : "还没过关，不硬进下一课。明天我用同型题再带你一遍。")
+            card {
+                Text(passed ? "🎉 结课过关 \(score)/5" : "结课 \(score)/5 · 未过关（4/5 过关）")
+                    .font(.title3.bold()).foregroundColor(passed ? .green : .red)
+                ForEach(scoredKeys, id: \.self) { k in
+                    HStack(spacing: 8) {
+                        Text(isCorrect(k) ? "✓" : "✗").bold()
+                            .foregroundColor(isCorrect(k) ? .green : .red)
+                        Text(keyName(k)).font(.subheadline)
+                        if !isCorrect(k), let code = session.errTags[k] {
+                            Text("错因：\(errName(code))").font(.caption).foregroundColor(.secondary)
+                        }
+                        Spacer()
+                    }
+                }
+                if isShenlun {
+                    Text("申论计分：模仿 1 + 变式 1 + 初写 1 + 逐采分自查 1 + 二次重写 1。自查漏 \(session.essayChecks.values.filter { !$0 }.count) 项，去申论页 AI 逐采分批改查漏（不判分）。")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                if session.hintUsed {
+                    Text("模仿步用了提示（不扣分）；独立段无提示做对才算真会。")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                Divider()
+                Text("复测排期 1/3/7/14 天").font(.subheadline.bold())
+                Text("错题已进错题本与复测队列：\(addDaysString(1)) 空白重做，答对后依次 \(addDaysString(3))、\(addDaysString(7)) 再测；私教同型复测排在 \(passed ? addDaysString(14) : addDaysString(1))\(passed ? "" : "（未过关，明天同型再带）")，到时首页私教卡会提醒。")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            Button("完成，返回") { dismiss() }
+                .frame(maxWidth: .infinity).padding()
+                .background(kTeal).foregroundColor(.white).cornerRadius(16)
+                .font(.headline)
+            if let nxt = nextLessonInSequence {
+                NavigationLink(destination: CoachView(lesson: nxt).environmentObject(store)) {
+                    Text(passed ? "下一课私教：\(nxt.id) \(nxt.title) ›" : "先看下一课（不建议跳）›")
+                        .font(.subheadline.bold()).foregroundColor(kTeal)
+                        .frame(maxWidth: .infinity).padding()
+                        .background(kTeal.opacity(0.12)).cornerRadius(16)
+                }
+            }
+            HStack(spacing: 16) {
+                Button("再练一遍本课") { restart() }.foregroundColor(kTeal)
+                NavigationLink(destination: CoachPickerView().environmentObject(store)) {
+                    Text("66课选课 ›").foregroundColor(kTeal)
+                }
+                Spacer()
+            }.font(.subheadline.bold())
+        }
+    }
+    private var nextLessonInSequence: Lesson? {
+        let seq = lessonSequence()
+        guard let i = seq.firstIndex(where: { $0.id == lesson.id }), i + 1 < seq.count else { return nil }
+        return seq[i + 1]
+    }
+    // MARK: 通用件
+    private func letter(_ i: Int) -> String { ["A", "B", "C", "D", "E", "F"][min(max(i, 0), 5)] }
+    private func coachLine(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("🧑‍🏫").font(.title3)
+            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+         .background(kTeal.opacity(0.10)).cornerRadius(16)
+    }
+    private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) { content() }
+            .padding().frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemBackground)).cornerRadius(16)
+    }
+    private func nextButton(_ title: String, enabled: Bool,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.headline).frame(maxWidth: .infinity).padding()
+                .background(enabled ? kTeal : Color.gray.opacity(0.35))
+                .foregroundColor(.white).cornerRadius(16)
+        }.disabled(!enabled)
+    }
+    private func errBinding(key: String, q: QuizQ) -> Binding<String?> {
+        Binding(get: { session.errTags[key] },
+                set: { code in if let code = code { setErr(key: key, q: q, code: code) } })
+    }
+    private func questionCard(key: String, q: QuizQ, scored: Bool, tag: String) -> some View {
+        let picked = session.answers[key]
+        return card {
+            Text(tag).font(.caption.bold()).foregroundColor(kTeal)
+            if !coachValid(q) {
+                Text("这道题数据异常，已隔离，不计分。").font(.subheadline).foregroundColor(.red)
+            } else {
+                if let m = q.material, !m.isEmpty { RichText(html: m, font: .subheadline) }
+                RichText(html: q.stem)
+                if picked == nil {
+                    Text("先自己选一个，选完当场批改 👇").font(.caption.bold()).foregroundColor(kTeal)
+                }
+                ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
+                    Button(action: { pick(key: key, q: q, idx: i, scored: scored) }) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(letter(i) + ".").bold()
+                                .foregroundColor(picked != nil && i == q.answer ? .green
+                                                 : (picked == i ? .red : .primary))
+                            RichText(html: opt)
+                            Spacer()
+                            if picked != nil && i == q.answer {
+                                Text("✓").bold().foregroundColor(.green)
+                            } else if picked == i {
+                                Text("✗").bold().foregroundColor(.red)
+                            }
+                        }.padding(8)
+                         .background(picked != nil && i == q.answer ? Color.green.opacity(0.12)
+                                     : (picked == i ? Color.red.opacity(0.10) : Color.clear))
+                         .cornerRadius(8)
+                         .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+                if let pk = picked {
+                    Text(pk == q.answer ? "选对了 ✓" : "选错了 ✗ 看解析错在哪一步")
+                        .bold().foregroundColor(pk == q.answer ? .green : .red)
+                    if !q.explain.isEmpty { RichText(html: q.explain, font: .subheadline) }
+                    if scored && pk != q.answer {
+                        ErrTagRow(selected: errBinding(key: key, q: q))
+                        if let code = session.errTags[key] {
+                            Text(errAdvice(code)).font(.caption).foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // MARK: 状态流转
+    private func loadOnce() {
+        if loaded { return }
+        loaded = true
+        if let s = CoachStore.load(), s.lessonId == lesson.id, !s.finished || s.day == todayString() {
+            session = s
+        }
+        if session.step == 5 && !isShenlun && session.bankQs.count < 2 {
+            Task { await drawBank() }
+        }
+        if session.step >= 7 && !session.finished { finish() }
+    }
+    private func persist() {
+        var s = session
+        s.updatedAt = Date().timeIntervalSince1970 * 1000
+        CoachStore.save(s)
+    }
+    private func pick(key: String, q: QuizQ, idx: Int, scored: Bool) {
+        guard session.answers[key] == nil, coachValid(q) else { return }
+        session.answers[key] = idx
+        if scored {
+            var qq = q
+            qq.kpId = kpIdForLesson(lesson.id)
+            store.recordQuizQ(qq, correct: idx == q.answer)
+        }
+        persist()
+    }
+    private func setErr(key: String, q: QuizQ, code: String) {
+        session.errTags[key] = code
+        store.tagErr(qid: q.key, code: code)
+        persist()
+    }
+    private func goStep(_ step: Int) {
+        session.step = min(max(step, 0), 7)
+        if session.step == 5 && !isShenlun && session.bankQs.count < 2 {
+            Task { await drawBank() }
+        }
+        if session.step >= 7 { finish() }
+        persist()
+    }
+    private func finish() {
+        guard !session.finished else { return }
+        session.finished = true
+        session.day = todayString()
+        store.recordCoachLesson(id: lesson.id, title: lesson.title,
+                                score: score, total: 5, passLine: 4)
+        CoachStore.setRetest(lesson.id, score >= 4 ? addDaysString(14) : addDaysString(1))
+        store.checkinToday()
+        persist()
+    }
+    private func restart() {
+        session = CoachSession(lessonId: lesson.id)
+        overwriteOK = true
+        persist()
+    }
+    // 独立段抽题:复用随堂测drawLessonQuestions(对口池真题优先),过滤坏题/已用题干,不足用内置题兜底
+    private func drawBank() async {
+        guard !isShenlun, session.bankQs.count < 2, !loadingBank else { return }
+        loadingBank = true; bankError = ""
+        var pool: [QuizQ] = []
+        if let drawn = try? await drawLessonQuestions(lesson, store: store) { pool = drawn }
+        var usedStems: Set<String> = [lesson.ex.s, mimicQ.stem]
+        if let q = diagQ { usedStems.insert(q.stem) }
+        if let q = variantQ { usedStems.insert(q.stem) }
+        if let q = ind0Q { usedStems.insert(q.stem) }
+        var pickedQs: [QuizQ] = []
+        for q in pool where pickedQs.count < 2 {
+            if coachValid(q) && !usedStems.contains(q.stem)
+                && !pickedQs.contains(where: { $0.stem == q.stem }) {
+                var qq = q
+                qq.kpId = kpIdForLesson(lesson.id)
+                pickedQs.append(qq)
+            }
+        }
+        if pickedQs.count < 2 {
+            for b in lesson.quiz.dropFirst(3) where pickedQs.count < 2 {
+                let q = builtinQ(b)
+                if coachValid(q) && !usedStems.contains(q.stem)
+                    && !pickedQs.contains(where: { $0.stem == q.stem }) {
+                    pickedQs.append(q)
+                }
+            }
+        }
+        if pickedQs.count < 2 {
+            for l in lessonSequence() where l.mod == lesson.mod && l.id != lesson.id && pickedQs.count < 2 {
+                for b in l.quiz where pickedQs.count < 2 {
+                    var q = QuizQ(key: stableIntKey(b.s, b.o, b.a), stem: b.s, options: b.o,
+                                  answer: b.a, explain: b.w, material: b.d ?? l.data,
+                                  module: lesson.mod, qid: nil)
+                    q.kpId = kpIdForLesson(lesson.id)
+                    if coachValid(q) && !usedStems.contains(q.stem)
+                        && !pickedQs.contains(where: { $0.stem == q.stem }) {
+                        pickedQs.append(q)
+                    }
+                }
+            }
+        }
+        if pickedQs.count < 2 {
+            bankError = "独立题没抽够 2 道，请联网后点重新抽题。"
+        } else {
+            session.bankQs = pickedQs
+            persist()
+        }
+        loadingBank = false
+    }
+}
 
 // MARK: - 时政（快照 + Supabase 云端实时，合并规则与网页版 szMergeCloud 一致）
 struct SZItem: Codable { var d: String; var t: String; var star: Bool; var s: String; var p: String; var src: String; var url: String; var c: String? }

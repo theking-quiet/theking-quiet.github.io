@@ -8261,5 +8261,210 @@ if(window.MutationObserver)new MutationObserver(schedule).observe(document.docum
 window.__fixPercent=fixText;
 })();
 </script>
+<!-- v71 私教重构 2026-12-22 四方2轮收敛:首页私教第一屏/66课8步对话/题库39276标签抽题/申论逐采分二次重写/刷题保留二级 -->
+<style id="v71coachcss">
+#coachOverlay{position:fixed;inset:0;z-index:9999;background:var(--bg,#f4f6fa);color:var(--ink,#17233b);overflow-y:auto;display:none}
+#coachOverlay.on{display:block}
+.coach-wrap{max-width:560px;margin:0 auto;padding:18px 16px 48px}
+.coach-top{display:flex;justify-content:space-between;align-items:center;color:var(--muted,#64748b);font-size:13px}
+.coach-top button{background:none;border:0;color:var(--accent,#0284c7);font:inherit;cursor:pointer}
+.coach-bar{height:6px;background:var(--line,#e2e8f0);border-radius:99px;margin:12px 0 20px;overflow:hidden}
+.coach-bar i{display:block;height:100%;background:var(--accent,#0284c7);transition:width .3s}
+.coach-teacher{display:flex;gap:12px;align-items:flex-start}
+.coach-avatar{flex:0 0 44px;height:44px;border-radius:50%;background:var(--accent,#0284c7);color:#fff;display:grid;place-items:center;font-size:20px}
+.coach-bubble{background:var(--surface,#fff);border:1px solid var(--line,#e2e8f0);border-radius:4px 16px 16px 16px;padding:16px;font-size:17px;line-height:1.65;flex:1;white-space:pre-wrap;word-break:break-word}
+.coach-bubble b{color:var(--accent,#0284c7)}
+.coach-step{color:var(--muted,#64748b);font-size:12px;margin-bottom:6px}
+.coach-tag{display:inline-block;font-size:12px;color:var(--muted,#64748b);border:1px solid var(--line,#e2e8f0);border-radius:99px;padding:2px 8px;margin:0 4px 6px 0}
+.coach-opts{display:flex;flex-direction:column;gap:10px;margin-top:18px}
+.coach-opts button{font:inherit;cursor:pointer;border-radius:12px;padding:15px;border:1px solid var(--line,#e2e8f0);background:var(--surface,#fff);color:inherit;font-size:16px;text-align:left;line-height:1.5}
+.coach-opts button.primary{background:var(--accent,#0284c7);color:#fff;border-color:var(--accent,#0284c7);text-align:center;font-weight:700;font-size:18px}
+.coach-opts button.ghost{text-align:center;color:var(--muted,#64748b)}
+.coach-feed{margin-top:16px;padding:14px;border-radius:12px;line-height:1.65;background:var(--surface,#fff);border:1px solid var(--line,#e2e8f0);white-space:pre-wrap;word-break:break-word}
+.coach-feed img{max-width:100%}
+.coach-small{color:var(--muted,#64748b);font-size:13px;line-height:1.6}
+.coach-wrap textarea{width:100%;min-height:130px;font:inherit;font-size:16px;padding:12px;border-radius:12px;border:1px solid var(--line,#e2e8f0);background:var(--surface,#fff);color:inherit;box-sizing:border-box;margin-top:14px}
+.coach-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.coach-chips button{font:inherit;font-size:14px;padding:8px 12px;border-radius:99px;border:1px solid var(--line,#e2e8f0);background:var(--surface,#fff);color:inherit;cursor:pointer}
+.coach-chips button.sel{border-color:var(--accent,#0284c7);color:var(--accent,#0284c7);font-weight:700}
+.coach-dir h4{margin:18px 0 8px}
+.coach-dir button{display:block;width:100%;text-align:left;font:inherit;padding:12px;border:1px solid var(--line,#e2e8f0);border-radius:12px;background:var(--surface,#fff);color:inherit;margin-bottom:8px;cursor:pointer}
+</style>
+<div id="coachOverlay" role="dialog" aria-label="私人教练"></div>
+<script>
+(function(){
+"use strict";
+var KEY="kaogong-coach-v71";
+var CAUSES=["概念不清","审题漏条件","步骤漏一步","计算错","选项陷阱","时间不够","蒙的/没思路"];
+function load(){try{return JSON.parse(localStorage.getItem(KEY))||{lessons:{}}}catch(e){return{lessons:{}}}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}}
+var DB=load(); if(!DB.lessons)DB.lessons={};
+function escH(t){return String(t==null?"":t).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function lessons(){return (typeof LESSONS!=="undefined"&&LESSONS)||[]}
+function byId(id){var L=lessons();for(var i=0;i<L.length;i++)if(L[i].id===id)return L[i];return null}
+function todayStr(off){var d=new Date();d.setDate(d.getDate()+(off||0));return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()}
+function dueReviews(){var t=todayStr(0),out=[];for(var id in DB.lessons){var r=DB.lessons[id];if(r.reviews&&r.reviews.length&&r.reviews[0]<=t&&!r.reviewDone)out.push(id)}return out}
+function resumeLesson(){for(var id in DB.lessons){var r=DB.lessons[id];if(r.step>0&&!r.done)return id}return null}
+function nextLesson(){var L=lessons();var passed=(typeof S!=="undefined"&&S.passed)||{};for(var i=0;i<L.length;i++){if(!passed[L[i].id]&&!(DB.lessons[L[i].id]&&DB.lessons[L[i].id].done))return L[i].id}return L.length?L[0].id:null}
+function todayLesson(){var due=dueReviews();if(due.length)return{id:due[0],why:"到期复测"};var r=resumeLesson();if(r)return{id:r,why:"续学上次暂停处"};return{id:nextLesson(),why:"今日新课"}}
+/* 首页第一屏:老师在等你,只点开始;刷题保留二级(原入口不动) */
+function hero(){
+ var a=document.querySelector('a[href="coach.html"]');if(!a||a.dataset.v71)return;
+ var t=todayLesson(),l=byId(t.id);if(!l)return;
+ a.dataset.v71="1";a.removeAttribute("href");a.style.cursor="pointer";
+ var due=dueReviews().length;
+ a.innerHTML='<div class="card" style="border:2px solid var(--accent,#0284c7);padding:18px">'
+  +'<p class="set-note" style="margin:0">🧑‍🏫 私人教练在等你 · '+escH(t.why)+(due?' · 到期复测 '+due+' 课':'')+'</p>'
+  +'<h3 style="font-size:22px;margin:8px 0">今天，我们继续进步。</h3>'
+  +'<p class="duo-title">'+escH(l.id+" "+l.title)+' · 老师一步步带你，约20分钟</p>'
+  +'<p class="set-note">不用自己翻知识点、不用自己找题。我先诊断，再示范、带练、逐题批改。题库 39,276 道是我的题目池，刷题在下方二级入口保留。</p>'
+  +'<button type="button" class="btn primary" style="width:100%;font-size:18px;padding:14px;margin-top:10px">开始今天的训练</button>'
+  +'<p class="set-note" style="text-align:center;margin-top:8px">可暂停续学 · 66课可选课</p></div>';
+ a.addEventListener("click",function(){openCoach(t.id)});
+}
+var cur=null; /* {lesson,steps,i,score,answered,feed,causeSel} */
+function diffEst(q){var n=String(q.s||"").length;return n<60?"易(估)":(n<160?"中(估)":"难(估)")}
+function qStep(tag,q,opts){
+ opts=opts||{};
+ return{tag:tag,kind:"q",q:q,score:!!opts.score,hint:opts.hint||"",bank:!!opts.bank,
+  src:opts.src||"lesson"};
+}
+function buildSteps(l,bankQs){
+ var quiz=l.quiz||[],steps=[];
+ steps.push({tag:"开始",kind:"say",say:"老板，我等你半天了。今天只练一件事：<b>"+escH(l.title)+"</b>，约20分钟，中途随时暂停。别的先不学，我带你一步步来。"});
+ if(quiz[0])steps.push(qStep("① 诊断 · 不判分",quiz[0],{src:"quiz"}));
+ steps.push({tag:"② 讲解 · 只记一句",kind:"say",say:"只记这一句：<b>"+escH(l.sum||"")+"</b>"+(l.method&&l.method[0]?"\n第一步打法："+escH(l.method[0]):"")});
+ if(l.ex)steps.push({tag:"③ 示范 · 跟我走",kind:"demo",q:l.ex,src:"ex"});
+ if(l.ex2)steps.push(qStep("④ 模仿 · 第1题",l.ex2,{score:true,hint:(l.method&&l.method[0])||"",src:"ex2"}));
+ if(quiz[1])steps.push(qStep("⑤ 变式 · 第2题",quiz[1],{score:true,hint:(l.method&&l.method[1])||"",src:"quiz"}));
+ if(l.mod==="申论"){
+  steps.push({tag:"⑥ 独立 · 初写",kind:"write",say:"独立写一段（不用长，抓住要点）：按刚才的方法，写你的答案。写完我陪你逐采分点查漏，再二次重写。",field:"draft1"});
+  steps.push({tag:"⑥ 逐采分点查漏",kind:"checklist",say:"逐项对照（查漏不判分）：①每个要点都有材料原词吗？②有没有重复表达？③有没有只写现象、没写原因/机制？④规范表达够不够？\n需要 AI 逐采分点批改：去申论页点「AI 批改」（DeepSeek，只查漏标原词）。"});
+  steps.push({tag:"⑦ 二次重写",kind:"write",say:"现在二次重写一遍：补漏点、换材料原词、删重复。重写完对比初稿，看自己进步在哪。",field:"draft2"});
+ }else{
+  if(quiz[2])steps.push(qStep("⑥ 独立 · 第3题（无提示）",quiz[2],{score:true,src:"quiz"}));
+  (bankQs||[]).slice(0,2).forEach(function(q,i){
+   steps.push(qStep("⑥ 独立 · 第"+(4+i)+"题（题库抽题）",q,{score:true,bank:true,src:"bank"}));
+  });
+  if(!(bankQs&&bankQs.length)&&quiz[3])steps.push(qStep("⑥ 独立 · 第4题",quiz[3],{score:true,src:"quiz"}));
+  if(!(bankQs&&bankQs.length)&&quiz[4])steps.push(qStep("⑥ 独立 · 第5题",quiz[4],{score:true,src:"quiz"}));
+  steps.push({tag:"⑦ 纠错 · 易错点",kind:"say",say:"这课最容易栽在这：\n"+(l.traps||[]).map(function(t){return"· "+escH(t)}).join("\n")});
+ }
+ steps.push({tag:"⑧ 复测排期",kind:"say",say:"收尾记住：<b>"+escH(l.sum||"")+"</b>\n复测已排：1天、3天、7天、14天，到期我在首页等你，用新题查你还记不记得。"});
+ return steps;
+}
+function openCoach(id){
+ var l=byId(id);if(!l)return;
+ var ov=document.getElementById("coachOverlay");ov.classList.add("on");
+ ov.innerHTML='<div class="coach-wrap"><div class="coach-top"><span>AI 私人教练 · '+escH(l.mod)+'</span><span><button id="coachDirBtn">选课(66)</button> <button id="coachPause">暂停，回 App</button></span></div><div class="coach-bar"><i id="coachBar" style="width:0%"></i></div><div id="coachApp"><div class="coach-bubble">老师正在从题库 39,276 道里给你挑对口题…</div></div><p class="coach-small" style="margin-top:26px">私教为主，题库保留做老师的题目池（知识点/用途/难度估/质量标签分层抽题，坏题隔离不进过关），刷题功能保留为二级入口。</p></div>';
+ document.getElementById("coachPause").onclick=closeCoach;
+ document.getElementById("coachDirBtn").onclick=showDir;
+ function start(bankQs){
+  var rec=DB.lessons[l.id]||{step:0,score:0,answered:0,done:false};
+  cur={lesson:l,steps:buildSteps(l,bankQs),i:Math.min(rec.step||0,99),score:rec.score||0,answered:rec.answered||0,feed:null,causeSel:null};
+  if(cur.i>=cur.steps.length)cur.i=0;
+  render();
+ }
+ if(l.mod!=="申论"&&typeof drawLessonQuiz==="function"){
+  var done=false;var timer=setTimeout(function(){if(!done){done=true;start([])}},8000);
+  try{drawLessonQuiz(l,function(items){if(done)return;done=true;clearTimeout(timer);
+   var qs=(items||[]).filter(function(q){return q&&q.o&&q.o.length>=2&&typeof q.a==="number"&&q.w});
+   start(qs.slice(0,2));});}catch(e){if(!done){done=true;start([])}}
+ }else start([]);
+}
+function closeCoach(){persist();document.getElementById("coachOverlay").classList.remove("on");heroRefresh()}
+function heroRefresh(){var a=document.querySelector('a[data-v71]');if(a){delete a.dataset.v71;a.setAttribute("href","coach.html");hero()}}
+function persist(){
+ if(!cur)return;var l=cur.lesson;
+ DB.lessons[l.id]=DB.lessons[l.id]||{};
+ var r=DB.lessons[l.id];r.step=cur.i;r.score=cur.score;r.answered=cur.answered;
+ if(cur.i>=cur.steps.length){r.done=true;r.doneDay=todayStr(0);r.reviews=[todayStr(1),todayStr(3),todayStr(7),todayStr(14)];r.reviewDone=false}
+ save();
+}
+function showDir(){
+ var app=document.getElementById("coachApp");if(!app)return;
+ var mods={},L=lessons();L.forEach(function(l){(mods[l.mod]=mods[l.mod]||[]).push(l)});
+ var h='<div class="coach-dir"><div class="coach-teacher"><div class="coach-avatar">师</div><div class="coach-bubble">66课都在这，点哪课我带哪课。刷题在 App 二级入口保留，不删。</div></div>';
+ for(var m in mods){h+="<h4>"+escH(m)+"</h4>";mods[m].forEach(function(l){
+  var r=DB.lessons[l.id];var st=r&&r.done?" · 已结课":(r&&r.step>0?" · 学到第"+(r.step+1)+"步":"");
+  h+='<button data-coach-lesson="'+l.id+'">'+l.id+" "+escH(l.title)+escH(st)+"</button>";});}
+ h+="</div>";app.innerHTML=h;
+ app.querySelectorAll("[data-coach-lesson]").forEach(function(b){b.onclick=function(){openCoach(b.getAttribute("data-coach-lesson"))}});
+}
+function tagsHtml(st){
+ if(!st.bank)return"";
+ return '<div><span class="coach-tag">题库 39,276</span><span class="coach-tag">知识点：'+escH(cur.lesson.title)+'</span><span class="coach-tag">用途：独立</span><span class="coach-tag">难度：'+diffEst(st.q)+'</span>'+(st.q.qid?'<span class="coach-tag">题号 '+st.q.qid+'</span>':"")+"</div>";
+}
+function render(){
+ var app=document.getElementById("coachApp");if(!app||!cur)return;
+ document.getElementById("coachBar").style.width=Math.round(cur.i/cur.steps.length*100)+"%";
+ if(cur.i>=cur.steps.length){
+  persist();var pass=cur.answered===0||cur.score>=Math.ceil(cur.answered*0.8);
+  app.innerHTML='<div class="coach-teacher"><div class="coach-avatar">师</div><div class="coach-bubble"><div class="coach-step">结课</div>'
+   +(pass?"今天拿下了：<b>"+escH(cur.lesson.sum||"")+"</b>":"还没稳，先别进新课，明天我拿同型题再带你一遍。")
+   +(cur.answered?"\n计分题对了 "+cur.score+" / "+cur.answered+" 题。":"")
+   +"\n复测已排：1天、3天、7天、14天。</div></div>"
+   +'<div class="coach-opts"><button class="primary" id="coachHome">回 App，今天到这</button><button class="ghost" id="coachAgain">再练一遍这课</button></div>';
+  document.getElementById("coachHome").onclick=closeCoach;
+  document.getElementById("coachAgain").onclick=function(){DB.lessons[cur.lesson.id]={step:0,score:0,answered:0,done:false};save();openCoach(cur.lesson.id)};
+  return;
+ }
+ var st=cur.steps[cur.i],h='<div class="coach-teacher"><div class="coach-avatar">师</div><div class="coach-bubble"><div class="coach-step">'+escH(st.tag)+"</div>";
+ if(st.kind==="say")h+=st.say;
+ else if(st.kind==="demo")h+="我示范一遍，你跟我的思路走：\n"+escH(st.q.s)+"\n"+st.q.o.map(function(o,i){return "ABCD"[i]+". "+escH(o)}).join("\n")+"\n<b>答案 "+"ABCD"[st.q.a]+"</b>。"+escH(st.q.w||"");
+ else if(st.kind==="q")h+=tagsHtml(st)+escH(st.q.s);
+ else h+=st.say;
+ h+="</div></div>";
+ if(cur.feed){
+  h+='<div class="coach-feed">'+cur.feed+"</div>";
+  if(cur.needCause){
+   h+='<p class="coach-small">这题栽在哪？点一个，我记下专门练：</p><div class="coach-chips">'
+     +CAUSES.map(function(c){return '<button data-cause="'+escH(c)+'" class="'+(cur.causeSel===c?"sel":"")+'">'+escH(c)+"</button>"}).join("")+"</div>";
+  }
+  h+='<div class="coach-opts"><button class="primary" id="coachNext">继续</button></div>';
+  app.innerHTML=h;
+  app.querySelectorAll("[data-cause]").forEach(function(b){b.onclick=function(){
+   cur.causeSel=b.getAttribute("data-cause");
+   var r=DB.lessons[cur.lesson.id]=DB.lessons[cur.lesson.id]||{};r.causes=r.causes||[];r.causes.push({cause:cur.causeSel,day:todayStr(0)});save();render();}});
+  document.getElementById("coachNext").onclick=function(){cur.feed=null;cur.needCause=false;cur.causeSel=null;cur.i++;persist();render()};
+  return;
+ }
+ if(st.kind==="q"){
+  h+='<div class="coach-opts">'+st.q.o.map(function(o,i){return '<button data-pick="'+i+'">'+"ABCD"[i]+". "+escH(o)+"</button>"}).join("")
+   +(st.hint?'<button class="ghost" data-hint="1">不会，给我提示</button>':"")+"</div>";
+  app.innerHTML=h;
+  app.querySelectorAll("[data-pick]").forEach(function(b){b.onclick=function(){pick(parseInt(b.getAttribute("data-pick"),10))}});
+  var hb=app.querySelector("[data-hint]");if(hb)hb.onclick=function(){cur.feed="提示一句："+escH(st.hint)+"\n想好了再选，提示后答对不算独立掌握。";cur.hinted=true;render()};
+ }else if(st.kind==="write"){
+  var r=DB.lessons[cur.lesson.id]||{};
+  h+='<textarea id="coachWrite" placeholder="写在这里，自动保存…">'+escH(r[st.field]||"")+"</textarea>"
+   +'<div class="coach-opts"><button class="primary" id="coachNext">写好了，继续</button></div>';
+  app.innerHTML=h;
+  var ta=document.getElementById("coachWrite");
+  ta.oninput=function(){var rr=DB.lessons[cur.lesson.id]=DB.lessons[cur.lesson.id]||{};rr[st.field]=ta.value;save()};
+  document.getElementById("coachNext").onclick=function(){
+   if(ta.value.trim().length<10){cur.feed="先写一点再继续（至少10个字），写不出来也把想到的要点列出来。";render();return}
+   cur.i++;persist();render()};
+ }else{
+  h+='<div class="coach-opts"><button class="primary" id="coachNext">'+(cur.i===0?"开始":"跟上了，继续")+"</button></div>";
+  app.innerHTML=h;
+  document.getElementById("coachNext").onclick=function(){cur.i++;persist();render()};
+ }
+}
+function pick(j){
+ var st=cur.steps[cur.i],ok=j===st.q.a;
+ if(st.score&&!cur.hinted){cur.answered++;if(ok)cur.score++}
+ else if(st.score&&cur.hinted){cur.answered++}
+ cur.hinted=false;persist();
+ cur.needCause=!ok&&st.score;
+ cur.feed=(ok?"✅ 对。":"❌ 这题栽在这：")+"正确答案 "+"ABCD"[st.q.a]+"。"+escH(String(st.q.w||"（无解析，待人工核，不进过关判定）").replace(/<[^>]+>/g," "));
+ render();
+}
+window.openCoach=openCoach;
+function tick(){try{hero()}catch(e){}}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",tick);else tick();
+setInterval(tick,1500);
+})();
+</script>
 </body>
 </html>
