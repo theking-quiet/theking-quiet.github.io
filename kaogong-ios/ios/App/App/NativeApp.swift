@@ -8099,11 +8099,11 @@ struct MockExamView: View {
             if c == "unknown" { diag.unknownN += 1 }
             if unans { diag.unansweredN += 1 }
             if timeout && !gated { diag.timeoutN += 1 }
-            let subcat = subcatMap[q.id] ?? store.subcatById[q.id]
+            let subcat = subcatMap[q.id ?? 0] ?? store.subcatById[q.id ?? 0]
             let unclassified = subcat == nil || (subcat?.contains("其他") ?? false)
             if unclassified && !gated { diag.unclassifiedN += 1 }
             let kp = subcat.map { store.kpForSubcat($0) } ?? kpIdForModule(k)
-            diag.items.append(MockDiagItem(key: String(q.id), qid: q.id, kpId: kp,
+            diag.items.append(MockDiagItem(key: String(q.id ?? 0), qid: q.id ?? 0, kpId: kp,
                 subcat: subcat, ok: ok, unanswered: unans, confidence: c,
                 marked: prog.marked.indices.contains(i) ? prog.marked[i] : false,
                 secs: secs, timeout: timeout))
@@ -8139,7 +8139,7 @@ struct MockExamView: View {
                 // v90 未答单独计,不入错题本
             } else if !ok {
                 pendingWrong.append(qq)
-                if c == "guess" { pendingErrTags[String(q.id)] = "ERR_GUESS" }
+                if c == "guess" { pendingErrTags[String(q.id ?? 0)] = "ERR_GUESS" }
             } else if c == "guess" || c == "unknown" {
                 pendingReview.append(qq) // 蒙对/不会猜对排复测
             }
@@ -9319,7 +9319,7 @@ extension Store {
             if syncConflicts.count > 20 { syncConflicts = Array(syncConflicts.suffix(20)) }
         }
         revision = max(revision, cloudRev)
-        let cloudSchema = Int(cloud["schemaVersion"]?.num ?? kSchemaVersion)
+        let cloudSchema = Int(cloud["schemaVersion"]?.num ?? Double(kSchemaVersion))
         schemaVersion = max(kSchemaVersion, schemaVersion, cloudSchema) // 单调只升不降
         if cloudSchema > kSchemaVersion {
             recordSyncConflict(note: "云端 schema v\(cloudSchema) 高于本机 v\(kSchemaVersion)，已合并已知字段并透传未知字段，建议更新 App",
