@@ -7,6 +7,9 @@ import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -77,7 +80,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.io.OutputStreamWriter
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.spec.GCMParameterSpec
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -215,9 +223,12 @@ val DISPUTED_GRAPHIC = setOf(10297148,13504266,16593051,1796428,1797352,19889498
 val BADQ83 = setOf(2057028,2031294,17058550,2056996,91025618,91026301,2261654,2188354,91026449)
 // v91治理:218隔离题(C/D/争议,网页1882行GATED_SET提取)不进过关计分复测,自由刷题标注
 val GATED_SET = setOf(10507,10609,16047,19165,21203,21219,23593,43711,44811,46365,49501,50823,51871,161375,161395,455317,455453,455935,563371,563375,563379,563383,636659,826889,1002851,1325769,1368229,1378887,1388279,1392529,1392531,1703788,1723452,1723462,1796428,1796628,1797228,2001600,2006590,2006600,2024142,2028294,2028512,2030100,2031294,2033326,2033494,2033526,2035196,2035228,2045696,2047016,2047686,2047762,2047856,2049508,2049574,2049816,2051112,2051514,2054058,2054188,2054190,2054192,2054198,2054200,2055662,2056846,2056862,2056996,2057028,2057174,2062702,2067090,2137220,2139582,2144665,2184725,2185083,2187400,2187747,2187882,2188017,2188166,2188180,2188184,2188248,2188862,2247184,2247198,2247343,2253320,2255838,2256410,2262519,2262520,2270558,2270747,2271013,2271356,2271389,2295535,2307718,2366004,2376548,2376779,2376985,2377200,2377370,2377376,2377379,2377425,2385145,2387370,2387995,2388023,2389784,2393704,2393991,2423390,2443005,2452803,2453240,2456407,2461720,2571720,2578095,2605854,2616030,2616142,2616157,2640964,2672108,2725553,2730718,2732692,2750743,3522681,3523381,4004823,4004839,4554078,4658479,4673201,4673229,4767997,4792807,4801479,4925424,5102133,5102238,5102353,5102464,5102596,5112026,5423865,5484014,5509547,5509608,5510003,5660597,5699374,5702232,5893597,5908627,5908635,5911287,11367764,11446002,11789767,12561810,12882021,15833756,16593166,18649985,19526318,91006148,91007100,91013392,91013733,91013953,91016012,91016521,91023758,91023760,91023761,91023762,91023763,91023764,91023765,91023766,91023767,91024094,91024099,91024100,91024103,91024165,91024421,91024422,91024423,91024425,91024426,91024427,91024428,91024429,91024430,91024824,91024825,91024827,91024828,91024829,91024831,91024833,91025519,91025618,91025776,91025959,91026962)
-fun isGatedQ(id: Int) = id in GATED_SET
-fun isDisputedQ(id: Int) = id in DISPUTED_GRAPHIC || id in GATED_SET
-fun isIsolatedQ(id: Int) = id in DISPUTED_GRAPHIC || id in BADQ83 || id in GATED_SET
+// P0治理配置化:启动用内嵌218兜底,quality-index拉取校验通过后整体替换(见Store.refreshQualityIndex)
+var gatedSetState by mutableStateOf<Set<Int>>(GATED_SET)
+var qualityMetaState by mutableStateOf<JSONObject?>(null)
+fun isGatedQ(id: Int) = id in gatedSetState
+fun isDisputedQ(id: Int) = id in DISPUTED_GRAPHIC || id in gatedSetState
+fun isIsolatedQ(id: Int) = id in DISPUTED_GRAPHIC || id in BADQ83 || id in gatedSetState
 val FIXQ: Map<Int, Pair<Int, String>> = mapOf(
     2047030 to (0 to "肖邦是浪漫主义钢琴音乐代表人物，不是古典主义交响乐代表人物，A项说法错误。本题为选非题，故正确答案为A。海顿被誉为“交响乐之父”，交响乐由大型管弦乐队演奏，锣来自中国，均无误。"),
     11226405 to (1 to "本题考查法律常识。 A项错误，根据《中华人民共和国行政许可法》第五十条第二款规定：“行政机关应当根据被许可人的申请，在该行政许可有效期届满前作出是否准予延续的决定；逾期未作决定的，视为准予延续。”对于被许可人的延续申请，行政机关的决定只有是否准予，暂停许可”不属于行政许可延续的法定处理方式。 B项正确，D项错误，根据《食品经营许可和备案管理办法》第三十四条第三款规定：“申请变更或者延续食品经营许可时，申请人声明经营条件未发生变化、经营项目减项或者未发生变化的，市场监督管理部门可以不进行现场核查，对申请材料齐全、符合法定形式的，当场作出准予变更或者延续食品经营许可决定。”可见，延续申请的审查范围仅限经营条件、经营项目与行政许可直接相关的条件，噪声污染、用电安全隐患并非本案中与食品安全直接相关的条件，行政机关无需将相邻关系因素作为延续申请的考量因素。 C项错误，根据《食品经营许可和备案管理办法》第三十三条规定：“食品经营者申请延续食品经营许可的，应当提交食品经营许可延续申请书，以及与延续食品经营许可事项有关的其他材料。食品经营者取得纸质食品经营许可证正本、副本的，应当同时提交。”行政许可延续与初次许可的法律性质、审查强度、材料要求存在法定差异，二者不能等同。延续申请无需按照初次许可申请要件重新审核。 故正确答案为B。"),
@@ -403,7 +414,7 @@ class Store(ctx: Context) {
     fun refreshBankCache(): Int {
         var n = 0
         try { cacheDir.listFiles()?.forEach { if (it.isFile) { it.delete(); n++ } } } catch (e: Exception) { }
-        memCache.clear(); fenbiCache = null
+        memCache.clear(); memCacheAt.clear(); fenbiCache = null
         synchronized(chunkCache) { chunkCache.clear() }
         prefetch(); return n
     }
@@ -412,6 +423,8 @@ class Store(ctx: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     // 性能：小索引内存缓存 + 分类索引只解析一次 + 题库分片 LRU（最多3个分片）
     private val memCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val memCacheAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val cacheMetaLock = Any()
     @Volatile private var fenbiCache: Map<String, Map<String, List<Int>>>? = null
     private val fenbiMutex = Mutex()
     private val chunkCache = object : LinkedHashMap<String, List<Question>>(8, 0.75f, true) {
@@ -429,6 +442,13 @@ class Store(ctx: Context) {
     var favDeleted: MutableMap<String, Long> = loadDeleted("fav-deleted.json")
     var wrongDeleted: MutableMap<String, Long> = loadDeleted("wrong-deleted.json")
     var reviewDeleted: MutableMap<String, Long> = loadDeleted("review-deleted.json")
+    // P0墓碑因果:重新加入标记(与墓碑并存比序,不再删墓碑,否则云端旧墓碑合并回来反杀)
+    var favRejoined: MutableMap<String, Long> = loadDeleted("fav-rejoined.json")
+    var wrongRejoined: MutableMap<String, Long> = loadDeleted("wrong-rejoined.json")
+    var reviewRejoined: MutableMap<String, Long> = loadDeleted("review-rejoined.json")
+    private var tombMeta: JSONObject = try {
+        JSONObject(readFileOrNull("tomb-meta.json") ?: "{}")
+    } catch (e: Exception) { JSONObject() }
     // v91治理/v92二稿状态机本地态(同步字段同名):账本/kp聚合/诊断/冲突/coach去重/二稿记录
     var attemptEvents by mutableStateOf(loadGovArray("attemptEvents"))
     var kpState by mutableStateOf(loadGovObj("kpState"))
@@ -436,7 +456,7 @@ class Store(ctx: Context) {
     var qualityAudit by mutableStateOf(loadGovObj("qualityAudit"))
     var mockDiag by mutableStateOf(loadGovObjOrNull("mockDiag"))
     var syncConflicts by mutableStateOf(loadGovArray("syncConflicts"))
-    var essayDraftRecs by mutableStateOf(loadGovObj("essayDraftRecs"))
+    var essayDraftRecs by mutableStateOf(loadEssayDraftRecs())
     var localRevision: Int = prefs.getInt("sync-revision", 0)
     // 课程：lessonPassed=历史已过关集合（兼容旧进度/云同步 passed，不清零）；
     // lessonBest=id->历史最高分。反复学另记本轮：lessonRound=当前轮次，
@@ -513,10 +533,25 @@ class Store(ctx: Context) {
     private fun loadGovArray(k: String): JSONArray = loadGovRoot().optJSONArray(k) ?: JSONArray()
     private fun loadGovObj(k: String): JSONObject = loadGovRoot().optJSONObject(k) ?: JSONObject()
     private fun loadGovObjOrNull(k: String): JSONObject? = loadGovRoot().optJSONObject(k)
+    // Schema迁移:二稿记录旧名essayDrafts(对象值)/新名essayDraftRecs双读,本机草稿文本仍essays
+    private fun loadEssayDraftRecs(): JSONObject {
+        val root = loadGovRoot()
+        root.optJSONObject("essayDraftRecs")?.let { if (it.length() > 0) return it }
+        val legacy = root.optJSONObject("essayDrafts")
+        if (legacy != null) {
+            val out = JSONObject()
+            legacy.keys().forEach { k ->
+                legacy.optJSONObject(k)?.let { out.put(k, it) }
+            }
+            if (out.length() > 0) return out
+        }
+        return root.optJSONObject("essayDraftRecs") ?: JSONObject()
+    }
     fun saveGov() {
         val o = JSONObject().put("attemptEvents", attemptEvents).put("kpState", kpState)
             .put("coachIngested", coachIngested).put("qualityAudit", qualityAudit)
             .put("syncConflicts", syncConflicts).put("essayDraftRecs", essayDraftRecs)
+            .put("essayDrafts", essayDraftRecs).put("schemaVersion", 6)
             .put("fsrsMode", "shadow")
         if (mockDiag != null) o.put("mockDiag", mockDiag)
         writeFile("v91-state.json", o.toString())
@@ -558,7 +593,7 @@ class Store(ctx: Context) {
         ks.put("streak", if (eligible) ks.optInt("streak") + 1 else 0)
         ks.put("lastStudy", webDay()); ks.put("updatedAt", System.currentTimeMillis())
         val ia = ks.optInt("indAttempts")
-        ks.put("mastery", if (ia > 0) Math.round(ks.optInt("indCorrect") * 100.0 / ia) else 0)
+        ks.put("mastery", if (ia > 0) Math.round(ks.optInt("indCorrect") * 100.0 / ia).toInt() else 0)
         if (errTag.isNotEmpty()) {
             val ed = ks.optJSONObject("errDist") ?: JSONObject()
             ed.put(errTag, ed.optInt(errTag) + 1); ks.put("errDist", ed)
@@ -667,7 +702,7 @@ class Store(ctx: Context) {
     var szHistory by mutableStateOf(loadSzHistory())
     var szWrongs by mutableStateOf(loadIntList("sz-wrongs"))
     // key 只存本机（不进同步 state）
-    var deepseekKey by mutableStateOf(prefs.getString("deepseek-key", "") ?: "")
+    var deepseekKey by mutableStateOf(loadDeepseekKey())
     var supabaseKey by mutableStateOf((prefs.getString("supabase-anon-key", "") ?: "").ifEmpty {
         SUPABASE_ANON_KEY_INJECTED.trim().takeUnless { it.startsWith("__SUPABASE") } ?: ""
     })
@@ -817,7 +852,7 @@ class Store(ctx: Context) {
                        errTag: String = "", exp: String = "") {
         if (isIsolatedQ(q.id)) return
         val key = qKeyOf(q)
-        if (reviewDeleted.remove(key) != null) saveDeleted()
+        stampRejoin("review", key)
         val kp = kpId.ifEmpty { kpIdForModule(module) }
         val w = wrong.firstOrNull { it.key == key }
         val tag = errTag.ifEmpty { w?.errTag ?: "" }
@@ -837,7 +872,7 @@ class Store(ctx: Context) {
     // 到期复测判分（轮回经验树法：1/3/7 天空白重做）：答对推进一档，
     // 7 天档再答对移出队列算掌握；答错退回 1 天档重排。
     fun removeReview(key: String) {
-        reviewDeleted[key] = System.currentTimeMillis(); saveDeleted()
+        stampTomb("review", key)
         reviewQueue = reviewQueue.filter { it.key != key }; saveReview(); markDirty()
     }
     fun completeReview(key: String, correct: Boolean, fallback: Boolean = false,
@@ -852,7 +887,7 @@ class Store(ctx: Context) {
         reviewQueue = if (!correct) {
             reviewQueue.map { if (it.key == key) it.copy(step = 0, next = addDaysStr(1)) else it }
         } else if (item.step >= 2) {
-            reviewDeleted[key] = System.currentTimeMillis(); saveDeleted()
+            stampTomb("review", key)
             reviewQueue.filter { it.key != key }
         } else {
             val nextStep = item.step + 1
@@ -931,7 +966,7 @@ class Store(ctx: Context) {
     fun recordWrong(module: String, q: Question, picked: Int, src: String, kpId: String = "",
                     errTag: String = "") {
         if (isIsolatedQ(q.id)) return
-        val key = qKeyOf(q); if (wrongDeleted.remove(key) != null) saveDeleted()
+        val key = qKeyOf(q); stampRejoin("wrong", key)
         val kp = kpId.ifEmpty { kpIdForModule(module) }
         val existing = wrong.firstOrNull { it.key == key }
         wrong = if (existing != null) {
@@ -971,7 +1006,7 @@ class Store(ctx: Context) {
                 fallback || q.fallback || (secs > 0 && secs > timeLimitSecs(module))
             if (wasWrong && !polluted) {
                 wrong = wrong.filter { it.key != key }; saveWrong()
-                wrongDeleted[key] = System.currentTimeMillis(); saveDeleted()
+                stampTomb("wrong", key)
             }
             // 蒙对/不会猜对/看过答案/提示/超时:排复测,不算掌握
             if ((wasWrong || polluted) && !fallback && !q.fallback)
@@ -1024,7 +1059,7 @@ class Store(ctx: Context) {
     }
     fun removeWrong(item: WrongItem) {
         val key = item.key.ifEmpty { qKeyOf(item.stem, item.options, item.answer) }
-        wrongDeleted[key] = System.currentTimeMillis(); saveDeleted()
+        stampTomb("wrong", key)
         wrong = wrong.filter { (it.key.ifEmpty { qKeyOf(it.stem, it.options, it.answer) }) != key }
         saveWrong(); markDirty()
     }
@@ -1062,10 +1097,100 @@ class Store(ctx: Context) {
             o.keys().asSequence().associateWith { o.optLong(it) }.toMutableMap()
         } catch (e: Exception) { mutableMapOf() }
     }
+    // P0墓碑因果序列:同设备比seq(免疫时钟回拨),跨设备比baseRev后以时间兜底、同刻删除胜。
+    // 墓碑/重加的Long时间戳字段保持旧格式兼容网页/iOS,因果元数据另存tombMeta同步字段。
+    fun writerId(): String {
+        var w = prefs.getString("writer-id", "") ?: ""
+        if (w.isEmpty()) {
+            w = "android-" + java.util.UUID.randomUUID().toString().take(8)
+            prefs.edit().putString("writer-id", w).apply()
+        }
+        return w
+    }
+    private fun nextCausalSeq(): Long {
+        val n = prefs.getLong("causal-seq", 0L) + 1
+        prefs.edit().putLong("causal-seq", n).apply()
+        return n
+    }
+    private fun tombMapOf(kind: String): MutableMap<String, Long> = when (kind) {
+        "fav" -> favDeleted; "wrong" -> wrongDeleted; else -> reviewDeleted
+    }
+    private fun rejoinMapOf(kind: String): MutableMap<String, Long> = when (kind) {
+        "fav" -> favRejoined; "wrong" -> wrongRejoined; else -> reviewRejoined
+    }
+    private fun metaBucket(kind: String, side: String): JSONObject {
+        val k = kind + side
+        return tombMeta.optJSONObject(k) ?: JSONObject().also { tombMeta.put(k, it) }
+    }
+    private fun stampMeta(kind: String, side: String, key: String, ts: Long) {
+        metaBucket(kind, side).put(key, JSONObject()
+            .put("seq", nextCausalSeq()).put("baseRev", localRevision)
+            .put("writer", writerId()).put("ts", ts))
+    }
+    fun stampTomb(kind: String, key: String) {
+        val now = System.currentTimeMillis()
+        tombMapOf(kind)[key] = now; stampMeta(kind, "Tomb", key, now); saveDeleted()
+    }
+    fun stampRejoin(kind: String, key: String) {
+        val now = System.currentTimeMillis()
+        val prev = rejoinMapOf(kind)[key]
+        val tomb = tombMapOf(kind)[key]
+        rejoinMapOf(kind)[key] = now
+        // 1小时内重复重加且已胜墓碑:只更新内存,免每次答错写7个文件
+        if (prev != null && now - prev < 3600000L && (tomb == null || prev > tomb)) return
+        stampMeta(kind, "Rejoin", key, now); saveDeleted()
+    }
+    fun tombWinsWith(tombTs: Long?, reTs: Long?, tm: JSONObject?, rm: JSONObject?,
+                     itemTs: Long): Boolean {
+        if (tombTs == null) return false
+        if (tm != null && rm != null && tm.optString("writer").isNotEmpty() &&
+            tm.optString("writer") == rm.optString("writer"))
+            return rm.optLong("seq") < tm.optLong("seq")
+        if (tm != null && rm != null && rm.optInt("baseRev") > tm.optInt("baseRev") &&
+            reTs != null && reTs > tombTs) return false
+        if (reTs != null) return reTs <= tombTs
+        if (itemTs > 0) return itemTs <= tombTs
+        return true
+    }
+    fun tombWins(kind: String, key: String, itemTs: Long = 0L): Boolean = tombWinsWith(
+        tombMapOf(kind)[key], rejoinMapOf(kind)[key],
+        tombMeta.optJSONObject(kind + "Tomb")?.optJSONObject(key),
+        tombMeta.optJSONObject(kind + "Rejoin")?.optJSONObject(key), itemTs)
+    private fun gcTombstones() {
+        // GC:180天窗口(超长离线设备可能复活已删项,取舍已注明);单类上限3000防无限涨
+        val cutoff = System.currentTimeMillis() - 180L * 24 * 3600 * 1000
+        for (kind in listOf("fav", "wrong", "review")) {
+            val tomb = tombMapOf(kind); val re = rejoinMapOf(kind)
+            val drop = tomb.entries.filter { (k, v) ->
+                v < cutoff && (re[k] ?: 0L) < cutoff
+            }.map { it.key }
+            drop.forEach { k ->
+                tomb.remove(k); re.remove(k)
+                tombMeta.optJSONObject(kind + "Tomb")?.remove(k)
+                tombMeta.optJSONObject(kind + "Rejoin")?.remove(k)
+            }
+            if (tomb.size > 3000) {
+                tomb.entries.sortedBy { it.value }.take(tomb.size - 3000).forEach { (k, _) ->
+                    tomb.remove(k)
+                    tombMeta.optJSONObject(kind + "Tomb")?.remove(k)
+                }
+            }
+            val dropRe = re.entries.filter { (k, v) -> v < cutoff && k !in tomb }
+                .map { it.key }
+            dropRe.forEach { k ->
+                re.remove(k); tombMeta.optJSONObject(kind + "Rejoin")?.remove(k)
+            }
+        }
+    }
     private fun saveDeleted() {
+        gcTombstones()
         writeFile("fav-deleted.json", JSONObject(favDeleted as Map<*, *>).toString())
         writeFile("wrong-deleted.json", JSONObject(wrongDeleted as Map<*, *>).toString())
         writeFile("review-deleted.json", JSONObject(reviewDeleted as Map<*, *>).toString())
+        writeFile("fav-rejoined.json", JSONObject(favRejoined as Map<*, *>).toString())
+        writeFile("wrong-rejoined.json", JSONObject(wrongRejoined as Map<*, *>).toString())
+        writeFile("review-rejoined.json", JSONObject(reviewRejoined as Map<*, *>).toString())
+        writeFile("tomb-meta.json", tombMeta.toString())
     }
     private fun favToJson(f: FavItem): JSONObject = JSONObject().apply {
         put("key", f.key); put("s", f.stem); put("o", JSONArray(f.options)); put("a", f.answer)
@@ -1083,16 +1208,16 @@ class Store(ctx: Context) {
     fun toggleFav(module: String, q: Question, src: String) {
         val key = qKeyOf(q)
         if (favs.any { it.key == key }) {
-            favDeleted[key] = System.currentTimeMillis(); saveDeleted()
+            stampTomb("fav", key)
             favs = favs.filter { it.key != key }
         } else {
-            favDeleted.remove(key); saveDeleted()
+            stampRejoin("fav", key)
             favs = listOf(FavItem(key, q.id, module, q.s, q.o, q.a, q.w, q.d, src, "", webDay(), System.currentTimeMillis())) + favs
         }
         saveFavs(); markDirty()
     }
     fun saveNote(module: String, q: Question, src: String, note: String) {
-        val key = qKeyOf(q); favDeleted.remove(key); saveDeleted()
+        val key = qKeyOf(q); stampRejoin("fav", key)
         favs = if (favs.any { it.key == key }) {
             favs.map { if (it.key == key) it.copy(note = note, updatedAt = System.currentTimeMillis()) else it }
         } else {
@@ -1105,7 +1230,7 @@ class Store(ctx: Context) {
         saveFavs(); markDirty()
     }
     fun removeFav(key: String) {
-        favDeleted[key] = System.currentTimeMillis(); saveDeleted()
+        stampTomb("fav", key)
         favs = favs.filter { it.key != key }; saveFavs(); markDirty()
     }
 
@@ -1211,9 +1336,71 @@ class Store(ctx: Context) {
         }
         markDirty()
     }
+    // P0 Key加密:Android Keystore AES-256-GCM,密文Base64(iv+ciphertext)存prefs,
+    // 不引入EncryptedSharedPreferences依赖。旧明文deepseek-key首次读时迁移后删除;
+    // 加密/解密失败不回退明文落盘(宁可让用户重填,不静默降级)。
+    private fun keystoreKey(): javax.crypto.SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getEntry("kaogong-deepseek-key", null) as? KeyStore.SecretKeyEntry)
+            ?.let { return it.secretKey }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(KeyGenParameterSpec.Builder("kaogong-deepseek-key",
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256).build())
+        return gen.generateKey()
+    }
+    private fun encryptSecret(plain: String): String? = try {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, keystoreKey())
+        val iv = cipher.iv
+        val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        Base64.encodeToString(iv + ct, Base64.NO_WRAP)
+    } catch (e: Exception) { null }
+    private fun decryptSecret(b64: String): String? = try {
+        val raw = Base64.decode(b64, Base64.NO_WRAP)
+        if (raw.size <= 12) null else {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, keystoreKey(),
+                GCMParameterSpec(128, raw.copyOfRange(0, 12)))
+            String(cipher.doFinal(raw.copyOfRange(12, raw.size)), Charsets.UTF_8)
+        }
+    } catch (e: Exception) { null }
+    private fun loadDeepseekKey(): String {
+        val enc = prefs.getString("deepseek-key-enc", "") ?: ""
+        if (enc.isNotEmpty()) {
+            decryptSecret(enc)?.let { return it }
+            // 密文解不开(Keystore失效等):清掉坏密文,走下面明文迁移/重填,不崩
+            prefs.edit().remove("deepseek-key-enc").apply()
+        }
+        val plain = prefs.getString("deepseek-key", "") ?: ""
+        if (plain.isNotEmpty()) {
+            val migrated = encryptSecret(plain)
+            if (migrated != null) {
+                prefs.edit().putString("deepseek-key-enc", migrated)
+                    .remove("deepseek-key").apply()
+            }
+            // 加密失败时保留明文仅本次内存使用,下次启动重试迁移,不删用户key
+            return plain
+        }
+        return ""
+    }
     fun saveDeepseekKey(k: String) {
         deepseekKey = k.trim()
-        prefs.edit().putString("deepseek-key", deepseekKey).apply()
+        if (deepseekKey.isEmpty()) {
+            prefs.edit().remove("deepseek-key-enc").remove("deepseek-key").apply()
+            return
+        }
+        val enc = encryptSecret(deepseekKey)
+        if (enc != null) {
+            prefs.edit().putString("deepseek-key-enc", enc)
+                .remove("deepseek-key").apply()
+        } else {
+            // 加密不可用:不写明文,仅本次会话内存可用,重启需重填(界面仍显示已保存,
+            // 属已知降级,见报告;正常设备Keystore可用不会走到这)
+            prefs.edit().remove("deepseek-key").apply()
+        }
     }
     fun saveSupabaseKey(k: String) {
         supabaseKey = k.trim()
@@ -1260,9 +1447,20 @@ class Store(ctx: Context) {
         markDirty()
     }
     fun saveMockProgress(json: String?) {
-        mockProgressJson = json
-        if (json == null) { try { File(dir, "mock-progress.json").delete() } catch (e: Exception) { } }
-        else writeFile("mock-progress.json", json)
+        if (json == null) {
+            // 显式清除标记:与"本机从未有进度"区分,防null盖云端/清掉的进度被云端复活
+            if (mockProgressJson != null)
+                prefs.edit().putLong("mock-progress-cleared-at",
+                    System.currentTimeMillis()).apply()
+            mockProgressJson = null
+            try { File(dir, "mock-progress.json").delete() } catch (e: Exception) { }
+        } else {
+            val enriched = try {
+                JSONObject(json).put("updatedAt", System.currentTimeMillis()).toString()
+            } catch (e: Exception) { json }
+            mockProgressJson = enriched
+            writeFile("mock-progress.json", enriched)
+        }
         markDirty()
     }
     fun mockSubmittedPrefs(): String = prefs.getString("mock-submitted-key", "") ?: ""
@@ -1353,8 +1551,9 @@ class Store(ctx: Context) {
         scope.launch(Dispatchers.IO) {
             // 刷题最先用分类索引：不等待、先下先解析，用户点进刷题时多半已就绪
             try { fenbiIndex() } catch (e: Exception) { }
+            try { refreshQualityIndex() } catch (e: Exception) { }
             delay(1000)
-            for (f in listOf("essays-index.json", "shizheng.json", "essay-materials.json")) {
+            for (f in listOf("manifest.json", "essays-index.json", "shizheng.json", "essay-materials.json")) {
                 try { fetchData(f) } catch (e: Exception) { }
             }
         }
@@ -1362,42 +1561,132 @@ class Store(ctx: Context) {
 
     fun cached(file: String): Boolean = File(cacheDir, file).let { it.exists() && it.length() > 100 }
 
+    // P0缓存版本化:cache-meta.json记{file:{at,len,hash,ver}};TTL过期后台重拉,
+    // 失败退回旧缓存(离线优先);完整JSON校验(全量解析+首尾配对)替代只验首字符;
+    // 落盘tmp+fsync+rename原子替换,截断文件不再穿透。
+    private fun cacheTtlMs(file: String): Long = when (file) {
+        "quality-index.json", "manifest.json", "fenbi-categories.json",
+        "essays-index.json" -> 6L * 3600 * 1000
+        "shizheng.json", "daily-essays-v1.json" -> 24L * 3600 * 1000
+        else -> 7L * 24 * 3600 * 1000
+    }
+    private fun cacheMeta(): JSONObject = try {
+        JSONObject(File(cacheDir, "cache-meta.json").takeIf { it.exists() }
+            ?.readText() ?: "{}")
+    } catch (e: Exception) { JSONObject() }
+    private fun cacheFresh(file: String, local: File): Boolean {
+        val at = cacheMeta().optJSONObject(file)?.optLong("at") ?: 0L
+        val base = if (at > 0) at else local.lastModified()
+        return base > 0 && System.currentTimeMillis() - base < cacheTtlMs(file)
+    }
+    private fun atomicWriteCache(local: File, text: String) {
+        val tmp = File(cacheDir, local.name + ".tmp")
+        FileOutputStream(tmp).use { out ->
+            out.write(text.toByteArray(Charsets.UTF_8)); out.fd.sync()
+        }
+        if (!tmp.renameTo(local)) {
+            // rename跨文件系统等极端情况兜底:仍先写tmp再覆盖,失败保留旧文件
+            tmp.copyTo(local, overwrite = true); tmp.delete()
+        }
+        synchronized(cacheMetaLock) {
+            val meta = cacheMeta()
+            var h = 5381
+            for (c in text) h = ((h shl 5) + h + c.code)
+            meta.put(local.name, JSONObject()
+                .put("at", System.currentTimeMillis()).put("len", text.length)
+                .put("hash", "h" + (h.toLong() and 0xFFFFFFFFL).toString(36))
+                .put("ver", 1))
+            val mtmp = File(cacheDir, "cache-meta.json.tmp")
+            try {
+                mtmp.writeText(meta.toString())
+                if (!mtmp.renameTo(File(cacheDir, "cache-meta.json"))) {
+                    mtmp.copyTo(File(cacheDir, "cache-meta.json"), overwrite = true)
+                    mtmp.delete()
+                }
+            } catch (e: Exception) { }
+        }
+    }
+    private fun validJsonFull(text: String): Boolean {
+        val tr = text.trim()
+        if (tr.length < 2) return false
+        val first = tr.first(); val last = tr.last()
+        if (!((first == '{' && last == '}') || (first == '[' && last == ']')))
+            return false
+        return try {
+            if (first == '{') JSONObject(tr) else JSONArray(tr)
+            true
+        } catch (e: Exception) { false }
+    }
+    // P0治理名单配置化:拉quality-index,C/D/争议=隔离;校验不过保留内嵌218兜底
+    suspend fun refreshQualityIndex() {
+        val text = fetchData("quality-index.json")
+        val root = JSONObject(text)
+        val items = root.optJSONObject("items") ?: return
+        val bankTotal = root.optInt("bank_total")
+        if (bankTotal <= 0 || items.length() == 0) return
+        val gated = mutableSetOf<Int>()
+        items.keys().forEach { k ->
+            val v = items.optJSONObject(k) ?: return@forEach
+            val id = k.toIntOrNull() ?: return@forEach
+            if (v.optString("level") == "C" || v.optString("level") == "D" ||
+                v.optBoolean("disputed")) gated.add(id)
+        }
+        if (gated.isEmpty() || gated.size > 5000 || gated.size > bankTotal) return
+        gatedSetState = gated
+        qualityMetaState = JSONObject()
+            .put("bank_total", bankTotal).put("essay_total", root.optInt("essay_total"))
+            .put("disputed", root.optInt("disputed"))
+            .put("generated", root.optString("generated"))
+            .put("version", root.optInt("version"))
+            .put("levels", root.optJSONObject("levels") ?: JSONObject())
+    }
+
     suspend fun fetchData(file: String, forceFresh: Boolean = false): String {
-        if (!forceFresh) memCache[file]?.let { return it }
+        if (!forceFresh) {
+            val mem = memCache[file]
+            val memAt = memCacheAt[file] ?: 0L
+            if (mem != null && System.currentTimeMillis() - memAt < cacheTtlMs(file))
+                return mem
+        }
         return withContext(Dispatchers.IO) {
             val local = File(cacheDir, file)
-            if (!forceFresh && local.exists() && local.length() > 100) {
-                val text = local.readText()
-                if (looksJson(text)) {
-                    if (text.length < 700_000) memCache[file] = text
-                    return@withContext text
+            var stale: String? = null
+            if (local.exists() && local.length() > 100) {
+                val text = try { local.readText() } catch (e: Exception) { "" }
+                val metaLen = cacheMeta().optJSONObject(file)?.optInt("len") ?: 0
+                if (validJsonFull(text) && (metaLen == 0 || metaLen == text.length)) {
+                    stale = text
+                    if (!forceFresh && cacheFresh(file, local)) {
+                        if (text.length < 700000) {
+                            memCache[file] = text
+                            memCacheAt[file] = cacheMeta().optJSONObject(file)
+                                ?.optLong("at") ?: local.lastModified()
+                        }
+                        return@withContext text
+                    }
                 }
             }
             var lastErr: Exception? = null
             repeat(2) { attempt ->
                 try {
                     val text = httpGet(DATA_BASE + file, emptyMap(), 30000)
-                    if (!looksJson(text)) throw Exception("数据下载失败，请检查网络后重试")
-                    local.writeText(text)
-                    if (text.length < 700_000) memCache[file] = text
+                    if (!validJsonFull(text))
+                        throw Exception("数据下载不完整，请检查网络后重试")
+                    atomicWriteCache(local, text)
+                    if (text.length < 700000) {
+                        memCache[file] = text
+                        memCacheAt[file] = System.currentTimeMillis()
+                    }
                     return@withContext text
                 } catch (e: Exception) {
                     lastErr = e
                     if (attempt == 0) delay(800)
                 }
             }
-            // 刷新失败时退回旧缓存，离线不崩
-            if (local.exists() && local.length() > 100) {
-                val text = local.readText()
-                if (looksJson(text)) return@withContext text
-            }
+            // 刷新失败退回旧缓存(哪怕已过TTL),离线不崩
+            stale?.let { return@withContext it }
             throw lastErr ?: Exception("数据下载失败，请检查网络后重试")
         }
-    }
-
-    private fun looksJson(t: String): Boolean {
-        val c = t.firstOrNull { !it.isWhitespace() } ?: return false
-        return c == '[' || c == '{'
     }
 
     // ---- HTTP 基础（Supabase / DeepSeek / 时政云端共用）----
@@ -1412,9 +1701,14 @@ class Store(ctx: Context) {
             return conn.inputStream.bufferedReader().readText()
         } finally { conn.disconnect() }
     }
-    fun httpPostJson(url: String, headers: Map<String, String>, body: String, timeoutMs: Int): String {
+    fun httpPostJson(url: String, headers: Map<String, String>, body: String, timeoutMs: Int): String =
+        httpSendJson("POST", url, headers, body, timeoutMs)
+    fun httpPatchJson(url: String, headers: Map<String, String>, body: String, timeoutMs: Int): String =
+        httpSendJson("PATCH", url, headers, body, timeoutMs)
+    private fun httpSendJson(method: String, url: String, headers: Map<String, String>,
+                             body: String, timeoutMs: Int): String {
         val conn = URL(url).openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
+        conn.requestMethod = method
         conn.connectTimeout = 15000; conn.readTimeout = timeoutMs
         conn.doOutput = true
         conn.setRequestProperty("User-Agent", "KaogongNative/1.0")
@@ -1435,6 +1729,60 @@ class Store(ctx: Context) {
         Exception("HTTP $code")
 
     // ---- Supabase 同步：兼容网页版 kaogong_progress id=main 的 state 结构 ----
+    // P0 Schema契约 v6:字段合并规则见snapshot/apply;essayDraftRecs新名+essayDrafts旧名双写双读,
+    // tombMeta/*Rejoined为墓碑因果字段,未知字段cloudBase透传,旧版state迁移不丢字段。
+    private fun migrateState(state: JSONObject): JSONObject {
+        if (state.optInt("schemaVersion") < 6) {
+            if (state.optJSONObject("essayDraftRecs") == null) {
+                val legacy = state.optJSONObject("essayDrafts")
+                if (legacy != null) {
+                    val out = JSONObject()
+                    legacy.keys().forEach { k ->
+                        legacy.optJSONObject(k)?.let { out.put(k, it) }
+                    }
+                    if (out.length() > 0) state.put("essayDraftRecs", out)
+                }
+            }
+            state.optJSONObject("mockDiag")?.let { d ->
+                if (!d.has("revision")) d.put("revision", 0)
+                if (!d.has("updatedAt")) d.put("updatedAt", 0L)
+            }
+            if (state.optJSONObject("tombMeta") == null)
+                state.put("tombMeta", JSONObject())
+        }
+        return state
+    }
+    private fun mergedLongMap(cloud: JSONObject?,
+                              local: Map<String, Long>): MutableMap<String, Long> {
+        val out = mutableMapOf<String, Long>()
+        cloud?.let { o -> o.keys().forEach { out[it] = o.optLong(it) } }
+        local.forEach { (k, v) -> out[k] = maxOf(out[k] ?: 0L, v) }
+        return out
+    }
+    private fun mergedTombMeta(): JSONObject {
+        val out = try {
+            JSONObject(cloudBase.optJSONObject("tombMeta")?.toString() ?: "{}")
+        } catch (e: Exception) { JSONObject() }
+        tombMeta.keys().forEach { bucket ->
+            val localBucket = tombMeta.optJSONObject(bucket) ?: return@forEach
+            val outBucket = out.optJSONObject(bucket)
+                ?: JSONObject().also { out.put(bucket, it) }
+            localBucket.keys().forEach { k ->
+                val lv = localBucket.optJSONObject(k) ?: return@forEach
+                val cv = outBucket.optJSONObject(k)
+                if (cv == null || lv.optLong("ts") >= cv.optLong("ts"))
+                    outBucket.put(k, lv)
+            }
+        }
+        return out
+    }
+    private fun diagNewer(a: JSONObject, b: JSONObject): Boolean {
+        if (a.optInt("revision") != b.optInt("revision"))
+            return a.optInt("revision") > b.optInt("revision")
+        if (a.optLong("updatedAt") != b.optLong("updatedAt"))
+            return a.optLong("updatedAt") > b.optLong("updatedAt")
+        return a.optString("day") > b.optString("day")
+    }
     private fun snapshotState(): JSONObject {
         val s = try { JSONObject(cloudBase.toString()) } catch (e: Exception) { JSONObject() }
         val passed = JSONObject(); lessonPassed.forEach { passed.put(it, true) }
@@ -1455,40 +1803,76 @@ class Store(ctx: Context) {
             catch (e: Exception) { JSONObject() }
         resultsJson.keys().forEach { k -> results.put(k, resultsJson.opt(k)) }
         s.put("results", results)
-        val cloudLog = cloudBase.optJSONArray("log")
-        s.put("log", if (cloudLog != null && cloudLog.length() > logJson.length()) cloudLog else logJson)
+        // P0 log按事件并集(name|day|score|total去重),不再谁长用谁;按day倒序上限200
+        val logMap = linkedMapOf<String, JSONObject>()
+        cloudBase.optJSONArray("log")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                logMap[o.optString("name") + "|" + o.optString("day") + "|" +
+                    o.optInt("score") + "|" + o.optInt("total")] = o
+            }
+        }
+        for (i in 0 until logJson.length()) {
+            val o = logJson.optJSONObject(i) ?: continue
+            logMap[o.optString("name") + "|" + o.optString("day") + "|" +
+                o.optInt("score") + "|" + o.optInt("total")] = o
+        }
+        fun logDayKey(o: JSONObject): Int {
+            val parts = o.optString("day").split("-")
+            return if (parts.size == 3)
+                (parts[0].toIntOrNull() ?: 0) * 10000 +
+                    (parts[1].toIntOrNull() ?: 0) * 100 + (parts[2].toIntOrNull() ?: 0)
+            else 0
+        }
+        val logArr = JSONArray()
+        logMap.values.sortedByDescending { logDayKey(it) }.take(200)
+            .forEach { logArr.put(it) }
+        s.put("log", logArr)
         // 收藏/错题/墓碑按key与云端合并,不整表覆盖(防跨设备删除复活/新增被抹)
-        val mergedFavDel = mutableMapOf<String, Long>()
-        cloudBase.optJSONObject("favDeleted")?.let { o -> o.keys().forEach { mergedFavDel[it] = o.optLong(it) } }
-        favDeleted.forEach { (k, v) -> mergedFavDel[k] = maxOf(mergedFavDel[k] ?: 0, v) }
-        val mergedWrongDel = mutableMapOf<String, Long>()
-        cloudBase.optJSONObject("wrongDeleted")?.let { o -> o.keys().forEach { mergedWrongDel[it] = o.optLong(it) } }
-        wrongDeleted.forEach { (k, v) -> mergedWrongDel[k] = maxOf(mergedWrongDel[k] ?: 0, v) }
+        val mergedFavDel = mergedLongMap(cloudBase.optJSONObject("favDeleted"), favDeleted)
+        val mergedWrongDel = mergedLongMap(cloudBase.optJSONObject("wrongDeleted"), wrongDeleted)
+        val mergedFavRe = mergedLongMap(cloudBase.optJSONObject("favRejoined"), favRejoined)
+        val mergedWrongRe = mergedLongMap(cloudBase.optJSONObject("wrongRejoined"), wrongRejoined)
+        val mergedMeta = mergedTombMeta()
+        fun metaAt(kind: String, side: String, k: String): JSONObject? =
+            mergedMeta.optJSONObject(kind + side)?.optJSONObject(k)
         val wrongByKey = linkedMapOf<String, JSONObject>()
         cloudBase.optJSONArray("wrong")?.let { arr -> for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val k = o.optString("key"); if (k.isNotEmpty() && k !in mergedWrongDel) wrongByKey[k] = o } }
+            val k = o.optString("key")
+            if (k.isNotEmpty() && !tombWinsWith(mergedWrongDel[k], mergedWrongRe[k],
+                    metaAt("wrong", "Tomb", k), metaAt("wrong", "Rejoin", k),
+                    o.optLong("updatedAt"))) wrongByKey[k] = o } }
         wrong.forEach { val o = wrongToJson(it); val k = o.optString("key")
-            if (k !in mergedWrongDel) wrongByKey[k] = o }
+            if (!tombWinsWith(mergedWrongDel[k], mergedWrongRe[k],
+                    metaAt("wrong", "Tomb", k), metaAt("wrong", "Rejoin", k),
+                    o.optLong("updatedAt"))) wrongByKey[k] = o }
         val wrongArr = JSONArray(); wrongByKey.values.forEach { wrongArr.put(it) }
         s.put("wrong", wrongArr)
         val favByKey = linkedMapOf<String, JSONObject>()
         cloudBase.optJSONArray("fav")?.let { arr -> for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val k = o.optString("key")
-            if (k.isNotEmpty() && (mergedFavDel[k] ?: 0) < o.optLong("updatedAt")) favByKey[k] = o } }
+            if (k.isNotEmpty() && !tombWinsWith(mergedFavDel[k], mergedFavRe[k],
+                    metaAt("fav", "Tomb", k), metaAt("fav", "Rejoin", k),
+                    o.optLong("updatedAt"))) favByKey[k] = o } }
         favs.forEach { val o = favToJson(it); val k = o.optString("key")
             val cur = favByKey[k]
-            if ((mergedFavDel[k] ?: 0) < o.optLong("updatedAt") &&
+            if (!tombWinsWith(mergedFavDel[k], mergedFavRe[k],
+                    metaAt("fav", "Tomb", k), metaAt("fav", "Rejoin", k),
+                    o.optLong("updatedAt")) &&
                 (cur == null || o.optLong("updatedAt") >= cur.optLong("updatedAt"))) favByKey[k] = o }
         val favArr = JSONArray(); favByKey.values.forEach { favArr.put(it) }
         s.put("fav", favArr)
         s.put("favDeleted", JSONObject(mergedFavDel as Map<*, *>))
         s.put("wrongDeleted", JSONObject(mergedWrongDel as Map<*, *>))
-        val mergedReviewDel = mutableMapOf<String, Long>()
-        cloudBase.optJSONObject("reviewDeleted")?.let { o -> o.keys().forEach { mergedReviewDel[it] = o.optLong(it) } }
-        reviewDeleted.forEach { (k, v) -> mergedReviewDel[k] = maxOf(mergedReviewDel[k] ?: 0, v) }
+        s.put("favRejoined", JSONObject(mergedFavRe as Map<*, *>))
+        s.put("wrongRejoined", JSONObject(mergedWrongRe as Map<*, *>))
+        val mergedReviewDel = mergedLongMap(cloudBase.optJSONObject("reviewDeleted"), reviewDeleted)
+        val mergedReviewRe = mergedLongMap(cloudBase.optJSONObject("reviewRejoined"), reviewRejoined)
         s.put("reviewDeleted", JSONObject(mergedReviewDel as Map<*, *>))
+        s.put("reviewRejoined", JSONObject(mergedReviewRe as Map<*, *>))
+        s.put("tombMeta", mergedMeta)
         val essays = try { JSONObject(cloudBase.optJSONObject("essays")?.toString() ?: "{}") }
             catch (e: Exception) { JSONObject() }
         essayDrafts.forEach { (id, text) ->
@@ -1507,15 +1891,28 @@ class Store(ctx: Context) {
         val grades = try { JSONObject(cloudBase.optJSONObject("aiGrades")?.toString() ?: "{}") }
             catch (e: Exception) { JSONObject() }
         aiGrades.forEach { (id, g) ->
-            try { grades.put(id, JSONObject(g)) } catch (e: Exception) { }
+            try {
+                val local = JSONObject(g)
+                val cloud = grades.optJSONObject(id)
+                // P0 aiGrades比updatedAt:本机旧批改不盖云端新批改
+                if (cloud == null ||
+                    local.optLong("updatedAt") >= cloud.optLong("updatedAt"))
+                    grades.put(id, local)
+            } catch (e: Exception) { }
         }
         s.put("aiGrades", grades)
         // 复测/错因/知识点/申论弱项/时政:此前不在快照里,换设备即丢;按key合并防旧覆新
         val reviewByKey = linkedMapOf<String, JSONObject>()
         cloudBase.optJSONArray("reviewQueue")?.let { arr -> for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val k = o.optString("key"); if (k.isNotEmpty() && k !in mergedReviewDel) reviewByKey[k] = o } }
+            val k = o.optString("key")
+            if (k.isNotEmpty() && !tombWinsWith(mergedReviewDel[k], mergedReviewRe[k],
+                    metaAt("review", "Tomb", k), metaAt("review", "Rejoin", k),
+                    o.optLong("updatedAt"))) reviewByKey[k] = o } }
         reviewQueue.forEach { r ->
+            if (tombWinsWith(mergedReviewDel[r.key], mergedReviewRe[r.key],
+                    metaAt("review", "Tomb", r.key), metaAt("review", "Rejoin", r.key),
+                    0L)) return@forEach
             val o = JSONObject().apply {
                 put("key", r.key); put("qid", r.qid); put("mod", r.module); put("s", r.stem)
                 put("o", JSONArray(r.options)); put("a", r.answer); put("w", r.explain)
@@ -1586,9 +1983,23 @@ class Store(ctx: Context) {
             mhMap[o.optString("day") + "|" + o.optString("id") + "|" + o.optInt("score") + "|" + o.optInt("total")] = o }
         val mh = JSONArray(); mhMap.values.toList().takeLast(50).forEach { mh.put(it) }
         s.put("mockHistory", mh)
-        s.put("mockProgress", mockProgressJson?.let {
-            try { JSONObject(it) } catch (e: Exception) { JSONObject.NULL }
-        } ?: JSONObject.NULL)
+        // P0 mockProgress:null不盖云端(除非显式清除标记更新);双有比updatedAt
+        val localMp: JSONObject? = mockProgressJson?.let {
+            try { JSONObject(it) } catch (e: Exception) { null }
+        }
+        val cloudMp = cloudBase.optJSONObject("mockProgress")
+        val clearedAt = prefs.getLong("mock-progress-cleared-at", 0L)
+        when {
+            localMp != null && cloudMp != null &&
+                cloudMp.optLong("updatedAt") > localMp.optLong("updatedAt") ->
+                s.put("mockProgress", cloudMp)
+            localMp != null -> s.put("mockProgress", localMp)
+            cloudMp != null && clearedAt > 0 &&
+                clearedAt >= cloudMp.optLong("updatedAt") ->
+                s.put("mockProgress", JSONObject.NULL)
+            cloudMp != null -> s.put("mockProgress", cloudMp)
+            else -> s.put("mockProgress", JSONObject.NULL)
+        }
         fullReviewJson?.let {
             try { s.put("fullExamReview", JSONObject(it)) } catch (e: Exception) { }
         }
@@ -1619,11 +2030,19 @@ class Store(ctx: Context) {
         s.put("checkins", checkinObj)
         s.put("teach5", mergeTeach5(cloudBase.optJSONObject("teach5"), teach5))
         // v90/v91/v92:未知字段已由cloudBase透传;以下已知字段显式合并
-        s.put("schema", 3); s.put("schemaVersion", maxOf(5, cloudBase.optInt("schemaVersion")))
+        s.put("schema", 3); s.put("schemaVersion", maxOf(6, cloudBase.optInt("schemaVersion")))
         s.put("revision", maxOf(localRevision, cloudBase.optInt("revision")))
-        s.put("writerId", "android")
-        if (mockDiag != null) s.put("mockDiag", mockDiag)
-        else if (!s.has("mockDiag")) s.put("mockDiag", JSONObject.NULL)
+        s.put("writerId", writerId())
+        // P0 mockDiag比revision(次updatedAt/day),本机旧诊断不盖云端新诊断;null不盖
+        val localDiag: JSONObject? = mockDiag
+        val cloudDiag = cloudBase.optJSONObject("mockDiag")
+        when {
+            localDiag != null && cloudDiag != null ->
+                s.put("mockDiag", if (diagNewer(cloudDiag, localDiag)) cloudDiag else localDiag)
+            localDiag != null -> s.put("mockDiag", localDiag)
+            cloudDiag != null -> s.put("mockDiag", cloudDiag)
+            else -> s.put("mockDiag", JSONObject.NULL)
+        }
         val coachData = teach5.optJSONObject("coach")
         if (coachData != null && coachData.length() > 0) {
             val raw = coachData.toString(); var hh = 5381
@@ -1678,15 +2097,25 @@ class Store(ctx: Context) {
         }
         s.put("coachIngested", ciMerged)
         s.put("fsrsMode", "shadow")
-        // v92二稿记录以网页essayDrafts格式同步(对象值);本机草稿文本仍在essays
-        val edMerged = try { JSONObject(cloudBase.optJSONObject("essayDrafts")?.toString() ?: "{}") }
+        // v92二稿记录:新名essayDraftRecs+旧名essayDrafts双写双读(对象值);草稿文本仍在essays
+        val edMerged = try { JSONObject(cloudBase.optJSONObject("essayDraftRecs")?.toString() ?: "{}") }
             catch (e: Exception) { JSONObject() }
+        cloudBase.optJSONObject("essayDrafts")?.let { legacy ->
+            legacy.keys().forEach { k ->
+                val cv = legacy.optJSONObject(k) ?: return@forEach
+                val cur = edMerged.optJSONObject(k)
+                if (cur == null || cv.optLong("updatedAt") > cur.optLong("updatedAt"))
+                    edMerged.put(k, cv)
+            }
+        }
         essayDraftRecs.keys().forEach { k ->
             val local = essayDraftRecs.optJSONObject(k); val cloud = edMerged.optJSONObject(k)
             if (local != null && (cloud == null || local.optLong("updatedAt") >= cloud.optLong("updatedAt")))
                 edMerged.put(k, local)
         }
-        s.put("essayDrafts", edMerged)
+        s.put("essayDraftRecs", edMerged)
+        s.put("essayDrafts", try { JSONObject(edMerged.toString()) }
+            catch (e: Exception) { edMerged })
         s.put("checkedIn", checkedToday)
         s.put("day", webDay())
         return s
@@ -1703,22 +2132,44 @@ class Store(ctx: Context) {
         lessonPassed.isEmpty() && wrong.isEmpty() && favs.isEmpty() &&
             essayDrafts.isEmpty() && doneCount == 0 && mockHistory.isEmpty()
 
-    private fun applyCloudState(state: JSONObject) {
+    private fun applyCloudState(rawState: JSONObject) {
+        val state = migrateState(rawState)
         state.optJSONObject("favDeleted")?.let { o ->
             o.keys().forEach { k -> favDeleted[k] = maxOf(favDeleted[k] ?: 0, o.optLong(k)) } }
         state.optJSONObject("wrongDeleted")?.let { o ->
             o.keys().forEach { k -> wrongDeleted[k] = maxOf(wrongDeleted[k] ?: 0, o.optLong(k)) } }
         state.optJSONObject("reviewDeleted")?.let { o ->
             o.keys().forEach { k -> reviewDeleted[k] = maxOf(reviewDeleted[k] ?: 0, o.optLong(k)) } }
+        state.optJSONObject("favRejoined")?.let { o ->
+            o.keys().forEach { k -> favRejoined[k] = maxOf(favRejoined[k] ?: 0, o.optLong(k)) } }
+        state.optJSONObject("wrongRejoined")?.let { o ->
+            o.keys().forEach { k -> wrongRejoined[k] = maxOf(wrongRejoined[k] ?: 0, o.optLong(k)) } }
+        state.optJSONObject("reviewRejoined")?.let { o ->
+            o.keys().forEach { k -> reviewRejoined[k] = maxOf(reviewRejoined[k] ?: 0, o.optLong(k)) } }
+        state.optJSONObject("tombMeta")?.let { cloudMeta ->
+            cloudMeta.keys().forEach { bucket ->
+                val cb = cloudMeta.optJSONObject(bucket) ?: return@forEach
+                val lb = metaBucket(bucket.removeSuffix("Tomb").removeSuffix("Rejoin"),
+                    if (bucket.endsWith("Tomb")) "Tomb" else "Rejoin")
+                cb.keys().forEach { k ->
+                    val cv = cb.optJSONObject(k) ?: return@forEach
+                    val lv = lb.optJSONObject(k)
+                    if (lv == null || cv.optLong("ts") > lv.optLong("ts")) lb.put(k, cv)
+                }
+            }
+        }
         saveDeleted()
-        favs = favs.filter { (favDeleted[it.key] ?: 0) < it.updatedAt || favDeleted[it.key] == null }
-        wrong = wrong.filter { wrongDeleted[it.key] == null }
-        reviewQueue = reviewQueue.filter { reviewDeleted[it.key] == null }
+        favs = favs.filter { !tombWins("fav", it.key, it.updatedAt) }
+        wrong = wrong.filter { !tombWins("wrong", it.key) }
+        reviewQueue = reviewQueue.filter { !tombWins("review", it.key) }
         // v90/v91/v92合并:revision/mockDiag/冲突/账本/kpState/审核/coach去重/二稿
         localRevision = maxOf(localRevision, state.optInt("revision"))
         prefs.edit().putInt("sync-revision", localRevision).apply()
         state.optJSONObject("mockDiag")?.let { cloud ->
-            if (mockDiag == null || cloud.optString("day") >= (mockDiag?.optString("day") ?: ""))
+            val localDiag: JSONObject? = mockDiag
+            if (localDiag == null || diagNewer(cloud, localDiag) ||
+                (!diagNewer(localDiag, cloud) &&
+                    cloud.optString("day") >= localDiag.optString("day")))
                 mockDiag = cloud
         }
         state.optJSONArray("syncConflicts")?.let { arr ->
@@ -1768,7 +2219,10 @@ class Store(ctx: Context) {
             }
             coachIngested = try { JSONObject(coachIngested.toString()) } catch (e: Exception) { coachIngested }
         }
-        state.optJSONObject("essayDrafts")?.let { cloud ->
+        // 二稿双读:新名essayDraftRecs优先,旧名essayDrafts(对象值)兼容
+        val essayRecsCloud = state.optJSONObject("essayDraftRecs")
+            ?: state.optJSONObject("essayDrafts")
+        essayRecsCloud?.let { cloud ->
             cloud.keys().forEach { k ->
                 val cv = cloud.optJSONObject(k) ?: return@forEach // 旧字符串草稿不覆盖二稿记录
                 val lv = essayDraftRecs.optJSONObject(k)
@@ -1864,9 +2318,33 @@ class Store(ctx: Context) {
             lessonBest.forEach { (k, v) -> o.put(k, JSONObject().put("score", v.first).put("total", v.second)) }
             prefs.edit().putString("lessonBest", o.toString()).apply()
         }
-        state.optJSONArray("log")?.let { if (it.length() > logJson.length()) {
-            logJson = it; prefs.edit().putString("sync-log", it.toString()).apply()
-        } }
+        state.optJSONArray("log")?.let { cloudLog ->
+            // P0 log事件并集(与snapshot同键),不再谁长用谁
+            val map = linkedMapOf<String, JSONObject>()
+            for (i in 0 until logJson.length()) {
+                val o = logJson.optJSONObject(i) ?: continue
+                map[o.optString("name") + "|" + o.optString("day") + "|" +
+                    o.optInt("score") + "|" + o.optInt("total")] = o
+            }
+            for (i in 0 until cloudLog.length()) {
+                val o = cloudLog.optJSONObject(i) ?: continue
+                map[o.optString("name") + "|" + o.optString("day") + "|" +
+                    o.optInt("score") + "|" + o.optInt("total")] = o
+            }
+            fun dayKey(o: JSONObject): Int {
+                val parts = o.optString("day").split("-")
+                return if (parts.size == 3)
+                    (parts[0].toIntOrNull() ?: 0) * 10000 +
+                        (parts[1].toIntOrNull() ?: 0) * 100 +
+                        (parts[2].toIntOrNull() ?: 0)
+                else 0
+            }
+            val out = JSONArray()
+            map.values.sortedByDescending { dayKey(it) }.take(200)
+                .forEach { out.put(it) }
+            logJson = out
+            prefs.edit().putString("sync-log", out.toString()).apply()
+        }
         state.optJSONArray("wrong")?.let { arr ->
             if (arr.length() > 0) {
                 val byKey = wrong.associateBy { it.key }.toMutableMap()
@@ -1881,7 +2359,7 @@ class Store(ctx: Context) {
                         key, o.optString("src"), o.optInt("lastPicked", -1),
                         o.optString("errTag"), o.optString("kpId"), o.optString("exp"),
                         o.optBoolean("seenAnswer"), o.optString("subcat"))
-                    if (wrongDeleted[key] != null) continue
+                    if (tombWins("wrong", key)) continue
                     val cur = byKey[key]
                     if (cur == null) byKey[key] = item
                     else if (item.wrongCount > cur.wrongCount) byKey[key] = item.copy(
@@ -1908,7 +2386,7 @@ class Store(ctx: Context) {
                     val item = FavItem(key, o.optInt("qid"), o.optString("mod"), stem, opts, ans,
                         o.optString("w"), o.optString("d"), o.optString("src"),
                         o.optString("note"), o.optString("day"), o.optLong("updatedAt"))
-                    if ((favDeleted[key] ?: 0) >= item.updatedAt && favDeleted[key] != null) continue
+                    if (tombWins("fav", key, item.updatedAt)) continue
                     val cur = byKey[key]
                     if (cur == null || item.updatedAt > cur.updatedAt ||
                         (item.updatedAt == 0L && cur.updatedAt == 0L && item.note.length > cur.note.length)) byKey[key] = item
@@ -1959,7 +2437,7 @@ class Store(ctx: Context) {
                     o.optInt("a"), o.optString("w"), o.optString("d"),
                     o.optInt("step"), o.optString("next"), o.optString("errTag"), o.optString("kpId"),
                     o.optString("exp"), o.optBoolean("seenAnswer"), o.optString("subcat"))
-                if (item.key.isEmpty() || reviewDeleted[item.key] != null) continue
+                if (item.key.isEmpty() || tombWins("review", item.key)) continue
                 val cur = byKey[item.key]
                 if (cur == null) byKey[item.key] = item
                 else if (item.step > cur.step) byKey[item.key] = item.copy(
@@ -2036,8 +2514,19 @@ class Store(ctx: Context) {
             writeFile("mock-history.json", out.toString())
             mockHistory = loadMockHistory()
         }
-        if (mockProgressJson == null) {
-            state.optJSONObject("mockProgress")?.let { saveMockProgress(it.toString()) }
+        state.optJSONObject("mockProgress")?.let { cloudMp ->
+            val localMp: JSONObject? = mockProgressJson?.let {
+                try { JSONObject(it) } catch (e: Exception) { null }
+            }
+            val clearedAt = prefs.getLong("mock-progress-cleared-at", 0L)
+            val clearedWins = localMp == null && clearedAt > 0 &&
+                clearedAt >= cloudMp.optLong("updatedAt")
+            if (!clearedWins && (localMp == null ||
+                    cloudMp.optLong("updatedAt") > localMp.optLong("updatedAt"))) {
+                // 直接落盘不走saveMockProgress,避免刷新updatedAt冒充新进度
+                mockProgressJson = cloudMp.toString()
+                writeFile("mock-progress.json", cloudMp.toString())
+            }
         }
         if (fullReviewJson == null) {
             state.optJSONObject("fullExamReview")?.let {
@@ -2050,50 +2539,98 @@ class Store(ctx: Context) {
         "apikey" to supabaseKey, "Authorization" to "Bearer $supabaseKey",
         "Accept" to "application/json")
 
+    // P0同步前快照:保留3份(sync-backup-1最新),同步出问题可人工回滚本机state
+    private fun backupSyncSnapshot(reason: String) {
+        try {
+            for (i in 3 downTo 2) {
+                val src = File(dir, "sync-backup-${i - 1}.json")
+                val dst = File(dir, "sync-backup-$i.json")
+                if (src.exists()) {
+                    if (dst.exists()) dst.delete()
+                    src.renameTo(dst)
+                }
+            }
+            writeFile("sync-backup-1.json", JSONObject()
+                .put("at", System.currentTimeMillis()).put("reason", reason)
+                .put("writerId", writerId()).put("revision", localRevision)
+                .put("state", snapshotState()).toString())
+        } catch (e: Exception) { }
+    }
+    private class SyncAbort(message: String) : Exception(message)
+    // 严格GET云端行:任何失败(网络/HTTP/解析/state非对象)抛错熔断,绝不当空云端整行覆盖。
+    // 返回null仅表示GET成功且确无此行。
+    private suspend fun fetchCloudRow(): JSONObject? {
+        val text = withContext(Dispatchers.IO) {
+            httpGet("$SUPABASE_URL/rest/v1/kaogong_progress?id=eq.${syncRowId()}&select=state,updated_at",
+                sbHeaders(), 20000)
+        }
+        val rows = try { JSONArray(text) } catch (e: Exception) {
+            throw SyncAbort("云端响应解析失败，已熔断不覆盖")
+        }
+        if (rows.length() == 0) return null
+        val row = rows.optJSONObject(0) ?: throw SyncAbort("云端行异常，已熔断不覆盖")
+        if (row.optJSONObject("state") == null)
+            throw SyncAbort("云端state异常，已熔断不覆盖")
+        return row
+    }
+
     suspend fun cloudPull() {
         if (supabaseKey.isEmpty()) { syncStatus = "未配置"; syncNote = "在「我的」里云同步已内置（一般不用填） 后自动同步"; return }
         if (!syncBusy.compareAndSet(false, true)) { markDirty(); return }
         syncStatus = "同步中…"
+        var needPush = false
         try {
-            val text = withContext(Dispatchers.IO) {
-                httpGet("$SUPABASE_URL/rest/v1/kaogong_progress?id=eq.${syncRowId()}&select=state,updated_at",
-                    sbHeaders(), 20000)
+            val row = fetchCloudRow()
+            if (row == null) {
+                needPush = true
+            } else {
+                val cloudAt = row.optString("updated_at")
+                val cloudState = row.optJSONObject("state")
+                    ?: throw SyncAbort("云端state异常，已熔断不覆盖")
+                val localClean = (lastHash.isNotEmpty() && stateHash() == lastHash) ||
+                    (lastSyncAt == null && localEmpty())
+                val prevAt: String? = lastSyncAt
+                when {
+                    !localClean -> {
+                        val conf = JSONArray()
+                        val from = maxOf(0, syncConflicts.length() - 19)
+                        for (i in from until syncConflicts.length())
+                            conf.put(syncConflicts.opt(i))
+                        conf.put(JSONObject().put("ts", System.currentTimeMillis())
+                            .put("day", webDay()).put("writerId", writerId())
+                            .put("cloudAt", cloudAt)
+                            .put("revision", cloudState.optInt("revision")))
+                        syncConflicts = conf; saveGov()
+                        backupSyncSnapshot("pre-pull-merge")
+                        applyCloudState(cloudState)
+                        needPush = true
+                    }
+                    cloudAt.isNotEmpty() && prevAt != null && cloudAt <= prevAt -> {
+                        syncStatus = "已同步"; syncNote = "云端与本机一致"
+                    }
+                    else -> {
+                        backupSyncSnapshot("pre-pull")
+                        applyCloudState(cloudState)
+                        lastSyncAt = cloudAt; lastHash = stateHash()
+                        prefs.edit().putString("sync-last-at", lastSyncAt)
+                            .putString("sync-last-hash", lastHash).apply()
+                        syncStatus = "已同步"; syncNote = "已拉取云端进度"
+                    }
+                }
             }
-            val rows = JSONArray(text)
-            if (rows.length() == 0) { syncBusy.set(false); cloudPush(force = true); return }
-            val row = rows.getJSONObject(0)
-            val cloudAt = row.optString("updated_at")
-            val localClean = (lastHash.isNotEmpty() && stateHash() == lastHash) ||
-                (lastSyncAt == null && localEmpty())
-            if (!localClean) {
-                val conf = JSONArray()
-                val from = maxOf(0, syncConflicts.length() - 19)
-                for (i in from until syncConflicts.length()) conf.put(syncConflicts.opt(i))
-                conf.put(JSONObject().put("ts", System.currentTimeMillis()).put("day", webDay())
-                    .put("writerId", "android").put("cloudAt", cloudAt)
-                    .put("revision", row.optJSONObject("state")?.optInt("revision") ?: 0))
-                syncConflicts = conf; saveGov()
-                // 本机有未同步进度：先把云端合并进来（错题/收藏/草稿取并集、
-                // 未知字段保留），再推送，避免覆盖网页版的新进度
-                row.optJSONObject("state")?.let { applyCloudState(it) }
-                syncBusy.set(false); cloudPush(force = true); return
-            }
-            if (cloudAt.isNotEmpty() && lastSyncAt != null && cloudAt <= lastSyncAt!!) {
-                syncStatus = "已同步"; syncNote = "云端与本机一致"; return
-            }
-            row.optJSONObject("state")?.let { applyCloudState(it) }
-            lastSyncAt = cloudAt; lastHash = stateHash()
-            prefs.edit().putString("sync-last-at", lastSyncAt)
-                .putString("sync-last-hash", lastHash).apply()
-            syncStatus = "已同步"; syncNote = "已拉取云端进度"
+        } catch (e: SyncAbort) {
+            syncStatus = "同步失败"; syncNote = e.message ?: "已熔断不覆盖"
         } catch (e: HttpError) {
             syncStatus = if (e.code == 404) "云端表未建" else "同步失败"
-            syncNote = "本机进度不受影响，联网后点「立即同步」重试（${e.code}）"
+            syncNote = "本机进度不受影响，未覆盖云端，联网后点「立即同步」重试（${e.code}）"
         } catch (e: Exception) {
-            syncStatus = "离线 · 仅本机进度"; syncNote = "联网后会自动同步"
+            syncStatus = "离线 · 仅本机进度"; syncNote = "联网后会自动同步，未覆盖云端"
         } finally { syncBusy.set(false) }
+        if (needPush) cloudPush(force = true)
     }
 
+    // P0 CAS推送:GET合并后以updated_at为条件PATCH,0行=并发冲突,重GET合并重试上限3次;
+    // GET失败全程熔断不整行覆盖;无行时普通INSERT(并发插入409则重试走CAS)。
     suspend fun cloudPush(force: Boolean = false) {
         if (supabaseKey.isEmpty()) { syncStatus = "未配置"; return }
         if (!syncBusy.compareAndSet(false, true)) { markDirty(); return }
@@ -2102,33 +2639,96 @@ class Store(ctx: Context) {
             syncStatus = "已同步"; syncBusy.set(false); return }
         syncStatus = "同步中…"
         try {
-            val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-                .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(Date())
-            val sent = snapshotState()
-            sent.put("revision", maxOf(localRevision, sent.optInt("revision")) + 1)
-            val sentHash = stateHash(sent)
-            val body = JSONObject().put("id", syncRowId()).put("state", sent)
-                .put("updated_at", now).toString()
-            withContext(Dispatchers.IO) {
-                httpPostJson("$SUPABASE_URL/rest/v1/kaogong_progress?on_conflict=id",
-                    sbHeaders() + ("Prefer" to "resolution=merge-duplicates,return=minimal"),
-                    body, 30000)
+            backupSyncSnapshot("pre-push")
+            var attempt = 0
+            while (attempt < 3) {
+                attempt++
+                val row = fetchCloudRow()
+                val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                    .format(Date())
+                if (row == null) {
+                    val sent = snapshotState()
+                    sent.put("revision",
+                        maxOf(localRevision, sent.optInt("revision")) + 1)
+                    val sentHash = stateHash(sent)
+                    val body = JSONObject().put("id", syncRowId())
+                        .put("state", sent).put("updated_at", now).toString()
+                    try {
+                        withContext(Dispatchers.IO) {
+                            httpPostJson("$SUPABASE_URL/rest/v1/kaogong_progress",
+                                sbHeaders() + ("Prefer" to "return=minimal"),
+                                body, 30000)
+                        }
+                    } catch (e: HttpError) {
+                        if (e.code == 409 && attempt < 3) continue
+                        throw e
+                    }
+                    finishPush(sent, sentHash, now)
+                    return
+                }
+                val cloudAt = row.optString("updated_at")
+                val cloudState = row.optJSONObject("state")
+                    ?: throw SyncAbort("云端state异常，已熔断不覆盖")
+                val cloudRev = cloudState.optInt("revision")
+                applyCloudState(cloudState)
+                val sent = snapshotState()
+                sent.put("revision", maxOf(localRevision, cloudRev) + 1)
+                val sentHash = stateHash(sent)
+                val body = JSONObject().put("state", sent)
+                    .put("updated_at", now).toString()
+                // CAS双条件:updated_at+state.revision(任一被并发改动即0行重试);
+                // 旧state无revision时只用updated_at,两者皆无才退化为id(见报告)
+                val casParts = mutableListOf<String>()
+                if (cloudAt.isNotEmpty())
+                    casParts.add("updated_at=eq." +
+                        java.net.URLEncoder.encode(cloudAt, "UTF-8"))
+                if (cloudState.has("revision"))
+                    casParts.add("state->>revision=eq.$cloudRev")
+                val casFilter = casParts.joinToString("&")
+                val resp = withContext(Dispatchers.IO) {
+                    httpPatchJson(
+                        "$SUPABASE_URL/rest/v1/kaogong_progress?id=eq.${syncRowId()}" +
+                            (if (casFilter.isEmpty()) "" else "&$casFilter"),
+                        sbHeaders() + ("Prefer" to "return=representation"),
+                        body, 30000)
+                }
+                val updated = try { JSONArray(resp) } catch (e: Exception) {
+                    throw SyncAbort("CAS响应解析失败，已熔断")
+                }
+                if (updated.length() == 1) {
+                    finishPush(sent, sentHash, now)
+                    return
+                }
+                // 0行:GET后云端已被另一端改动,循环重GET合并再推
+                if (attempt >= 3) {
+                    syncStatus = "同步冲突"
+                    syncNote = "云端被其他设备更新，已重试3次未覆盖，稍后点「立即同步」"
+                    return
+                }
             }
-            localRevision = sent.optInt("revision")
-            prefs.edit().putInt("sync-revision", localRevision).apply()
-            cloudBase = sent // 只记已发送快照,推送期间的新修改不能误标已同步
-            writeFile("cloud-base.json", cloudBase.toString())
-            lastSyncAt = now; lastHash = sentHash
-            prefs.edit().putString("sync-last-at", lastSyncAt)
-                .putString("sync-last-hash", lastHash).apply()
-            syncStatus = "已同步"; syncNote = "云端与本机一致"
-            if (stateHash() != sentHash) { syncBusy.set(false); markDirty() }
+        } catch (e: SyncAbort) {
+            syncStatus = "同步失败"; syncNote = e.message ?: "已熔断不覆盖"
         } catch (e: HttpError) {
             syncStatus = if (e.code == 404) "云端表未建" else "同步失败"
-            syncNote = "本机进度不受影响（${e.code}）"
+            syncNote = "本机进度不受影响，未整行覆盖云端（${e.code}）"
         } catch (e: Exception) {
-            syncStatus = "离线 · 仅本机进度"; syncNote = "联网后会自动同步"
+            syncStatus = "离线 · 仅本机进度"; syncNote = "联网后会自动同步，未覆盖云端"
         } finally { syncBusy.set(false) }
+    }
+    private fun finishPush(sent: JSONObject, sentHash: String, now: String) {
+        localRevision = sent.optInt("revision")
+        prefs.edit().putInt("sync-revision", localRevision).apply()
+        cloudBase = sent
+        writeFile("cloud-base.json", cloudBase.toString())
+        lastSyncAt = now; lastHash = sentHash
+        prefs.edit().putString("sync-last-at", lastSyncAt)
+            .putString("sync-last-hash", lastHash).apply()
+        syncStatus = "已同步"; syncNote = "云端与本机一致"
+        if (stateHash() != sentHash) {
+            // 推送期间又有新修改:释放锁后走防抖再推(此时syncBusy仍true,先置false)
+            syncBusy.set(false); markDirty()
+        }
     }
 
     private var dirtyJob: kotlinx.coroutines.Job? = null
@@ -2245,7 +2845,13 @@ fun NetImage(url: String, widthPx: Int, formula: Boolean = false) {
                         conn.connectTimeout = 15000; conn.readTimeout = 30000
                         try {
                             if (conn.responseCode != 200) throw Exception("http ${conn.responseCode}")
-                            conn.inputStream.readBytes().also { cache.writeBytes(it) }
+                            conn.inputStream.readBytes().also { bytes ->
+                                val tmp = File(cache.parentFile, cache.name + ".tmp")
+                                tmp.writeBytes(bytes)
+                                if (!tmp.renameTo(cache)) {
+                                    tmp.copyTo(cache, overwrite = true); tmp.delete()
+                                }
+                            }
                         } finally { conn.disconnect() }
                     }
                     decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -8324,6 +8930,9 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
         val weakArr = JSONArray()
         weak.values.sortedByDescending { it.optInt("n") }.forEach { weakArr.put(it) }
         val diag = JSONObject().put("day", webDay()).put("mockId", mockId)
+            .put("revision", (store.mockDiag?.optInt("revision") ?: 0) + 1)
+            .put("updatedAt", System.currentTimeMillis())
+            .put("writerId", store.writerId())
             .put("weakKp", weakArr).put("guessN", guessN).put("unknownN", unknownN)
             .put("timeoutN", timeoutN).put("unansweredN", unansweredN)
             .put("unclassifiedN", unclassifiedN).put("items", diagItems)
@@ -9481,9 +10090,13 @@ $answer")))
                 }
                 scoreVal = v; total += v
             }
-            scores.put(JSONObject().put("name", r.name)
-                .put("score", scoreVal ?: JSONObject.NULL).put("max", r.max)
-                .put("comment", found?.optString("comment") ?: ""))
+            val sv: Double? = scoreVal
+            scores.put(JSONObject().apply {
+                put("name", r.name)
+                if (sv != null) put("score", sv) else put("score", JSONObject.NULL)
+                put("max", r.max)
+                put("comment", found?.optString("comment") ?: "")
+            })
         }
         if (!parsed.isNull("total") && !parsed.optDouble("total").isNaN() &&
             kotlin.math.abs(parsed.optDouble("total") - total) > 0.51 && missingScore == 0)
@@ -9612,12 +10225,15 @@ Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
 .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
 verticalArrangement = Arrangement.spacedBy(6.dp)) {
 Text("题库审核（治理索引，只读）", fontWeight = FontWeight.Bold, color = Teal)
-Text("行测 39276 道 · 申论 3566 道。A=自动筛查通过（非人工审核），C/D/争议不进过关计分复测。",
+val qm = qualityMetaState
+val qLevels = qm?.optJSONObject("levels")
+Text("行测 ${qm?.optInt("bank_total")?.takeIf { it > 0 } ?: 39276} 道 · 申论 ${qm?.optInt("essay_total")?.takeIf { it > 0 }?.plus(4) ?: 3566} 道。A=自动筛查通过（非人工审核），C/D/争议不进过关计分复测。" +
+(if (qm != null) "（治理索引 ${qm.optString("generated")}）" else "（内嵌兜底，联网后自动更新）"),
 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-Text("A 39166 · B 50 · C 60 · D 0 · 争议 158", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-Text("隔离题 ${GATED_SET.size} 道不进过关/计分/复测，自由刷题标注。事件账本 ${store.attemptEvents.length()} 条 · FSRS 影子模式（只记录不改到期日）· 申论弱项阈值统一 70%。",
+Text("A ${qLevels?.optInt("A") ?: 39166} · B ${qLevels?.optInt("B") ?: 50} · C ${qLevels?.optInt("C") ?: 60} · D ${qLevels?.optInt("D") ?: 0} · 争议 ${qm?.optInt("disputed")?.takeIf { qm != null } ?: 158}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+Text("隔离题 ${gatedSetState.size} 道不进过关/计分/复测，自由刷题标注。事件账本 ${store.attemptEvents.length()} 条 · FSRS 影子模式（只记录不改到期日）· 申论弱项阈值统一 70%。",
 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-Text("schema v5 · revision ${store.localRevision}" +
+Text("schema v6 · revision ${store.localRevision}" +
 if (store.syncConflicts.length() > 0) " · 同步冲突已合并 ${store.syncConflicts.length()} 次" else "",
 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -151,8 +151,32 @@ let kGatedQ: Set<Int> = [
     91024429, 91024430, 91024824, 91024825, 91024827, 91024828, 91024829, 91024831, 91024833, 91025519, 91025618, 91025776,
     91025959, 91026962
 ]
-func isGatedQ(_ id: Int?) -> Bool { id.map { kGatedQ.contains($0) } ?? false }
-func isIsolatedQ(_ id: Int?) -> Bool { id.map { kDisputedGraphic.contains($0) || kBadQ83.contains($0) || kGatedQ.contains($0) } ?? false }
+// P0 治理名单配置化:内嵌218为兜底;启动/设置刷新拉 quality-index.json 成功后动态替换
+// (Store.refreshQualityIndex),失败/离线保持内嵌或上次缓存,绝不因拉取失败放行隔离题。
+struct QualityAudit: Codable, Equatable {
+    var a: Int; var b: Int; var c: Int; var d: Int; var disputed: Int
+    var version: Int; var generated: String; var source: String // 内嵌兜底/本地缓存/云端quality-index
+    var gatedCount: Int
+    static let embedded = QualityAudit(a: 39166, b: 50, c: 60, d: 0, disputed: 158,
+                                       version: 1, generated: "2026-12-23",
+                                       source: "内嵌兜底", gatedCount: 218)
+    var summary: String {
+        "A \(a) · B \(b) · C \(c) · D \(d) · 争议 \(disputed) · 隔离 \(gatedCount)（\(source) v\(version) \(generated)）"
+    }
+}
+final class QualityGate {
+    static let shared = QualityGate()
+    private let lock = NSLock()
+    private var gated: Set<Int> = kGatedQ
+    private var audit = QualityAudit.embedded
+    func contains(_ id: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return gated.contains(id) }
+    func snapshot() -> (Set<Int>, QualityAudit) { lock.lock(); defer { lock.unlock() }; return (gated, audit) }
+    func install(gated: Set<Int>, audit: QualityAudit) {
+        lock.lock(); self.gated = gated; self.audit = audit; lock.unlock()
+    }
+}
+func isGatedQ(_ id: Int?) -> Bool { id.map { QualityGate.shared.contains($0) } ?? false }
+func isIsolatedQ(_ id: Int?) -> Bool { id.map { kDisputedGraphic.contains($0) || kBadQ83.contains($0) || QualityGate.shared.contains($0) } ?? false }
 let kFixQ: [Int: (Int, String)] = [
     2047030: (0, "肖邦是浪漫主义钢琴音乐代表人物，不是古典主义交响乐代表人物，A项说法错误。本题为选非题，故正确答案为A。海顿被誉为“交响乐之父”，交响乐由大型管弦乐队演奏，锣来自中国，均无误。"),
     11226405: (1, "本题考查法律常识。 A项错误，根据《中华人民共和国行政许可法》第五十条第二款规定：“行政机关应当根据被许可人的申请，在该行政许可有效期届满前作出是否准予延续的决定；逾期未作决定的，视为准予延续。”对于被许可人的延续申请，行政机关的决定只有是否准予，暂停许可”不属于行政许可延续的法定处理方式。 B项正确，D项错误，根据《食品经营许可和备案管理办法》第三十四条第三款规定：“申请变更或者延续食品经营许可时，申请人声明经营条件未发生变化、经营项目减项或者未发生变化的，市场监督管理部门可以不进行现场核查，对申请材料齐全、符合法定形式的，当场作出准予变更或者延续食品经营许可决定。”可见，延续申请的审查范围仅限经营条件、经营项目与行政许可直接相关的条件，噪声污染、用电安全隐患并非本案中与食品安全直接相关的条件，行政机关无需将相邻关系因素作为延续申请的考量因素。 C项错误，根据《食品经营许可和备案管理办法》第三十三条规定：“食品经营者申请延续食品经营许可的，应当提交食品经营许可延续申请书，以及与延续食品经营许可事项有关的其他材料。食品经营者取得纸质食品经营许可证正本、副本的，应当同时提交。”行政许可延续与初次许可的法律性质、审查强度、材料要求存在法定差异，二者不能等同。延续申请无需按照初次许可申请要件重新审核。 故正确答案为B。"),
@@ -487,6 +511,14 @@ struct Teach5State: Codable {
     var updatedAt: Double? = nil
 }
 
+// P0 Schema 契约:schemaVersion 单调递增、只升不降;每版迁移见 Store.migrateLoadedState。
+// v5: v90-v92 基线(revision/attemptEvents/kpState/essayDraftRecs/syncConflicts/未知字段透传)
+// v6: P0 数据安全——本机草稿 canonical 名 localEssayDrafts(旧 essayDrafts 只读兼容+过渡镜像)、
+//     墓碑因果序列 tombstoneSeq/rejoinSeq(Lamport seq 为主、时间辅助)、writerId 设备唯一。
+// 云端二稿 canonical 键 essayDraftRecs;旧键 essayDrafts 读取兼容、过渡期镜像写(网页v92仍读旧键)。
+let kSchemaVersion = 6
+let kTombstoneGCDays: Double = 90 // 墓碑 GC 窗口:超过且已被云端确认(lastSyncRevision>seq)才回收
+
 struct NativeState: Codable {
     var wrong: [WrongItem]? = nil
     var done: Int? = nil
@@ -498,8 +530,10 @@ struct NativeState: Codable {
     var lessonProg: [String: LessonResult]? = nil
     var mockHistory: [MockHistoryItem]? = nil
     var mockProgress: MockProgress? = nil
-    var essayDrafts: [String: String]? = nil
-    var essayDraftUpdated: [String: Double]? = nil
+    var essayDrafts: [String: String]? = nil // 旧名(本机草稿):只读兼容+过渡镜像写,canonical 见 localEssayDrafts
+    var essayDraftUpdated: [String: Double]? = nil // 旧名,同上
+    var localEssayDrafts: [String: String]? = nil // P0 v6 本机申论草稿(与云端二稿 essayDraftRecs 区分)
+    var localEssayDraftUpdated: [String: Double]? = nil
     var essayGrades: [String: EssayGrade]? = nil
     var szHistory: [SZHistoryItem]? = nil
     var szWrong: [String: Int]? = nil
@@ -525,7 +559,11 @@ struct NativeState: Codable {
     var syncConflicts: [SyncConflict]? = nil
     var revision: Int? = nil; var schemaVersion: Int? = nil
     var unknownFields: [String: JSONValue]? = nil // v90 未知字段透传
-    var essayDraftRecs: [String: EssayDraftRec]? = nil // v92 二稿状态机
+    var essayDraftRecs: [String: EssayDraftRec]? = nil // v92 二稿状态机(canonical 键)
+    var tombstoneSeq: [String: Double]? = nil // P0 墓碑因果序列 "wrong|qkey"->Lamport seq
+    var rejoinSeq: [String: Double]? = nil // P0 删除后重新加入 seq(>墓碑seq 则旧墓碑失效,不被吞)
+    var tombstoneClock: Double? = nil // P0 Lamport 时钟(与 revision 取大推进)
+    var writerId: String? = nil // P0 设备唯一写入者 id(冲突可见/排查,不含个人信息)
 }
 // v45 逐题会话缓冲:答题中只写独立文件(不碰@Published,不触发导航弹回),
 // 正常离开时 flush;杀进程则下次启动恢复 flush,已 flush 的靠 flushedSessionIds 跳过
@@ -574,7 +612,7 @@ enum KeychainStore {
     }
 }
 
-// Supabase：与网页版同一项目同一张表 kaogong_progress（id=main）
+// Supabase：与网页版同一项目同一张表 kaogong_progress（行 id=kaogong-ios-/kaogong-shared-+同步码）
 // anon key 构建注入占位（与网页版 SYNC_CFG.key 同理）：本地源码是占位符时视为未配置，
 // 用户也可在「我的」里粘贴，粘贴的优先、只存本机。
 let kSupabaseURL = "https://gnvvqutyssoornkscpiu.supabase.co"
@@ -611,7 +649,7 @@ final class Store: ObservableObject {
     @Published var mockProgress: MockProgress? = nil
     // 草稿不发布:写作中每0.8秒自动保存,发布变化会让祖先页重建/导航弹回;
     // 界面只在进入详情时读一次草稿,本地@State draft才是编辑源
-    var essayDrafts: [String: String] = [:]
+    var localEssayDrafts: [String: String] = [:]
     @Published var essayGrades: [String: EssayGrade] = [:]
     @Published var szHistory: [SZHistoryItem] = []
     @Published var szWrong: [String: Int] = [:]
@@ -629,7 +667,12 @@ final class Store: ObservableObject {
     var coachIngested: [String: CoachIngested] = [:]
     var coachBackup: JSONValue? = nil
     var syncConflicts: [SyncConflict] = []
-    var revision: Int = 0; var schemaVersion: Int = 5
+    var revision: Int = 0; var schemaVersion: Int = kSchemaVersion
+    var tombstoneSeq: [String: Double] = [:] // P0 "wrong|qkey"/"fav|qkey"/"review|key" -> 删除 seq
+    var rejoinSeq: [String: Double] = [:] // P0 同键 -> 重新加入 seq
+    var tombstoneClock: Double = 0 // P0 Lamport 时钟
+    var writerId: String = "" // P0 设备唯一写入者 id(load 时生成/恢复)
+    @Published var qualityAudit: QualityAudit = .embedded // P0 审核卡动态数字(内嵌兜底起步)
     var unknownFields: [String: JSONValue] = [:] // v90 未知字段透传
     var subcatById: [Int: String] = [:] // 粉笔子类索引内存缓存(qid->大类/小类)
     var reviewDrawing = false
@@ -637,7 +680,7 @@ final class Store: ObservableObject {
     @Published var syncStatus: String = "未同步"
     @Published var deepseekSaved: Bool = false
 
-    var essayDraftUpdated: [String: Double] = [:]
+    var localEssayDraftUpdated: [String: Double] = [:]
     @Published var doneByMod: [String: Int] = [:]
     @Published var rightByMod: [String: Int] = [:]
     @Published var autoNext: Bool = UserDefaults.standard.object(forKey: "native.autoNext") as? Bool ?? true
@@ -669,6 +712,8 @@ final class Store: ObservableObject {
     }()
     // 已下载分片/索引的内存缓存:同组再来一组、切分类回来不再读盘解码前先命中
     private var memCache: [String: Data] = [:]
+    private var cacheMeta: [String: [Double]]? = nil // P0 file->[fetchedAt秒, 字节数],TTL/完整性校验用
+    private var refreshingFiles: Set<String> = [] // P0 后台刷新去重(memCacheLock 保护)
     private var memCacheBytes = 0
     private let memCacheLock = NSLock()  // fetchData 可能并发(模考/时政),缓存读写加锁
     init() { load() }
@@ -688,7 +733,8 @@ final class Store: ObservableObject {
             wrong = st.wrong ?? []; doneCount = st.done ?? 0; rightCount = st.right ?? 0
             checkins = st.checkins ?? []; fav = st.fav ?? []; favDeleted = st.favDeleted ?? [:]; wrongDeleted = st.wrongDeleted ?? [:]; lessonProg = st.lessonProg ?? [:]
             mockHistory = st.mockHistory ?? []; mockProgress = st.mockProgress
-            essayDrafts = st.essayDrafts ?? [:]; essayDraftUpdated = st.essayDraftUpdated ?? [:]
+            localEssayDrafts = st.localEssayDrafts ?? st.essayDrafts ?? [:] // P0 canonical 优先,旧名兼容
+            localEssayDraftUpdated = st.localEssayDraftUpdated ?? st.essayDraftUpdated ?? [:]
             essayGrades = st.essayGrades ?? [:]; szHistory = st.szHistory ?? []
             szWrong = st.szWrong ?? [:]; doneByMod = st.doneByMod ?? [:]; rightByMod = st.rightByMod ?? [:]; log = st.log ?? []
             syncEnabled = st.syncEnabled ?? true
@@ -702,7 +748,11 @@ final class Store: ObservableObject {
             essayDraftRecs = st.essayDraftRecs ?? [:]
             coachIngested = st.coachIngested ?? [:]; coachBackup = st.coachBackup
             syncConflicts = st.syncConflicts ?? []
-            revision = st.revision ?? 0; schemaVersion = max(5, st.schemaVersion ?? 5)
+            revision = st.revision ?? 0
+            schemaVersion = max(kSchemaVersion, st.schemaVersion ?? kSchemaVersion) // 单调:只升不降
+            tombstoneSeq = st.tombstoneSeq ?? [:]; rejoinSeq = st.rejoinSeq ?? [:]
+            tombstoneClock = st.tombstoneClock ?? 0; writerId = st.writerId ?? ""
+            migrateLoadedState(from: st.schemaVersion ?? 5)
             unknownFields = st.unknownFields ?? [:]
             lessonRound = max(1, st.lessonRound ?? 1)
         } else {
@@ -725,8 +775,8 @@ final class Store: ObservableObject {
         // v45 申论草稿独立磁盘文件比 state.json 新(打字即写),优先恢复
         if let data = try? Data(contentsOf: dir.appendingPathComponent("essay-drafts.json")),
            let drafts = try? JSONDecoder().decode([String: EssayDraftDisk].self, from: data) {
-            for (id, d) in drafts where d.ts > (essayDraftUpdated[id] ?? 0) {
-                essayDrafts[id] = d.text; essayDraftUpdated[id] = d.ts
+            for (id, d) in drafts where d.ts > (localEssayDraftUpdated[id] ?? 0) {
+                localEssayDrafts[id] = d.text; localEssayDraftUpdated[id] = d.ts
             }
         }
         // v45 杀进程恢复:会话缓冲里未 flush 的逐题答案 + 已交卷未落盘的模考记录
@@ -737,14 +787,85 @@ final class Store: ObservableObject {
             applyMockPending(rec)
         }
         _ = coachWriteback() // v91 私教错因/笔记增量回写(去重靠coachIngested)
+        if writerId.isEmpty { writerId = "ios-" + String(UUID().uuidString.prefix(8)).lowercased() }
+        gcTombstones() // P0 过期墓碑回收(90天+云端已确认)
+        loadQualityCache() // P0 治理名单本地缓存(无缓存=内嵌218兜底)
         deepseekSaved = !deepseekKey.isEmpty
         if syncKey.isEmpty { syncStatus = "云同步已内置" }
+    }
+    // P0 Schema 迁移:from 为落盘时的 schemaVersion;只做增量补齐,绝不丢字段。
+    // v5->v6:本机草稿旧名已在 load canonical 优先读取;墓碑 seq 为空时以 revision 为时钟基线
+    // (旧墓碑无 seq,合并时走时间辅助比较,新删除/重加入才写 seq,逐步收敛)。
+    func migrateLoadedState(from: Int) {
+        if from < 6 {
+            tombstoneClock = max(tombstoneClock, Double(revision))
+        }
+        schemaVersion = max(kSchemaVersion, schemaVersion)
+    }
+    // P0 Lamport seq:与 revision 取大后 +1,保证本机事件因果序不被时钟漂移/回拨影响
+    @discardableResult
+    func nextTombstoneSeq() -> Double {
+        tombstoneClock = max(tombstoneClock, Double(revision)) + 1
+        return tombstoneClock
+    }
+    func markDeleted(kind: String, key: String) {
+        let seq = nextTombstoneSeq()
+        tombstoneSeq["\(kind)|\(key)"] = seq
+        let nowMs = Date().timeIntervalSince1970 * 1000
+        switch kind {
+        case "wrong": wrongDeleted[key] = nowMs
+        case "fav": favDeleted[key] = nowMs
+        default: reviewDeleted[key] = nowMs
+        }
+    }
+    func markRejoined(kind: String, key: String) {
+        // 删除后重新加入:rejoin seq 必须大于墓碑 seq,云端旧墓碑再合并进来也不吞;
+        // 从未删过的不写 seq,防账本无界膨胀。
+        let ck = "\(kind)|\(key)"
+        let hadTombstone = tombstoneSeq[ck] != nil
+            || (kind == "wrong" ? wrongDeleted[key] : kind == "fav" ? favDeleted[key] : reviewDeleted[key]) != nil
+        if hadTombstone { rejoinSeq[ck] = nextTombstoneSeq() }
+        switch kind {
+        case "wrong": wrongDeleted.removeValue(forKey: key)
+        case "fav": favDeleted.removeValue(forKey: key)
+        default: reviewDeleted.removeValue(forKey: key)
+        }
+    }
+    // 墓碑是否仍生效:seq 为主(有 seq 时时间不否决,防快时钟设备误杀重加入),
+    // 无 seq 的旧墓碑退回时间比较(itemMs 为条目更新时刻 ms)。
+    func tombstoneActive(kind: String, key: String, deletedMs: Double?, itemMs: Double) -> Bool {
+        let ck = "\(kind)|\(key)"
+        if let ds = tombstoneSeq[ck] {
+            if let rs = rejoinSeq[ck], rs > ds { return false }
+            return true
+        }
+        guard let del = deletedMs else { return false }
+        return del >= itemMs
+    }
+    // P0 墓碑 GC:删除超过 90 天且 seq 已被云端确认(lastSyncRevision>seq)才回收;
+    // 未确认/无 seq 的旧墓碑保留(宁可多留,不可复活)。rejoin 与墓碑成对回收。
+    func gcTombstones() {
+        let acked = Double(UserDefaults.standard.integer(forKey: "native.lastSyncRevision"))
+        let cutoff = Date().timeIntervalSince1970 * 1000 - kTombstoneGCDays * 86400 * 1000
+        func gc(_ dict: inout [String: Double], kind: String) {
+            for (k, delMs) in dict where delMs < cutoff {
+                let ck = "\(kind)|\(k)"
+                guard let seq = tombstoneSeq[ck], seq < acked else { continue }
+                if let rs = rejoinSeq[ck], rs >= acked { continue }
+                dict.removeValue(forKey: k)
+                tombstoneSeq.removeValue(forKey: ck)
+                rejoinSeq.removeValue(forKey: ck)
+            }
+        }
+        gc(&wrongDeleted, kind: "wrong"); gc(&favDeleted, kind: "fav"); gc(&reviewDeleted, kind: "review")
     }
     func saveAll() {
         let st = NativeState(wrong: wrong, done: doneCount, right: rightCount, checkins: checkins,
                              fav: fav, favDeleted: favDeleted, wrongDeleted: wrongDeleted, lessonProg: lessonProg, mockHistory: mockHistory,
-                             mockProgress: mockProgress, essayDrafts: essayDrafts,
-                             essayDraftUpdated: essayDraftUpdated, essayGrades: essayGrades,
+                             mockProgress: mockProgress,
+                             essayDrafts: localEssayDrafts, essayDraftUpdated: localEssayDraftUpdated, // 过渡镜像(旧版回滚可读)
+                             localEssayDrafts: localEssayDrafts,
+                             localEssayDraftUpdated: localEssayDraftUpdated, essayGrades: essayGrades,
                              szHistory: szHistory, szWrong: szWrong, doneByMod: doneByMod, rightByMod: rightByMod,
                              log: Array(log.prefix(200)), syncEnabled: syncEnabled,
                              errTags: errTags, reviewQueue: reviewQueue, kpStats: kpStats, essayDue: essayDue,
@@ -755,8 +876,10 @@ final class Store: ObservableObject {
                              mockDiag: mockDiag, expTree: expTree,
                              coachIngested: coachIngested, coachBackup: coachBackup,
                              syncConflicts: Array(syncConflicts.suffix(20)),
-                             revision: revision, schemaVersion: max(5, schemaVersion),
-                             unknownFields: unknownFields, essayDraftRecs: essayDraftRecs)
+                             revision: revision, schemaVersion: max(kSchemaVersion, schemaVersion),
+                             unknownFields: unknownFields, essayDraftRecs: essayDraftRecs,
+                             tombstoneSeq: tombstoneSeq, rejoinSeq: rejoinSeq,
+                             tombstoneClock: tombstoneClock, writerId: writerId)
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
         do {
             let data = try enc.encode(st)
@@ -991,7 +1114,7 @@ final class Store: ObservableObject {
                 let ns = reviewQueue[ri].step + 1
                 if ns >= 3 {
                     reviewQueue.remove(at: ri)
-                    reviewDeleted[rkey] = Date().timeIntervalSince1970 * 1000
+                    markDeleted(kind: "review", key: rkey)
                     saveAll(); return
                 }
                 reviewQueue[ri].step = ns
@@ -1050,7 +1173,7 @@ final class Store: ObservableObject {
                     let ns = reviewQueue[ri].step + 1
                     if ns >= 3 {
                         reviewQueue.remove(at: ri)
-                        reviewDeleted[key] = Date().timeIntervalSince1970 * 1000
+                        markDeleted(kind: "review", key: key)
                     } else {
                         reviewQueue[ri].step = ns; reviewQueue[ri].next = addDaysString(ns == 1 ? 3 : 7)
                         reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
@@ -1069,7 +1192,7 @@ final class Store: ObservableObject {
     }
     func scheduleReview(_ q: QuizQ, errTag: String? = nil, exp: String? = nil) {
         let key = q.reviewKey ?? qKeyString(q.stem, q.options, q.answer)
-        reviewDeleted.removeValue(forKey: key)
+        markRejoined(kind: "review", key: key)
         if let ri = reviewQueue.firstIndex(where: { $0.key == key }) {
             if let code = errTag { reviewQueue[ri].errTag = code }
             if let kp = q.kpId { reviewQueue[ri].kpId = kp }
@@ -1238,8 +1361,12 @@ final class Store: ObservableObject {
                         "hash": .string(hash), "data": data])
     }
     func clearBankCache() -> Int { // v91 题库缓存刷新入口
-        memCacheLock.lock(); memCache = [:]; memCacheBytes = 0; memCacheLock.unlock()
+        memCacheLock.lock(); memCache = [:]; memCacheBytes = 0; cacheMeta = [:]; memCacheLock.unlock()
         subcatById = [:]
+        QualityGate.shared.install(gated: kGatedQ, audit: .embedded) // P0 清缓存回内嵌兜底,刷新时再拉
+        qualityAudit = .embedded
+        UserDefaults.standard.removeObject(forKey: "native.qualityFetchedAt")
+        UserDefaults.standard.removeObject(forKey: "native.bankManifestStamp")
         let files = (try? FileManager.default.contentsOfDirectory(at: cacheDir,
                         includingPropertiesForKeys: nil)) ?? []
         var n = 0
@@ -1271,7 +1398,7 @@ final class Store: ObservableObject {
     var topErr: (String, Int)? { errTags.max { $0.value < $1.value }.map { ($0.key, $0.value) } }
     func addWrong(_ q: QuizQ) {
         let key = qKeyString(q.stem, q.options, q.answer)
-        wrongDeleted.removeValue(forKey: key)
+        markRejoined(kind: "wrong", key: key)
         if let i = wrong.firstIndex(where: { $0.qid == q.key }) {
             wrong[i].wrongCount += 1; wrong[i].lastWrong = Date()
             if let kp = q.kpId { wrong[i].kpId = kp }
@@ -1287,7 +1414,7 @@ final class Store: ObservableObject {
         }
     }
     func removeWrong(_ item: WrongItem) {
-        wrongDeleted[qKeyString(item.stem, item.options, item.answer)] = Date().timeIntervalSince1970 * 1000
+        markDeleted(kind: "wrong", key: qKeyString(item.stem, item.options, item.answer))
         wrong.removeAll { $0.qid == item.qid }; saveAll()
     }
     func checkinToday() {
@@ -1303,17 +1430,17 @@ final class Store: ObservableObject {
     func toggleFav(_ q: QuizQ) -> Bool {
         let k = qKeyString(q.stem, q.options, q.answer)
         if isFav(q.key) {
-            favDeleted[k] = Date().timeIntervalSince1970 * 1000
+            markDeleted(kind: "fav", key: k)
             fav.removeAll { $0.key == q.key }; saveAll(); return false
         }
-        favDeleted.removeValue(forKey: k)
+        markRejoined(kind: "fav", key: k)
         fav.insert(FavItem(key: q.key, stem: q.stem, options: q.options, answer: q.answer,
                            explain: q.explain, material: q.material, module: q.module, qid: q.qid,
                            note: "", day: todayString(), updatedAt: Date().timeIntervalSince1970 * 1000), at: 0)
         saveAll(); return true
     }
     func setNote(_ q: QuizQ, note: String) {
-        favDeleted.removeValue(forKey: qKeyString(q.stem, q.options, q.answer))
+        markRejoined(kind: "fav", key: qKeyString(q.stem, q.options, q.answer))
         if let i = fav.firstIndex(where: { $0.key == q.key }) {
             fav[i].note = note; fav[i].updatedAt = Date().timeIntervalSince1970 * 1000
         } else {
@@ -1324,7 +1451,7 @@ final class Store: ObservableObject {
         saveAll()
     }
     func removeFav(_ item: FavItem) {
-        favDeleted[qKeyString(item.stem, item.options, item.answer)] = Date().timeIntervalSince1970 * 1000
+        markDeleted(kind: "fav", key: qKeyString(item.stem, item.options, item.answer))
         fav.removeAll { $0.key == item.key }; saveAll()
     }
 
@@ -1584,10 +1711,10 @@ final class Store: ObservableObject {
     }
     func saveEssayDraft(id: String, text: String) {
         // 打开题目不写字就退出:本地无草稿+空文本不能生成新时间戳去覆盖云端草稿
-        if text.isEmpty && essayDrafts[id] == nil { return }
-        if essayDrafts[id] == text { return }
-        essayDrafts[id] = text
-        essayDraftUpdated[id] = Date().timeIntervalSince1970
+        if text.isEmpty && localEssayDrafts[id] == nil { return }
+        if localEssayDrafts[id] == text { return }
+        localEssayDrafts[id] = text
+        localEssayDraftUpdated[id] = Date().timeIntervalSince1970
         writeEssayDraftDisk(id: id, text: text)
         saveAll()
     }
@@ -1636,21 +1763,31 @@ final class Store: ObservableObject {
         if rec.state != "graded" { rec.state = "written" }
         rec.updatedAt = Date().timeIntervalSince1970 * 1000
         essayDraftRecs[id] = rec
-        essayDrafts[id] = text; essayDraftUpdated[id] = Date().timeIntervalSince1970
+        localEssayDrafts[id] = text; localEssayDraftUpdated[id] = Date().timeIntervalSince1970
         writeEssayDraftDisk(id: id, text: text)
         saveAll()
     }
     // MARK: Key（本机）
+    // P0:粘贴的 anon key 存 Keychain(与 DeepSeek key 同级),不再明文进 UserDefaults;
+    // 旧版明文一次性迁移进 Keychain 后立即清除。
     var syncKey: String {
-        let saved = (UserDefaults.standard.string(forKey: "native.supabaseKey") ?? "")
+        let saved = KeychainStore.load(account: "supabase-anon")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if !saved.isEmpty { return saved }
+        let legacy = (UserDefaults.standard.string(forKey: "native.supabaseKey") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !legacy.isEmpty {
+            KeychainStore.save(legacy, account: "supabase-anon")
+            UserDefaults.standard.removeObject(forKey: "native.supabaseKey")
+            return legacy
+        }
         let cfg = kSupabaseAnonKeyInjected.trimmingCharacters(in: .whitespacesAndNewlines)
         if cfg.hasPrefix("__SUPABASE") { return "" }
         return cfg
     }
     func setSyncKey(_ k: String) {
-        UserDefaults.standard.set(k.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "native.supabaseKey")
+        KeychainStore.save(k.trimmingCharacters(in: .whitespacesAndNewlines), account: "supabase-anon")
+        UserDefaults.standard.removeObject(forKey: "native.supabaseKey") // 清旧明文残留
         syncStatus = syncKey.isEmpty ? "云同步已内置" : "未同步"
         objectWillChange.send()
     }
@@ -1660,32 +1797,110 @@ final class Store: ObservableObject {
         deepseekSaved = !deepseekKey.isEmpty
     }
 
-    // MARK: 数据下载（本地缓存优先；fresh=true 先联网、失败退缓存，如时政快照）
+    // MARK: 数据下载（P0 缓存版本化:完整 JSON 校验+原子写+TTL 后台刷新;fresh 先联网失败退缓存）
+    // TTL:索引/manifest/quality/每日范文 24h,题库分片等 7 天;过期先用旧缓存、后台刷新,不阻塞刷题。
+    func cacheTTL(_ file: String) -> Double {
+        if file.contains("index") || file.contains("manifest") || file.contains("quality")
+            || file.contains("daily-essays") || file.contains("fenbi") { return 86400 }
+        return 7 * 86400
+    }
+    private func loadCacheMeta() -> [String: [Double]] {
+        memCacheLock.lock(); defer { memCacheLock.unlock() }
+        if let m = cacheMeta { return m }
+        let f = cacheDir.appendingPathComponent("cache-meta.json")
+        let m = (try? Data(contentsOf: f)).flatMap {
+            try? JSONDecoder().decode([String: [Double]].self, from: $0)
+        } ?? [:]
+        cacheMeta = m
+        return m
+    }
+    private func recordCacheMeta(_ file: String, bytes: Int) {
+        var m = loadCacheMeta()
+        m[file] = [Date().timeIntervalSince1970, Double(bytes)]
+        memCacheLock.lock(); cacheMeta = m; memCacheLock.unlock()
+        if let d = try? JSONEncoder().encode(m) {
+            try? d.write(to: cacheDir.appendingPathComponent("cache-meta.json"), options: .atomic)
+        }
+    }
+    private func cacheStale(_ file: String) -> Bool {
+        guard let meta = loadCacheMeta()[file], let fetchedAt = meta.first else { return true }
+        return Date().timeIntervalSince1970 - fetchedAt > cacheTTL(file)
+    }
+    // 磁盘缓存读取:meta 字节数对得上=写入时已完整校验过,免重复解析大分片;
+    // 无 meta 的旧缓存做一次完整 JSON 解析校验,截断/损坏视为无缓存(联网重下)。
+    private func readValidCache(_ file: String) -> Data? {
+        let local = cacheDir.appendingPathComponent(file)
+        guard let d = try? Data(contentsOf: local), !d.isEmpty else { return nil }
+        if let meta = loadCacheMeta()[file], meta.count > 1, Int(meta[1]) == d.count {
+            return d
+        }
+        guard Self.validJSON(d) else { return nil }
+        recordCacheMeta(file, bytes: d.count)
+        return d
+    }
+    // 原子写:先写临时文件再 replace,下载中断/杀进程不留半截缓存
+    private func writeCacheAtomically(_ file: String, _ data: Data) {
+        let local = cacheDir.appendingPathComponent(file)
+        let tmp = cacheDir.appendingPathComponent(file + ".tmp-" + UUID().uuidString)
+        do {
+            try data.write(to: tmp, options: .atomic)
+            if FileManager.default.fileExists(atPath: local.path) {
+                _ = try FileManager.default.replaceItemAt(local, withItemAt: tmp)
+            } else {
+                try FileManager.default.moveItem(at: tmp, to: local)
+            }
+            recordCacheMeta(file, bytes: data.count)
+        } catch {
+            try? FileManager.default.removeItem(at: tmp)
+            try? data.write(to: local, options: .atomic)
+            recordCacheMeta(file, bytes: data.count)
+        }
+    }
+    func downloadData(_ file: String) async throws -> Data {
+        guard let url = URL(string: kDataBase + file) else {
+            throw NSError(domain: "kaogong", code: 5,
+                          userInfo: [NSLocalizedDescriptionKey: "数据地址无效，请重试"])
+        }
+        var req = URLRequest(url: url); req.timeoutInterval = 30
+        req.cachePolicy = .reloadIgnoringLocalCacheData // 版本化靠本机 TTL,不吃 URLCache 旧副本
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, http.statusCode == 200, Self.validJSON(data) else {
+            throw NSError(domain: "kaogong", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "数据下载失败，请检查网络后重试"])
+        }
+        return data
+    }
+    private func refreshCacheInBackground(_ file: String) {
+        memCacheLock.lock()
+        if refreshingFiles.contains(file) { memCacheLock.unlock(); return }
+        refreshingFiles.insert(file); memCacheLock.unlock()
+        Task { [weak self] in
+            defer {
+                if let strongSelf = self {
+                    strongSelf.memCacheLock.lock(); strongSelf.refreshingFiles.remove(file); strongSelf.memCacheLock.unlock()
+                }
+            }
+            guard let strongSelf = self, let data = try? await strongSelf.downloadData(file) else { return }
+            strongSelf.writeCacheAtomically(file, data)
+            strongSelf.remember(file, data)
+        }
+    }
     func fetchData(_ file: String, fresh: Bool = false) async throws -> Data {
         if !fresh { memCacheLock.lock(); let hit = memCache[file]; memCacheLock.unlock()
                     if let hit { return hit } }
-        let local = cacheDir.appendingPathComponent(file)
-        if !fresh, let d = try? Data(contentsOf: local), d.count > 100, Self.looksJSON(d) {
-            remember(file, d); return d
+        let cachedData = readValidCache(file)
+        if !fresh, let d = cachedData {
+            remember(file, d)
+            if cacheStale(file) { refreshCacheInBackground(file) }
+            return d
         }
         do {
-            guard let url = URL(string: kDataBase + file) else {
-                throw NSError(domain: "kaogong", code: 5,
-                              userInfo: [NSLocalizedDescriptionKey: "数据地址无效，请重试"])
-            }
-            var req = URLRequest(url: url); req.timeoutInterval = 30
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse, http.statusCode == 200, Self.looksJSON(data) else {
-                throw NSError(domain: "kaogong", code: 1,
-                              userInfo: [NSLocalizedDescriptionKey: "数据下载失败，请检查网络后重试"])
-            }
-            try? data.write(to: local, options: .atomic)
+            let data = try await downloadData(file)
+            writeCacheAtomically(file, data)
             remember(file, data)
             return data
         } catch {
-            if fresh, let d = try? Data(contentsOf: local), d.count > 100, Self.looksJSON(d) {
-                remember(file, d); return d
-            }
+            if let d = cachedData { remember(file, d); return d } // 联网失败退旧缓存,不丢离线可用性
             throw error
         }
     }
@@ -1698,6 +1913,81 @@ final class Store: ObservableObject {
     static func looksJSON(_ d: Data) -> Bool {
         guard let first = d.first(where: { $0 != 0x20 && $0 != 0x0A && $0 != 0x0D && $0 != 0x09 }) else { return false }
         return first == 0x5B || first == 0x7B
+    }
+    // P0 完整 JSON 校验:截断/拼接损坏一律不过(旧 looksJSON 只看首字符,截断分片能穿透)
+    static func validJSON(_ d: Data) -> Bool {
+        guard looksJSON(d) else { return false }
+        return (try? JSONSerialization.jsonObject(with: d)) != nil
+    }
+    // MARK: P0 治理名单配置化(quality-index.json)+ 题库 manifest 版本化
+    func loadQualityCache() {
+        struct GateCache: Codable { var gated: [Int]; var audit: QualityAudit }
+        let f = cacheDir.appendingPathComponent("quality-gate-cache.json")
+        guard let d = try? Data(contentsOf: f),
+              let cache = try? JSONDecoder().decode(GateCache.self, from: d),
+              !cache.gated.isEmpty else { return } // 无缓存保持内嵌218兜底
+        var audit = cache.audit; audit.source = "本地缓存"; audit.gatedCount = cache.gated.count
+        QualityGate.shared.install(gated: Set(cache.gated), audit: audit)
+        qualityAudit = audit
+    }
+    @MainActor
+    func refreshQualityIndex(force: Bool = false) async {
+        let last = UserDefaults.standard.double(forKey: "native.qualityFetchedAt")
+        if !force, last > 0, Date().timeIntervalSince1970 - last < 86400 { return }
+        guard let data = try? await downloadData("quality-index.json"),
+              let root = try? JSONDecoder().decode(JSONValue.self, from: data) else { return }
+        let o = root.obj
+        let levels = o["levels"]?.obj ?? [:]
+        var gated = Set<Int>()
+        for (idStr, v) in o["items"]?.obj ?? [:] {
+            let level = v.obj["level"]?.str ?? ""
+            if level == "C" || level == "D" || v.obj["disputed"]?.boolean == true {
+                if let id = Int(idStr) { gated.insert(id) }
+            }
+        }
+        let a = Int(levels["A"]?.num ?? 0)
+        // 合理性门禁:空名单/数字异常不安装,保持内嵌或上次缓存(防坏数据放行隔离题)
+        guard a > 0, !gated.isEmpty, gated.count < 5000 else { return }
+        let audit = QualityAudit(a: a, b: Int(levels["B"]?.num ?? 0),
+                                 c: Int(levels["C"]?.num ?? 0), d: Int(levels["D"]?.num ?? 0),
+                                 disputed: Int(o["disputed"]?.num ?? 0),
+                                 version: Int(o["version"]?.num ?? 1),
+                                 generated: o["generated"]?.str ?? "",
+                                 source: "云端quality-index", gatedCount: gated.count)
+        QualityGate.shared.install(gated: gated, audit: audit)
+        qualityAudit = audit
+        struct GateCache: Codable { var gated: [Int]; var audit: QualityAudit }
+        if let d = try? JSONEncoder().encode(GateCache(gated: Array(gated).sorted(), audit: audit)) {
+            try? d.write(to: cacheDir.appendingPathComponent("quality-gate-cache.json"), options: .atomic)
+        }
+        writeCacheAtomically("quality-index.json", data)
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "native.qualityFetchedAt")
+    }
+    var bankManifestInfo: String {
+        UserDefaults.standard.string(forKey: "native.bankManifestStamp") ?? "未校验"
+    }
+    @MainActor
+    func refreshBankManifest(force: Bool = false) async {
+        let last = UserDefaults.standard.double(forKey: "native.bankManifestFetchedAt")
+        if !force, last > 0, Date().timeIntervalSince1970 - last < 86400 { return }
+        guard let data = try? await downloadData("manifest.json"),
+              let root = try? JSONDecoder().decode(JSONValue.self, from: data) else { return }
+        let o = root.obj
+        var h: Int32 = 5381
+        for b in data { h = (h << 5) &+ h &+ Int32(b) }
+        let stamp = "\(Int(o["total"]?.num ?? 0))题·v" + String(UInt32(bitPattern: h), radix: 36)
+        let old = UserDefaults.standard.string(forKey: "native.bankManifestStamp")
+        writeCacheAtomically("manifest.json", data)
+        UserDefaults.standard.set(stamp, forKey: "native.bankManifestStamp")
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "native.bankManifestFetchedAt")
+        if let old, old != stamp {
+            // 题库版本变了:已缓存分片后台刷新(先用旧的,不阻塞;新分片下次用时下载)
+            for (_, mod) in o["modules"]?.obj ?? [:] {
+                for chunk in mod.obj["chunks"]?.arr ?? [] {
+                    if let f = chunk.obj["file"]?.str, cached(f) { refreshCacheInBackground(f) }
+                }
+            }
+        }
     }
     func cached(_ file: String) -> Bool {
         FileManager.default.fileExists(atPath: cacheDir.appendingPathComponent(file).path)
@@ -2324,7 +2614,12 @@ struct RootView: View {
                     .environmentObject(theme)
             }
         }
-        .task { await store.syncNow() }
+        .task { // P0 启动刷新治理名单/题库版本(失败用内嵌/缓存兜底),与进度同步并行
+            async let quality: Void = store.refreshQualityIndex()
+            async let manifest: Void = store.refreshBankManifest()
+            await store.syncNow()
+            _ = await (quality, manifest)
+        }
     }
 }
 
@@ -4336,12 +4631,27 @@ struct MineView: View {
                     Text("默认不勾共行：1个App1条云端记录（kaogong-ios-同步码），每台隔离；勾选共行才走 kaogong-shared-同步码 与网页互通。题库说明：行测39276道，河南标注59道（覆盖有限、已标注不冒充全覆盖）；申论索引3562条＋内置原创4道＝3566道。")
                         .font(.caption).foregroundColor(.secondary)
                     Text("题库审核（只读）").font(.subheadline).bold()
-                    Text("A 39166 · B 50 · C 60 · D 0 · 争议 158 · 事件账本 \(store.attemptEvents.count) 条 · FSRS 影子模式（只记录不改到期日） · schema v\(store.schemaVersion) · revision \(store.revision) · 冲突记录 \(store.syncConflicts.count)")
+                    Text("\(store.qualityAudit.summary) · 题库版本 \(store.bankManifestInfo) · 事件账本 \(store.attemptEvents.count) 条 · FSRS 影子模式（只记录不改到期日） · schema v\(store.schemaVersion) · revision \(store.revision) · 冲突记录 \(store.syncConflicts.count)")
                         .font(.caption).foregroundColor(.secondary)
                     Button("刷新题库缓存") {
                         let n = store.clearBankCache()
-                        cacheHint = "已清 \(n) 个缓存文件，下次进题库自动重新下载（进度不受影响）。"
+                        cacheHint = "已清 \(n) 个缓存文件，正在重新拉取治理名单/题库版本（进度不受影响）。"
+                        Task { // P0 设置刷新时更新 GATED 名单与 manifest 版本
+                            await store.refreshQualityIndex(force: true)
+                            await store.refreshBankManifest(force: true)
+                            cacheHint = "已清 \(n) 个缓存文件，治理名单：\(store.qualityAudit.summary)。"
+                        }
                     }.foregroundColor(kTeal)
+                    Text(store.snapshotInfo).font(.caption).foregroundColor(.secondary)
+                    Button("恢复最新同步前快照") {
+                        cacheHint = store.restoreLatestSnapshot()
+                            ? "已恢复最新同步前快照（恢复前状态已另存，可回滚）。"
+                            : "暂无可用快照，或正在同步中。"
+                    }.foregroundColor(kTeal)
+                    if let lastConflict = store.syncConflicts.last {
+                        Text("最近同步冲突/中止：\(lastConflict.note)")
+                            .font(.caption).foregroundColor(.orange)
+                    }
                     if !cacheHint.isEmpty {
                         Text(cacheHint).font(.caption).foregroundColor(.secondary)
                     }
@@ -8069,7 +8379,7 @@ struct EssayDetailView: View {
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("完成") { draftFocused = false } } }
         .task { if detail == nil { await load()}}
             .onAppear {
-                draft = store.essayDrafts[entry.id] ?? ""
+                draft = store.localEssayDrafts[entry.id] ?? ""
                 if !followLoaded {
                     followLoaded = true
                     followAnswer = store.teach5.essay?[entry.id]?.answer ?? ""
@@ -8690,7 +9000,7 @@ struct FavDetailView: View {
 }
 
 
-// MARK: - Supabase 进度同步（与网页版同一张表 kaogong_progress id=main，state 结构兼容）
+// MARK: - Supabase 进度同步（与网页版同一张表 kaogong_progress，state 结构兼容）
 // 策略：拉取云端 state -> 与本机合并（并集/取优，保留云端未知字段原样）-> 推送合并结果。
 // 无 key / 离线 / 表未建：只改状态文案，绝不崩、不丢本机进度。
 enum JSONValue: Codable {
@@ -8728,6 +9038,31 @@ enum JSONValue: Codable {
     }
 }
 
+// P0 同步熔断/CAS 结果类型
+enum SyncOutcome { case pushed(String?), conflict }
+enum SyncFetchError: Error {
+    case http(Int) // 非 200:401/403 权限、404 表未建、5xx 服务端
+    case parse // 200 但 body 解析失败/state 非对象:绝不当空云端
+    case transport // 超时/断网/DNS
+    var conflictNote: String {
+        switch self {
+        case .http(let c) where c == 401 || c == 403: return "拉取云端被拒（权限 \(c)），已中止推送，未覆盖云端"
+        case .http(let c) where c == 404: return "云端表 kaogong_progress 不存在（404），已中止推送"
+        case .http(let c): return "拉取云端失败（HTTP \(c)），已中止推送，未覆盖云端"
+        case .parse: return "云端数据解析失败，已中止推送，未覆盖云端"
+        case .transport: return "拉取云端超时/断网，已中止推送，未覆盖云端"
+        }
+    }
+    var statusText: String {
+        switch self {
+        case .http(let c) where c == 404: return "云端表 kaogong_progress 还没建（未推送）"
+        case .http(let c): return "同步已中止（拉取失败 \(c)，未推送，本机进度不受影响）"
+        case .parse: return "同步已中止（云端数据异常，未推送，本机进度不受影响）"
+        case .transport: return "离线或同步失败，未推送（联网后自动重试）"
+        }
+    }
+}
+
 extension Store {
     var syncCode: String { if let c=UserDefaults.standard.string(forKey:"native.syncCode"),!c.isEmpty {return c}; let c="KG-"+String(UUID().uuidString.prefix(6)); UserDefaults.standard.set(c,forKey:"native.syncCode"); return c }
     var syncShared: Bool { UserDefaults.standard.bool(forKey: "native.syncShared") }
@@ -8741,6 +9076,7 @@ extension Store {
         UserDefaults.standard.set(shared, forKey: "native.syncShared")
         UserDefaults.standard.removeObject(forKey: "native.lastSyncRevision")
         UserDefaults.standard.removeObject(forKey: "native.lastSyncGen")
+        UserDefaults.standard.removeObject(forKey: "native.lastSyncUpdatedAt")
         syncStatus = "同步码已保存"
         Task { await syncNow() }
         return true
@@ -8754,7 +9090,143 @@ extension Store {
         "attemptEvents", "kpState", "mockDiag", "expTree", "coachIngested",
         "coachBackup", "essayDrafts", "essayDraftRecs", "syncConflicts",
         "revision", "schemaVersion", "qualityAudit", "fsrsMode",
+        "tombstoneSeq", "rejoinSeq", "writerId", // P0 因果序列/写入者
     ] }
+    // P0 冲突可见记录:同 note 24 小时内不重复刷屏;落盘但不触发新一轮同步
+    func recordSyncConflict(note: String, cloudRevision: Int? = nil) {
+        let nowMs = Date().timeIntervalSince1970 * 1000
+        if syncConflicts.contains(where: { $0.note == note && nowMs - $0.ts < 86400 * 1000 }) { return }
+        syncConflicts.append(SyncConflict(ts: nowMs,
+            cloudRevision: cloudRevision ?? revision, localRevision: revision, note: note))
+        if syncConflicts.count > 20 { syncConflicts = Array(syncConflicts.suffix(20)) }
+        let wasApplying = applyingCloud
+        applyingCloud = true; saveAll(); applyingCloud = wasApplying
+    }
+    // P0 同步前快照:push 前备份本机 state.json,保留最近 3 份,可在「我的」设置恢复
+    func snapshotStateBeforeSync() {
+        let src = dir.appendingPathComponent("state.json")
+        guard let data = try? Data(contentsOf: src), !data.isEmpty else { return }
+        let snapDir = dir.appendingPathComponent("snapshots", isDirectory: true)
+        try? FileManager.default.createDirectory(at: snapDir, withIntermediateDirectories: true)
+        let name = "state-\(Int(Date().timeIntervalSince1970 * 1000))-r\(revision).json"
+        try? data.write(to: snapDir.appendingPathComponent(name), options: .atomic)
+        let files = snapshotFiles()
+        for f in files.dropFirst(3) { try? FileManager.default.removeItem(at: f) }
+    }
+    func snapshotFiles() -> [URL] {
+        let snapDir = dir.appendingPathComponent("snapshots", isDirectory: true)
+        return ((try? FileManager.default.contentsOfDirectory(at: snapDir,
+                    includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("state-") && $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+    var snapshotInfo: String {
+        let files = snapshotFiles()
+        guard let first = files.first else { return "暂无同步前快照" }
+        return "同步前快照 \(files.count) 份（最新 \(first.lastPathComponent)）"
+    }
+    @discardableResult
+    func restoreLatestSnapshot() -> Bool {
+        guard !syncBusy, let latest = snapshotFiles().first,
+              let data = try? Data(contentsOf: latest),
+              (try? JSONDecoder().decode(NativeState.self, from: data)) != nil else { return false }
+        let stateFile = dir.appendingPathComponent("state.json")
+        if let cur = try? Data(contentsOf: stateFile) { // 恢复前先留一份现状态,可再回滚
+            try? cur.write(to: dir.appendingPathComponent(
+                "state.json.pre-restore-\(Int(Date().timeIntervalSince1970))"), options: .atomic)
+        }
+        do { try data.write(to: stateFile, options: .atomic) } catch { return false }
+        load()
+        syncStatus = "已恢复同步前快照（\(latest.lastPathComponent)）"
+        return true
+    }
+    // P0 GET 熔断:超时/5xx/权限/解析失败一律抛错中止,调用方绝不 push 整行覆盖;
+    // 只有 200+空数组才是真空云端(首次同步),200+state 非对象按解析失败处理。
+    func fetchCloudRow(key: String) async throws
+        -> (cloud: [String: JSONValue], updatedAt: String?, exists: Bool) {
+        guard let getURL = URL(string: kSupabaseURL
+            + "/rest/v1/kaogong_progress?id=eq.\(syncRowId)&select=state,updated_at") else {
+            throw SyncFetchError.transport
+        }
+        var req = URLRequest(url: getURL)
+        req.timeoutInterval = 15
+        req.setValue(key, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        let data: Data, resp: URLResponse
+        do { (data, resp) = try await URLSession.shared.data(for: req) }
+        catch { throw SyncFetchError.transport }
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw SyncFetchError.http(status) }
+        struct Row: Codable { let state: JSONValue?; let updated_at: String? }
+        guard let rows = try? JSONDecoder().decode([Row].self, from: data) else {
+            throw SyncFetchError.parse
+        }
+        guard let first = rows.first else { return ([:], nil, false) } // 真空云端
+        guard let st = first.state, case .object = st else { throw SyncFetchError.parse }
+        return (st.obj, first.updated_at, true)
+    }
+    // P0 CAS 推送:行存在走 PATCH + updated_at 条件(服务端条件更新),0 行命中=已被他端改写->冲突重试;
+    // 行不存在走 ignore-duplicates 插入,并发已插入同样 0 行->冲突重试。重试合并幂等(并集/取新)。
+    func pushCloudRow(key: String, merged: [String: JSONValue],
+                      baseUpdatedAt: String?, baseExists: Bool, baseRevision: Int)
+        async throws -> SyncOutcome {
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let now = fmt.string(from: Date())
+        struct RowRep: Codable { let updated_at: String? }
+        func send(_ req: URLRequest) async throws -> (Int, [RowRep]) {
+            let data: Data, resp: URLResponse
+            do { (data, resp) = try await URLSession.shared.data(for: req) }
+            catch { throw SyncFetchError.transport } // 结果未知:下次 GET 合并幂等重试,不盲目重推
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            guard (200..<300).contains(status) else { throw SyncFetchError.http(status) }
+            return (status, (try? JSONDecoder().decode([RowRep].self, from: data)) ?? [])
+        }
+        func makeReq(_ url: URL, method: String, prefer: String,
+                     body: [String: JSONValue]) throws -> URLRequest {
+            var r = URLRequest(url: url)
+            r.httpMethod = method; r.timeoutInterval = 15
+            r.setValue(key, forHTTPHeaderField: "apikey")
+            r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.setValue(prefer, forHTTPHeaderField: "Prefer")
+            r.httpBody = try JSONEncoder().encode(body)
+            return r
+        }
+        if baseExists, let base = baseUpdatedAt, !base.isEmpty {
+            let enc = base.addingPercentEncoding(withAllowedCharacters:
+                CharacterSet(charactersIn:
+                    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) ?? base
+            guard let url = URL(string: kSupabaseURL
+                + "/rest/v1/kaogong_progress?id=eq.\(syncRowId)&updated_at=eq.\(enc)&select=updated_at") else {
+                throw SyncFetchError.transport
+            }
+            let req = try makeReq(url, method: "PATCH", prefer: "return=representation",
+                                  body: ["state": .object(merged), "updated_at": .string(now)])
+            let (_, rows) = try await send(req)
+            return rows.isEmpty ? .conflict : .pushed(rows.first?.updated_at ?? now)
+        }
+        if baseExists {
+            // 旧行 updated_at 为空无法 CAS:upsert 前再 GET 比对 revision/updated_at,变了就冲突重试
+            let again = try await fetchCloudRow(key: key)
+            if again.exists, (again.updatedAt?.isEmpty == false)
+                || Int(again.cloud["revision"]?.num ?? 0) != baseRevision {
+                return .conflict
+            }
+        }
+        guard let url = URL(string: kSupabaseURL + "/rest/v1/kaogong_progress?on_conflict=id&select=updated_at") else {
+            throw SyncFetchError.transport
+        }
+        let prefer = baseExists ? "resolution=merge-duplicates,return=representation"
+                                : "resolution=ignore-duplicates,return=representation"
+        let req = try makeReq(url, method: "POST", prefer: prefer,
+                              body: ["id": .string(syncRowId), "state": .object(merged),
+                                     "updated_at": .string(now)])
+        let (_, rows) = try await send(req)
+        if !baseExists && rows.isEmpty { return .conflict } // 并发已插入,重拉合并
+        return .pushed(rows.first?.updated_at ?? now)
+    }
     @MainActor
     func syncNow() async {
         guard syncEnabled else { syncStatus = "同步已关闭（仅本机）"; return }
@@ -8771,60 +9243,65 @@ extension Store {
                 syncPending = false; Task { await self.syncNow() }
             }
         }
-        do {
-            // 1) 拉取云端
-            var cloud: [String: JSONValue] = [:]
-            guard let getURL = URL(string: kSupabaseURL + "/rest/v1/kaogong_progress?id=eq.\(syncRowId)&select=state,updated_at") else {
-                syncStatus = "同步地址无效，本机进度不受影响"; return
+        snapshotStateBeforeSync() // P0 push 前本地快照(保留最近3份)
+        var attempt = 0
+        while attempt < 3 { // P0 CAS 冲突重合并重试上限 3
+            attempt += 1
+            let fetched: (cloud: [String: JSONValue], updatedAt: String?, exists: Bool)
+            do {
+                fetched = try await fetchCloudRow(key: key) // GET 失败熔断:不进 push
+            } catch let e as SyncFetchError {
+                recordSyncConflict(note: e.conflictNote)
+                syncStatus = e.statusText
+                return
+            } catch {
+                recordSyncConflict(note: "拉取云端异常，已中止推送，未覆盖云端")
+                syncStatus = "同步已中止（未推送，本机进度不受影响）"
+                return
             }
-            var req = URLRequest(url: getURL)
-            req.timeoutInterval = 15
-            req.setValue(key, forHTTPHeaderField: "apikey")
-            req.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-            req.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            if status == 404 { syncStatus = "云端表 kaogong_progress 还没建"; return }
-            guard status == 200 else { syncStatus = "同步失败（\(status)），本机进度不受影响"; return }
-            struct Row: Codable { let state: JSONValue?; let updated_at: String? }
-            if let rows = try? JSONDecoder().decode([Row].self, from: data),
-               let first = rows.first, let st = first.state {
-                cloud = st.obj
-            }
-            // 2) 云端 -> 本机合并（网页版进度进来），再本机 -> 云端合并（保留未知字段）
+            let cloud = fetched.cloud
             applyingCloud = true
             applyCloudToLocal(cloud)
-            saveAll() // 先落盘云端合并结果，推送失败也不丢
+            saveAll() // 先落盘云端合并结果,推送失败也不丢
             applyingCloud = false
             let merged = mergedCloudState(base: cloud)
-            // 3) 推送合并结果
-            let now = ISO8601DateFormatter().string(from: Date())
-            let payload: [String: JSONValue] = ["id": .string(syncRowId), "state": .object(merged),
-                                                "updated_at": .string(now)]
-            guard let postURL = URL(string: kSupabaseURL + "/rest/v1/kaogong_progress?on_conflict=id") else {
-                syncStatus = "同步地址无效，本机进度不受影响"; return
+            do {
+                let outcome = try await pushCloudRow(
+                    key: key, merged: merged, baseUpdatedAt: fetched.updatedAt,
+                    baseExists: fetched.exists,
+                    baseRevision: Int(cloud["revision"]?.num ?? 0))
+                switch outcome {
+                case .pushed(let newUpdatedAt):
+                    let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN")
+                    f.dateFormat = "M月d日 HH:mm"
+                    UserDefaults.standard.set(Int(merged["revision"]?.num ?? 0),
+                                              forKey: "native.lastSyncRevision")
+                    UserDefaults.standard.set(dirtyGen, forKey: "native.lastSyncGen")
+                    if let u = newUpdatedAt {
+                        UserDefaults.standard.set(u, forKey: "native.lastSyncUpdatedAt")
+                    }
+                    gcTombstones() // 已确认的过期墓碑回收
+                    syncStatus = "已同步 · " + f.string(from: Date())
+                    applyingCloud = true; saveAll(); applyingCloud = false
+                    return
+                case .conflict:
+                    recordSyncConflict(
+                        note: "推送时云端已被其他设备更新（第\(attempt)次），已重新拉取合并重试",
+                        cloudRevision: Int(cloud["revision"]?.num ?? 0))
+                    if attempt >= 3 {
+                        syncStatus = "同步冲突：云端持续被其他设备更新，已保留本机进度，稍后自动重试"
+                        return
+                    }
+                    continue
+                }
+            } catch let e as SyncFetchError {
+                recordSyncConflict(note: "推送失败或结果未知，本机进度已保留，下次同步重新拉取合并（幂等）")
+                syncStatus = e.statusText
+                return
+            } catch {
+                syncStatus = "离线或同步失败，仅本机进度（联网后自动重试）"
+                return
             }
-            var post = URLRequest(url: postURL)
-            post.httpMethod = "POST"
-            post.timeoutInterval = 15
-            post.setValue(key, forHTTPHeaderField: "apikey")
-            post.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-            post.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            post.setValue("resolution=merge-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
-            post.httpBody = try JSONEncoder().encode(payload)
-            let (_, presp) = try await URLSession.shared.data(for: post)
-            let pstatus = (presp as? HTTPURLResponse)?.statusCode ?? 0
-            if pstatus == 404 { syncStatus = "云端表 kaogong_progress 还没建"; return }
-            guard (200..<300).contains(pstatus) else {
-                syncStatus = "同步失败（\(pstatus)），本机进度不受影响"; return
-            }
-            let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "M月d日 HH:mm"
-            UserDefaults.standard.set(Int(merged["revision"]?.num ?? 0), forKey: "native.lastSyncRevision")
-            UserDefaults.standard.set(dirtyGen, forKey: "native.lastSyncGen")
-            syncStatus = "已同步 · " + f.string(from: Date())
-            applyingCloud = true; saveAll(); applyingCloud = false // 落盘合并结果，不再触发下一轮同步
-        } catch {
-            syncStatus = "离线或同步失败，仅本机进度（联网后自动重试）"
         }
     }
 
@@ -8842,18 +9319,37 @@ extension Store {
             if syncConflicts.count > 20 { syncConflicts = Array(syncConflicts.suffix(20)) }
         }
         revision = max(revision, cloudRev)
-        schemaVersion = max(5, schemaVersion, Int(cloud["schemaVersion"]?.num ?? 5))
+        let cloudSchema = Int(cloud["schemaVersion"]?.num ?? kSchemaVersion)
+        schemaVersion = max(kSchemaVersion, schemaVersion, cloudSchema) // 单调只升不降
+        if cloudSchema > kSchemaVersion {
+            recordSyncConflict(note: "云端 schema v\(cloudSchema) 高于本机 v\(kSchemaVersion)，已合并已知字段并透传未知字段，建议更新 App",
+                               cloudRevision: cloudRev)
+        }
+        // P0 墓碑因果序列合并(max)+ Lamport 时钟推进
+        for (k, v) in cloud["tombstoneSeq"]?.obj ?? [:] {
+            if let seq = v.num { tombstoneSeq[k] = max(tombstoneSeq[k] ?? 0, seq) }
+        }
+        for (k, v) in cloud["rejoinSeq"]?.obj ?? [:] {
+            if let seq = v.num { rejoinSeq[k] = max(rejoinSeq[k] ?? 0, seq) }
+        }
+        tombstoneClock = max(tombstoneClock, Double(cloudRev),
+                             tombstoneSeq.values.max() ?? 0, rejoinSeq.values.max() ?? 0)
         for (k, v) in cloud["favDeleted"]?.obj ?? [:] {
             if let ts = v.num { favDeleted[k] = max(favDeleted[k] ?? 0, ts) }
         }
         for (k, v) in cloud["wrongDeleted"]?.obj ?? [:] {
             if let ts = v.num { wrongDeleted[k] = max(wrongDeleted[k] ?? 0, ts) }
         }
-        fav.removeAll { (favDeleted[qKeyString($0.stem, $0.options, $0.answer)] ?? 0) >= ($0.updatedAt ?? 0) && favDeleted[qKeyString($0.stem, $0.options, $0.answer)] != nil }
-        // 错题墓碑只删"删除时刻之前"的错:删除后又答错(lastWrong更新)不被旧墓碑吞掉
+        fav.removeAll { f in
+            let k = qKeyString(f.stem, f.options, f.answer)
+            return tombstoneActive(kind: "fav", key: k, deletedMs: favDeleted[k],
+                                   itemMs: f.updatedAt ?? 0)
+        }
+        // 错题墓碑 seq 为主:删除后又答错(rejoin seq 更大)不被旧墓碑吞;无 seq 旧墓碑按时间
         wrong.removeAll { w in
-            guard let del = wrongDeleted[qKeyString(w.stem, w.options, w.answer)] else { return false }
-            return del >= w.lastWrong.timeIntervalSince1970 * 1000
+            let k = qKeyString(w.stem, w.options, w.answer)
+            return tombstoneActive(kind: "wrong", key: k, deletedMs: wrongDeleted[k],
+                                   itemMs: w.lastWrong.timeIntervalSince1970 * 1000)
         }
         if let passed = cloud["passed"]?.obj {
             for (lid, v) in passed where v.boolean == true {
@@ -8900,8 +9396,12 @@ extension Store {
             let opts = (o["o"]?.arr ?? []).compactMap { $0.str }
             let qid = o["qid"]?.num.map { Int($0) } ?? stableIntKey(s, opts, Int(a))
             let wKey = o["key"]?.str ?? qKeyString(s, opts, Int(a))
-            if let del = wrongDeleted[wKey], del >= (o["lastWrongMs"]?.num ?? 0) { continue }
-            if wrongDeleted[wKey] != nil { wrongDeleted.removeValue(forKey: wKey) } // 删除后又错,墓碑失效
+            if tombstoneActive(kind: "wrong", key: wKey, deletedMs: wrongDeleted[wKey],
+                               itemMs: o["lastWrongMs"]?.num ?? 0) { continue }
+            if wrongDeleted[wKey] != nil,
+               (rejoinSeq["wrong|\(wKey)"] ?? 0) <= (tombstoneSeq["wrong|\(wKey)"] ?? 0) {
+                markRejoined(kind: "wrong", key: wKey) // 他端删除后又错=重加入,记 seq 防旧墓碑再吞
+            }
             if let i = wrong.firstIndex(where: { $0.qid == qid }) {
                 wrong[i].wrongCount = max(wrong[i].wrongCount, Int(o["wrongCount"]?.num ?? 1))
                 if (wrong[i].exp ?? "").isEmpty, let e = o["exp"]?.str, !e.isEmpty { wrong[i].exp = e }
@@ -8928,7 +9428,13 @@ extension Store {
             let qid = o["qid"]?.num.map { Int($0) }
             let key = qid ?? stableIntKey(s, opts, Int(a))
             let cloudTs = o["updatedAt"]?.num ?? 0
-            if let del = favDeleted[o["key"]?.str ?? qKeyString(s, opts, Int(a))], del >= cloudTs { continue }
+            let favKey = o["key"]?.str ?? qKeyString(s, opts, Int(a))
+            if tombstoneActive(kind: "fav", key: favKey, deletedMs: favDeleted[favKey],
+                               itemMs: cloudTs) { continue }
+            if favDeleted[favKey] != nil,
+               (rejoinSeq["fav|\(favKey)"] ?? 0) <= (tombstoneSeq["fav|\(favKey)"] ?? 0) {
+                markRejoined(kind: "fav", key: favKey)
+            }
             if let i = fav.firstIndex(where: { $0.key == key }) {
                 if cloudTs > (fav[i].updatedAt ?? 0) {
                     fav[i].note = o["note"]?.str ?? ""; fav[i].updatedAt = cloudTs
@@ -8955,10 +9461,10 @@ extension Store {
                 let o = v.obj
                 if let text = o["text"]?.str, !text.isEmpty {
                     let cloudUpdated = o["nativeUpdated"]?.num ?? 0
-                    let localUpdated = essayDraftUpdated[eid] ?? 0
-                    if essayDrafts[eid] == nil || cloudUpdated > localUpdated {
-                        essayDrafts[eid] = text
-                        if cloudUpdated > 0 { essayDraftUpdated[eid] = cloudUpdated }
+                    let localUpdated = localEssayDraftUpdated[eid] ?? 0
+                    if localEssayDrafts[eid] == nil || cloudUpdated > localUpdated {
+                        localEssayDrafts[eid] = text
+                        if cloudUpdated > 0 { localEssayDraftUpdated[eid] = cloudUpdated }
                     }
                 }
             }
@@ -9004,14 +9510,20 @@ extension Store {
         if let v = cloud["reviewQueue"], let d = try? JSONEncoder().encode(v),
            let items = try? JSONDecoder().decode([ReviewItem].self, from: d) {
             for item in items {
-                if let del = reviewDeleted[item.key], del >= (item.updatedAt ?? 0) { continue }
+                if tombstoneActive(kind: "review", key: item.key,
+                                   deletedMs: reviewDeleted[item.key],
+                                   itemMs: item.updatedAt ?? 0) { continue }
+                if reviewDeleted[item.key] != nil,
+                   (rejoinSeq["review|\(item.key)"] ?? 0) <= (tombstoneSeq["review|\(item.key)"] ?? 0) {
+                    markRejoined(kind: "review", key: item.key)
+                }
                 if let i = reviewQueue.firstIndex(where: { $0.key == item.key }) {
                     if (item.updatedAt ?? 0) > (reviewQueue[i].updatedAt ?? 0) { reviewQueue[i] = item }
                 } else { reviewQueue.append(item) }
             }
             reviewQueue.removeAll { r in
-                guard let del = reviewDeleted[r.key] else { return false }
-                return del >= (r.updatedAt ?? 0)
+                tombstoneActive(kind: "review", key: r.key, deletedMs: reviewDeleted[r.key],
+                                itemMs: r.updatedAt ?? 0)
             }
             for i in reviewQueue.indices { reviewQueue[i].next = nativeDayString(reviewQueue[i].next) }
         }
@@ -9075,7 +9587,11 @@ extension Store {
                 attemptEvents.append(e)
             }
             attemptEvents.sort { $0.ts < $1.ts }
-            if attemptEvents.count > 2000 { attemptEvents = Array(attemptEvents.suffix(2000)) }
+            if attemptEvents.count > 2000 {
+                recordSyncConflict(note: "事件账本超过2000条上限，已截断最旧 \(attemptEvents.count - 2000) 条（kpState 聚合保留）",
+                                   cloudRevision: cloudRev)
+                attemptEvents = Array(attemptEvents.suffix(2000))
+            }
         }
         if let v = cloud["kpState"], let d = try? JSONEncoder().encode(v),
            let states = try? JSONDecoder().decode([String: KpState].self, from: d) {
@@ -9108,9 +9624,10 @@ extension Store {
                 coachIngested[lid] = cur
             }
         }
-        if let v = cloud["essayDrafts"] ?? cloud["essayDraftRecs"],
-           let d = try? JSONEncoder().encode(v),
-           let recs = try? JSONDecoder().decode([String: EssayDraftRec].self, from: d) {
+        for key in ["essayDrafts", "essayDraftRecs"] { // P0 旧名兼容读,canonical 后合并优先
+            guard let v = cloud[key], let d = try? JSONEncoder().encode(v),
+                  let recs = try? JSONDecoder().decode([String: EssayDraftRec].self, from: d)
+            else { continue }
             for (eid, rec) in recs where rec.updatedAt >= (essayDraftRecs[eid]?.updatedAt ?? -1) {
                 essayDraftRecs[eid] = rec
             }
@@ -9151,6 +9668,7 @@ extension Store {
 
     // 本机 -> 云端 state（在云端原对象上合并，未知字段原样保留）
     func mergedCloudState(base: [String: JSONValue]) -> [String: JSONValue] {
+        gcTombstones() // P0 已确认过期墓碑不再随行推送
         var s = base
         for (k, v) in unknownFields where s[k] == nil { s[k] = v } // 未知字段透传
         // passed / results（课程）
@@ -9195,9 +9713,10 @@ extension Store {
         // wrong 并集（按网页 qKey）
         var wrongByKey: [String: JSONValue] = [:]
         for w in s["wrong"]?.arr ?? [] {
-            // 墓碑max合并防复活;删除后又答错(lastWrongMs更新)保留
+            // 墓碑 seq 为主防复活;删除后又答错(rejoin seq 更大)保留
             if let k = w.obj["key"]?.str,
-               (wrongDeleted[k] ?? 0) < (w.obj["lastWrongMs"]?.num ?? 0) || wrongDeleted[k] == nil {
+               !tombstoneActive(kind: "wrong", key: k, deletedMs: wrongDeleted[k],
+                                itemMs: w.obj["lastWrongMs"]?.num ?? 0) {
                 wrongByKey[k] = w
             }
         }
@@ -9230,7 +9749,8 @@ extension Store {
         var favByKey: [String: JSONValue] = [:]
         for f in s["fav"]?.arr ?? [] {
             if let k = f.obj["key"]?.str {
-                if let del = favDeleted[k], del >= (f.obj["updatedAt"]?.num ?? 0) { continue }
+                if tombstoneActive(kind: "fav", key: k, deletedMs: favDeleted[k],
+                                   itemMs: f.obj["updatedAt"]?.num ?? 0) { continue }
                 favByKey[k] = f
             }
         }
@@ -9261,10 +9781,10 @@ extension Store {
         s["day"] = .string(webDayString(todayString()))
         // essays 草稿（保留云端自评字段，只更新文本）
         var essays = s["essays"]?.obj ?? [:]
-        for (eid, text) in essayDrafts {
+        for (eid, text) in localEssayDrafts {
             var o = essays[eid]?.obj ?? [:]
             let cloudUpdated = o["nativeUpdated"]?.num ?? 0
-            let localUpdated = essayDraftUpdated[eid] ?? 0
+            let localUpdated = localEssayDraftUpdated[eid] ?? 0
             if o["text"]?.str == nil || localUpdated >= cloudUpdated {
                 o["text"] = .string(text)
                 if localUpdated > 0 { o["nativeUpdated"] = .number(localUpdated) }
@@ -9352,7 +9872,10 @@ extension Store {
         if doneCount > 0 || !mockHistory.isEmpty { flags["quizzed"] = .bool(true) }
         s["flags"] = .object(flags)
         // v45 字段上云(applyCloudToLocal 已先并集,此处写合并结果;墓碑随行防复活)
-        s["reviewQueue"] = JSONValue.from(reviewQueue)
+        s["reviewQueue"] = JSONValue.from(reviewQueue.filter {
+            !tombstoneActive(kind: "review", key: $0.key, deletedMs: reviewDeleted[$0.key],
+                             itemMs: $0.updatedAt ?? 0)
+        })
         s["reviewDeleted"] = .object(reviewDeleted.mapValues { .number($0) })
         s["errTags"] = .object(errTags.mapValues { .number(Double($0)) })
         s["kpStats"] = JSONValue.from(kpStats)
@@ -9374,16 +9897,24 @@ extension Store {
         s["expTree"] = JSONValue.from(expTree)
         s["coachIngested"] = JSONValue.from(coachIngested)
         if let cb = coachBackupCapture() { coachBackup = cb; s["coachBackup"] = cb }
-        s["essayDrafts"] = JSONValue.from(essayDraftRecs) // 网页v92同键
+        s["essayDrafts"] = JSONValue.from(essayDraftRecs) // 过渡镜像:网页v92仍读旧键,三端切完后删
         s["essayDraftRecs"] = JSONValue.from(essayDraftRecs)
         s["syncConflicts"] = JSONValue.from(Array(syncConflicts.suffix(20)))
-        s["qualityAudit"] = .object(["a": .number(39166), "b": .number(50),
-                                     "c": .number(60), "d": .number(0),
-                                     "disputed": .number(158),
+        s["tombstoneSeq"] = .object(tombstoneSeq.mapValues { .number($0) }) // P0 因果序列随行
+        s["rejoinSeq"] = .object(rejoinSeq.mapValues { .number($0) })
+        s["writerId"] = .string(writerId)
+        let audit = QualityGate.shared.snapshot().1 // P0 动态治理数字,不再写死
+        s["qualityAudit"] = .object(["a": .number(Double(audit.a)), "b": .number(Double(audit.b)),
+                                     "c": .number(Double(audit.c)), "d": .number(Double(audit.d)),
+                                     "disputed": .number(Double(audit.disputed)),
+                                     "gated": .number(Double(audit.gatedCount)),
+                                     "version": .number(Double(audit.version)),
+                                     "generated": .string(audit.generated),
                                      "ts": .number(Date().timeIntervalSince1970 * 1000)])
         s["fsrsMode"] = .string("shadow")
-        revision = max(revision, Int(base["revision"]?.num ?? 0)) + 1
-        schemaVersion = max(5, schemaVersion, Int(base["schemaVersion"]?.num ?? 5))
+        revision = max(revision, Int(base["revision"]?.num ?? 0), Int(tombstoneClock)) + 1 // revision 盖过墓碑 seq,GC 确认才成立
+        schemaVersion = max(kSchemaVersion, schemaVersion,
+                            Int(base["schemaVersion"]?.num ?? Double(kSchemaVersion)))
         s["revision"] = .number(Double(revision))
         s["schemaVersion"] = .number(Double(schemaVersion))
         return s
