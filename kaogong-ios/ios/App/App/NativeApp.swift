@@ -2488,7 +2488,7 @@ struct QuizView: View {
                 let all = try JSONDecoder().decode([Question].self, from: chunkData)
                 let want = byChunk[chunk] ?? []
                 let scoredEntry = catKey == "__daily__" || title.contains("自定义") || title.contains("弱项") || title.contains("相似") || title.contains("验收") || title.contains("诊断")
-                pool += all.filter { want.contains($0.id) && $0.o.count >= 2 && $0.a >= 0 && $0.a < $0.o.count && !$0.s.isEmpty && !(scoredEntry && isIsolatedQ($0.id)) }
+                pool += all.filter { want.contains($0.id) && $0.o.count >= 2 && $0.a >= 0 && $0.a < $0.o.count && !$0.s.isEmpty && !kBadQ83.contains($0.id) && !(scoredEntry && isIsolatedQ($0.id)) }
                     .map { q in kFixQ[q.id].map { Question(id: q.id, s: q.s, o: q.o, a: $0.0, w: $0.1, d: q.d, real: q.real) } ?? q }
             }
             questions = Array(pool.shuffled().prefix(count))
@@ -2540,7 +2540,7 @@ struct ToolsView: View {
                     Label("弱项诊断与练习", systemImage: "chart.line.downtrend.xyaxis")
                 }
                 Button(action: {
-                    let qs = store.wrong.shuffled().prefix(20).map { QuizQ(wrong: $0) }
+                    let qs = store.wrong.filter { !isIsolatedQ($0.qid) }.shuffled().prefix(20).map { QuizQ(wrong: $0) }
                     store.quizCover = QuizCover(title: "遗忘复习 · 错题重练", questions: qs,
                         onAnswer: { q, ok in
                             store.recordQuizQ(q, correct: ok)
@@ -2556,7 +2556,7 @@ struct ToolsView: View {
                 }
                 Button(action: {
                     store.quizCover = QuizCover(title: "收藏重练",
-                        questions: store.fav.shuffled().prefix(20).map { QuizQ(fav: $0) })
+                        questions: store.fav.filter { !isIsolatedQ($0.qid) }.shuffled().prefix(20).map { QuizQ(fav: $0) })
                 }) {
                     Label("收藏重练（\(store.fav.count) 道 · 同按 1/3/7 到期复测）", systemImage: "star")
                 }
@@ -2686,7 +2686,7 @@ struct ReciteView: View {
     @State var idx = 0
     @State var revealed = false
     var pool: [QuizQ] {
-        store.wrong.map { QuizQ(wrong: $0) } + store.fav.map { QuizQ(fav: $0) }
+        store.wrong.filter { !isIsolatedQ($0.qid) }.map { QuizQ(wrong: $0) } + store.fav.filter { !isIsolatedQ($0.qid) }.map { QuizQ(fav: $0) }
     }
     var body: some View {
         ScrollView {
@@ -3799,7 +3799,7 @@ struct MineView: View {
                         Text(store.syncStatus).foregroundColor(.secondary).font(.subheadline) }
                     HStack { Text("本机同步码"); Spacer()
                         Text(store.syncCode).foregroundColor(kTeal).font(.subheadline).bold() }
-                    Text("1个App1条云端记录，每台默认不同码隔离，同码才互通。题库说明：行测39276道，河南标注59道（覆盖有限、已标注不冒充全覆盖）；申论索引3562条，与宣传3566差4条待核对，已标注。")
+                    Text("1个App1条云端记录，每台默认不同码隔离，同码才互通。题库说明：行测39276道，河南标注59道（覆盖有限、已标注不冒充全覆盖）；申论索引3562条＋内置原创4道＝3566道。")
                         .font(.caption).foregroundColor(.secondary)
                     if let e = store.saveError {
                         Text(e).foregroundColor(.red).font(.caption)
@@ -5648,7 +5648,7 @@ private func sampleCardText(_ id: String) -> String? {
                         persist()
                     }
                 }
-            } else {
+            } else if shentiPhaseEff == 3 {
                 coachLine("审题第四步 · 定输出：几问就分几部分，每部分分条写。按你判的题型，最后交哪种？动词解码：概括=摘原词分条；分析=表态+依据+结论；对策=谁+做什么；公文文章=先格式立意。")
                 ForEach(Array(kShentiOutput.enumerated()), id: \.offset) { i, t in
                     shentiOption("\(letter(i))  \(t)") {
@@ -5658,13 +5658,22 @@ private func sampleCardText(_ id: String) -> String? {
                         persist()
                     }
                 }
+            } else {
+                coachLine("审题收尾 · 复述：合上材料，用一句话复述任务。选对才进初写。")
+                ForEach(Array(["要什么、不要什么、写成什么样","材料讲了什么就写什么","先想金句和事例再说"].enumerated()), id: \.offset) { i, t in
+                    shentiOption("\(letter(i))  \(t)") {
+                        if i != 0 { coachWarn = "复述要答清三件事：要什么、不要什么、写成什么样。再选。" }
+                        else { session.shentiPhase = 5; coachWarn = "" }
+                        persist()
+                    }
+                }
             }
             if !coachWarn.isEmpty { Text(coachWarn).font(.subheadline).foregroundColor(.red) }
         }
     }
     private var stepEssay: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if shentiPhaseEff < 4 {
+            if shentiPhaseEff < 5 {
                 stepShenti
             } else {
             coachLine("申论审题第一步（写前四问）：①判题型——问题找负面/原因找因为/对策找要应；②圈限定——对象、材料范围、身份文体字数；③分段找点——一段一标签，先段首段尾；④定输出——几问分几部分、分条交，先摘材料原词保分再安前置词，帽下必须有动词。审题卡对上再初写，查漏标漏/多/错位。申论独立段不判分：先初写，再逐采分自查查漏，最后二次重写。计分 3-5/5 按完成计，质量去申论页 AI 逐采分批改（只查漏、不判分）。")

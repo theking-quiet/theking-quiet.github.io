@@ -3091,7 +3091,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                         limit = count * 4)
                 }
                 val scoredEntry = catKey == "__daily__" || title.contains("自定义") || title.contains("弱项") || title.contains("相似") || title.contains("验收") || title.contains("诊断")
-                val cand = pool.filter { (excludeKey.isEmpty() || qKeyOf(it) != excludeKey) && !(scoredEntry && isIsolatedQ(it.id)) }
+                val cand = pool.filter { (excludeKey.isEmpty() || qKeyOf(it) != excludeKey) && it.id !in BADQ83 && !(scoredEntry && isIsolatedQ(it.id)) }
                 val picked10 = if (dailyVerify) {
                     val groups = cand.groupBy { it.mod }.values.map { it.shuffled() }.shuffled()
                     if (groups.size > 1) {
@@ -3412,14 +3412,14 @@ fun ToolsView(store: Store, push: (Screen) -> Unit, onBack: () -> Unit) {
             EntryRow("复", "间隔复习 · 错题重练（FSRS思路 1/3/7）",
                 "${store.wrong.size} 道，答对移出错题本") {
                 push(Screen.Instant("遗忘复习 · 错题重练",
-                    store.wrong.take(20).map {
+                    store.wrong.filter { !isIsolatedQ(it.qid) }.take(20).map {
                         Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module)
                     }, true))
             }
             EntryRow("背", "闪卡小抄 · 背题模式", "错题+收藏，先想后翻，不计成绩") { push(Screen.Recite) }
             EntryRow("藏", "收藏重练", "${store.favs.size} 道 · 同按 1/3/7 到期复测") {
                 push(Screen.Instant("收藏重练",
-                    store.favs.take(20).map {
+                    store.favs.filter { !isIsolatedQ(it.qid) }.take(20).map {
                         Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module)
                     }, false))
             }
@@ -3525,8 +3525,8 @@ fun WeakView(store: Store, openQuiz: (String, String) -> Unit, onBack: () -> Uni
 @Composable
 fun ReciteView(store: Store, onBack: () -> Unit) {
     val pool = remember {
-        store.wrong.map { Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module) } +
-        store.favs.map { Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module) }
+        store.wrong.filter { !isIsolatedQ(it.qid) }.map { Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module) } +
+        store.favs.filter { !isIsolatedQ(it.qid) }.map { Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module) }
     }
     var idx by remember { mutableIntStateOf(0) }
     var revealed by remember { mutableStateOf(false) }
@@ -6529,7 +6529,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                     if (isEssay) {
                       val shentiPhase = if (st.has("shentiPhase")) st.optInt("shentiPhase")
                           else if (essayFirst.isNotBlank()) 4 else 0 // 旧进度不打回重审
-                      if (shentiPhase < 4) {
+                      if (shentiPhase < 5) {
                         // v82 申论审题四步交互(同步网页v81):一次一问,选错拦截
                         when (shentiPhase) {
                             0 -> {
@@ -6598,7 +6598,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                                     }
                                 }
                             }
-                            else -> {
+                            3 -> {
                                 Text("审题第四步 · 定输出：几问就分几部分，每部分分条写。按你判的题型，最后交哪种？动词解码：概括=摘原词分条；分析=表态+依据+结论；对策=谁+做什么；公文文章=先格式立意。",
                                     fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
                                 ShentiOpts(SHENTI_OUTPUT) { i ->
@@ -6608,6 +6608,18 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                                     } else {
                                         coachWarn = ""
                                         save { o -> o.put("shentiOutput", i); o.put("shentiPhase", 4) }
+                                    }
+                                }
+                            }
+                            else -> {
+                                Text("审题收尾 · 复述：合上材料，用一句话复述任务。选对才进初写。",
+                                    fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+                                ShentiOpts(listOf("要什么、不要什么、写成什么样", "材料讲了什么就写什么", "先想金句和事例再说")) { i ->
+                                    if (i != 0) {
+                                        coachWarn = "复述要答清三件事：要什么、不要什么、写成什么样。再选。"
+                                    } else {
+                                        coachWarn = ""
+                                        save { o -> o.put("shentiPhase", 5) }
                                     }
                                 }
                             }
