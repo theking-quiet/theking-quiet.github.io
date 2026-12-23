@@ -2975,6 +2975,7 @@ document.addEventListener("click", function (e) {
     }
   }
   else if (act === "sync-now") syncNow();
+  else if (act === "sync-snap-restore") { if (confirm("恢复该同步前快照到本机？只改本机，不自动推云端。")) { if (restoreSyncSnapshot(parseInt(arg,10)||0)) renderSettings(); } }
   else if (act === "target-save") {
     var tx = parseInt(($("targetXzz") || {}).value, 10), ts = parseInt(($("targetSl") || {}).value, 10);
     if (!S.targetScore) S.targetScore = { xzz: null, sl: null };
@@ -3307,13 +3308,13 @@ function weakestSubcats(n) {
 function reviewQueueAdd(en, reset) {
   if (!en || !en.key) return;
   if (!S.reviewQueue) S.reviewQueue = [];
-  if (S.reviewDeleted) delete S.reviewDeleted[en.key]; // 重新入队清墓碑
+  if (S.reviewDeleted && S.reviewDeleted[en.key]) { var _rt2=tombNorm(S.reviewDeleted[en.key]); if(_rt2.seq>(S.tombSeq||0))S.tombSeq=_rt2.seq; delete S.reviewDeleted[en.key]; } stampEntry(en); // v93 重新入队序列越过墓碑
   for (var i = 0; i < S.reviewQueue.length; i++) if (S.reviewQueue[i].key === en.key) {
     var cur = S.reviewQueue[i];
     if (en.kpId) cur.kpId = en.kpId; // 已在队列也刷新知识点/错因/经验（首错入队时经验还没写）
     if (en.errTag) cur.errTag = en.errTag;
     if (en.exp) cur.exp = en.exp;
-    if (reset) { cur.step = 0; cur.next = addDaysStr(todayKey(), 1); } // 又答错：1/3/7 重新从明天起算
+    if (reset) { cur.step = 0; cur.next = addDaysStr(todayKey(), 1); } stampEntry(cur); // 又答错：1/3/7 重新从明天起算
     return;
   }
   S.reviewQueue.push({ key: en.key, s: en.s, o: en.o.slice(), a: en.a, w: en.w, f: en.f || null,
@@ -3332,7 +3333,7 @@ function reviewDue() {
 }
 function reviewQueueRemove(key) {
   if (!S.reviewDeleted) S.reviewDeleted = {};
-  S.reviewDeleted[key] = Date.now(); // v45 墓碑：已掌握移出的题不被旧云端/旧备份复活
+  stampTomb("reviewDeleted", key); // v93 因果墓碑：已掌握移出的题不被旧云端/旧备份复活
   if (!S.reviewQueue) return;
   for (var i = 0; i < S.reviewQueue.length; i++) if (S.reviewQueue[i].key === key) { S.reviewQueue.splice(i, 1); return; }
 }
@@ -3763,24 +3764,318 @@ function refreshSettingsExtras() {
   if (sb) { try { sb.value = localStorage.getItem(SB_KEY_LS) || ""; } catch (e) {} }
   updateSyncUI();
 }
-function mergeTomb(a,b){var o={};[a||{},b||{}].forEach(function(m){for(var k in m)o[k]=Math.max(o[k]||0,m[k]||0);});return o;}
-function mergeCloudForPush(cloud, local){
-  /* v90零期:云端为base保留未知字段,本机已知字段覆盖;墓碑取max并过滤,防删除复活;mockHistory并集 */
-  var out={}; cloud=cloud||{}; local=local||{};
-  for(var k in cloud) out[k]=cloud[k];
-  for(var k2 in local) out[k2]=local[k2];
-  ["wrongDeleted","favDeleted","reviewDeleted"].forEach(function(f){out[f]=mergeTomb(cloud[f],local[f]);});
-  if(Array.isArray(out.wrong)) out.wrong=out.wrong.filter(function(w){return w&&!out.wrongDeleted[w.key];});
-  if(Array.isArray(out.reviewQueue)) out.reviewQueue=out.reviewQueue.filter(function(w){return w&&!out.reviewDeleted[w.key];});
-  if(Array.isArray(out.fav)) out.fav=out.fav.filter(function(w){return w&&!(out.favDeleted[w.key]>=(w.updatedAt||0));});
-  var mh={},all=(cloud.mockHistory||[]).concat(local.mockHistory||[]);
-  all.forEach(function(e){if(e)mh[(e.day||"")+"|"+(e.id||"")+"|"+e.score+"|"+e.total]=e;});
-  out.mockHistory=Object.keys(mh).map(function(k){return mh[k];}).slice(-50);
-  var _ev={},_ea=(cloud.attemptEvents||[]).concat(local.attemptEvents||[]); _ea.forEach(function(e){if(e&&e.id)_ev[e.id]=e;});
-  out.attemptEvents=Object.keys(_ev).map(function(k){return _ev[k];}).sort(function(a,b){return (a.ts||0)-(b.ts||0);}).slice(-2000);
-  out.schemaVersion=Math.max(cloud.schemaVersion||0,local.schemaVersion||0,5);
-  out.revision=Math.max(cloud.revision||0,local.revision||0)+1;
+/*v93-sync-core-start*/
+/* v93 P0 同步止血：GET失败熔断 + CAS条件更新 + 细粒度合并 + 因果墓碑。
+   契约见 hidden_files/2026-12-23/schema契约.md。纯函数区可被造数测试抽取。 */
+var TOMB_FIELDS = ["wrongDeleted", "favDeleted", "reviewDeleted", "essayDeleted", "aiGradeDeleted"];
+var TOMB_GC_MS = 180 * 86400000; /* 墓碑保留180天；超窗GC，老设备>180天未同步可能复活已删项（见契约） */
+var ATTEMPT_EVENT_CAP = 2000;
+function syncClone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
+function tombNorm(v) {
+  if (v == null) return null;
+  if (typeof v === "number") return { ts: v, seq: 0, rev: 0, writer: "" }; /* 旧版数字墓碑 */
+  return { ts: v.ts || 0, seq: v.seq || 0, rev: v.rev || 0, writer: v.writer || "" };
+}
+function tombCmp(a, b) { /* 因果序列优先，时间辅助（防时钟回拨单靠时间误判） */
+  a = tombNorm(a); b = tombNorm(b);
+  if (!a) return -1; if (!b) return 1;
+  if ((a.seq || 0) !== (b.seq || 0)) return (a.seq || 0) > (b.seq || 0) ? 1 : -1;
+  if ((a.ts || 0) !== (b.ts || 0)) return (a.ts || 0) > (b.ts || 0) ? 1 : -1;
+  return 0;
+}
+function entrySeq(en) { return (en && en.seq) || 0; }
+function entryTs(en) { return (en && (en.updatedAt || en.ts)) || 0; }
+/* 墓碑是否压过条目：条目因果序列严格大于墓碑（删除后重新加入且已见过墓碑）则条目胜；
+   序列相等/无序列时比时间，条目更新时间严格晚于墓碑才胜（兼容旧 fav 逻辑并推广）。 */
+function tombWins(tomb, en) {
+  var t = tombNorm(tomb); if (!t) return false;
+  if (entrySeq(en) > (t.seq || 0) && (t.seq || 0) > 0) return false;
+  if ((t.seq || 0) > 0 && entrySeq(en) > 0) return (t.seq || 0) >= entrySeq(en);
+  return t.ts >= entryTs(en);
+}
+function mergeTombMaps(a, b, now) {
+  var out = {}, k;
+  [a || {}, b || {}].forEach(function (m) {
+    for (k in m) { if (!out[k] || tombCmp(m[k], out[k]) > 0) out[k] = tombNorm(m[k]); }
+  });
+  now = now || Date.now();
+  for (k in out) if (out[k].ts && now - out[k].ts > TOMB_GC_MS) delete out[k]; /* GC窗口 */
   return out;
+}
+function nextTombSeq() { S.tombSeq = (S.tombSeq || 0) + 1; return S.tombSeq; }
+function stampTomb(field, key) {
+  if (!S[field]) S[field] = {};
+  var cur = tombNorm(S[field][key]);
+  if (cur && cur.seq > (S.tombSeq || 0)) S.tombSeq = cur.seq;
+  S[field][key] = { ts: Date.now(), seq: nextTombSeq(), rev: S.revision || 0, writer: S.writerId || "web" };
+}
+function stampEntry(en) { /* 重新加入/更新条目：序列必须越过本机已见墓碑 */
+  if (!en) return en;
+  en.seq = nextTombSeq(); en.updatedAt = Date.now(); return en;
+}
+function deleteEssayRecord(id) { stampTomb("essayDeleted", id); if (S.essays) delete S.essays[id]; }
+function deleteAiGrade(id) { stampTomb("aiGradeDeleted", id); if (S.aiGrades) delete S.aiGrades[id]; }
+/* schema 迁移：任意旧版 -> v6。只补缺省/规范化，不编造时间（无 updatedAt 保持0，防旧条目压过墓碑）。 */
+function migrateState(d) {
+  if (!d || typeof d !== "object" || Array.isArray(d)) return d;
+  var out = syncClone(d);
+  TOMB_FIELDS.forEach(function (f) {
+    var m = {};
+    if (out[f] && typeof out[f] === "object") for (var k in out[f]) { var n = tombNorm(out[f][k]); if (n) m[k] = n; }
+    out[f] = m;
+  });
+  var seq = out.tombSeq || 0;
+  TOMB_FIELDS.forEach(function (f) { for (var k in out[f]) seq = Math.max(seq, out[f][k].seq || 0); });
+  ["wrong", "fav", "reviewQueue"].forEach(function (f) {
+    (out[f] || []).forEach(function (en) { if (en) seq = Math.max(seq, en.seq || 0); });
+  });
+  out.tombSeq = seq;
+  if (typeof out.attemptEventsDropped !== "number" || out.attemptEventsDropped < 0) out.attemptEventsDropped = 0;
+  if (!Array.isArray(out.attemptEvents)) out.attemptEvents = out.attemptEvents ? out.attemptEvents : [];
+  if (!out.essays || typeof out.essays !== "object") out.essays = {};
+  if (!out.aiGrades || typeof out.aiGrades !== "object") out.aiGrades = {};
+  out.schemaVersion = Math.max(out.schemaVersion || 0, 6);
+  out.schema = 3;
+  return out;
+}
+function mergeKeyedObj(cloud, local, tsOf) { /* 逐键取新，云端新字段不被本机旧值整表盖掉 */
+  var out = syncClone(cloud || {}), k;
+  for (k in (local || {})) {
+    if (!(k in out) || tsOf(local[k]) >= tsOf(out[k])) out[k] = syncClone(local[k]);
+  }
+  return out;
+}
+function mergeMaxObj(cloud, local) {
+  var out = syncClone(cloud || {}), k;
+  for (k in (local || {})) out[k] = Math.max(out[k] || 0, local[k] || 0);
+  return out;
+}
+function unionBy(listA, listB, keyOf) {
+  var map = {}, out = [];
+  (listA || []).concat(listB || []).forEach(function (e) {
+    if (!e) return; var k = keyOf(e);
+    if (!(k in map)) { map[k] = out.length; out.push(syncClone(e)); }
+    else out[map[k]] = syncClone(e);
+  });
+  return out;
+}
+/* 细粒度合并：与 applyState 同规则（逐字段/逐键），但纯函数不改全局 S。
+   cloud 为基底保留未知字段；本机字段只在本机确实更新时胜出。 */
+function mergeStatesFine(cloudIn, localIn) {
+  var cloud = migrateState(cloudIn || {}), local = migrateState(localIn || {});
+  var out = syncClone(cloud), k;
+  var localNewer = (local.revision || 0) >= (cloud.revision || 0);
+  /* 未知/标量字段：新 revision 一方胜；未知字段两边都保留（cloud 基底 + local 独有补入） */
+  for (k in local) if (!(k in out)) out[k] = syncClone(local[k]);
+  ["diagnosis", "daily", "targetScore", "examReview", "fullExamReview", "flags", "checkedIn", "day", "fsrsMode"].forEach(function (f) {
+    var v = localNewer ? local[f] : cloud[f];
+    if (v !== undefined) out[f] = syncClone(v);
+  });
+  out.writerId = local.writerId || cloud.writerId || "web";
+  out.passed = {}; for (k in (cloud.passed || {})) if (cloud.passed[k]) out.passed[k] = true;
+  for (k in (local.passed || {})) if (local.passed[k]) out.passed[k] = true;
+  out.results = mergeKeyedObj(cloud.results, local.results, function (v) { return (v && (v.ts || v.updatedAt)) || 0; });
+  out.log = unionBy(cloud.log, local.log, function (e) { return (e.name || "") + "|" + (e.day || "") + "|" + e.score + "|" + e.total; }).slice(-200);
+  out.topicMaster = mergeMaxObj(cloud.topicMaster, local.topicMaster);
+  out.doneByMod = mergeMaxObj(cloud.doneByMod, local.doneByMod);
+  out.errTags = mergeMaxObj(cloud.errTags, local.errTags);
+  out.checkins = {}; for (k in (cloud.checkins || {})) out.checkins[k] = cloud.checkins[k];
+  for (k in (local.checkins || {})) out.checkins[k] = local.checkins[k];
+  out.doneBySubcat = syncClone(cloud.doneBySubcat || {});
+  for (k in (local.doneBySubcat || {})) {
+    var c1 = out.doneBySubcat[k] || { done: 0, correct: 0 }, l1 = local.doneBySubcat[k] || {};
+    out.doneBySubcat[k] = { done: Math.max(c1.done || 0, l1.done || 0), correct: Math.max(c1.correct || 0, l1.correct || 0) };
+  }
+  out.attempts = mergeKeyedObj(cloud.attempts, local.attempts, function (v) { return (v && v.ts) || 0; });
+  out.kpStats = mergeKeyedObj(cloud.kpStats, local.kpStats, function (v) { return (v && v.attempts) || 0; });
+  out.kpState = mergeKeyedObj(cloud.kpState, local.kpState, function (v) { return (v && v.updatedAt) || 0; });
+  out.qualityAudit = mergeKeyedObj(cloud.qualityAudit, local.qualityAudit, function (v) { return (v && v.ts) || 0; });
+  out.essayWeak = mergeKeyedObj(cloud.essayWeak, local.essayWeak, function (v) { return (v && v.ts) || 0; });
+  out.essayDrafts = mergeKeyedObj(cloud.essayDrafts, local.essayDrafts, function (v) { return (v && v.updatedAt) || 0; });
+  out.coachIngested = syncClone(cloud.coachIngested || {});
+  for (k in (local.coachIngested || {})) {
+    var ci = out.coachIngested[k] || { causes: 0, notes: 0 }, li = local.coachIngested[k] || {};
+    out.coachIngested[k] = { causes: Math.max(ci.causes || 0, li.causes || 0), notes: Math.max(ci.notes || 0, li.notes || 0) };
+  }
+  out.dailyEssay = mergeKeyedObj(cloud.dailyEssay, local.dailyEssay, function (v) { return (v && v.updatedAt) || 0; });
+  for (k in out.dailyEssay) {
+    var cd = (cloud.dailyEssay || {})[k], ld = (local.dailyEssay || {})[k];
+    if (cd && ld) { out.dailyEssay[k].seen = Math.max(cd.seen || 0, ld.seen || 0) || out.dailyEssay[k].seen; out.dailyEssay[k].imitated = Math.max(cd.imitated || 0, ld.imitated || 0) || out.dailyEssay[k].imitated; }
+  }
+  out.customMocks = unionBy(cloud.customMocks, local.customMocks, function (e) { return (e.name || "") + "|" + JSON.stringify(e.mods || {}); });
+  out.mockHistory = unionBy(cloud.mockHistory, local.mockHistory, function (e) { return (e.day || "") + "|" + (e.id || "") + "|" + e.score + "|" + e.total; }).slice(-50);
+  out.syncConflicts = unionBy(cloud.syncConflicts, local.syncConflicts, function (e) { return (e.ts || 0) + "|" + (e.note || ""); }).slice(-20);
+  if (cloud.mockDiag || local.mockDiag) out.mockDiag = syncClone((local.mockDiag && String(local.mockDiag.day || "") >= String((cloud.mockDiag || {}).day || "")) ? local.mockDiag : cloud.mockDiag);
+  if (cloud.pilot || local.pilot) out.pilot = syncClone(((local.pilot || {}).updatedAt || 0) >= ((cloud.pilot || {}).updatedAt || 0) ? local.pilot : cloud.pilot);
+  if (cloud.coachBackup || local.coachBackup) out.coachBackup = syncClone(((local.coachBackup || {}).ts || 0) >= ((cloud.coachBackup || {}).ts || 0) ? local.coachBackup : cloud.coachBackup);
+  /* round：轮次高者为基，同轮过关并集 */
+  var cr = cloud.round, lr = local.round;
+  if (cr && lr) {
+    var base = (lr.n || 1) >= (cr.n || 1) ? lr : cr, other = base === lr ? cr : lr;
+    out.round = syncClone(base); out.round.passed = out.round.passed || {};
+    if ((other.n || 1) === (base.n || 1) && other.passed) for (k in other.passed) if (other.passed[k]) out.round.passed[k] = true;
+    if ((other.history || []).length > (out.round.history || []).length) out.round.history = syncClone(other.history);
+  } else out.round = syncClone(lr || cr || null);
+  /* expTree/expPending/teach5：同 applyState 规则 */
+  out.expTree = syncClone(cloud.expTree || {});
+  for (k in (local.expTree || {})) {
+    var src = local.expTree[k]; if (!src || !Array.isArray(src.items)) continue;
+    if (!out.expTree[k]) out.expTree[k] = { title: src.title || k, items: [] };
+    if (src.title) out.expTree[k].title = src.title;
+    src.items.forEach(function (it) {
+      if (!it || !it.text) return;
+      var found = null;
+      out.expTree[k].items.forEach(function (x) { if (x.text === it.text) found = x; });
+      if (found) { found.count = Math.max(found.count || 1, it.count || 1); if ((it.day || "") > (found.day || "")) found.day = it.day; }
+      else out.expTree[k].items.push(syncClone(it));
+    });
+    out.expTree[k].items = out.expTree[k].items.slice(0, 5);
+  }
+  out.expPending = syncClone(cloud.expPending || {});
+  for (k in (local.expPending || {})) if (!out.expPending[k]) out.expPending[k] = local.expPending[k];
+  if (cloud.teach5 || local.teach5) {
+    out.teach5 = syncClone(cloud.teach5 || {});
+    var lt = local.teach5 || {};
+    ["socratic", "wrongCause", "essayAsk"].forEach(function (f) {
+      out.teach5[f] = mergeKeyedObj((cloud.teach5 || {})[f], lt[f], function (v) { return Date.parse((v && v.day) || "") || 0; });
+    });
+    if (lt.dailyCheck && String(lt.dailyCheck.day || "") >= String(((cloud.teach5 || {}).dailyCheck || {}).day || "")) out.teach5.dailyCheck = syncClone(lt.dailyCheck);
+    if (lt.resume && (lt.resume.savedAt || 0) > (((cloud.teach5 || {}).resume || {}).savedAt || 0)) out.teach5.resume = syncClone(lt.resume);
+  }
+  /* essayDue 逐 id 取档位高/到期晚 */
+  var dueMap = {};
+  (cloud.essayDue || []).concat(local.essayDue || []).forEach(function (e) {
+    if (!e || !e.id) return; var cur = dueMap[e.id];
+    if (!cur || (e.step || 0) > (cur.step || 0) || ((e.step || 0) === (cur.step || 0) && (e.due || "") > (cur.due || ""))) dueMap[e.id] = syncClone(e);
+  });
+  out.essayDue = Object.keys(dueMap).map(function (x) { return dueMap[x]; });
+  /* 墓碑先合并，再过滤条目；条目因果胜出则清墓碑（重新加入不被吞） */
+  TOMB_FIELDS.forEach(function (f) { out[f] = mergeTombMaps(cloud[f], local[f]); });
+  function mergeEntryList(cloudList, localList, tombField, enrich) {
+    var map = {};
+    (cloudList || []).concat(localList || []).forEach(function (en) {
+      if (!en || !en.key) return;
+      var cur = map[en.key];
+      if (!cur) { map[en.key] = syncClone(en); return; }
+      if (enrich) enrich(cur, en); else if (entryTs(en) >= entryTs(cur) || entrySeq(en) > entrySeq(cur)) map[en.key] = syncClone(en);
+    });
+    return Object.keys(map).map(function (x) { return map[x]; }).filter(function (en) {
+      var t = out[tombField][en.key];
+      if (t && tombWins(t, en)) return false;
+      if (t) delete out[tombField][en.key];
+      return true;
+    });
+  }
+  out.wrong = mergeEntryList(cloud.wrong, local.wrong, "wrongDeleted", function (cur, en) {
+    cur.wrongCount = Math.max(cur.wrongCount || 1, en.wrongCount || 1);
+    if (entrySeq(en) > entrySeq(cur)) cur.seq = en.seq;
+    if (entryTs(en) >= entryTs(cur)) { ["errTag", "kpId", "exp", "expDay", "lastDay", "lastPicked", "src"].forEach(function (f) { if (en[f] !== undefined && en[f] !== null && en[f] !== "") cur[f] = en[f]; }); cur.updatedAt = entryTs(en) || cur.updatedAt; }
+  });
+  out.fav = mergeEntryList(cloud.fav, local.fav, "favDeleted", null);
+  out.reviewQueue = mergeEntryList(cloud.reviewQueue, local.reviewQueue, "reviewDeleted", function (cur, en) {
+    if (entrySeq(en) > entrySeq(cur)) cur.seq = en.seq;
+    if ((en.step || 0) > (cur.step || 0) || ((en.step || 0) === (cur.step || 0) && (en.next || "") > (cur.next || ""))) {
+      var keepSeq = Math.max(entrySeq(cur), entrySeq(en)); for (var f in en) cur[f] = syncClone(en[f]); if (keepSeq) cur.seq = keepSeq;
+    } else { if (en.exp && !cur.exp) cur.exp = en.exp; if (en.errTag && !cur.errTag) cur.errTag = en.errTag; if (en.kpId && !cur.kpId) cur.kpId = en.kpId; }
+  });
+  out.essays = mergeKeyedObj(cloud.essays, local.essays, function (v) { return entryTs(v); });
+  for (k in out.essays) { var te = out.essayDeleted[k]; if (te && tombWins(te, out.essays[k])) delete out.essays[k]; else if (te) delete out.essayDeleted[k]; }
+  out.aiGrades = mergeKeyedObj(cloud.aiGrades, local.aiGrades, function (v) { return entryTs(v); });
+  for (k in out.aiGrades) { var tg = out.aiGradeDeleted[k]; if (tg && tombWins(tg, out.aiGrades[k])) delete out.aiGrades[k]; else if (tg) delete out.aiGradeDeleted[k]; }
+  /* attemptEvents 并集 + 截断告警计数（不可丢计数单调不减） */
+  var evMap = {};
+  (cloud.attemptEvents || []).concat(local.attemptEvents || []).forEach(function (e) { if (e && e.id) evMap[e.id] = e; });
+  var evs = Object.keys(evMap).map(function (x) { return evMap[x]; }).sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+  var droppedBase = Math.max(cloud.attemptEventsDropped || 0, local.attemptEventsDropped || 0);
+  if (evs.length > ATTEMPT_EVENT_CAP) {
+    out.attemptEventsDropped = droppedBase + (evs.length - ATTEMPT_EVENT_CAP);
+    out.attemptEventsTruncatedAt = Date.now();
+    evs = evs.slice(-ATTEMPT_EVENT_CAP);
+  } else {
+    out.attemptEventsDropped = droppedBase;
+    out.attemptEventsTruncatedAt = Math.max(cloud.attemptEventsTruncatedAt || 0, local.attemptEventsTruncatedAt || 0) || undefined;
+  }
+  out.attemptEvents = evs;
+  var seqMax = Math.max(cloud.tombSeq || 0, local.tombSeq || 0);
+  TOMB_FIELDS.forEach(function (f) { for (var kk in out[f]) seqMax = Math.max(seqMax, out[f][kk].seq || 0); });
+  out.tombSeq = seqMax;
+  out.schemaVersion = Math.max(cloud.schemaVersion || 0, local.schemaVersion || 0, 6);
+  out.schema = 3;
+  delete out.mockProgress; delete out.quizSession; /* 本机续考字段不进云，防旧云端盖本机 */
+  return out;
+}
+function mergeCloudForPush(cloud, local) {
+  var out = mergeStatesFine(cloud, local);
+  out.revision = Math.max((cloud || {}).revision || 0, (local || {}).revision || 0) + 1;
+  return out;
+}
+function mergeTomb(a, b) { return mergeTombMaps(a, b); } /* 兼容旧调用名 */
+/*v93-sync-core-end*/
+/*v93-sync-io-start*/
+/* v93 同步 IO：GET 全语义熔断、CAS 条件更新、冲突重合并重试≤3、同步前快照环(3份) */
+var SYNC_SNAP_LS = "kaogong100-sync-snapshots-v1";
+function syncFetchTimeout(url, opts, ms) {
+  opts = opts || {};
+  if (typeof AbortController === "undefined") return fetch(url, opts);
+  var ctl = new AbortController(); opts.signal = ctl.signal;
+  var timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, ms || 10000);
+  return fetch(url, opts).then(function (r) { clearTimeout(timer); return r; }, function (e) { clearTimeout(timer); throw e; });
+}
+function syncErr(kind, status, msg) { var e = new Error(msg || kind); e.syncKind = kind; e.status = status || 0; return e; }
+/* GET 云端行：只有明确空数组才算无行；超时/5xx/权限/解析失败/结构异常一律抛错熔断，绝不当空云端。 */
+function syncGetCloud(key) {
+  return syncFetchTimeout(SYNC_CFG.url + "/rest/v1/kaogong_progress?id=eq." + encodeURIComponent(syncRowId()) + "&select=state,updated_at", {
+    headers: { "apikey": key, "Authorization": "Bearer " + key, "Accept": "application/json" }
+  }, 10000).then(function (r) {
+    if (!r.ok) throw syncErr(r.status === 404 ? "notable" : "get-http", r.status, "GET云端失败 HTTP " + r.status);
+    return r.text();
+  }).then(function (txt) {
+    var rows;
+    try { rows = JSON.parse(txt); } catch (e) { throw syncErr("get-parse", 0, "GET云端返回无法解析"); }
+    if (!Array.isArray(rows)) throw syncErr("get-shape", 0, "GET云端返回结构异常");
+    if (!rows.length) return null;
+    var row = rows[0];
+    if (!row || typeof row !== "object" || !row.state || typeof row.state !== "object" || Array.isArray(row.state)) throw syncErr("get-shape", 0, "云端行 state 结构异常");
+    return row;
+  }, function (e) {
+    if (e && e.syncKind) throw e;
+    throw syncErr(e && e.name === "AbortError" ? "get-timeout" : "get-network", 0, "GET云端超时/网络失败");
+  });
+}
+function syncSnapshotsLoad() {
+  try { var a = JSON.parse(localStorage.getItem(SYNC_SNAP_LS) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+}
+function syncSnapshotBefore(reason, cloudRow) {
+  try {
+    var localSt = snapshotState(); delete localSt.quizSession; delete localSt.mockProgress;
+    var snap = { ts: Date.now(), reason: reason || "push", rowId: syncRowId(), local: localSt,
+      cloud: cloudRow ? cloudRow.state : null, cloudUpdatedAt: cloudRow ? (cloudRow.updated_at || "") : "" };
+    var arr = syncSnapshotsLoad(); arr.unshift(snap); arr = arr.slice(0, 3);
+    try { localStorage.setItem(SYNC_SNAP_LS, JSON.stringify(arr)); }
+    catch (e1) { /* 配额不足：丢云端副本只留本机，再不行只留最新1份 */
+      arr.forEach(function (s) { s.cloud = null; });
+      try { localStorage.setItem(SYNC_SNAP_LS, JSON.stringify(arr)); }
+      catch (e2) { try { localStorage.setItem(SYNC_SNAP_LS, JSON.stringify(arr.slice(0, 1))); } catch (e3) {} }
+    }
+    return snap;
+  } catch (e) { return null; }
+}
+function restoreSyncSnapshot(idx) {
+  var arr = syncSnapshotsLoad(), snap = arr[idx || 0];
+  if (!snap || !snap.local) return false;
+  applyState(migrateState(snap.local));
+  saveState(); rerenderAll();
+  syncSetStatus("err", "已恢复同步前快照（" + new Date(snap.ts).toLocaleString() + "）到本机；确认无误后点「立即同步」推云端。");
+  return true;
+}
+function syncSnapshotsHtml() {
+  var arr = syncSnapshotsLoad();
+  if (!arr.length) return '<p class="set-note">同步前快照：暂无（每次推送前自动留最近3份，可恢复到本机）。</p>';
+  var html = '<p class="set-note">同步前快照（最近' + arr.length + '份，恢复只改本机不自动推云）：</p>';
+  arr.forEach(function (s, i) {
+    html += '<div style="display:flex;gap:8px;align-items:center;margin:4px 0;"><span class="set-note">' + new Date(s.ts).toLocaleString() + ' · ' + (s.reason || "push") + '</span><button type="button" class="btn ghost" data-act="sync-snap-restore" data-arg="' + i + '">恢复到本机</button></div>';
+  });
+  return html;
 }
 function cloudPull(cb) {
   var key = syncKey();
@@ -3789,22 +4084,17 @@ function cloudPull(cb) {
   if (SYNC.busy) { SYNC.pending = "pull"; SYNC.pendingCb = cb || null; return; }
   SYNC.busy = true;
   syncSetStatus("syncing");
-  fetch(SYNC_CFG.url + "/rest/v1/kaogong_progress?id=eq."+syncRowId()+"&select=state,updated_at", {
-    headers: { "apikey": key, "Authorization": "Bearer " + key, "Accept": "application/json" }
-  }).then(function (r) {
-    if (!r.ok) throw { status: r.status };
-    return r.json();
-  }).then(function (rows) {
+  syncGetCloud(key).then(function (row) {
     SYNC.busy = false;
-    if (!rows || !rows.length) { cloudPush(cb); return; }
-    var row = rows[0], cloudAt = row.updated_at || "";
+    if (!row) { cloudPush(cb); return; }
+    var cloudAt = row.updated_at || "";
     if (cloudAt && SYNC.lastSyncAt && cloudAt <= SYNC.lastSyncAt) { syncSetStatus("ok"); if (cb) cb(true); syncDrain(); return; }
-    /* 本机干净（和上次同步时一致，或从未同步且本机没进度）才采用云端；
-       本机有未同步的新进度时，优先把本机推上去，不静默丢进度。 */
     var localClean = (SYNC.lastHash !== "" && syncStateHash() === SYNC.lastHash) || (SYNC.lastSyncAt === null && localProgressEmpty());
     if (!localClean) { cloudPush(cb); return; }
-    try { applyState(row.state); } catch (e) {}
+    syncSnapshotBefore("pull", row);
+    try { applyState(migrateState(row.state)); } catch (e) {}
     SYNC.lastSyncAt = cloudAt;
+    SYNC.lastRevision = Math.max(SYNC.lastRevision || 0, row.state.revision || 0);
     SYNC.lastHash = syncStateHash();
     syncMetaSave();
     saveState();
@@ -3814,8 +4104,8 @@ function cloudPull(cb) {
     syncDrain();
   }).catch(function (err) {
     SYNC.busy = false;
-    if (err && err.status === 404) { SYNC.tableMissing = true; syncSetStatus("notable"); }
-    else syncSetStatus("err");
+    if (err && err.syncKind === "notable") { SYNC.tableMissing = true; syncSetStatus("notable"); }
+    else syncSetStatus("err", "拉取失败（" + ((err && err.message) || "网络") + "），本机进度未改动。联网后点「立即同步」重试。");
     if (cb) cb(false);
     syncDrain();
   });
@@ -3830,46 +4120,83 @@ function cloudPush(cb) {
   if (h === SYNC.lastHash && SYNC.lastSyncAt) { syncSetStatus("ok"); if (cb) cb(true); return; }
   SYNC.busy = true;
   syncSetStatus("syncing");
-  var now = new Date().toISOString();
-  /* v90:推送前先拉云端合并(未知字段透传/墓碑/冲突日志),禁止整行静默覆盖 */
-  fetch(SYNC_CFG.url + "/rest/v1/kaogong_progress?id=eq."+syncRowId()+"&select=state,updated_at", {
-    headers: { "apikey": key, "Authorization": "Bearer " + key, "Accept": "application/json" }
-  }).then(function(r){ return r.ok ? r.json() : []; }).catch(function(){ return []; }).then(function(rows){
-    var cloudState = (rows && rows[0] && rows[0].state) || {};
-    if ((cloudState.revision||0) > (SYNC.lastRevision||0) && SYNC.lastHash && h !== SYNC.lastHash) {
-      if (!S.syncConflicts) S.syncConflicts=[];
-      S.syncConflicts.push({ts:Date.now(),cloudRevision:cloudState.revision||0,localRevision:S.revision||0,note:"双端改动,已字段级合并"});
-      S.syncConflicts=S.syncConflicts.slice(-20);
+  var attempt = 0, snapped = false;
+  function fail(err) {
+    SYNC.busy = false;
+    var msg = (err && err.message) || "网络失败";
+    if (err && err.syncKind === "notable") { SYNC.tableMissing = true; syncSetStatus("notable"); }
+    else {
+      syncSetStatus("err", "同步已中止，未覆盖云端：" + msg + "。本机进度保留，同步前快照在下方可恢复；联网后点「立即同步」重试。");
+      if (typeof showQToast === "function") showQToast("⚠️ 同步中止，未覆盖云端：" + msg, 6000);
     }
-    var localSt = snapshotState(); delete localSt.quizSession; delete localSt.mockProgress;
-    var merged = mergeCloudForPush(cloudState, localSt);
-    S.revision = merged.revision;
-    return fetch(SYNC_CFG.url + "/rest/v1/kaogong_progress?on_conflict=id", {
-    method: "POST",
-    headers: { "apikey": key, "Authorization": "Bearer " + key, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=minimal" },
-    body: JSON.stringify({ id: syncRowId(), state: merged, updated_at: now })
-    }).then(function(r){ SYNC._pushedRevision = merged.revision; return r; });
-  }).then(function (r) {
-    if (!r.ok) throw { status: r.status };
-    return r.text();
-  }).then(function () {
-    SYNC.busy = false;
-    SYNC.lastSyncAt = now;
-    SYNC.lastRevision = SYNC._pushedRevision || SYNC.lastRevision;
-    SYNC.lastHash = syncStateHash(); // v45 只标记本次实际推上去的版本；推送期间的新改动仍是脏的
-    syncMetaSave();
-    syncSetStatus("ok");
-    if (cb) cb(true);
-    if (syncStateHash() !== h) onLocalSave(); // 推送期间又改了，补推一轮
-    syncDrain();
-  }).catch(function (err) {
-    SYNC.busy = false;
-    if (err && err.status === 404) { SYNC.tableMissing = true; syncSetStatus("notable"); }
-    else syncSetStatus("err");
     if (cb) cb(false);
     syncDrain();
-  });
+  }
+  function tryOnce() {
+    attempt++;
+    syncGetCloud(key).then(function (row) {
+      var cloudState = row ? row.state : {};
+      if (!snapped) { syncSnapshotBefore("push", row); snapped = true; }
+      if ((cloudState.revision || 0) > (SYNC.lastRevision || 0) && SYNC.lastHash && h !== SYNC.lastHash) {
+        if (!S.syncConflicts) S.syncConflicts = [];
+        S.syncConflicts.push({ ts: Date.now(), cloudRevision: cloudState.revision || 0, localRevision: S.revision || 0, note: "双端改动,已字段级合并" });
+        S.syncConflicts = S.syncConflicts.slice(-20);
+      }
+      var localSt = snapshotState(); delete localSt.quizSession; delete localSt.mockProgress;
+      var merged = mergeCloudForPush(cloudState, localSt);
+      var now = new Date().toISOString();
+      var headers = { "apikey": key, "Authorization": "Bearer " + key, "Content-Type": "application/json", "Prefer": "return=representation" };
+      var req;
+      if (!row) {
+        /* 确认无行才插入（非 upsert）；并发已插入会409，走冲突重合并 */
+        req = syncFetchTimeout(SYNC_CFG.url + "/rest/v1/kaogong_progress", {
+          method: "POST", headers: headers,
+          body: JSON.stringify({ id: syncRowId(), state: merged, updated_at: now })
+        }, 10000);
+      } else {
+        /* CAS：updated_at 条件更新（服务端行版本）；无 updated_at 时退到 state revision 条件 */
+        var filter = row.updated_at
+          ? "id=eq." + encodeURIComponent(syncRowId()) + "&updated_at=eq." + encodeURIComponent(row.updated_at)
+          : "id=eq." + encodeURIComponent(syncRowId()) + "&state->>revision=eq." + encodeURIComponent(String(cloudState.revision || 0));
+        req = syncFetchTimeout(SYNC_CFG.url + "/rest/v1/kaogong_progress?" + filter, {
+          method: "PATCH", headers: headers,
+          body: JSON.stringify({ state: merged, updated_at: now })
+        }, 10000);
+      }
+      return req.then(function (r) {
+        if (r.status === 409) throw syncErr("cas-conflict", 409, "云端已被另一台设备更新");
+        if (!r.ok) throw syncErr(r.status === 404 ? "notable" : "write-http", r.status, "写入云端失败 HTTP " + r.status + "（未整行覆盖）");
+        return r.text();
+      }).then(function (txt) {
+        var rows = null;
+        try { rows = txt ? JSON.parse(txt) : null; } catch (e) { rows = null; }
+        if (Array.isArray(rows) && rows.length === 0) throw syncErr("cas-conflict", 0, "云端已被另一台设备更新（CAS未命中）");
+        return { merged: merged, now: now };
+      });
+    }).then(function (res) {
+      SYNC.busy = false;
+      /* 合并结果回写本机收敛（云端新字段落本机），再标 hash 防补推死循环 */
+      try { applyState(syncClone(res.merged)); } catch (e) {}
+      S.revision = res.merged.revision;
+      SYNC.lastSyncAt = res.now;
+      SYNC.lastRevision = res.merged.revision;
+      SYNC.lastHash = syncStateHash();
+      syncMetaSave();
+      var dropNote = res.merged.attemptEventsDropped ? "事件账本已截断保留最近" + ATTEMPT_EVENT_CAP + "条，累计丢弃" + res.merged.attemptEventsDropped + "条（计数保留）。" : "";
+      syncSetStatus("ok", dropNote || undefined);
+      if (cb) cb(true);
+      if (syncStateHash() !== h && syncStateHash() !== SYNC.lastHash) onLocalSave();
+      syncDrain();
+    }).catch(function (err) {
+      if (err && err.syncKind === "cas-conflict" && attempt < 3) { tryOnce(); return; }
+      if (err && err.syncKind === "cas-conflict") err = syncErr("cas-conflict", 0, "双端同时同步冲突，重合并重试3次仍冲突");
+      fail(err);
+    });
+  }
+  tryOnce();
 }
+/*v93-sync-io-end*/
+
 function onLocalSave() {
   if (!syncKey() || !navigator.onLine) return;
   if (SYNC.timer) clearTimeout(SYNC.timer);
@@ -5238,7 +5565,7 @@ function renderMaterials() {
         dailyEssay: {},  // v60 每日范文 {YYYY-MM-DD:{cardId,seen,imitated,chars,checks,rubric,text,updatedAt}}
         essayWeak: {},   // v45 申论批改弱项 {essayId:{tags:[],day,total,max}}
         teach5: null,    // v66 GPT教学五项 {socratic,wrongCause,dailyCheck,essayAsk,resume}，ensureTeach5() 初始化
-        schemaVersion: 5, revision: 0, writerId: "", mockDiag: null, coachBackup: null, syncConflicts: [], _unknown: {},
+        schemaVersion: 6, revision: 0, writerId: "", mockDiag: null, coachBackup: null, syncConflicts: [], _unknown: {}, essayDeleted: {}, aiGradeDeleted: {}, tombSeq: 0, attemptEventsDropped: 0,
         attemptEvents: [], kpState: {}, qualityAudit: {}, coachIngested: {}, fsrsMode: "shadow" // v91 治理P0:事件账本/kp聚合/审核状态/coach回写/FSRS影子
       };
       var checkinDates = {};   // "YYYY-M-D" -> true，全部历史打卡
@@ -5349,7 +5676,7 @@ function renderMaterials() {
       }
       function findWrong(key) { for (var i = 0; i < S.wrong.length; i++) if (S.wrong[i].key === key) return S.wrong[i]; return null; }
       function removeWrong(key) {
-        S.wrongDeleted[key] = Date.now();
+        stampTomb("wrongDeleted", key);
         for (var i = 0; i < S.wrong.length; i++) if (S.wrong[i].key === key) {
           var en = S.wrong[i];
           /* v45：一句话经验独立保留——改对移出错题本前先确认已挂经验树，
@@ -5365,7 +5692,7 @@ function renderMaterials() {
       }
       // 答错时收进错题本（已有则累计错次、更新最近一次的错误答案与来源）
       function recordWrong(q, picked, srcTitle, modFallback, sharedData) {
-        var key = qKey(q), en = findWrong(key); delete S.wrongDeleted[key];
+        var key = qKey(q), en = findWrong(key); if(S.wrongDeleted[key]){var _wt=tombNorm(S.wrongDeleted[key]); if(_wt.seq>(S.tombSeq||0))S.tombSeq=_wt.seq; delete S.wrongDeleted[key];}
         if (en) {
           en.wrongCount++;
           en.lastPicked = picked;
@@ -5375,7 +5702,7 @@ function renderMaterials() {
           if (q.kpId) en.kpId = q.kpId;
           if (q.exp) en.exp = q.exp;
           if (S.expPending && S.expPending[key]) { en.exp = S.expPending[key]; en.expDay = todayKey(); delete S.expPending[key]; }
-          return;
+          stampEntry(en); return;
         }
         S.wrong.push({
           key: key, s: q.s, o: q.o.slice(), a: q.a, w: q.w, f: q.f || null,
@@ -5388,6 +5715,7 @@ function renderMaterials() {
           subcat: q.subcat || (q.qid && typeof SUBCAT_BY_ID!=="undefined" && SUBCAT_BY_ID ? SUBCAT_BY_ID[q.qid] : null) || null, seenAnswer: !!q.seenAnswer, exp: q.exp || (S.expPending && S.expPending[key]) || "", expDay: (S.expPending && S.expPending[key]) ? todayKey() : ""
         });
         if (S.expPending) delete S.expPending[key];
+        stampEntry(S.wrong[S.wrong.length-1]);
       }
       var wrongFilter = "全部";
       var wrongIdxPending = false; // v16：考点索引（课名）未加载时先按解析分组，加载完再重分
@@ -5427,15 +5755,15 @@ function renderMaterials() {
       function favAdd(q, srcTitle) {
         var key = qKey(q);
         if (favFind(key)) return null;
-        delete S.favDeleted[key];
+        if(S.favDeleted[key]){var _ft2=tombNorm(S.favDeleted[key]); if(_ft2.seq>(S.tombSeq||0))S.tombSeq=_ft2.seq; delete S.favDeleted[key];}
         var en = { key: key, s: q.s, o: (q.o || []).slice(), a: q.a, w: q.w, f: q.f || null,
           d: q.d || null, mod: q.mod || "综合", src: srcTitle || "", note: "", day: todayKey(), qid: q.qid || null, updatedAt: Date.now(),
           real: q.real === true, year: q.year || null, region: q.region || null,
           kpId: q.kpId || null, errTag: q.errTag || null, exp: q.exp || "" }; // v17 真题标记；v45 知识点/错因/经验
-        S.fav.push(en); saveState(); return en;
+        stampEntry(en); S.fav.push(en); saveState(); return en;
       }
       function favRemove(key) {
-        S.favDeleted[key] = Date.now();
+        stampTomb("favDeleted", key);
         for (var i = 0; i < S.fav.length; i++) if (S.fav[i].key === key) { S.fav.splice(i, 1); break; }
         saveState();
       }
@@ -7604,7 +7932,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           qualityAuditHtml() + '<p class="set-note">本机进度约 ' + Math.round(JSON.stringify(snapshotState()).length/1024) + ' KB · schema v' + (S.schemaVersion||4) + ' · revision ' + (S.revision||0) + (S.syncConflicts&&S.syncConflicts.length ? ' · 同步冲突已合并 ' + S.syncConflicts.length + ' 次' : '') + '</p>' +
           '<form onsubmit="return false" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="sbKeyInput" placeholder="粘贴 Supabase anon public key（eyJ 开头）" style="flex:1;min-width:200px;" autocomplete="off" /><button type="button" class="btn" data-act="sb-key-save">保存并同步</button></form>' +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;"><button class="btn" data-act="sync-now">立即同步</button><span class="set-note" id="syncState">未同步</span></div>' +
-          '<p class="set-note" id="syncNote" style="margin-top:10px;"></p></div>' +
+          '<p class="set-note" id="syncNote" style="margin-top:10px;"></p>' + syncSnapshotsHtml() + '</div>' +
           '<div class="card" style="margin-top:16px;"><h3>学习设置</h3><p class="set-note"><b>AI 批改 Key</b></p>' +
           '<p class="set-note">DeepSeek Key 只存本机，不进备份。没 Key 时 AI 批改不可用。</p>' +
           '<form onsubmit="return false" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="dsKeyInput" placeholder="粘贴 sk- 开头的 DeepSeek API Key" style="flex:1;min-width:200px;" autocomplete="off" /><button type="button" class="btn" data-act="ds-key-save">保存 Key</button><button type="button" class="btn ghost" data-act="ds-key-clear">清除</button></form>' +
@@ -7747,7 +8075,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         var _eligible=ok&&_conf!=="guess"&&_conf!=="unknown"&&!_seenAns&&!_hint&&!_fb&&!_timeout&&!_gated;
         if(!S.attemptEvents)S.attemptEvents=[];
         S.attemptEvents.push({id:"ev"+Date.now().toString(36)+Math.random().toString(36).slice(2,8),ts:Date.now(),day:todayKey(),qid:qid,kpId:kp,stage:(cfg&&cfg.kind)||"quiz",picked:picked,correct:ok,confidence:_conf||null,hint:_hint,seenAnswer:_seenAns,unseen:_unseen,fallback:_fb,timeout:_timeout,gated:_gated,mastery:_eligible,secs:secs==null?null:Math.round(secs),errTag:q.errTag||null,legacy:false});
-        if(S.attemptEvents.length>2000)S.attemptEvents=S.attemptEvents.slice(-2000);
+        if(S.attemptEvents.length>2000){var _drop=S.attemptEvents.length-2000; S.attemptEventsDropped=(S.attemptEventsDropped||0)+_drop; S.attemptEventsTruncatedAt=Date.now(); S.attemptEvents=S.attemptEvents.slice(-2000); if(typeof showQToast==="function" && S.attemptEventsDropped%500<_drop)showQToast("⚠️ 事件账本已截断保留最近2000条，累计丢弃"+S.attemptEventsDropped+"条（计数已保留）。",6000);}
         if(!S.kpState)S.kpState={};
         var ks=S.kpState[kp]||{kpId:kp,indAttempts:0,indCorrect:0,streak:0,errDist:{},lastStudy:"",nextReview:"",mastery:0,updatedAt:0};
         if(_unseen&&!_gated){ks.indAttempts++; if(_eligible)ks.indCorrect++;}
@@ -7776,7 +8104,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (Array.isArray(sh.wrong)) {
           var wmap = {}; S.wrong.forEach(function (w) { wmap[w.key] = w; });
           sh.wrong.forEach(function (w) {
-            if (S.wrongDeleted[w.key]) return;
+            if (S.wrongDeleted[w.key] && tombWins(S.wrongDeleted[w.key], w)) return;
             if (!wmap[w.key]) { S.wrong.push(w); wmap[w.key] = w; changed = true; }
             else if (w.errTag && wmap[w.key].errTag !== w.errTag) { wmap[w.key].errTag = w.errTag; changed = true; }
           });
@@ -7791,6 +8119,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         }
         return changed;
       }
+      try{window.__kaogongSyncTest={mergeCloudForPush:mergeCloudForPush,mergeStatesFine:mergeStatesFine,migrateState:migrateState,tombWins:tombWins,mergeTombMaps:mergeTombMaps,applyQualityIndex:typeof applyQualityIndex==="function"?applyQualityIndex:null,cloudPush:cloudPush,syncGetCloud:syncGetCloud,restoreSyncSnapshot:restoreSyncSnapshot};}catch(e){}
       function ingestShared() { try{ if(coachWriteback()) saveState(); }catch(e){} try{ loadQualityIndex(function(){ try{renderSettings();}catch(e){} }); }catch(e){}
         try { var sh = JSON.parse(localStorage.getItem(SHARED_KEY) || "null"); if (ingestSharedData(sh)) saveState(); } catch (e) {}
       }
@@ -7828,14 +8157,23 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
       }
       /* v91题库审核统计(只读,数据来自data/quality-index.json) */
       var QI=null;
-      function loadQualityIndex(cb){ if(QI)return cb(QI); fetch("data/quality-index.json").then(function(r){return r.json();}).then(function(d){QI=d;cb(d);}).catch(function(){cb(null);}); }
+      function applyQualityIndex(d){ /* v93 治理名单读quality-index动态更新，内嵌GATED_SET仅作离线兜底 */
+        try{ if(!d||typeof d!=="object")return false; var ids={};
+          ((d.queue_ids&&d.queue_ids.disputed)||[]).forEach(function(id){ids[id]=1;});
+          if(d.items)for(var id in d.items){var it=d.items[id]; if(it&&(it.disputed||it.level==="C"||it.level==="D"))ids[id]=1;}
+          var list=Object.keys(ids); if(list.length<10)return false; /* 异常小名单不覆盖兜底，防坏索引放行争议题 */
+          for(var k in GATED_SET)delete GATED_SET[k];
+          list.forEach(function(id){GATED_SET[id]=1; DISPUTED_SET[id]=DISPUTED_SET[id]||0;});
+          ((d.queue_ids&&d.queue_ids.disputed)||[]).forEach(function(id){DISPUTED_SET[id]=1;});
+          return true; }catch(e){return false;} }
+      function loadQualityIndex(cb){ if(QI)return cb(QI); fetch("data/quality-index.json").then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(function(d){QI=d;applyQualityIndex(d);cb(d);}).catch(function(){cb(null);}); }
       function qualityAuditHtml(){
         if(!QI)return '<div class="card"><h3>题库审核</h3><p class="set-note">正在加载治理索引…</p></div>';
         var q=QI.queues||{};
         return '<div class="card"><h3>题库审核（治理索引）</h3><p class="set-note">行测 '+QI.bank_total+' 道 · 申论 '+QI.essay_total+' 道 · 生成 '+QI.generated+'。A=自动筛查通过（非人工审核），C/D/争议不进过关计分复测。</p>'
         +'<p class="set-note">A '+QI.levels.A+' · B '+QI.levels.B+' · C '+QI.levels.C+' · D '+QI.levels.D+' · 争议 '+QI.disputed+'</p>'
         +'<p class="set-note">队列：选项非4项 '+(q.opts_not4||0)+' · 选项重复 '+(q.opts_dup||0)+' · 重复题 '+(q.duplicate||0)+' · 解析过短 '+(q.parse_short||0)+' · 如图无图 '+(q.fig_missing||0)+' · 解析冲突 '+(q.parse_conflict||0)+'</p>'
-        +'<p class="set-note">事件账本 '+(S.attemptEvents||[]).length+' 条 · FSRS 影子模式（只记录不改到期日）· 申论弱项阈值统一 70%（原生待同步）</p></div>';
+        +'<p class="set-note">事件账本 '+(S.attemptEvents||[]).length+' 条'+(S.attemptEventsDropped?' · ⚠️已截断累计丢弃 '+S.attemptEventsDropped+' 条（保留最近2000）':'')+' · FSRS 影子模式（只记录不改到期日）· 申论弱项阈值统一 70%（原生待同步）</p></div>';
       }
       function snapshotState() {
         S.coachBackup = coachBackupCapture();
@@ -7848,7 +8186,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           diagnosis: S.diagnosis, daily: S.daily, reviewQueue: S.reviewQueue, customMocks: S.customMocks,
           pilot: S.pilot, errTags: S.errTags, attempts: S.attempts, kpStats: S.kpStats, essayDue: S.essayDue,
           round: ensureRound(), expTree: ensureExpTree(), expPending: S.expPending || {},
-          quizSession: S.quizSession || null, reviewDeleted: S.reviewDeleted || {}, essayWeak: S.essayWeak || {}, essayDrafts: S.essayDrafts || {}, dailyEssay: S.dailyEssay || {}, teach5: ensureTeach5(), schema: 3, schemaVersion: 5, revision: S.revision||0, writerId: S.writerId||"web", mockDiag: S.mockDiag||null, coachBackup: S.coachBackup||null, syncConflicts: S.syncConflicts||[], attemptEvents: (S.attemptEvents||[]).slice(-2000), kpState: S.kpState||{}, qualityAudit: S.qualityAudit||{}, coachIngested: S.coachIngested||{}, fsrsMode: S.fsrsMode||"shadow",
+          quizSession: S.quizSession || null, reviewDeleted: S.reviewDeleted || {}, essayWeak: S.essayWeak || {}, essayDrafts: S.essayDrafts || {}, dailyEssay: S.dailyEssay || {}, teach5: ensureTeach5(), schema: 3, schemaVersion: 6, essayDeleted: S.essayDeleted||{}, aiGradeDeleted: S.aiGradeDeleted||{}, tombSeq: S.tombSeq||0, attemptEventsDropped: S.attemptEventsDropped||0, attemptEventsTruncatedAt: S.attemptEventsTruncatedAt||undefined, revision: S.revision||0, writerId: ((S.writerId&&S.writerId!=="web")?S.writerId:(S.writerId="web-"+Math.random().toString(36).slice(2,10))), mockDiag: S.mockDiag||null, coachBackup: S.coachBackup||null, syncConflicts: S.syncConflicts||[], attemptEvents: (S.attemptEvents||[]).slice(-2000), kpState: S.kpState||{}, qualityAudit: S.qualityAudit||{}, coachIngested: S.coachIngested||{}, fsrsMode: S.fsrsMode||"shadow",
           day: todayKey(), checkins: checkinDates
         };
         var _out={}; for(var _uk in (S._unknown||{})) _out[_uk]=S._unknown[_uk];
@@ -7857,16 +8195,17 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
       }
       function applyState(d) {
         if (!d) return;
+        d = migrateState(d); /* v93 旧state迁移到schema v6 */
         /* v90未知字段透传:不认识的顶层字段原样保留,下次保存/推送带回去 */
-        var KNOWN={passed:1,results:1,log:1,examReview:1,fullExamReview:1,wrong:1,essays:1,aiGrades:1,doneByMod:1,doneBySubcat:1,fav:1,favDeleted:1,wrongDeleted:1,topicMaster:1,flags:1,checkedIn:1,targetScore:1,mockHistory:1,mockProgress:1,diagnosis:1,daily:1,reviewQueue:1,customMocks:1,pilot:1,errTags:1,attempts:1,kpStats:1,essayDue:1,round:1,expTree:1,expPending:1,quizSession:1,reviewDeleted:1,essayWeak:1,essayDrafts:1,dailyEssay:1,teach5:1,schema:1,schemaVersion:1,revision:1,writerId:1,mockDiag:1,coachBackup:1,syncConflicts:1,attemptEvents:1,kpState:1,qualityAudit:1,coachIngested:1,fsrsMode:1,day:1,checkins:1,shared:1,app:1};
+        var KNOWN={passed:1,results:1,log:1,examReview:1,fullExamReview:1,wrong:1,essays:1,aiGrades:1,doneByMod:1,doneBySubcat:1,fav:1,favDeleted:1,wrongDeleted:1,topicMaster:1,flags:1,checkedIn:1,targetScore:1,mockHistory:1,mockProgress:1,diagnosis:1,daily:1,reviewQueue:1,customMocks:1,pilot:1,errTags:1,attempts:1,kpStats:1,essayDue:1,round:1,expTree:1,expPending:1,quizSession:1,reviewDeleted:1,essayWeak:1,essayDrafts:1,dailyEssay:1,teach5:1,schema:1,schemaVersion:1,revision:1,writerId:1,mockDiag:1,coachBackup:1,syncConflicts:1,attemptEvents:1,kpState:1,qualityAudit:1,coachIngested:1,fsrsMode:1,day:1,checkins:1,shared:1,app:1,essayDeleted:1,aiGradeDeleted:1,tombSeq:1,attemptEventsDropped:1,attemptEventsTruncatedAt:1};
         if(!S._unknown)S._unknown={};
         for(var _u in d) if(!KNOWN[_u]) S._unknown[_u]=d[_u];
-        S.schemaVersion=Math.max(S.schemaVersion||0,d.schemaVersion||0,5);
+        S.schemaVersion=Math.max(S.schemaVersion||0,d.schemaVersion||0,6); S.tombSeq=Math.max(S.tombSeq||0,d.tombSeq||0); S.attemptEventsDropped=Math.max(S.attemptEventsDropped||0,d.attemptEventsDropped||0); if(d.attemptEventsTruncatedAt)S.attemptEventsTruncatedAt=Math.max(S.attemptEventsTruncatedAt||0,d.attemptEventsTruncatedAt);
         S.revision=Math.max(S.revision||0,d.revision||0);
         if(d.mockDiag && (!S.mockDiag || String(d.mockDiag.day||"")>=String(S.mockDiag.day||""))) S.mockDiag=d.mockDiag;
         if(Array.isArray(d.syncConflicts) && d.syncConflicts.length>(S.syncConflicts||[]).length) S.syncConflicts=d.syncConflicts.slice(-20);
         /* v91事件级合并:账本按id union不丢, kpState/审核按updatedAt取新 */
-        if(Array.isArray(d.attemptEvents)){ if(!S.attemptEvents)S.attemptEvents=[]; var _em={}; S.attemptEvents.forEach(function(e){_em[e.id]=e;}); d.attemptEvents.forEach(function(e){if(e&&e.id&&!_em[e.id]){_em[e.id]=e;S.attemptEvents.push(e);}}); S.attemptEvents.sort(function(a,b){return (a.ts||0)-(b.ts||0);}); S.attemptEvents=S.attemptEvents.slice(-2000); }
+        if(Array.isArray(d.attemptEvents)){ if(!S.attemptEvents)S.attemptEvents=[]; var _em={}; S.attemptEvents.forEach(function(e){_em[e.id]=e;}); d.attemptEvents.forEach(function(e){if(e&&e.id&&!_em[e.id]){_em[e.id]=e;S.attemptEvents.push(e);}}); S.attemptEvents.sort(function(a,b){return (a.ts||0)-(b.ts||0);}); if(S.attemptEvents.length>2000){S.attemptEventsDropped=(S.attemptEventsDropped||0)+(S.attemptEvents.length-2000); S.attemptEventsTruncatedAt=Date.now(); S.attemptEvents=S.attemptEvents.slice(-2000);} }
         if(d.kpState){ if(!S.kpState)S.kpState={}; for(var _kk2 in d.kpState){ var _cur=S.kpState[_kk2]; if(!_cur||(d.kpState[_kk2].updatedAt||0)>=(_cur.updatedAt||0)) S.kpState[_kk2]=d.kpState[_kk2]; } }
         if(d.qualityAudit){ if(!S.qualityAudit)S.qualityAudit={}; for(var _qk in d.qualityAudit){ var _qc=S.qualityAudit[_qk]; if(!_qc||(d.qualityAudit[_qk].ts||0)>=(_qc.ts||0)) S.qualityAudit[_qk]=d.qualityAudit[_qk]; } }
         if(d.coachIngested && !S.coachIngested) S.coachIngested=d.coachIngested;
@@ -7880,13 +8219,13 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (d.log) S.log = d.log;
         if (d.examReview && d.examReview.picked) S.examReview = d.examReview;
         if (d.fullExamReview && d.fullExamReview.picked) S.fullExamReview = d.fullExamReview;
-        if (d.favDeleted) for (var fk in d.favDeleted) S.favDeleted[fk] = Math.max(S.favDeleted[fk] || 0, d.favDeleted[fk]);
-        if (d.wrongDeleted) for (var wk in d.wrongDeleted) S.wrongDeleted[wk] = Math.max(S.wrongDeleted[wk] || 0, d.wrongDeleted[wk]);
-        if (d.reviewDeleted) { if (!S.reviewDeleted) S.reviewDeleted = {}; for (var rdk in d.reviewDeleted) S.reviewDeleted[rdk] = Math.max(S.reviewDeleted[rdk] || 0, d.reviewDeleted[rdk]); }
+        S.favDeleted = mergeTombMaps(S.favDeleted, d.favDeleted); S.essayDeleted = mergeTombMaps(S.essayDeleted, d.essayDeleted); S.aiGradeDeleted = mergeTombMaps(S.aiGradeDeleted, d.aiGradeDeleted);
+        S.wrongDeleted = mergeTombMaps(S.wrongDeleted, d.wrongDeleted);
+        S.reviewDeleted = mergeTombMaps(S.reviewDeleted, d.reviewDeleted);
         if (d.wrong) {
           var wmap = {}; S.wrong.forEach(function (w) { wmap[w.key] = w; });
           d.wrong.forEach(function (w) {
-            if (S.wrongDeleted[w.key]) return;
+            if (S.wrongDeleted[w.key] && tombWins(S.wrongDeleted[w.key], w)) return;
             var cur = wmap[w.key];
             if (!cur) { wmap[w.key] = w; return; }
             /* v45 同题合并取新：错次取大，错因/经验/知识点 incoming 有就补（原来本地旧条目全胜，云端新经验被丢） */
@@ -7896,17 +8235,17 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
             if (w.exp && w.exp !== cur.exp) { cur.exp = w.exp; cur.expDay = w.expDay || cur.expDay; }
             if ((w.lastDay || "") > (cur.lastDay || "")) { cur.lastDay = w.lastDay; cur.lastPicked = w.lastPicked; }
           });
-          S.wrong = Object.keys(wmap).map(function (k) { return wmap[k]; }).filter(function (w) { return !S.wrongDeleted[w.key]; });
+          S.wrong = Object.keys(wmap).map(function (k) { return wmap[k]; }).filter(function (w) { var _t=S.wrongDeleted[w.key]; if(_t && !tombWins(_t,w)) delete S.wrongDeleted[w.key]; return !(_t && tombWins(_t,w)); });
         }
         if (d.fav) {
           var fmap = {}; S.fav.forEach(function (f) { fmap[f.key] = f; });
           d.fav.forEach(function (f) {
-            if (S.favDeleted[f.key] && S.favDeleted[f.key] >= (f.updatedAt || 0)) return;
+            if (S.favDeleted[f.key] && tombWins(S.favDeleted[f.key], f)) return;
             var cur = fmap[f.key];
             if (!cur || (f.updatedAt || 0) > (cur.updatedAt || 0)) fmap[f.key] = f;
           });
           S.fav = Object.keys(fmap).map(function (k) { return fmap[k]; }).filter(function (f) {
-            return !(S.favDeleted[f.key] && S.favDeleted[f.key] >= (f.updatedAt || 0));
+            var _ft=S.favDeleted[f.key]; if(_ft && !tombWins(_ft,f)) delete S.favDeleted[f.key]; return !(_ft && tombWins(_ft,f));
           });
         }
         if (d.topicMaster) S.topicMaster = d.topicMaster;
@@ -7919,13 +8258,13 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           /* v45 复测队列合并而非整表覆盖：同 key 取档位高/到期晚的一方，墓碑过滤防复活 */
           var rmap = {}; (S.reviewQueue || []).forEach(function (r) { rmap[r.key] = r; });
           d.reviewQueue.forEach(function (r) {
-            if (!r || !r.key || (S.reviewDeleted && S.reviewDeleted[r.key])) return;
+            if (!r || !r.key || (S.reviewDeleted && S.reviewDeleted[r.key] && tombWins(S.reviewDeleted[r.key], r))) return;
             var cur = rmap[r.key];
             if (!cur || (r.step || 0) > (cur.step || 0) || ((r.step || 0) === (cur.step || 0) && (r.next || "") > (cur.next || ""))) rmap[r.key] = r;
             else { if (r.exp && !cur.exp) cur.exp = r.exp; if (r.errTag && !cur.errTag) cur.errTag = r.errTag; if (r.kpId && !cur.kpId) cur.kpId = r.kpId; }
           });
           S.reviewQueue = Object.keys(rmap).map(function (k) { return rmap[k]; })
-            .filter(function (r) { return !(S.reviewDeleted && S.reviewDeleted[r.key]); });
+            .filter(function (r) { var _rt=S.reviewDeleted&&S.reviewDeleted[r.key]; if(_rt && !tombWins(_rt,r)) delete S.reviewDeleted[r.key]; return !(_rt && tombWins(_rt,r)); });
         }
         if (d.customMocks) S.customMocks = d.customMocks;
         if (d.pilot && (!S.pilot || (d.pilot.updatedAt || 0) >= (S.pilot.updatedAt || 0))) S.pilot = d.pilot;
@@ -8019,18 +8358,20 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (d.shared && d.shared.schema === 1) ingestSharedData(d.shared);
         if (d.app && typeof d.app === "object" && d.app !== d) applyState(d.app);
         if (d.essays) {
-          /* v45 申论草稿按 updatedAt 合并，旧云端/旧备份不覆盖新草稿 */
+          /* v45 申论草稿按 updatedAt 合并；v93 essayDeleted 墓碑因果过滤，删除不复活、重写不被吞 */
           for (var esk in d.essays) {
             var curE = S.essays[esk], inE = d.essays[esk];
             if (!curE || (inE.updatedAt || 0) >= (curE.updatedAt || 0)) S.essays[esk] = inE;
           }
         }
+        for (var esk2 in S.essays) { var _et=S.essayDeleted&&S.essayDeleted[esk2]; if(_et && tombWins(_et,S.essays[esk2])) delete S.essays[esk2]; else if(_et) delete S.essayDeleted[esk2]; }
         if (d.aiGrades) {
           for (var agk in d.aiGrades) {
             var curG = S.aiGrades[agk], inG = d.aiGrades[agk];
             if (!curG || (inG.ts || 0) >= (curG.ts || 0)) S.aiGrades[agk] = inG;
           }
         }
+        for (var agk2 in S.aiGrades) { var _gt=S.aiGradeDeleted&&S.aiGradeDeleted[agk2]; if(_gt && tombWins(_gt,S.aiGrades[agk2])) delete S.aiGrades[agk2]; else if(_gt) delete S.aiGradeDeleted[agk2]; }
         if (d.essayDrafts) { if (!S.essayDrafts) S.essayDrafts = {}; for (var edk in d.essayDrafts) { var curD = S.essayDrafts[edk], inD = d.essayDrafts[edk]; if (!curD || (inD.updatedAt || 0) >= (curD.updatedAt || 0)) S.essayDrafts[edk] = inD; } }
         if (d.doneByMod) S.doneByMod = d.doneByMod;
         if (d.doneBySubcat) S.doneBySubcat = d.doneBySubcat;
