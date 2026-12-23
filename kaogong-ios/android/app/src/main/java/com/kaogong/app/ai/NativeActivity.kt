@@ -194,7 +194,7 @@ fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：借 FSRS 的到期复测思路，当前是 1/3/7 固定档位，不冒充完整 FSRS 参数模型
 const val FSRS_NOTE = "间隔复习（FSRS 思路）：错题与收藏按 1/3/7 天到期复测，答对且不超时才拉长间隔，再错回到 1 天。当前是固定档位，不是完整 FSRS 参数模型。"
-const val FILTER_NOTE = "多维筛选：申论按年份/地区/关键词搜索（如「2025 河南」），行测按模块树。河南标注59道覆盖有限已标注；申论索引3562条（与3566差4待核）；难度无数据不提供。"
+const val FILTER_NOTE = "多维筛选：申论按年份/地区/关键词搜索（如「2025 河南」），行测按模块树。河南标注59道覆盖有限已标注；申论索引3562条＋内置原创4道＝3566道；难度无数据不提供。"
 const val DATA_BASE = "https://theking-quiet.github.io/kaogong-100/data/"
 const val SUPABASE_URL = "https://gnvvqutyssoornkscpiu.supabase.co"
 // anon/publishable key 由 CI 构建时从 GitHub 机密 SUPABASE_ANON_KEY 注入替换占位（与网页版/iOS 同款）；
@@ -202,6 +202,31 @@ const val SUPABASE_URL = "https://gnvvqutyssoornkscpiu.supabase.co"
 const val SUPABASE_ANON_KEY_INJECTED = "__SUPABASE_ANON_KEY__"
 
 data class Question(val id: Int, val s: String, val o: List<String>, val a: Int, val w: String, val d: String, val mod: String = "")
+
+// v86 同步网页v83-v85:争议图推33隔离+v83隔离9+仲裁修正表
+val DISPUTED_GRAPHIC = setOf(10297148,13504266,16593051,1796428,1797352,19889498,2024142,2047762,2051112,2172864,2188180,2188184,2188862,2247186,2261563,2295535,2307699,2376453,2376548,2376763,2376811,2387995,2605835,2730660,3523361,3523381,4630369,4651897,4651997,4818229,5484014,5509864,5697866)
+val BADQ83 = setOf(2057028,2031294,17058550,2056996,91025618,91026301,2261654,2188354,91026449)
+fun isDisputedQ(id: Int) = id in DISPUTED_GRAPHIC
+fun isIsolatedQ(id: Int) = id in DISPUTED_GRAPHIC || id in BADQ83
+val FIXQ: Map<Int, Pair<Int, String>> = mapOf(
+    2047030 to (0 to "肖邦是浪漫主义钢琴音乐代表人物，不是古典主义交响乐代表人物，A项说法错误。本题为选非题，故正确答案为A。海顿被誉为“交响乐之父”，交响乐由大型管弦乐队演奏，锣来自中国，均无误。"),
+    11226405 to (1 to "本题考查法律常识。 A项错误，根据《中华人民共和国行政许可法》第五十条第二款规定：“行政机关应当根据被许可人的申请，在该行政许可有效期届满前作出是否准予延续的决定；逾期未作决定的，视为准予延续。”对于被许可人的延续申请，行政机关的决定只有是否准予，暂停许可”不属于行政许可延续的法定处理方式。 B项正确，D项错误，根据《食品经营许可和备案管理办法》第三十四条第三款规定：“申请变更或者延续食品经营许可时，申请人声明经营条件未发生变化、经营项目减项或者未发生变化的，市场监督管理部门可以不进行现场核查，对申请材料齐全、符合法定形式的，当场作出准予变更或者延续食品经营许可决定。”可见，延续申请的审查范围仅限经营条件、经营项目与行政许可直接相关的条件，噪声污染、用电安全隐患并非本案中与食品安全直接相关的条件，行政机关无需将相邻关系因素作为延续申请的考量因素。 C项错误，根据《食品经营许可和备案管理办法》第三十三条规定：“食品经营者申请延续食品经营许可的，应当提交食品经营许可延续申请书，以及与延续食品经营许可事项有关的其他材料。食品经营者取得纸质食品经营许可证正本、副本的，应当同时提交。”行政许可延续与初次许可的法律性质、审查强度、材料要求存在法定差异，二者不能等同。延续申请无需按照初次许可申请要件重新审核。 故正确答案为B。"),
+    2006590 to (0 to "题干核心是：知道的承认知道、不知道的承认不知道，这才是智慧。A项“承认自己有所知、有所不知”与之对应。B项只说承认不知，片面；D项只说承认所知，片面；C项讲“不知却说知道是愚笨”，题干未直接给出愚笨的判定（形式逻辑角度C有争议，语义角度倾向A）。故正确答案为A。"),
+    2054104 to (2 to "应用科学学研究经济效益、组织管理、心理现象、行为规范、语言符号等。科学伦理学研究科学活动的行为规范，属于应用科学学，C项符合。科学哲学、科学思想史研究科学的性质与发展规律，属理论科学学；科学方法论研究科学的方法，题干把“方法”划入理论科学学。故正确答案为C。"),
+    2052210 to (1 to "排序第一级是拼音字母顺序，同音字拼音相同，必然前后相连排在一起，B项为真。A项笔画排序只在同音同调内比较；C项题干未提同笔顺；D项同音同调同笔画数的字起笔笔形可以相同。故正确答案为B。"),
+    2056996 to (1 to "题干给出：高血压患者心率大于84次/分时冠心病风险翻倍、大于79次/分时死亡风险增加。由此可推出正常范围内心率较快的高血压患者继发其他疾病风险更高，B项符合。A项血糖血脂无中生有；C项把84次当作才需管理的门槛，79次以上风险已增加，表述不严谨（有争议）；D项无比较依据。故正确答案为B。"),
+    2055772 to (0 to "本题考查科技常识，主要考查相对论的相关知识。 A项：正确，爱因斯坦在建立广义相对论时，提出了四个实验，并得到验证，分别是引力红移、光线偏折、水星近日点的进动、雷达回波实验。因此是经过实验验证的理论体系。 B项：错误，狭义相对论两个基本假设之一是在不同惯性参考系中，一切物理定律都是相同的。所以，物理定理和参考系的选择与相对论的基本假设无关。 C项：错误，牛顿运动定律只能处理宏观物体的低速运动问题，对高速移动和微观粒子的运动不适用。所以，微观粒子的高速运动不遵循牛顿运动定律，而遵守相对论规律。 D项：错误，根据相对论的基本理论可知，物体运动时的质量总大于静止时的质量。 故正确答案为A。"),
+    2037926 to (3 to "数列无明显规律但起伏较大，优先考虑幂次数列。观察数列各项，并没有发现明显的幂次数，但都在幂次数附近，因此为幂次修正数列，可将原数列各项写成： ； ； ； ， 发现幂次数列的底数和指数都是自然数列，修正项为-1。则数列下一项应为。 故正确答案为D。"),
+    49587 to (0 to "文段首句指出近年中国的投资环境发生了根本性变化，外资企业需要在更高成本上与内资企业竞争。之后通过转折指出，“要素和能源资源成本上升”、“优惠政策取消”同时也将带来“经济发展水平和人民生活水平的提高、市场规模的扩大”和“提升国民待遇，挤出低效率企业，给市场公平竞争的机会”。故文段意在说明中国的投资环境在朝良性方向发展，对应A项。 B项，文段中没有论述“生产成本增加”与“外资注重效率”的关系，无中生有，排除； C项，取消外资优惠政策为投资环境变化的一部分，表述片面，排除； D项，文段论述的重点是中国的投资环境，选项偏离文段重点，排除。 故正确答案为A。"),
+    2054034 to (1 to "第一空：重金属藏在土壤中不易被发现，用“隐蔽”；“分散/持久/严重”都不能对应“藏”。第二空：污染暴露慢、容易被人们“忽视”，与前文“需要更长时间才会暴露”呼应。故正确答案为B。"),
+    2054048 to (1 to "文段说“山洞安全感”演化成“狭窄空间安全感”，两者都是狭窄封闭空间带来的安全感受，B项相符。A项“首先满足”无依据；C项扩大到所有动物；D项把具体演化泛化为“许多行为都源自古人类”，过度推论。故正确答案为B。"),
+    2057028 to (1 to "横线与后文“极为细致且有一定深度”相反，指观察不深入、粗略。“走马观花”比喻粗略地观察事物，最贴合“观察生活”的语境；“浅尝辄止”侧重尝试一下就停下，与长期观察的语境不如B贴合（此题B/D有争议，倾向B）。“一蹴而就”指一步成功、“天马行空”指不受拘束，均不合。故正确答案为B。"),
+    2055662 to (3 to "④先点明魏晋“工尺牍”与“善书”关系密切，⑥“这种情况”承接④并引史籍为证；①转入魏晋书家辈出，③承接①说许多书家擅长尺牍，②说尺牍因书法而受重视，⑤落到收藏价值。故顺序为④⑥①③②⑤，正确答案为D。（与A项①③④②⑤⑥有争议，倾向D）"),
+    2006294 to (3 to "本题问“不能削弱”。A项指出智慧生命稀少且人类对其行为理解有误，动摇推论前提，能削弱；B项目前未发现其他智慧生命，直接削弱“可探测到”，能削弱；C项强调地球条件特殊才演化出高等智慧，说明智慧生命出现条件苛刻，能削弱；D项只是说没有先进地外文明访问地球，没访问不等于不存在、更不等于不可探测，不能削弱。故正确答案为D。（2026-12-23三源仲裁改键：原解析结论+DeepSeek盲解+人工核一致，原答案C更正为D）"),
+    2038814 to (1 to "水上交通工具与陆上交通工具按运行环境划分，二者并列；人力交通工具按动力划分，与前两者都交叉（有人力水上工具，也有人力陆上工具）。A项湖北、湖南是并列省份，洞庭湖与二者是地理位置关系，不交叉；B项小说与戏剧是并列文体，中国文学作品与二者都交叉（有中国小说，也有中国戏剧），符合；C项哺乳动物与鸟都包含于恒温动物，是包含不是交叉；D项议会制国家与两党制国家本身交叉，不是并列。故正确答案为B。（2026-12-23原解析串题，已换原创解析，答案不变）"),
+    2047024 to (0 to "本题为选非题。A项“天子呼来不上船，自称臣是酒中仙”出自杜甫《饮中八仙歌》，写的是李白，不是张旭，对应不正确，当选；B项“举世皆浊我独清，众人皆醉我独醒”出自屈原《渔父》，对应正确；C项“醉里挑灯看剑，梦回吹角连营”出自辛弃疾《破阵子》，对应正确；D项“对酒当歌，人生几何”出自曹操《短歌行》，对应正确。故正确答案为A。（2026-12-23原解析串题，已换原创解析，答案不变）")
+)
+
 data class ModuleInfo(val id: String, val name: String, val count: Int, val chunks: List<String>, val icon: String)
 data class WrongItem(val qid: Int, val module: String, val stem: String, val options: List<String>,
                      val answer: Int, val explain: String, val material: String, var wrongCount: Int,
@@ -759,6 +784,7 @@ class Store(ctx: Context) {
     }
     fun record(module: String, q: Question, correct: Boolean, picked: Int = -1, src: String = "",
                secs: Int = -1, kpId: String = "") {
+        if (isIsolatedQ(q.id)) return // v86 争议/隔离题不计统计/错题/复测
         doneCount += 1
         val kp = kpId.ifEmpty { kpIdForModule(module) }
         val cur = kpStats[kp] ?: (0 to 0)
@@ -1711,8 +1737,9 @@ fun parseQuestions(text: String, want: Set<Int>? = null): List<Question> {
         if (want != null && o.optInt("id") !in want) continue
         val optsArr = o.optJSONArray("o") ?: continue
         val opts = (0 until optsArr.length()).map { optsArr.optString(it) }
-        val q = Question(o.optInt("id"), o.optString("s"), opts, o.optInt("a", -1),
-            o.optString("w"), o.optString("d"), o.optString("mod"))
+        val fx = FIXQ[o.optInt("id")]
+        val q = Question(o.optInt("id"), o.optString("s"), opts, fx?.first ?: o.optInt("a", -1),
+            fx?.second ?: o.optString("w"), o.optString("d"), o.optString("mod"))
         if (q.o.size >= 2 && q.a in q.o.indices && q.s.isNotEmpty()) out.add(q)
     }
     return out
@@ -3063,7 +3090,8 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                     pool += store.chunkQuestions(chunk, byChunk[chunk] ?: emptySet(),
                         limit = count * 4)
                 }
-                val cand = pool.filter { excludeKey.isEmpty() || qKeyOf(it) != excludeKey }
+                val scoredEntry = catKey == "__daily__" || title.contains("自定义") || title.contains("弱项") || title.contains("相似") || title.contains("验收") || title.contains("诊断")
+                val cand = pool.filter { (excludeKey.isEmpty() || qKeyOf(it) != excludeKey) && !(scoredEntry && isIsolatedQ(it.id)) }
                 val picked10 = if (dailyVerify) {
                     val groups = cand.groupBy { it.mod }.values.map { it.shuffled() }.shuffled()
                     if (groups.size > 1) {
@@ -3165,6 +3193,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                             RichText(q.d, 15)
                         }
                     }
+                    if (isDisputedQ(q.id)) Text("⚠️ 争议题：解析与答案不一致，待人工看图定版。本题只供刷题参考，不计过关/掌握。", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                     RichText(q.s)
                     q.o.forEachIndexed { i, opt ->
                         val p = picked
@@ -4510,7 +4539,7 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("✍️ 审题四步私教带练（L13 归纳概括）›", fontWeight = FontWeight.Bold,
                             fontSize = 16.sp, color = Teal)
-                        Text("判题型 → 圈限定 → 分段找点 → 定输出，点错纠偏，审题卡带入初写。看完材料不知道干什么，先走这四步。",
+                        Text("判题型 → 圈限定 → 分段找点 → 定输出，点错纠偏，审题卡带入初写。定输出后合上材料复述：要什么、不要什么、写成什么样，复述对了再动笔。",
                             fontSize = 13.sp, lineHeight = 19.sp)
                         Text("🎯65分：申论每天50分（审题找点15书写20查漏重写15），小题踩点优先。估算不保证。",
                             fontSize = 12.sp, lineHeight = 18.sp,
@@ -5624,7 +5653,7 @@ suspend fun drawLessonQuiz(store: Store, lesson: Lesson): List<Question> {
             found[q.id] = q.copy(mod = lesson.mod)
         }
     }
-    val matched = take.mapNotNull { found[it.second] }.distinctBy { it.id }
+    val matched = take.mapNotNull { found[it.second] }.distinctBy { it.id }.filter { !isIsolatedQ(it.id) }
     if (matched.size >= 10) return matched.take(10)
     // 对口题不足时用本课内置题补位（与网页版 fallback 一致）
     val extra = lesson.quiz.shuffled()
@@ -5781,7 +5810,7 @@ fun coachQFromJson(o: JSONObject): Question? {
 // 坏题隔离：题面/选项/答案不全、或已被标记坏题的，不进私教
 fun coachValidQ(store: Store, q: Question): Boolean =
     q.s.isNotBlank() && q.o.size >= 2 && q.a in q.o.indices &&
-        q.o.any { it.isNotBlank() } && !store.isBad(q.id)
+        q.o.any { it.isNotBlank() } && !store.isBad(q.id) && !isIsolatedQ(q.id)
 
 @Composable
 fun ShentiOpts(opts: List<String>, onPick: (Int) -> Unit) {
@@ -5806,13 +5835,21 @@ fun coachDrill(id: String, seed: Long): CoachDrill? = when (id) {
     "L9","L10","L19","L48","L49","L50","L51","L52" -> listOf(
         CoachDrill("资料·差距先行", "先别算。四个选项是 12.4% / 18.9% / 25.6% / 31.2%，差距这么大，你第一步怎么做？", listOf("精算到小数点后两位","先用下限/上限估算排除，界限够了就收手","随便蒙中间的","把四个选项都验算一遍"), 1, "差距大不精算：各部分至少增多少，合计下限已越过某选项就排掉。差距先看再动笔，界限够了就收手。", "见选项就精算，是资料慢的主因。先判差距档位。"),
         CoachDrill("资料·截位定精度", "选项是 23.1% / 23.8% / 24.5% / 25.0%，首位相同、第二位也接近。截位直除该怎么定精度？", listOf("分母截两位、商到第一位就停","分母截三位、商到第三位再分家","不算了，选最接近整数的","分子分母都截一位"), 1, "选项第几位分家，就商到第几位停下。这组第二位才分开且接近，要多商一位防落邻项。", "收手太早会落进相邻选项；精度由选项差距定。"),
+        CoachDrill("资料·百分点", "比重从 80% 升到 88%，提高了多少？", listOf("提高 8%","提高 8 个百分点","提高 10 个百分点","无法判断"), 1, "两个百分数相减叫百分点：88-80=8 个百分点。问相对提高百分之几才除基期（8÷80=10%）。同比比去年同期、环比比相邻上期，先认基期。", "把百分点说成百分数，是资料概念坑第一名。"),
         CoachDrill("资料·百化分判偏向", "百化分：增长率 16.9% 近似成 1/6（≈16.7%）算增长量。近似值偏大还是偏小？", listOf("r被改小，增长量估计偏小，贴近选项要往上修正","r被改大，估计偏大","近似不影响方向","只看现期大小"), 0, "16.9%→16.7% 是把 r 改小，增量估计偏小。百化分先判偏向，贴近选项再修正。", "只记对应表不判方向，近似值贴选项时最容易误选邻项。")
-    )[(seed % 3).toInt().let { if (it < 0) -it else it }]
-    "L6","L36" -> CoachDrill("判断·作用位置", "加强削弱先标什么，再看选项？", listOf("先看哪个选项语气最强","先标论点、论据和两者之间的桥，再看选项打在哪一处","先数选项字数","先找绝对化词语就排"), 1, "选项分三处打：直接否定论点、拆桥、削弱论据本身。先标点据与桥，再看选项打哪儿。", "凭语气强弱选，会把无关或重复论据当加强。")
+    )[(seed % 4).toInt().let { if (it < 0) -it else it }]
+    "L6","L36" -> listOf(
+        CoachDrill("判断·作用位置", "加强削弱先标什么，再看选项？", listOf("先看哪个选项语气最强","先标论点、论据和两者之间的桥，再看选项打在哪一处","先数选项字数","先找绝对化词语就排"), 1, "选项分三处打：直接否定论点、拆桥、削弱论据本身。先标点据与桥，再看选项打哪儿。", "凭语气强弱选，会把无关或重复论据当加强。"),
+        CoachDrill("判断·力度", "论点：新方法让成绩提高了。哪项削弱最有力？", listOf("个别同学不喜欢新方法","这次试卷比上次简单得多，分数普遍上涨","新方法推广成本较高","有同学用旧方法也考得不错"), 1, "试卷变简单直接拆掉「方法→成绩」的桥，力度通常强于他因个例。层级是常规序，要服从具体论证，别机械套。", "语气重不等于力度大。先标论点与桥，选项打在桥上才最疼。")
+    )[(seed % 2).toInt().let { if (it < 0) -it else it }]
     "L5","L34" -> CoachDrill("判断·定义对表", "定义判断正确顺序是？", listOf("先通读长定义凭印象选","先抓定义要点（主体/对象/条件/中心语），再逐项对选项、比差异","先看哪个选项最长","先排除带数字的选项"), 1, "先拆定义要点再对表：主体偷换、条件缺失、中心语偏移、问法反转逐项查。", "只比选项差异不回定义，容易反序误判。")
     "L1","L23","L24" -> CoachDrill("言语·二选一决胜", "逻辑填空只剩两个近义词，你先做什么？", listOf("选更熟悉、更高级的那个","回文找照应词和搭配对象，再比两词适用对象与轻重","看哪个在选项里出现次数多","凭语感读一遍顺口就选"), 1, "剩二莫凭感觉选，回文找照应定盘：先点照应成分，再比搭配对象、词义侧重，最后代入复读。", "意思近但对象不合，是二选一最常见的栽法。")
     "L3","L27" -> CoachDrill("言语·排序捆绑", "语句排序第一步怎么做？", listOf("通读一遍凭语感排","比选项定首尾候选，再找指代/关联/关键词复现的捆绑对","先找最长的句子放中间","俗语谚语一定是首句"), 1, "先定头尾比选项，再把指代关联绑成串，最后时间/因果/总分复核整串。", "指代词必须有先行词，关联词必须成对相邻，拆散捆绑必错。")
     "L8","L41" -> CoachDrill("数量·工程三格", "工程题给了小时又给了分钟，第一步？（只限工程题）", listOf("直接列式算","先统一时间单位，再填总量/效率/时间三格列式","先猜整数答案","把提前完工时间当工作时间"), 1, "先统单位再列式，总量除时得效率；多主体效率相加。提前量不是工作时间。", "单位不统一、效率与总量比例倒置，是工程题两大坑。")
+    "L13","L14","L21","L22","L61","L62","L63","L64","L65","L66" -> listOf(
+        CoachDrill("申论·总括词", "一段材料先列三条做法，最后一句「由此，社区服务更贴心了」。总括词先去哪找？", listOf("只看第一句","先看尾句总述，再回看前文三条是否真支撑它","挑出现次数最多的词就行","自己想一个大词概括"), 1, "分总结构总括先看尾，但位置只是线索：尾句要能罩住前文做法才算总括词，罩不住就组合材料原词。", "总括词不在哪一句，而在哪一层逻辑。首尾句都要验证是否真展开、真支撑。"),
+        CoachDrill("申论·变化类", "题干问「概括改革以来的新变化」。你主要写哪部分？", listOf("改革前和改革后各一半","重点写改革之后的新状态，前后对比只在能衬托变化时带一句","只写改革的原因","只写下一步对策"), 1, "问「前后的变化」才前后都写；问「以来/之后的新变化」重点写之后。判错问法，找点全偏。", "变化类先圈时间词：前后、以来、之后、新变化，问什么写什么。")
+    )[(seed % 2).toInt().let { if (it < 0) -it else it }]
     else -> null
 }
 val SHENTI_TYPES = listOf("问题/不足/表现","原因/成因","对策/建议/措施","做法/经验/成效","解释/分析/评价","公文/文章")
@@ -8418,7 +8455,7 @@ Text("状态：${store.syncStatus}" +
 (if (store.syncNote.isNotEmpty()) " · ${store.syncNote}" else ""),
 fontSize = 13.sp, color = Teal)
 Text("本机同步码：${store.syncCode()}（1个App1条记录，每台不同码隔离，同码才互通）", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal)
-Text("题库说明：行测39276道，河南标注59道覆盖有限已标注；申论索引3562条，与3566差4待核。anon key 只存在这台设备上。",
+Text("题库说明：行测39276道，河南标注59道覆盖有限已标注；申论索引3562条＋内置原创4道＝3566道。anon key 只存在这台设备上。",
 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 OutlinedTextField(sbInput, { sbInput = it}, Modifier.fillMaxWidth(),
 placeholder = { Text(if (store.supabaseKey.isEmpty()) "云同步已内置（一般不用填）（eyJ 开头）" else "已内置 anon key，粘贴可更换")}, singleLine = true)

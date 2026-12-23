@@ -8173,20 +8173,10 @@ grid:function(){var t=(document.getElementById('essayText')||{}).value||'';var b
 flash:function(el){el.querySelector('.v50-back').style.display=el.querySelector('.v50-back').style.display==='block'?'none':'block';},
 printWrong:function(){window.print();}
 };
-function home(){ return; /* v64 查重：原 v50 首页注入（本月时政banner/B站总结卡/资料库精选）与首页双卡、学习-资料hub重复，整段停用 */
- var panel=document.getElementById('learnPanel-today');if(!panel||document.getElementById('v50Home'))return;
- var d=document.createElement('div');d.id='v50Home';
- d.innerHTML='<div class="v50-banner"><b>本月时政 · 12月 55条</b><p>按月看、先记考点再刷题，全年198条。</p><button class="btn" onclick="V50.go(\'shizheng\')">看本月时政</button></div>'+
- '<div class="card"><h3>B站先总结，后看视频</h3><p class="muted">先读一句话总结，复述一遍，最后去B站看原视频。</p><div class="v50-row">'+
- ['逻辑填空：先看语境再辨词','资料分析：先判题型再列式','申论概括：圈词→抄要点→拼字'].map(function(t){return '<div class="v50-video"><b>'+t+'</b><p class="muted">总结卡 · 点开资料库看视频</p><button class="btn ghost sm" onclick="V50.go(\'resources\')">看总结+视频</button></div>'}).join('')+'</div></div>'+
- '<div class="card"><h3>资料库精选</h3><div class="v50-cards">'+
- [['零基础先看','66微课顺序+每日2小时','learn'],['申论短卡','素材金句+思路公式','essay'],['公式小抄','资料分析速算一页纸','resources'],['规范词闪卡','口语→申论规范词','essay']].map(function(x){return '<button class="v50-card" onclick="V50.go(\''+x[2]+'\')"><b>'+x[0]+'</b><span>'+x[1]+'</span></button>'}).join('')+'</div></div>';
- panel.insertBefore(d,panel.firstChild);
-}
-function practice(){
+function home(){ return; /* v86 周优化：删 v64 已停用的 v50 首页注入死代码（内含写死的12月时政横幅），保留空函数防调用报错 */ } function practice(){
  var box=document.getElementById('practiceBody');if(!box||document.getElementById('v50Filter'))return;
  var d=document.createElement('div');d.className='card';d.id='v50Filter';
- d.innerHTML='<h3>多维筛选刷题</h3><p class="muted">用已有年份/地区元数据3571道；河南标注59道单独可筛，覆盖有限已标注不冒充全覆盖；申论索引3562条（与3566差4待核）；难度无数据不编造。</p>'+
+ d.innerHTML='<h3>多维筛选刷题</h3><p class="muted">用已有年份/地区元数据3571道；河南标注59道单独可筛，覆盖有限已标注不冒充全覆盖；申论索引3562条＋内置原创4道＝3566道；难度无数据不编造。</p>'+
  '<div class="v50-row">'+['全部年份','2026','2025','2024','2023','2022','2021','2020'].map(function(y){return '<button class="v50-chip" onclick="document.getElementById(\'v50Year\').value=\''+(y==='全部年份'?'':y)+'\';V50.filter()">'+y+'</button>'}).join('')+'</div>'+
  '<select id="v50Year" class="v50-input"><option value="">全部年份</option>'+[2026,2025,2024,2023,2022,2021,2020,2019,2018,2017,2016].map(function(y){return '<option>'+y+'</option>'}).join('')+'</select>'+
  '<select id="v50Region" class="v50-input"><option value="">全部地区</option><option>河南</option><option>国考</option><option>广东</option><option>江苏</option><option>浙江</option><option>山东</option></select>'+
