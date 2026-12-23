@@ -1282,7 +1282,7 @@
           <h2>申论写作</h2>
           <span class="sub">3,566 道写作题</span>
         </div>
-        <div class="card" id="shentiDirectCard"><h3>✍️ 审题四步私教带练（L13 归纳概括）</h3><p class="set-note">判题型 → 圈限定 → 分段找点 → 定输出，点错纠偏，审题卡带入初写。定输出后合上材料用自己的话复述一遍：这题要什么、不要什么（问题/原因/对策别混）、写成什么样，复述对了再动笔。看完材料不知道干什么，先走这四步。🎯65分：申论每天50分（审题找点15书写20查漏重写15），估算不保证。</p><button class="btn primary" onclick="window.openCoach&&window.openCoach('L13')">开始审题四步 ›</button></div>
+        <div class="card" id="shentiDirectCard"><h3>✍️ 审题四步 + 材料加工五步（L13 归纳概括）</h3><p class="set-note">先审题定任务（判题型 → 圈限定 → 分段找点 → 定任务单），再按任务加工材料：定位原文 → 提取意思 → 转化概括 → 合并同类 → 总括词成句。五步是加工动作，不是每题固定九步。六类要素（问题/原因/影响/做法/内容/变化）只是分类工具，题干要哪类写哪类，不用找齐六类；动词句不等于对策，要结合主语、语境和题干判断。加工练要亲手短写、系统判关键词，错因由查漏自动推荐。验收：陌生材料能独立找信息、提总括词、写成符合题干的答案，才算掌握。🎯65分：申论每天50分（审题找点15书写20查漏重写15），估算不保证。</p><button class="btn primary" onclick="window.openCoach&&window.openCoach('L13')">开始审题+加工带练 ›</button></div>
         <div id="dailyEssay"></div>
         <div id="essayBody"></div>
         <div id="essayMaterials"></div>
@@ -8396,8 +8396,43 @@ var DRILLS=[
   {q:"工程题给了小时又给了分钟，第一步？（只限工程题）",o:["直接列式算","先统一时间单位，再填总量/效率/时间三格列式","先猜整数答案","把提前完工时间当工作时间"],a:1,why:"先统单位再列式，总量除时得效率；多主体效率相加。提前量不是工作时间。",wrong:"单位不统一、效率与总量比例倒置，是工程题两大坑。"}]},
  {ids:["L13","L14","L21","L22","L61","L62","L63","L64","L65","L66"],title:"申论·总括词与变化",items:[
   {q:"一段材料先列三条做法，最后一句「由此，社区服务更贴心了」。总括词先去哪找？",o:["只看第一句","先看尾句总述，再回看前文三条是否真支撑它","挑出现次数最多的词就行","自己想一个大词概括"],a:1,why:"分总结构总括先看尾，但位置只是线索：尾句要能罩住前文做法才算总括词，罩不住就组合材料原词。审题四步管找得到，这一步练判得准。",wrong:"总括词不在哪一句，而在哪一层逻辑。首尾句都要验证后文/前文是否真展开、真支撑。"},
-  {q:"题干问「概括改革以来的新变化」。你主要写哪部分？",o:["改革前和改革后各一半","重点写改革之后的新状态，前后对比只在能衬托变化时带一句","只写改革的原因","只写下一步对策"],a:1,why:"先判问法：问「前后的变化」才前后都写；问「以来/之后的新变化」重点写之后。判错问法，找点全偏。",wrong:"变化类先圈时间词：前后、以来、之后、新变化，问什么写什么，别把原因对策混进来。"}]}
+  {q:"题干问「概括改革以来的新变化」。你主要写哪部分？",o:["改革前和改革后各一半","重点写改革之后的新状态，前后对比只在能衬托变化时带一句","只写改革的原因","只写下一步对策"],a:1,why:"先判问法：问「前后的变化」才前后都写；问「以来/之后的新变化」重点写之后。判错问法，找点全偏。",wrong:"变化类先圈时间词：前后、以来、之后、新变化，问什么写什么，别把原因对策混进来。"},
+  {q:"材料里哪句是「做法」，不是问题也不是原因？",o:["老旧小区停车位长期不足，居民投诉多","车位不足主要因为建设时规划标准低","社区新建了两处立体停车场，并推行错时共享","停车难让居民出行幸福感下降"],a:2,why:"动词句不等于对策：要结合主语、语境和题干——C是社区（主体）新建、推行（动作），才是做法；A负面现状是问题，B因为是原因，D是影响。六类要素只是分类工具，题干要哪类写哪类，不用找齐。",wrong:"分不清问题/原因/对策，先看句式：负面现状=问题，因为/由于=原因，动词+动作=做法/对策。"},
+  {q:"题干：假如你是社区工作人员，依据资料2写一份工作简报，只写主要做法和成效，不超过300字。动笔前任务单该定什么？",o:["把资料1到4都写进去，越全越好","身份是社区工作人员，只写做法+成效两部分，只用资料2，300字内先保两部分都全","先写背景和问题，再自由发挥对策","格式越完整越好，字数超一点没关系"],a:1,why:"任务单四件事：我是谁（身份口吻）、写哪几部分（只写做法和成效）、依据哪则材料（资料2）、字数多少。漏一个限定，方向就偏；字数内先保要素类型全，不搞宁多勿漏。",wrong:"只写哪几部分是硬限定，多写背景问题不但不加分，还挤占采分点字数。"}]}
 ];
+
+/* v88 材料加工五步:定位提取转化合并成句,短写产出关键词判定,3套原创材料按种子轮换 */
+var JIAGONG=[
+ {title:"老年助餐",mat:"某社区60岁以上老人占三成，不少独居老人做饭难。社区把闲置房改成助餐点，引入餐饮企业运营，每餐补贴3元；志愿者为行动不便的老人送餐上门。半年后，日均就餐老人从20人增至150人，满意度达95%。",
+  demo:"示范加工一条：定位「把闲置房改成助餐点，引入餐饮企业运营」→提取意思：改造闲置房、企业来运营→转化概括：盘活闲置资源，引入社会力量运营→成句：盘活资源引入运营。改造闲置房为助餐点，引入餐饮企业运营。",
+  q1:{q:"材料里哪句是「成效」，不是做法？",o:["独居老人做饭难","每餐补贴3元","日均就餐老人从20人增至150人","志愿者送餐上门"],a:2,why:"成效是结果变化（人数增、满意度高）；补贴、送餐是主体做的动作，是做法；做饭难是问题。结合主语语境判，不只看动词。",wrong:"做法=谁做了什么，成效=做完变成什么样。人数从20增至150是结果。"},
+  p1:{ask:"亲手加工：把「每餐补贴3元」和「志愿者为行动不便老人送餐上门」写成一条采分点（总括词+具体内容，12-60字）。",need:[["补贴","补助","降低"],["送餐","上门"]],labels:["补贴/降成本","送餐上门"],model:"降低成本、便利特殊老人。每餐补贴3元，志愿者为行动不便老人送餐上门。"},
+  p2:{ask:"合并成句：闲置房改助餐点、餐饮企业运营——只写做法采分点，不要把成效（150人/满意度）写进来（12-60字）。",need:[["闲置"],["企业","社会力量","运营"]],labels:["闲置资源","企业/社会力量运营"],forbid:["150","满意度","95%"],model:"盘活资源引入运营。改造闲置房为助餐点，引入餐饮企业运营。"}},
+ {title:"垃圾分类",mat:"某小区垃圾混投严重，桶边常堆满厨余垃圾，居民投诉多。物业撤掉楼道垃圾桶，在小区门口设分类投放站，安排督导员早晚值守指导；对正确分类的住户每月发积分换日用品。三个月后，分类准确率从35%升到82%，桶边堆积基本消失。",
+  demo:"示范加工一条：定位「撤掉楼道垃圾桶，设分类投放站」→提取：撤桶、集中设站→转化：优化投放布局→成句：优化投放布局。撤除楼道垃圾桶，集中设置分类投放站。",
+  q1:{q:"材料里哪句是「问题」，不是原因也不是做法？",o:["垃圾混投严重，桶边堆满厨余垃圾","分类准确率从35%升到82%","安排督导员早晚值守指导","正确分类住户发积分换日用品"],a:0,why:"问题是负面现状；准确率上升是成效；督导值守、积分激励是主体动作，是做法。",wrong:"先分清：负面现状=问题，结果变化=成效，谁做了什么=做法。"},
+  p1:{ask:"亲手加工：把「督导员早晚值守指导」和「正确分类发积分换日用品」写成一条采分点（总括词+具体内容，12-60字）。",need:[["督导","值守","指导"],["积分","激励","奖励"]],labels:["督导指导","积分激励"],model:"加强引导激励。安排督导员值守指导，对正确分类住户给予积分奖励。"},
+  p2:{ask:"合并成句：撤楼道桶、门口设分类站——只写做法，不要把成效（82%/堆积消失）写进来（12-60字）。",need:[["撤","取消"],["投放站","分类站","集中"]],labels:["撤桶","集中设站"],forbid:["82%","准确率","消失"],model:"优化投放布局。撤除楼道垃圾桶，集中设置分类投放站。"}},
+ {title:"县域公交",mat:"某县乡镇居民进城办事，班车一天只有两趟，错过就要等半天。县交通局加密班次到每30分钟一趟，开通手机查车小程序显示实时位置，并在乡镇集市口增设停靠站。运行两个月，客流量增长四成，群众投诉量下降六成。",
+  demo:"示范加工一条：定位「加密班次到每30分钟一趟」→提取：增加班次密度→转化：加密班次缩短候车→成句：加密班次。班车加密至每30分钟一趟，缩短候车时间。",
+  q1:{q:"材料里哪句是「成效」？",o:["班车一天只有两趟","开通手机查车小程序","客流量增长四成，投诉下降六成","集市口增设停靠站"],a:2,why:"客流增、投诉降是结果变化，是成效；加密班次、开小程序、增设站是做法；班车少是问题。",wrong:"成效看结果数字变化，做法看主体动作，别混。"},
+  p1:{ask:"亲手加工：把「手机查车显示实时位置」和「集市口增设停靠站」写成一条采分点（总括词+具体内容，12-60字）。",need:[["查车","实时","小程序","信息化"],["停靠站","站点","增设"]],labels:["信息化查车","增设站点"],model:"便利乘车。开通手机实时查车，在乡镇集市口增设停靠站。"},
+  p2:{ask:"合并成句：班次加密到30分钟一趟——只写做法，不要把成效（客流/投诉）写进来（12-60字）。",need:[["加密","增加班次","班次"],["30分钟","半小时","候车"]],labels:["加密班次","间隔/候车"],forbid:["客流","投诉","四成","六成"],model:"加密班次。班车加密至每30分钟一趟，缩短候车时间。"}}
+];
+var JIAGONG_CAUSES=[["找不到","回材料逐段定位：先找题干要素对应的原句，段首段尾先看。"],["找错了","结合主语语境重判：谁做了什么=做法，结果变化=成效，负面现状=问题。"],["不会概括","先摘材料原词，再压缩：口语案例换规范词，总括词从材料上位词里提。"],["漏点","对照任务单逐部分数采分点，缺哪部分回哪段找。"],["重复","同义合并：意思相同的只留一条，删掉换说法重复的。"],["答非所问","回任务单：只写题干要的部分，多写的整段删。"]];
+function jiagongSet(seed){return JIAGONG[Math.abs(seed||0)%JIAGONG.length]}
+function judgeProduce(txt,p){
+ txt=String(txt||"").trim();
+ if(txt.length<12)return{ok:false,msg:"太短：写成总括词+具体内容，至少12字。"};
+ if(txt.length>80)return{ok:false,msg:"太长：压缩到80字内，删口语和重复。"};
+ var forb=(p.forbid||[]).filter(function(w){return txt.indexOf(w)>=0});
+ if(forb.length)return{ok:false,msg:"要素错配：把成效「"+forb.join("、")+"」写进做法了，删掉只写做法。"};
+ var miss=[];
+ p.need.forEach(function(g,i){if(!g.some(function(w){return txt.indexOf(w)>=0}))miss.push(p.labels[i])});
+ if(miss.length)return{ok:false,msg:"还缺采分点："+miss.join("、")+"。回材料定位原句，提取意思再转化，别照抄整句。"};
+ return{ok:true,msg:"采分点齐了。"};
+}
+
 function drillFor(l,seed){for(var i=0;i<DRILLS.length;i++){if(DRILLS[i].ids.indexOf(l.id)>=0){var g=DRILLS[i];return{title:g.title,item:g.items[Math.abs(seed||0)%g.items.length]}}}return null}
 function buildSteps(l,bankQs,seed){
  var quiz=l.quiz||[],steps=[];seed=seed||1;
@@ -8418,11 +8453,18 @@ function buildSteps(l,bankQs,seed){
   /* v80 申论审题第一步(写前三问,一次一问):判题型->圈限定->分段找点;审题卡带入初写。老板没思路看材料不知道干什么,先判交什么再读材料 */
   steps.push({tag:"⑥ 审题第一步 · 判题型",kind:"shenti",phase:1,say:"先别读材料。只看题干最后一句：它到底要你交什么？点一个最像的。\n口诀：问问题找负面，问原因找因为，问对策找要/应。"});
   steps.push({tag:"⑥ 审题第二步 · 圈限定",kind:"shenti",phase:2,say:"题干里必须圈住的限定，点你要圈的（至少3个，对象和材料范围不能丢）。\n对象=谁的事；范围=根据哪则材料；身份/文体/字数有就圈。"});
-  steps.push({tag:"⑥ 审题第三步 · 分段找点",kind:"shenti",phase:3,say:"现在带着任务读材料：每段先贴一个主标签。按你刚判的题型，你先找哪类句？\n一段一标签，先看段首段尾，案例只提炼做法/结果，背景过渡不写。"});
-  steps.push({tag:"⑥ 审题第四步 · 定输出",kind:"shenti",phase:4,say:"最后定交什么样：几问就分几部分，每部分分条写。按你判的题型，最后交哪种？\n动词解码：概括=摘原词分条；分析=表态+依据+结论；对策=谁+做什么；公文文章=先格式立意。"});
-  steps.push({tag:"⑥ 独立 · 初写",kind:"write",say:"独立写一段（不用长，抓住要点）：按刚才的方法，写你的答案。写完我陪你逐采分点查漏，再二次重写。",field:"draft1"});
-  steps.push({tag:"⑥ 逐采分点查漏",kind:"checklist",items:["审题卡对上了：题型没答偏、限定没丢","每个要点都有材料原词、前置词下有动词","标了漏/多/错位：成效没误入做法、背景没混入","写了原因/机制，不只写现象","表达规范、条理清楚"],say:"逐项标：已写 / 未写 / 不适用。未写的，二次重写必须补；查漏不判分。需要 AI 逐采分点批改：去申论页点「AI 批改」（DeepSeek，只查漏标原词）。"});
+  steps.push({tag:"⑥ 审题第三步 · 分段找点",kind:"shenti",phase:3,say:"现在带着任务读材料：六类要素（问题/原因/影响/做法/内容/变化）只是分类工具，一段可有多种，题干要哪类先找哪类，不用找齐六类。按你刚判的题型，你先找哪类句？\n动词句不等于对策：结合主语、语境、题干判（谁做了什么才是做法）；案例只提炼做法/结果，背景过渡不写。"});
+  steps.push({tag:"⑥ 审题第四步 · 定输出",kind:"shenti",phase:4,say:"最后定任务单：写哪几部分、每部分是什么要素、我是谁（身份口吻）、字数怎么分。只写题干要的部分，多写不加分还挤字数。按你判的题型，最后交哪种？\n动词解码：概括=摘原词分条；分析=表态+依据+结论；对策=谁+做什么；公文文章=先格式立意。字数内先保题干要的要素类型全，不搞宁多勿漏，也不机械凑六类。"});
+  var jg=jiagongSet(seed);
+  steps.push({tag:"⑥ 材料加工五步 · 示范",kind:"say",say:"审题定任务，加工决定怎么写。五步：①定位原文 ②提取意思 ③转化规范概括 ④合并同类 ⑤总括词+具体内容成句。\n材料（"+jg.title+"，原创练手）："+jg.mat+"\n"+jg.demo+"\n下面你亲手加工两条，系统判采分点齐不齐；陌生材料能独立这样写，才算掌握。"});
+  steps.push({tag:"⑥ 加工练1 · 定位判要素",kind:"drill",drill:jg.q1,say:"先定位判要素（点错纠偏）：\n"+jg.q1.q});
+  steps.push({tag:"⑥ 加工练2 · 提取转化短写",kind:"produce",produce:jg.p1,say:jg.p1.ask});
+  steps.push({tag:"⑥ 加工练3 · 合并成句短写",kind:"produce",produce:jg.p2,say:jg.p2.ask});
+  steps.push({tag:"⑥ 独立 · 初写",kind:"write",say:"独立写一段（不用长，抓住要点）：按任务单和加工五步，写你的答案。写完我陪你逐采分点查漏，再二次重写。",field:"draft1"});
+  steps.push({tag:"⑥ 逐采分点查漏",kind:"checklist",items:["审题卡对上了：题型没答偏、限定没丢","要素没错配：只写题干要的部分，成效没误入做法","核心采分点没漏：对照任务单逐部分数过","每点有材料依据：无材料不支持的自行发挥","无同义重复：同类已合并","总括词+具体内容成句，前置词下有动词","字数合规：先保要的要素类型全，再删次要点","表达规范、条理清楚"],say:"逐项标：已写 / 未写 / 不适用。未写的，二次重写必须补；查漏不判分。需要 AI 逐采分点批改：去申论页点「AI 批改」（DeepSeek，只查漏标原词）。"});
+  steps.push({tag:"⑥ 错因自查",kind:"jcause",say:"查漏结果我已帮你对应错因，确认主因一个（选了给你补练提示，再去重写）。别都归审题错误。"});
   steps.push({tag:"⑦ 二次重写",kind:"write",say:"现在二次重写一遍：补漏点、换材料原词、删重复。重写完对比初稿，看自己进步在哪。",field:"draft2"});
+  steps.push({tag:"⑦ 好句对照",kind:"jcompare",say:"对照看差距：你的重写 vs 加工示范句。总括词有没有、采分点齐不齐、有没有自行发挥，一眼看清。",model:jg.p1.model});
  }else{
   var indepPool=[quiz[2],quiz[3],quiz[4]].filter(Boolean);
   var ioff=indepPool.length?seed%indepPool.length:0;
@@ -8642,6 +8684,40 @@ function render(){
    if(ta.value.trim().length<10){cur.warn="先写一点再继续（至少10个字），写不出来也把想到的要点列出来。";render();return}
    if(st.field==="draft2"&&ta.value.trim()===String(r.draft1||"").trim()){cur.warn="二次重写不能和初稿一字不改：补未写项、删重复、换材料原词。";render();return}
    cur.warn=null;cur.i++;persist();render()};
+ }else if(st.kind==="produce"){
+  if(cur.warn)h+='<div class="coach-feed"><p>'+escH(cur.warn)+"</p></div>";
+  h+='<textarea id="coachProduce" placeholder="总括词+具体内容，写在这里…">'+escH(cur.produceText||"")+"</textarea>"
+   +'<div class="coach-opts"><button class="primary" id="coachNext">判定采分点</button></div>';
+  app.innerHTML=h;
+  var pt=document.getElementById("coachProduce");
+  pt.oninput=function(){cur.produceText=pt.value};
+  document.getElementById("coachNext").onclick=function(){
+   var r=judgeProduce(pt.value,st.produce);
+   if(!r.ok){cur.warn=r.msg;render();return}
+   cur.warn=null;cur.produceText="";
+   cur.feed='<p class="feed-head">✅ 加工过关</p><p>'+escH(r.msg)+'</p><p>示范句：'+escH(st.produce.model)+'</p><p>对照：总括词在前、具体内容跟上、没有材料外发挥，就是采分点。</p>';render();};
+ }else if(st.kind==="jcause"){
+  var missItems=(cur.steps.filter(function(x){return x.kind==="checklist"})[0]||{items:[]}).items.filter(function(it){return cur.checkSel[it]==="未写"});
+  var recCause=missItems.some(function(it){return it.indexOf("核心采分点")>=0})?"漏点":missItems.some(function(it){return it.indexOf("错配")>=0})?"找错了":missItems.some(function(it){return it.indexOf("重复")>=0})?"重复":missItems.some(function(it){return it.indexOf("审题卡")>=0})?"答非所问":missItems.some(function(it){return it.indexOf("总括词")>=0})?"不会概括":"找不到";
+  if(cur.warn)h+='<div class="coach-feed"><p>'+escH(cur.warn)+"</p></div>";
+  h+='<p class="coach-small">按查漏推荐主因：<b>'+escH(recCause)+'</b>（可改选）</p><div class="coach-chips">'
+   +JIAGONG_CAUSES.map(function(c){return '<button data-jcause="'+escH(c[0])+'" class="'+(cur.jcauseSel===c[0]?"sel":"")+'">'+escH(c[0])+"</button>"}).join("")+"</div>"
+   +'<div class="coach-opts"><button class="primary" id="coachNext"'+(cur.jcauseSel?"":" disabled")+'>'+(cur.jcauseSel?"确认，去二次重写":"先点主因")+"</button></div>";
+  app.innerHTML=h;
+  app.querySelectorAll("[data-jcause]").forEach(function(b){b.onclick=function(){
+   var v=b.getAttribute("data-jcause");cur.jcauseSel=v;
+   var tip=(JIAGONG_CAUSES.filter(function(c){return c[0]===v})[0]||[])[1]||"";
+   cur.warn="补练提示（"+v+"）："+tip;
+   var r=DB.lessons[cur.lesson.id]=DB.lessons[cur.lesson.id]||{};r.causes=r.causes||[];r.causes.push({cause:"申论-"+v,day:todayStr(0)});save();render();}});
+  document.getElementById("coachNext").onclick=function(){cur.warn=null;cur.jcauseSel=null;cur.i++;persist();render()};
+ }else if(st.kind==="jcompare"){
+  var rr=DB.lessons[cur.lesson.id]||{};
+  h+='<div class="coach-feed"><p class="feed-head">你的二次重写</p>'+paras(rr.draft2||"（未写）")
+   +'<p class="feed-head">加工示范句（'+escH(jiagongSet(cur.seed).title)+'）</p><p>'+escH(st.model||"")+'</p>'
+   +'<p>自查三问：总括词罩得住具体内容吗？核心采分点漏了吗？有没有材料不支持的发挥？</p></div>'
+   +'<div class="coach-opts"><button class="primary" id="coachNext">对照完了，继续</button></div>';
+  app.innerHTML=h;
+  document.getElementById("coachNext").onclick=function(){cur.i++;persist();render()};
  }else if(st.kind==="checklist"){
   h+='<div class="coach-check">'+st.items.map(function(it){
    return '<div class="coach-check-row"><span>'+escH(it)+'</span><span class="coach-chips" style="margin:0">'+["已写","未写","不适用"].map(function(v){return '<button data-check="'+escH(it)+'" data-val="'+v+'" class="'+(cur.checkSel[it]===v?"sel":"")+'">'+v+"</button>"}).join("")+"</span></div>"}).join("")+"</div>";
@@ -8759,6 +8835,25 @@ setInterval(tick,1500);
 .coach-check{display:flex;flex-direction:column;gap:10px;margin-top:16px}
 .coach-check-row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:var(--surface,#fff);border:1px solid var(--line,#e2e8f0);border-radius:12px;padding:12px 14px;line-height:1.55}
 @media (prefers-reduced-motion:reduce){.coach-opts button{transition:none}.coach-opts button:active{transform:none}}
+
+/* v89 2026-12-23 老板真机反馈「中间太空比较突兀」：全页统一紧凑间距。
+   实测网页版卡间距原为12-16px、折叠条高74px、我的页折叠行无底色飘着；
+   统一卡间距10px、卡内边距14px、折叠条成组卡片、顶部标题不遮内容。只改样式不动内容逻辑。 */
+.wrap{padding-top:0}
+.appbar{padding-top:calc(8px + env(safe-area-inset-top,0px));padding-bottom:6px}
+.view{scroll-margin-top:calc(64px + env(safe-area-inset-top,0px))}
+.sec-head{margin:8px 0 10px}
+.learn-subtabs{margin:0 0 10px}
+.view .card{margin-top:10px!important;margin-bottom:0;padding:14px}
+.view .card .card{margin-top:8px!important}
+.home-duo{margin-top:10px;gap:10px}
+details.more-stages:not(.card){background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-top:10px;box-shadow:var(--shadow)}
+details.more-stages.card{padding:12px 14px}
+.more-stages .ms-title{font-size:17px;line-height:1.35}
+.essay-cat-grid{gap:8px;margin-top:10px}
+.essay-cat{padding:12px}
+.card p{margin:4px 0}
+.card h3{margin-bottom:6px}
 </style>
 </body>
 </html>
