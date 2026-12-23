@@ -589,7 +589,7 @@ class Store(ctx: Context) {
             if (causes != null) {
                 var i = ing.optInt("causes")
                 while (i < causes.length()) {
-                    val code = codeMap[causes.optJSONObject(i)?.optString("cause")]
+                    val code = codeMap[causes.optJSONObject(i)?.optString("cause") ?: ""]
                     if (code != null) {
                         errTags = errTags + (code to ((errTags[code] ?: 0) + 1)); changed = true
                     }
@@ -1722,7 +1722,7 @@ class Store(ctx: Context) {
                 mockDiag = cloud
         }
         state.optJSONArray("syncConflicts")?.let { arr ->
-            if (arr.length() > syncConflicts.length) {
+            if (arr.length() > syncConflicts.length()) {
                 val out = JSONArray(); val from = maxOf(0, arr.length() - 20)
                 for (i in from until arr.length()) out.put(arr.opt(i))
                 syncConflicts = out
@@ -7432,7 +7432,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                         Text("本课错因：${errNames.joinToString("、")}",
                             fontSize = 14.sp, lineHeight = 21.sp)
                     }
-                    errObj?.keys()?.asSequence()?.map { errObj.optString(it) }
+                    errObj?.keys()?.asSequence()?.map { k -> errObj?.optString(k) ?: "" }
                         ?.filter { it.isNotEmpty() }?.distinct()?.forEach { code ->
                             ErrActionRow(code, kpIdForLesson(lesson.id),
                                 onCoach = { reset() },
@@ -8226,13 +8226,6 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
     val confidence = remember { mutableStateListOf<String>() }
     val qSecs = remember { mutableStateListOf<Int>() }
     var qStartAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    fun stampQ() {
-        if (idx in qSecs.indices && !paused && !submitted) {
-            qSecs[idx] = qSecs[idx] + maxOf(0,
-                ((System.currentTimeMillis() - qStartAt) / 1000).toInt())
-        }
-        qStartAt = System.currentTimeMillis()
-    }
     var remaining by remember { mutableIntStateOf(120 * 60) }
     var deadline by remember { mutableLongStateOf(0L) }
     var paused by remember { mutableStateOf(false) }
@@ -8243,6 +8236,13 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
     var showCard by remember { mutableStateOf(false) }
     var confirmSubmit by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    fun stampQ() {
+        if (idx in qSecs.indices && !paused && !submitted) {
+            qSecs[idx] = qSecs[idx] + maxOf(0,
+                ((System.currentTimeMillis() - qStartAt) / 1000).toInt())
+        }
+        qStartAt = System.currentTimeMillis()
+    }
 
     fun saveProgress() {
         if (items.isEmpty() || submitted) return
