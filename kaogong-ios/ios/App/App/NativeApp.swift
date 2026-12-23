@@ -129,7 +129,30 @@ struct Question: Codable, Identifiable {
 let kDisputedGraphic: Set<Int> = [10297148,13504266,16593051,1796428,1797352,19889498,2024142,2047762,2051112,2172864,2188180,2188184,2188862,2247186,2261563,2295535,2307699,2376453,2376548,2376763,2376811,2387995,2605835,2730660,3523361,3523381,4630369,4651897,4651997,4818229,5484014,5509864,5697866]
 let kBadQ83: Set<Int> = [2057028,2031294,17058550,2056996,91025618,91026301,2261654,2188354,91026449]
 func isDisputedQ(_ id: Int?) -> Bool { id.map { kDisputedGraphic.contains($0) } ?? false }
-func isIsolatedQ(_ id: Int?) -> Bool { id.map { kDisputedGraphic.contains($0) || kBadQ83.contains($0) } ?? false }
+// v91治理门禁218道(网页1882行GATED_SET原样内嵌):C/D/争议不进过关/计分/复测,自由刷题保留标注
+let kGatedQ: Set<Int> = [
+    10507, 10609, 16047, 19165, 21203, 21219, 23593, 43711, 44811, 46365, 49501, 50823,
+    51871, 161375, 161395, 455317, 455453, 455935, 563371, 563375, 563379, 563383, 636659, 826889,
+    1002851, 1325769, 1368229, 1378887, 1388279, 1392529, 1392531, 1703788, 1723452, 1723462, 1796428, 1796628,
+    1797228, 2001600, 2006590, 2006600, 2024142, 2028294, 2028512, 2030100, 2031294, 2033326, 2033494, 2033526,
+    2035196, 2035228, 2045696, 2047016, 2047686, 2047762, 2047856, 2049508, 2049574, 2049816, 2051112, 2051514,
+    2054058, 2054188, 2054190, 2054192, 2054198, 2054200, 2055662, 2056846, 2056862, 2056996, 2057028, 2057174,
+    2062702, 2067090, 2137220, 2139582, 2144665, 2184725, 2185083, 2187400, 2187747, 2187882, 2188017, 2188166,
+    2188180, 2188184, 2188248, 2188862, 2247184, 2247198, 2247343, 2253320, 2255838, 2256410, 2262519, 2262520,
+    2270558, 2270747, 2271013, 2271356, 2271389, 2295535, 2307718, 2366004, 2376548, 2376779, 2376985, 2377200,
+    2377370, 2377376, 2377379, 2377425, 2385145, 2387370, 2387995, 2388023, 2389784, 2393704, 2393991, 2423390,
+    2443005, 2452803, 2453240, 2456407, 2461720, 2571720, 2578095, 2605854, 2616030, 2616142, 2616157, 2640964,
+    2672108, 2725553, 2730718, 2732692, 2750743, 3522681, 3523381, 4004823, 4004839, 4554078, 4658479, 4673201,
+    4673229, 4767997, 4792807, 4801479, 4925424, 5102133, 5102238, 5102353, 5102464, 5102596, 5112026, 5423865,
+    5484014, 5509547, 5509608, 5510003, 5660597, 5699374, 5702232, 5893597, 5908627, 5908635, 5911287, 11367764,
+    11446002, 11789767, 12561810, 12882021, 15833756, 16593166, 18649985, 19526318, 91006148, 91007100, 91013392, 91013733,
+    91013953, 91016012, 91016521, 91023758, 91023760, 91023761, 91023762, 91023763, 91023764, 91023765, 91023766, 91023767,
+    91024094, 91024099, 91024100, 91024103, 91024165, 91024421, 91024422, 91024423, 91024425, 91024426, 91024427, 91024428,
+    91024429, 91024430, 91024824, 91024825, 91024827, 91024828, 91024829, 91024831, 91024833, 91025519, 91025618, 91025776,
+    91025959, 91026962
+]
+func isGatedQ(_ id: Int?) -> Bool { id.map { kGatedQ.contains($0) } ?? false }
+func isIsolatedQ(_ id: Int?) -> Bool { id.map { kDisputedGraphic.contains($0) || kBadQ83.contains($0) || kGatedQ.contains($0) } ?? false }
 let kFixQ: [Int: (Int, String)] = [
     2047030: (0, "肖邦是浪漫主义钢琴音乐代表人物，不是古典主义交响乐代表人物，A项说法错误。本题为选非题，故正确答案为A。海顿被誉为“交响乐之父”，交响乐由大型管弦乐队演奏，锣来自中国，均无误。"),
     11226405: (1, "本题考查法律常识。 A项错误，根据《中华人民共和国行政许可法》第五十条第二款规定：“行政机关应当根据被许可人的申请，在该行政许可有效期届满前作出是否准予延续的决定；逾期未作决定的，视为准予延续。”对于被许可人的延续申请，行政机关的决定只有是否准予，暂停许可”不属于行政许可延续的法定处理方式。 B项正确，D项错误，根据《食品经营许可和备案管理办法》第三十四条第三款规定：“申请变更或者延续食品经营许可时，申请人声明经营条件未发生变化、经营项目减项或者未发生变化的，市场监督管理部门可以不进行现场核查，对申请材料齐全、符合法定形式的，当场作出准予变更或者延续食品经营许可决定。”可见，延续申请的审查范围仅限经营条件、经营项目与行政许可直接相关的条件，噪声污染、用电安全隐患并非本案中与食品安全直接相关的条件，行政机关无需将相邻关系因素作为延续申请的考量因素。 C项错误，根据《食品经营许可和备案管理办法》第三十三条规定：“食品经营者申请延续食品经营许可的，应当提交食品经营许可延续申请书，以及与延续食品经营许可事项有关的其他材料。食品经营者取得纸质食品经营许可证正本、副本的，应当同时提交。”行政许可延续与初次许可的法律性质、审查强度、材料要求存在法定差异，二者不能等同。延续申请无需按照初次许可申请要件重新审核。 故正确答案为B。"),
@@ -193,6 +216,8 @@ struct WrongItem: Codable, Identifiable {
     var errTag: String? = nil   // v38 统一错因 ERR_*
     var kpId: String? = nil     // v38 统一知识点 kp-*
     var exp: String? = nil      // 轮回经验树:一句话经验(旧数据无此字段,解码为 nil)
+    var seenAnswer: Bool? = nil // v90 看过解析标记(旧数据 nil)
+    var subcat: String? = nil   // v90 粉笔子类键 大类/小类(旧数据 nil)
 }
 // v38 教学闭环：错因编码 / 复测队列 / 知识点掌握（与网页版同名同义）
 let kErrDef: [(String, String)] = [("ERR_CONCEPT","概念不清"),("ERR_READ","审题漏条件"),
@@ -211,6 +236,16 @@ func errAdvice(_ code: String?) -> String {
     default: return ""
     }
 }
+// v92 错因→训练动作映射(行测七错因;申论失分四类见 EssayDetailView)
+let kErrActions: [String: (String, String)] = [
+    "ERR_CONCEPT": ("去补这课/同类题", "概念没懂先补课再做同类题"),
+    "ERR_READ": ("审题练同类题", "先圈限定词再做同类题"),
+    "ERR_STEP": ("步骤练同类题", "按步骤链慢做同类题"),
+    "ERR_CALC": ("限时计算练", "同类题限时练速度"),
+    "ERR_TRAP": ("防陷阱同类题", "逐项排除练同类题"),
+    "ERR_TIME": ("限时练", "去练习页限时做一组"),
+    "ERR_GUESS": ("补课+复测", "没思路先补课，蒙对排复测"),
+]
 func kpIdForLesson(_ id: String) -> String { "kp-" + id.lowercased() }
 func kpIdForModule(_ mod: String) -> String { "kp-mod-" + mod }
 func timeLimitSecs(_ mod: String) -> Int {
@@ -220,6 +255,8 @@ func timeLimitSecs(_ mod: String) -> Int {
     return ["言语理解":50,"言语理解与表达":50,"判断推理":60,"数量关系":90,"资料分析":90,
             "常识判断":30,"政治理论":30,"图形推理":60][head] ?? 60
 }
+// v91 FSRS影子状态:只记录不改到期日(到期仍1/3/7固定档)
+struct FsrsShadow: Codable { var s: Double = 1; var d: Double = 5; var last: String = ""; var due: String? = nil; var reps: Int = 0; var lapses: Int = 0; var state: String = "shadow" }
 struct ReviewItem: Codable, Identifiable {
     var id: String { key }
     var key: String; var qid: Int; var module: String; var stem: String
@@ -227,6 +264,9 @@ struct ReviewItem: Codable, Identifiable {
     var step: Int; var next: String; var errTag: String? = nil; var kpId: String? = nil
     var exp: String? = nil      // v45 一句话经验随复测保留,改对移出错题本不丢(旧数据 nil)
     var updatedAt: Double? = nil // v45 云合并取新/墓碑比较 ms(旧数据 nil=0)
+    var seenAnswer: Bool? = nil // v90 看过解析(旧数据 nil)
+    var subcat: String? = nil   // v90 粉笔子类键,复测抽同子类未见新题用
+    var fsrs: FsrsShadow? = nil // v91 FSRS影子(旧数据 nil)
 }
 struct KpStat: Codable { var attempts: Int = 0; var correct: Int = 0; var lastDay: String = ""; var title: String = "" }
 struct EssayDue: Codable, Identifiable { var id: String; var title: String; var step: Int; var due: String; var weak: String? = nil } // weak=v45批改弱项标签,旧数据 nil
@@ -259,6 +299,10 @@ struct QuizQ: Codable, Identifiable {
     var module: String
     var qid: Int?
     var kpId: String? = nil
+    var seenAnswer: Bool? = nil // v90 答前看过解析
+    var fallback: Bool? = nil   // v90 复测回退原题:答对不推进不算独立掌握
+    var subcat: String? = nil   // v90 粉笔子类键
+    var reviewKey: String? = nil // v90 复测原队列key(未见新题推进原档用)
     init(key: Int, stem: String, options: [String], answer: Int, explain: String, material: String?, module: String, qid: Int?) {
         self.key = key; self.stem = stem; self.options = options; self.answer = answer
         self.explain = explain; self.material = material; self.module = module; self.qid = qid
@@ -278,6 +322,7 @@ struct QuizQ: Codable, Identifiable {
         self.init(key: w.qid, stem: w.stem, options: w.options, answer: w.answer,
                   explain: w.explain, material: w.material, module: w.module, qid: w.qid > 0 ? w.qid : nil)
         self.kpId = w.kpId // v45:错题重练不丢知识点归属
+        self.seenAnswer = w.seenAnswer; self.subcat = w.subcat
     }
     init(fav f: FavItem) {
         self.init(key: f.key, stem: f.stem, options: f.options, answer: f.answer,
@@ -345,6 +390,8 @@ struct ModScore: Codable { var s: Int; var t: Int }
 struct MockHistoryItem: Codable {
     var day: String; var id: String; var title: String; var score: Int; var total: Int
     var perMod: [String: ModScore]
+    var guessN: Int? = nil; var unknownN: Int? = nil // v90 把握度计数(旧数据 nil)
+    var unansweredN: Int? = nil; var timeoutN: Int? = nil
 }
 struct MockProgress: Codable {
     var id: String; var title: String; var items: [BankQ]; var picked: [Int]; var idx: Int
@@ -352,14 +399,78 @@ struct MockProgress: Codable {
     var remaining: Int      // 暂停时冻住的剩余秒数
     var paused: Bool
     var marked: [Bool]
+    var confidence: [String]? = nil // v90 把握度 sure/unsure/guess/unknown,空串未标(旧进度 nil)
+    var qTimes: [Int]? = nil        // v90 逐题秒数(旧进度 nil)
+}
+// v90 模考诊断:弱项聚合(去补这课/练同类题直达)+未归类计数
+struct MockDiagWeak: Codable, Identifiable {
+    var id: String { kpId }
+    var kpId: String; var n: Int; var wrong: Int; var guess: Int; var unknown: Int; var timeout: Int
+    var subcat: String? = nil
+}
+struct MockDiagItem: Codable {
+    var key: String; var qid: Int? = nil; var kpId: String? = nil; var subcat: String? = nil
+    var ok: Bool; var unanswered: Bool; var confidence: String? = nil; var marked: Bool = false
+    var secs: Int? = nil; var timeout: Bool = false
+}
+struct MockDiag: Codable {
+    var day: String; var mockId: String? = nil
+    var weakKp: [MockDiagWeak] = []
+    var guessN: Int = 0; var unknownN: Int = 0; var timeoutN: Int = 0
+    var unansweredN: Int = 0; var unclassifiedN: Int = 0
+    var items: [MockDiagItem] = []
+    var reviewLog: [String]? = nil // v90 复测抽题日志(未见/回退原因)
+    var reviewDay: String? = nil
+}
+// v91 事件账本:上限2000,去污染mastery判定随行
+struct AttemptEvent: Codable, Identifiable {
+    var id: String; var ts: Double; var day: String
+    var qid: Int? = nil; var kpId: String? = nil; var stage: String = "quiz"
+    var picked: Int? = nil; var correct: Bool = false
+    var confidence: String? = nil; var hint: Bool = false
+    var seenAnswer: Bool = false; var unseen: Bool = false
+    var fallback: Bool = false; var timeout: Bool = false
+    var gated: Bool = false; var mastery: Bool = false
+    var secs: Int? = nil; var errTag: String? = nil; var legacy: Bool = false
+}
+// v91 kpState聚合(独立题口径)
+struct KpState: Codable {
+    var kpId: String; var indAttempts: Int = 0; var indCorrect: Int = 0
+    var streak: Int = 0; var errDist: [String: Int] = [:]
+    var lastStudy: String = ""; var nextReview: String = ""
+    var mastery: Int = 0; var updatedAt: Double = 0
+}
+struct ExpTreeItem: Codable { var text: String; var errTag: String? = nil; var qkey: String = ""; var count: Int = 1; var day: String = "" }
+struct ExpTreeNode: Codable { var title: String = ""; var items: [ExpTreeItem] = [] }
+struct CoachIngested: Codable { var causes: Int = 0; var notes: Int = 0 }
+struct SyncConflict: Codable { var ts: Double; var cloudRevision: Int = 0; var localRevision: Int = 0; var note: String = "" }
+// v92 申论采分点逐条核对 + 二稿状态机
+struct PointCheck: Codable {
+    var point: String; var status: String = "unknown"; var hit: Bool? = nil
+    var evidence: String = ""; var materialEvidence: String = ""; var fix: String = ""
+}
+struct EssayGradeSummary: Codable {
+    var total: Double = 0; var max: Double = 0; var day: String = ""
+    var pointsCheck: [PointCheck]? = nil
+}
+struct EssayDraftRec: Codable {
+    var draft1: String = ""; var grade1: EssayGradeSummary? = nil
+    var draft2: String = ""; var grade2: EssayGradeSummary? = nil
+    var state: String = "todo" // todo待写二稿/written二稿已写待批改/graded二稿已批改
+    var updatedAt: Double = 0
 }
 struct SZHistoryItem: Codable { var ts: Double; var score: Int; var total: Int; var mode: String }
-struct GradeScore: Codable { var name: String; var score: Double; var max: Double; var comment: String }
+struct GradeScore: Codable { var name: String; var score: Double?; var max: Double; var comment: String } // v92 score=null标异常不默认零
 struct EssayGrade: Codable {
     var scores: [GradeScore]?; var total: Double; var max: Double
     var feedback: String; var rewrite: String; var raw: String?
     var day: String; var providerName: String
     var updatedAt: Double? = nil // v45 云合并取新 ms,旧数据 nil=0
+    var pointsCheck: [PointCheck]? = nil // v92 逐采分点状态(旧数据 nil)
+    var validationIssues: [String]? = nil // v92 批改校验异常
+    var missingScore: Int? = nil
+    var technique: String? = nil; var missing: [String]? = nil; var followUps: [String]? = nil
+    var weakTags: [String]? = nil
 }
 struct LogEntry: Codable { var name: String; var score: Int; var total: Int; var day: String }
 // GPT教学五项状态:全部可选字段,旧 state.json 无 teach5 解码为 nil,不丢旧进度
@@ -405,6 +516,16 @@ struct NativeState: Codable {
     var flushedSessionIds: [String]? = nil // v45 已落盘会话答题 id,防杀进程恢复重复计分
     var dailyEssay: [String: DailyEssayState]? = nil // v60 每日范文已看/仿写
     var teach5: Teach5State? = nil // GPT教学五项,旧数据 nil
+    var attemptEvents: [AttemptEvent]? = nil // v91 事件账本
+    var kpState: [String: KpState]? = nil
+    var mockDiag: MockDiag? = nil // v90 模考诊断
+    var expTree: [String: ExpTreeNode]? = nil // v91 coach笔记回写经验树
+    var coachIngested: [String: CoachIngested]? = nil
+    var coachBackup: JSONValue? = nil
+    var syncConflicts: [SyncConflict]? = nil
+    var revision: Int? = nil; var schemaVersion: Int? = nil
+    var unknownFields: [String: JSONValue]? = nil // v90 未知字段透传
+    var essayDraftRecs: [String: EssayDraftRec]? = nil // v92 二稿状态机
 }
 // v45 逐题会话缓冲:答题中只写独立文件(不碰@Published,不触发导航弹回),
 // 正常离开时 flush;杀进程则下次启动恢复 flush,已 flush 的靠 flushedSessionIds 跳过
@@ -412,8 +533,17 @@ struct PendingAnswer: Codable {
     var id: String; var q: QuizQ; var correct: Bool; var secs: Int
     var errTag: String? = nil
     var kind: String // record=直接recordQuizQ / sz=时政错题收集 / custom=自定义onAnswer(仅当场可回放)
+    var confidence: String? = nil; var seenAnswer: Bool? = nil // v90/v91 去污染标记
+    var fallback: Bool? = nil; var hint: Bool? = nil; var stage: String? = nil
+    var picked: Int? = nil
 }
-struct MockPendingRecord: Codable { var id: String; var history: MockHistoryItem; var wrong: [QuizQ] }
+struct MockPendingRecord: Codable {
+    var id: String; var history: MockHistoryItem; var wrong: [QuizQ]
+    var reviewQs: [QuizQ]? = nil        // v90 蒙对/不会猜对排复测(旧文件 nil)
+    var wrongErrTags: [String: String]? = nil // qid/key -> ERR_GUESS等
+    var diag: MockDiag? = nil
+    var events: [AttemptEvent]? = nil
+}
 struct EssayDraftDisk: Codable { var text: String; var ts: Double }
 
 // DeepSeek Key 存 Keychain（只在本机，不进进度同步、不进代码）
@@ -491,6 +621,18 @@ final class Store: ObservableObject {
     @Published var essayDue: [EssayDue] = []
     @Published var dailyEssay: [String: DailyEssayState] = [:] // v60 每日范文
     @Published var teach5: Teach5State = Teach5State() // GPT教学五项
+    @Published var attemptEvents: [AttemptEvent] = [] // v91 事件账本(上限2000)
+    @Published var kpState: [String: KpState] = [:]
+    @Published var mockDiag: MockDiag? = nil // v90 模考诊断
+    @Published var expTree: [String: ExpTreeNode] = [:]
+    @Published var essayDraftRecs: [String: EssayDraftRec] = [:] // v92 二稿状态机
+    var coachIngested: [String: CoachIngested] = [:]
+    var coachBackup: JSONValue? = nil
+    var syncConflicts: [SyncConflict] = []
+    var revision: Int = 0; var schemaVersion: Int = 5
+    var unknownFields: [String: JSONValue] = [:] // v90 未知字段透传
+    var subcatById: [Int: String] = [:] // 粉笔子类索引内存缓存(qid->大类/小类)
+    var reviewDrawing = false
     @Published var syncEnabled: Bool = true
     @Published var syncStatus: String = "未同步"
     @Published var deepseekSaved: Bool = false
@@ -555,6 +697,13 @@ final class Store: ObservableObject {
             reviewDeleted = st.reviewDeleted ?? [:]; flushedSessionIds = st.flushedSessionIds ?? []
             dailyEssay = st.dailyEssay ?? [:]
             teach5 = st.teach5 ?? Teach5State()
+            attemptEvents = st.attemptEvents ?? []; kpState = st.kpState ?? [:]
+            mockDiag = st.mockDiag; expTree = st.expTree ?? [:]
+            essayDraftRecs = st.essayDraftRecs ?? [:]
+            coachIngested = st.coachIngested ?? [:]; coachBackup = st.coachBackup
+            syncConflicts = st.syncConflicts ?? []
+            revision = st.revision ?? 0; schemaVersion = max(5, st.schemaVersion ?? 5)
+            unknownFields = st.unknownFields ?? [:]
             lessonRound = max(1, st.lessonRound ?? 1)
         } else {
             // 早期旧数据迁移：wrong.json + UserDefaults 计数
@@ -587,6 +736,7 @@ final class Store: ObservableObject {
            let rec = try? JSONDecoder().decode(MockPendingRecord.self, from: data) {
             applyMockPending(rec)
         }
+        _ = coachWriteback() // v91 私教错因/笔记增量回写(去重靠coachIngested)
         deepseekSaved = !deepseekKey.isEmpty
         if syncKey.isEmpty { syncStatus = "云同步已内置" }
     }
@@ -600,7 +750,13 @@ final class Store: ObservableObject {
                              errTags: errTags, reviewQueue: reviewQueue, kpStats: kpStats, essayDue: essayDue,
                              lessonRound: lessonRound, reviewDeleted: reviewDeleted,
                              flushedSessionIds: Array(flushedSessionIds.suffix(500)), dailyEssay: dailyEssay,
-                             teach5: teach5)
+                             teach5: teach5,
+                             attemptEvents: Array(attemptEvents.suffix(2000)), kpState: kpState,
+                             mockDiag: mockDiag, expTree: expTree,
+                             coachIngested: coachIngested, coachBackup: coachBackup,
+                             syncConflicts: Array(syncConflicts.suffix(20)),
+                             revision: revision, schemaVersion: max(5, schemaVersion),
+                             unknownFields: unknownFields, essayDraftRecs: essayDraftRecs)
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
         do {
             let data = try enc.encode(st)
@@ -649,11 +805,20 @@ final class Store: ObservableObject {
         if let data = try? JSONEncoder().encode(v) { try? data.write(to: sessionFile, options: .atomic) }
     }
     @discardableResult
-    func appendSessionAnswer(q: QuizQ, correct: Bool, secs: Int, kind: String) -> String {
-        let item = PendingAnswer(id: UUID().uuidString, q: q, correct: correct, secs: secs, kind: kind)
+    func appendSessionAnswer(q: QuizQ, correct: Bool, secs: Int, kind: String,
+                             confidence: String? = nil, seenAnswer: Bool? = nil,
+                             fallback: Bool? = nil, hint: Bool? = nil,
+                             stage: String? = nil, picked: Int? = nil) -> String {
+        let item = PendingAnswer(id: UUID().uuidString, q: q, correct: correct, secs: secs, kind: kind,
+                                 confidence: confidence, seenAnswer: seenAnswer,
+                                 fallback: fallback, hint: hint, stage: stage, picked: picked)
         var v = readSessionAnswers(); v.append(item); writeSessionAnswers(v)
         dirtyGen += 1 // 只记脏不触发同步:答题中同步会发布 syncStatus,有导航弹回风险
         return item.id
+    }
+    func updateSessionSeen(id: String) { // v90 答后打开解析:标记看过答案(不改答前事件口径)
+        var v = readSessionAnswers()
+        if let i = v.firstIndex(where: { $0.id == id }) { v[i].seenAnswer = true; writeSessionAnswers(v) }
     }
     func updateSessionErr(id: String, code: String) {
         var v = readSessionAnswers()
@@ -666,7 +831,10 @@ final class Store: ObservableObject {
             flushedSessionIds.append(item.id)
             if flushedSessionIds.count > 500 { flushedSessionIds = Array(flushedSessionIds.suffix(500)) }
             if item.kind == "record" {
-                recordQuizQ(item.q, correct: item.correct, secs: item.secs, errTag: item.errTag)
+                recordQuizQ(item.q, correct: item.correct, secs: item.secs, errTag: item.errTag,
+                            confidence: item.confidence, seenAfter: item.seenAnswer ?? false,
+                            fallback: item.fallback, hint: item.hint ?? false,
+                            stage: item.stage ?? "quiz", picked: item.picked)
             } else if let custom = custom {
                 custom(item); saveAll() // 自定义 onAnswer 当场回放,并落盘 flushed 标记
             } else if item.kind == "sz" {
@@ -688,7 +856,25 @@ final class Store: ObservableObject {
     func applyMockPending(_ rec: MockPendingRecord) {
         if !flushedSessionIds.contains(rec.id) {
             flushedSessionIds.append(rec.id)
-            for q in rec.wrong { addWrong(q) }
+            // v90 未答不入错题(pendingWrong已排除未答/隔离);蒙错自动ERR_GUESS;蒙对/不会猜对排复测
+            for q in rec.wrong {
+                addWrong(q)
+                let code = rec.wrongErrTags?[String(q.qid ?? q.key)] ?? rec.wrongErrTags?[String(q.key)]
+                if let code = code, let wi = wrong.firstIndex(where: { $0.qid == q.key }) {
+                    if wrong[wi].errTag != code { errTags[code, default: 0] += 1 }
+                    wrong[wi].errTag = code
+                }
+                if let wi = wrong.firstIndex(where: { $0.qid == q.key }) {
+                    wrong[wi].seenAnswer = true; wrong[wi].subcat = q.subcat ?? wrong[wi].subcat
+                }
+                scheduleReview(q, errTag: code)
+            }
+            for q in rec.reviewQs ?? [] { scheduleReview(q, errTag: "ERR_GUESS") }
+            if let d = rec.diag { mockDiag = d }
+            for e in rec.events ?? [] where !attemptEvents.contains(where: { $0.id == e.id }) {
+                attemptEvents.append(e); updateKpState(event: e)
+            }
+            if attemptEvents.count > 2000 { attemptEvents = Array(attemptEvents.suffix(2000)) }
             recordMock(rec.history) // saveAll 原子落盘:成绩+错题+flushed标记
         }
         saveMockProgressDisk(nil)
@@ -710,21 +896,125 @@ final class Store: ObservableObject {
     func record(module: String, q: Question, correct: Bool, secs: Int? = nil) {
         recordQuizQ(QuizQ(question: q, module: module), correct: correct, secs: secs)
     }
-    func recordQuizQ(_ q: QuizQ, correct: Bool, countStats: Bool = true, secs: Int? = nil, errTag: String? = nil) {
-        if isIsolatedQ(q.qid ?? q.key) { return } // v86 争议/隔离题不计统计/错题/复测
+    // v91 事件账本+去污染:蒙对/不会/看过答案/提示/回退/超时/隔离不计mastery
+    func confCode(_ c: String?) -> String? {
+        switch c {
+        case "确定", "sure": return "sure"
+        case "不确定", "unsure": return "unsure"
+        case "蒙的", "guess": return "guess"
+        case "不会", "unknown": return "unknown"
+        default: return c
+        }
+    }
+    func updateKpState(event e: AttemptEvent) {
+        let kp = e.kpId ?? "kp-general"
+        var ks = kpState[kp] ?? KpState(kpId: kp)
+        if e.unseen && !e.gated { ks.indAttempts += 1; if e.mastery { ks.indCorrect += 1 } }
+        ks.streak = e.mastery ? ks.streak + 1 : 0
+        ks.lastStudy = todayString(); ks.updatedAt = Date().timeIntervalSince1970 * 1000
+        ks.mastery = ks.indAttempts > 0 ? ks.indCorrect * 100 / ks.indAttempts : 0
+        if let code = e.errTag { ks.errDist[code, default: 0] += 1 }
+        kpState[kp] = ks
+    }
+    @discardableResult
+    func appendAttemptEvent(q: QuizQ, correct: Bool, secs: Int?, errTag: String?,
+                            confidence: String?, seenAnswer: Bool, fallback: Bool,
+                            hint: Bool, stage: String, picked: Int?) -> AttemptEvent {
+        let gated = isIsolatedQ(q.qid ?? q.key)
+        let timeout = correct && secs != nil && secs! > timeLimitSecs(q.module)
+        let conf = confCode(confidence)
+        let qid = q.qid ?? q.key
+        let unseen = !attemptEvents.contains { $0.qid == qid }
+            && !wrong.contains { $0.qid == q.key }
+            && !reviewQueue.contains { $0.qid == q.key }
+        let eligible = correct && conf != "guess" && conf != "unknown"
+            && !seenAnswer && !hint && !fallback && !timeout && !gated
+        let kp = q.kpId ?? q.subcat.map { kpForSubcat($0) } ?? kpIdForModule(q.module)
+        let e = AttemptEvent(id: "ev" + String(Int(Date().timeIntervalSince1970 * 1000), radix: 36)
+                                + String(UUID().uuidString.prefix(6)).lowercased(),
+                             ts: Date().timeIntervalSince1970 * 1000, day: todayString(),
+                             qid: qid, kpId: kp, stage: stage, picked: picked,
+                             correct: correct, confidence: conf, hint: hint,
+                             seenAnswer: seenAnswer, unseen: unseen, fallback: fallback,
+                             timeout: timeout, gated: gated, mastery: eligible,
+                             secs: secs, errTag: errTag, legacy: false)
+        attemptEvents.append(e)
+        if attemptEvents.count > 2000 { attemptEvents = Array(attemptEvents.suffix(2000)) }
+        updateKpState(event: e)
+        return e
+    }
+    func lessonForSubcat(_ subcat: String) -> Lesson? {
+        kLessons.first { lessonPracticeTargetFor($0.id)?.0 == subcat }
+    }
+    func kpForSubcat(_ subcat: String) -> String {
+        if let l = lessonForSubcat(subcat) { return kpIdForLesson(l.id) }
+        return "kp-sub-" + subcat
+    }
+    func recordQuizQ(_ q: QuizQ, correct: Bool, countStats: Bool = true, secs: Int? = nil, errTag: String? = nil,
+                     confidence: String? = nil, seenAnswer: Bool? = nil, seenAfter: Bool = false,
+                     fallback: Bool? = nil, hint: Bool = false, stage: String = "quiz", picked: Int? = nil) {
+        let gated = isIsolatedQ(q.qid ?? q.key)
+        let seenPre = seenAnswer ?? q.seenAnswer ?? false
+        let fb = fallback ?? q.fallback ?? false
+        let conf = confCode(confidence)
+        let guessy = conf == "guess" || conf == "unknown"
+        _ = appendAttemptEvent(q: q, correct: correct, secs: secs, errTag: errTag,
+                               confidence: conf, seenAnswer: seenPre, fallback: fb,
+                               hint: hint, stage: stage, picked: picked)
+        if gated { saveAll(); return } // v91 隔离题只记账本,不计统计/错题/复测/掌握
         if countStats {
             doneCount += 1
             doneByMod[q.module, default: 0] += 1
             if correct { rightCount += 1; rightByMod[q.module, default: 0] += 1 }
-            let kp = q.kpId ?? kpIdForModule(q.module)
+            let kp = q.kpId ?? q.subcat.map { kpForSubcat($0) } ?? kpIdForModule(q.module)
             var st = kpStats[kp] ?? KpStat(title: q.module)
             st.attempts += 1; if correct { st.correct += 1 }; st.lastDay = todayString()
             kpStats[kp] = st
         }
         let key = qKeyString(q.stem, q.options, q.answer)
+        let fake = secs != nil && secs! > timeLimitSecs(q.module)
+        // v90 复测:未见新题推进原档;回退原题/蒙对/不会/看过答案/提示/超时答对不推进,顺延明天
+        if let rkey = q.reviewKey, let ri = reviewQueue.firstIndex(where: { $0.key == rkey }) {
+            if !correct {
+                addWrong(q)
+                if let wi = wrong.firstIndex(where: { $0.qid == q.key }) {
+                    wrong[wi].seenAnswer = seenPre || seenAfter; wrong[wi].subcat = q.subcat ?? wrong[wi].subcat
+                    if let code = errTag ?? (conf == "guess" ? "ERR_GUESS" : nil) {
+                        if wrong[wi].errTag != code { errTags[code, default: 0] += 1 }
+                        wrong[wi].errTag = code
+                    }
+                }
+                reviewQueue[ri].step = 0; reviewQueue[ri].next = addDaysString(1)
+            } else if fb || guessy || seenPre || hint || fake {
+                reviewQueue[ri].next = addDaysString(1) // 不算独立掌握,不推进
+            } else {
+                let ns = reviewQueue[ri].step + 1
+                if ns >= 3 {
+                    reviewQueue.remove(at: ri)
+                    reviewDeleted[rkey] = Date().timeIntervalSince1970 * 1000
+                    saveAll(); return
+                }
+                reviewQueue[ri].step = ns
+                reviewQueue[ri].next = addDaysString(ns == 1 ? 3 : 7)
+            }
+            if reviewQueue.indices.contains(ri) {
+                reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
+                var fs = reviewQueue[ri].fsrs ?? FsrsShadow()
+                fs.reps += 1; if !correct { fs.lapses += 1 }
+                fs.last = todayString(); fs.due = reviewQueue[ri].next; fs.state = "shadow"
+                reviewQueue[ri].fsrs = fs
+                if seenPre || seenAfter { reviewQueue[ri].seenAnswer = true }
+            }
+            saveAll(); return
+        }
         if !correct {
             addWrong(q)
-            if let code = errTag { // 与计分同一次 saveAll 落盘,杀进程恢复不丢错因
+            if let wi = wrong.firstIndex(where: { $0.qid == q.key }) {
+                wrong[wi].seenAnswer = seenPre || seenAfter
+                wrong[wi].subcat = q.subcat ?? wrong[wi].subcat
+            }
+            let code = errTag ?? (conf == "guess" ? "ERR_GUESS" : nil) // v90 蒙错自动ERR_GUESS
+            if let code = code {
                 if let wi = wrong.firstIndex(where: { $0.qid == q.key }) {
                     if let prev = wrong[wi].errTag, prev != code, let n = errTags[prev] { errTags[prev] = max(0, n - 1) }
                     if wrong[wi].errTag != code { errTags[code, default: 0] += 1 }
@@ -732,51 +1022,60 @@ final class Store: ObservableObject {
                 }
             }
             if let ri = reviewQueue.firstIndex(where: { $0.key == key }) {
-                // 复测又错:间隔重置回第1关,明天空白重做;错因/知识点同步更新
                 reviewQueue[ri].step = 0; reviewQueue[ri].next = addDaysString(1)
-                if let code = errTag ?? wrong.first(where: { $0.qid == q.key })?.errTag { reviewQueue[ri].errTag = code }
+                if let c2 = code ?? wrong.first(where: { $0.qid == q.key })?.errTag { reviewQueue[ri].errTag = c2 }
                 reviewQueue[ri].kpId = q.kpId ?? reviewQueue[ri].kpId ?? kpIdForModule(q.module)
                 if let e = wrong.first(where: { $0.qid == q.key })?.exp, !e.isEmpty { reviewQueue[ri].exp = e }
+                reviewQueue[ri].seenAnswer = seenPre || seenAfter
+                reviewQueue[ri].subcat = q.subcat ?? reviewQueue[ri].subcat
+                var fs = reviewQueue[ri].fsrs ?? FsrsShadow()
+                fs.reps += 1; fs.lapses += 1; fs.last = todayString(); fs.due = reviewQueue[ri].next; fs.state = "shadow"
+                reviewQueue[ri].fsrs = fs
                 reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
             } else {
-                // v45 首错即进 1/3/7 复测(此前只在改对/假会时才排,首错不在队列)
-                scheduleReview(q, errTag: errTag)
+                scheduleReview(q, errTag: code)
             }
         } else {
-            // 错题改对 / 答对超时(假会) → 移出错题本并进 1/3/7 复测
             let prevErr = wrong.first { $0.qid == q.key }?.errTag
             let prevExp = wrong.first { $0.qid == q.key }?.exp
             let wasWrong = wrong.contains { $0.qid == q.key }
-            let fake = secs != nil && secs! > timeLimitSecs(q.module)
             if wasWrong { wrong.removeAll { $0.qid == q.key } }
             if let ri = reviewQueue.firstIndex(where: { $0.key == key }) {
                 if let e = prevExp, !e.isEmpty { reviewQueue[ri].exp = e }
-                if fake {
-                    // 假会标黄:不进阶,缩短间隔明天再测(不算错、不进错题本)
-                    reviewQueue[ri].step = 0; reviewQueue[ri].next = addDaysString(1)
+                if fake || guessy || seenPre || hint || fb {
+                    reviewQueue[ri].step = fake ? 0 : reviewQueue[ri].step
+                    reviewQueue[ri].next = addDaysString(1)
                     reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
                 } else {
-                    // 1/3/7 三关:答对且不超时才进阶,过完第7天关移出=掌握
                     let ns = reviewQueue[ri].step + 1
                     if ns >= 3 {
                         reviewQueue.remove(at: ri)
-                        reviewDeleted[key] = Date().timeIntervalSince1970 * 1000 // 墓碑防云端旧队列复活
+                        reviewDeleted[key] = Date().timeIntervalSince1970 * 1000
                     } else {
                         reviewQueue[ri].step = ns; reviewQueue[ri].next = addDaysString(ns == 1 ? 3 : 7)
                         reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
                     }
                 }
-            } else if wasWrong || fake { scheduleReview(q, errTag: prevErr, exp: prevExp) }
+                if reviewQueue.indices.contains(ri) {
+                    var fs = reviewQueue[ri].fsrs ?? FsrsShadow()
+                    fs.reps += 1; fs.last = todayString(); fs.due = reviewQueue[ri].next; fs.state = "shadow"
+                    reviewQueue[ri].fsrs = fs
+                }
+            } else if wasWrong || fake || guessy { // v90 蒙对/不会猜对排复测
+                scheduleReview(q, errTag: guessy ? "ERR_GUESS" : prevErr, exp: prevExp)
+            }
         }
         saveAll()
     }
     func scheduleReview(_ q: QuizQ, errTag: String? = nil, exp: String? = nil) {
-        let key = qKeyString(q.stem, q.options, q.answer)
-        reviewDeleted.removeValue(forKey: key) // 重新入队即撤销掌握墓碑
+        let key = q.reviewKey ?? qKeyString(q.stem, q.options, q.answer)
+        reviewDeleted.removeValue(forKey: key)
         if let ri = reviewQueue.firstIndex(where: { $0.key == key }) {
             if let code = errTag { reviewQueue[ri].errTag = code }
             if let kp = q.kpId { reviewQueue[ri].kpId = kp }
             if let e = exp ?? wrong.first(where: { $0.qid == q.key })?.exp, !e.isEmpty { reviewQueue[ri].exp = e }
+            if q.seenAnswer == true { reviewQueue[ri].seenAnswer = true }
+            if let sc = q.subcat { reviewQueue[ri].subcat = sc }
             return
         }
         reviewQueue.append(ReviewItem(key: key, qid: q.key, module: q.module, stem: q.stem,
@@ -785,7 +1084,167 @@ final class Store: ObservableObject {
             errTag: errTag ?? wrong.first { $0.qid == q.key }?.errTag,
             kpId: q.kpId ?? wrong.first { $0.qid == q.key }?.kpId ?? kpIdForModule(q.module),
             exp: exp ?? wrong.first { $0.qid == q.key }?.exp,
-            updatedAt: Date().timeIntervalSince1970 * 1000))
+            updatedAt: Date().timeIntervalSince1970 * 1000,
+            seenAnswer: q.seenAnswer, subcat: q.subcat,
+            fsrs: FsrsShadow(s: 1, d: 5, last: todayString(), due: addDaysString(1),
+                             reps: 0, lapses: 0, state: "shadow")))
+    }
+    func markSeenAnswer(qid: Int) { // v90 看过解析标记(错题/复测)
+        var changed = false
+        if let i = wrong.firstIndex(where: { $0.qid == qid }), wrong[i].seenAnswer != true {
+            wrong[i].seenAnswer = true; changed = true
+        }
+        if let i = reviewQueue.firstIndex(where: { $0.qid == qid }), reviewQueue[i].seenAnswer != true {
+            reviewQueue[i].seenAnswer = true; changed = true
+        }
+        if changed { saveAll() }
+    }
+    // v90 子类索引 + 复测优先同子类未见新题(排除已做/错题/复测/诊断见过),池不足回退原题标注
+    func loadSubcatMap() async -> [Int: String] {
+        if !subcatById.isEmpty { return subcatById }
+        guard let data = try? await fetchData("fenbi-categories.json"),
+              let fenbi = try? JSONDecoder().decode(FenbiIndex.self, from: data) else { return [:] }
+        var map: [Int: String] = [:]
+        for (key, chunks) in fenbi.index {
+            for (_, ids) in chunks { for id in ids { map[id] = key } }
+        }
+        subcatById = map
+        return map
+    }
+    func drawReviewQuestions() async -> [QuizQ] {
+        let due = reviewDue
+        func fallbackQ(_ r: ReviewItem) -> QuizQ {
+            var q = QuizQ(key: r.qid, stem: r.stem, options: r.options, answer: r.answer,
+                          explain: r.explain, material: r.material, module: r.module, qid: r.qid)
+            q.kpId = r.kpId; q.seenAnswer = r.seenAnswer; q.subcat = r.subcat
+            q.fallback = true; q.reviewKey = r.key
+            return q
+        }
+        if reviewDrawing { return due.map(fallbackQ) }
+        reviewDrawing = true
+        defer { reviewDrawing = false }
+        var seen = Set<Int>()
+        for e in attemptEvents { if let id = e.qid { seen.insert(id) } }
+        for w in wrong { seen.insert(w.qid) }
+        for r in reviewQueue { seen.insert(r.qid) }
+        for it in mockDiag?.items ?? [] { if let id = it.qid { seen.insert(id) } }
+        let map = await loadSubcatMap()
+        var fenbi: FenbiIndex? = nil
+        if let data = try? await fetchData("fenbi-categories.json") {
+            fenbi = try? JSONDecoder().decode(FenbiIndex.self, from: data)
+        }
+        var out: [QuizQ] = []; var log: [String] = []
+        for r in due {
+            let subcat = r.subcat ?? map[r.qid]
+            var placed: QuizQ? = nil
+            if let subcat = subcat, !subcat.contains("其他"),
+               let chunks = fenbi?.index[subcat] {
+                var pairs: [(String, Int)] = []
+                for (file, ids) in chunks {
+                    for id in ids where !seen.contains(id) && !isIsolatedQ(id) { pairs.append((file, id)) }
+                }
+                for (file, cid) in pairs.shuffled().prefix(5) {
+                    guard let d = try? await fetchData(file),
+                          let all = try? JSONDecoder().decode([Question].self, from: d),
+                          let cand = all.first(where: { $0.id == cid }),
+                          cand.o.count >= 2, cand.a >= 0, cand.a < cand.o.count, !cand.s.isEmpty
+                    else { continue }
+                    var q = QuizQ(question: cand, module: r.module)
+                    q.kpId = r.kpId ?? kpForSubcat(subcat); q.subcat = subcat
+                    q.reviewKey = r.key; q.fallback = false; q.seenAnswer = false
+                    placed = q; seen.insert(cid); break
+                }
+                log.append(r.key + ":" + (placed == nil ? "fallback-pool-empty" : "unseen"))
+            } else {
+                log.append(r.key + ":fallback-no-subcat")
+            }
+            out.append(placed ?? fallbackQ(r))
+        }
+        if mockDiag == nil { mockDiag = MockDiag(day: todayString()) }
+        mockDiag?.reviewLog = log; mockDiag?.reviewDay = todayString()
+        saveAll()
+        return out
+    }
+    // v91 coach回写:错因->ERR_*,笔记->经验树,coachIngested增量去重
+    func coachErrCode(_ cause: String) -> String? {
+        let map = ["概念不清": "ERR_CONCEPT", "审题漏条件": "ERR_READ", "步骤漏一步": "ERR_STEP",
+                   "计算错": "ERR_CALC", "选项陷阱": "ERR_TRAP", "时间不够": "ERR_TIME",
+                   "蒙的/没思路": "ERR_GUESS",
+                   "申论-找不到": "ERR_READ", "申论-找错了": "ERR_READ", "申论-不会概括": "ERR_CONCEPT",
+                   "申论-漏点": "ERR_READ", "申论-重复": "ERR_STEP", "申论-答非所问": "ERR_READ"]
+        if cause.hasPrefix("ERR_") { return cause }
+        return map[cause]
+    }
+    func ingestCoachCausesNotes(lessonId: String, causes: [(String, String)], notes: [(String, String, String)]) -> Bool {
+        var ing = coachIngested[lessonId] ?? CoachIngested()
+        var changed = false
+        if ing.causes < causes.count {
+            for i in ing.causes..<causes.count {
+                if let code = coachErrCode(causes[i].0) { errTags[code, default: 0] += 1; changed = true }
+            }
+            ing.causes = causes.count
+        }
+        if ing.notes < notes.count {
+            let kp = kpIdForLesson(lessonId)
+            var node = expTree[kp] ?? ExpTreeNode(title: lessonId, items: [])
+            for i in ing.notes..<notes.count {
+                let text = String(notes[i].0.prefix(80))
+                if !text.isEmpty {
+                    node.items.insert(ExpTreeItem(text: text, errTag: coachErrCode(notes[i].1),
+                                                  qkey: "coach:" + lessonId, count: 1,
+                                                  day: notes[i].2.isEmpty ? todayString() : notes[i].2), at: 0)
+                    changed = true
+                }
+            }
+            node.items = Array(node.items.prefix(5))
+            expTree[kp] = node
+            ing.notes = notes.count
+        }
+        coachIngested[lessonId] = ing
+        return changed
+    }
+    @discardableResult
+    func coachWriteback() -> Bool {
+        guard let sess = CoachStore.load() else { return false }
+        let causes = (sess.causes ?? []).map { ($0.cause, $0.day ?? "") }
+        let notes = (sess.notes ?? []).map { ($0.note, $0.cause ?? "", $0.day ?? "") }
+        return ingestCoachCausesNotes(lessonId: sess.lessonId, causes: causes, notes: notes)
+    }
+    func coachBackupCapture() -> JSONValue? {
+        guard let sess = CoachStore.load() else { return coachBackup }
+        let causes: [JSONValue] = (sess.causes ?? []).map {
+            .object(["cause": .string($0.cause), "day": .string($0.day ?? todayString())])
+        }
+        let notes: [JSONValue] = (sess.notes ?? []).map {
+            .object(["note": .string($0.note), "cause": .string($0.cause ?? ""),
+                     "day": .string($0.day ?? todayString())])
+        }
+        let lesson: JSONValue = .object([
+            "causes": .array(causes), "notes": .array(notes),
+            "step": .number(Double(sess.step)), "done": .bool(sess.finished),
+        ])
+        let data: JSONValue = .object([
+            "lessons": .object([sess.lessonId: lesson]),
+            "retests": .object(CoachStore.retests().mapValues { .string($0) }),
+            "session": JSONValue.from(sess),
+        ])
+        var h: Int32 = 5381
+        if let d = try? JSONEncoder().encode(data) {
+            for b in d { h = (h << 5) &+ h &+ Int32(b) }
+        }
+        let hash = "h" + String(UInt32(bitPattern: h), radix: 36)
+        if coachBackup?.obj["hash"]?.str == hash { return coachBackup }
+        return .object(["ts": .number(Date().timeIntervalSince1970 * 1000),
+                        "hash": .string(hash), "data": data])
+    }
+    func clearBankCache() -> Int { // v91 题库缓存刷新入口
+        memCacheLock.lock(); memCache = [:]; memCacheBytes = 0; memCacheLock.unlock()
+        subcatById = [:]
+        let files = (try? FileManager.default.contentsOfDirectory(at: cacheDir,
+                        includingPropertiesForKeys: nil)) ?? []
+        var n = 0
+        for f in files { if (try? FileManager.default.removeItem(at: f)) != nil { n += 1 } }
+        return n
     }
     func setWrongExp(qid: Int, text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -907,10 +1366,10 @@ final class Store: ObservableObject {
     }
     // 私教结课记录:5计分题>=4过关,更新轮次过关状态;与随堂测10题不同量尺,
     // 已有随堂测成绩时不覆盖best/last/total(防出现最高8/5),只更新过关/次数
-    func recordCoachLesson(id: String, title: String, score: Int, total: Int, passLine: Int) {
+    func recordCoachLesson(id: String, title: String, score: Int, total: Int, passLine: Int, passed: Bool? = nil) {
         let old = lessonProg[id]
         let wasRoundPassed = isRoundPassed(id)
-        let nowPass = score >= passLine
+        let nowPass = passed ?? (score >= passLine) // v91 finalPass统一判定
         let basePass = old?.passCount ?? ((old?.passed == true) ? 1 : 0)
         var best = max(old?.best ?? 0, score); var last = score; var tot = total
         if let o = old, o.total != total { best = o.best; last = o.last; tot = o.total }
@@ -1133,23 +1592,54 @@ final class Store: ObservableObject {
         saveAll()
     }
     // v45 批改回流最小版:弱项维度标签 + 二稿复测提醒(essayDue 此前从未被写入) + 知识点统计
-    func saveEssayGrade(id: String, grade: EssayGrade, title: String = "", type: String = "") {
+    func saveEssayGrade(id: String, grade: EssayGrade, title: String = "", type: String = "", answer: String = "") {
         var g = grade; g.updatedAt = Date().timeIntervalSince1970 * 1000
+        // v91/v92 申论弱项阈值统一70%,score=null不计弱项也不默认零
+        let weak = (g.scores ?? []).filter { $0.max > 0 && ($0.score ?? 1e9) / $0.max < 0.7 }
+            .sorted { (($0.score ?? 0) / $0.max) < (($1.score ?? 0) / $1.max) }
+        g.weakTags = Array(weak.prefix(2)).map { $0.name }
         essayGrades[id] = g
-        let weakDims = (g.scores ?? []).filter { $0.max > 0 && $0.score / $0.max < 0.6 }.map { $0.name }
+        let weakDims = g.weakTags ?? []
         let ratio = g.max > 0 ? g.total / g.max : 0
-        let dueIn = (g.scores == nil || ratio < 0.6) ? 1 : (ratio < 0.8 ? 3 : 7)
+        let dueIn = (g.scores == nil || ratio < 0.7) ? 1 : (ratio < 0.85 ? 3 : 7)
+        // v92 二稿状态机:首次批改存一稿待写;已保存二稿再批改=二稿已批改
+        if !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let sum = EssayGradeSummary(total: g.total, max: g.max, day: g.day, pointsCheck: g.pointsCheck)
+            var rec = essayDraftRecs[id]
+            if var r = rec, !r.draft1.isEmpty, r.state == "written",
+               answer.trimmingCharacters(in: .whitespacesAndNewlines)
+                   != r.draft1.trimmingCharacters(in: .whitespacesAndNewlines) {
+                r.draft2 = answer; r.grade2 = sum; r.state = "graded"
+                r.updatedAt = Date().timeIntervalSince1970 * 1000; rec = r
+            } else if rec == nil || (rec?.draft1 ?? "").isEmpty || rec?.state == "graded" {
+                rec = EssayDraftRec(draft1: answer, grade1: sum, draft2: "", grade2: nil,
+                                    state: "todo", updatedAt: Date().timeIntervalSince1970 * 1000)
+            } else if var r = rec {
+                r.grade1 = sum; r.updatedAt = Date().timeIntervalSince1970 * 1000; rec = r
+            }
+            if let rec = rec { essayDraftRecs[id] = rec }
+        }
         essayDue.removeAll { $0.id == id }
         essayDue.append(EssayDue(id: id, title: title.isEmpty ? id : title, step: 0,
                                  due: addDaysString(dueIn),
                                  weak: weakDims.isEmpty ? nil : weakDims.joined(separator: "、")))
         let kp = "kp-essay-" + (type.isEmpty ? "申论" : type)
         var st = kpStats[kp] ?? KpStat(title: "申论·" + (type.isEmpty ? "综合" : type))
-        st.attempts += 1; if ratio >= 0.6 { st.correct += 1 }; st.lastDay = todayString()
+        st.attempts += 1; if ratio >= 0.7 { st.correct += 1 }; st.lastDay = todayString() // 70%统一阈值
         kpStats[kp] = st
         saveAll()
     }
 
+    func saveEssayDraft2(id: String, text: String) { // v92 保存二稿看diff
+        guard var rec = essayDraftRecs[id] else { return }
+        rec.draft2 = text
+        if rec.state != "graded" { rec.state = "written" }
+        rec.updatedAt = Date().timeIntervalSince1970 * 1000
+        essayDraftRecs[id] = rec
+        essayDrafts[id] = text; essayDraftUpdated[id] = Date().timeIntervalSince1970
+        writeEssayDraftDisk(id: id, text: text)
+        saveAll()
+    }
     // MARK: Key（本机）
     var syncKey: String {
         let saved = (UserDefaults.standard.string(forKey: "native.supabaseKey") ?? "")
@@ -1755,8 +2245,10 @@ struct TodayTaskRowView: View {
             }.buttonStyle(.plain).disabled(loadingDaily))
         case "review":
             return AnyView(Button(action: {
-                store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
-                                            questions: reviewQuestions())
+                Task { // v90 复测优先同子类未见新题,池不足回退原题标注
+                    let qs = await store.drawReviewQuestions()
+                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7天", questions: qs)
+                }
             }) { label }.buttonStyle(.plain))
         case "lesson":
             if let l = kLessons.first(where: { $0.id == task.ref }) {
@@ -1855,7 +2347,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
                     coachHero
                     RoundHeaderCard()
                     statsRow
@@ -1864,7 +2356,7 @@ struct HomeView: View {
                         .font(.caption).foregroundColor(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                         .background(Color(.secondarySystemBackground)).cornerRadius(16)
-                    HStack(alignment: .top, spacing: 12) {
+                    HStack(alignment: .top, spacing: 10) {
                         DailyEssayHomeCard().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .background(Color(.secondarySystemBackground)).cornerRadius(16)
                         NavigationLink(destination: ShizhengView().environmentObject(store)) {
@@ -1880,7 +2372,7 @@ struct HomeView: View {
                         }.padding(12).background(Color(.secondarySystemBackground)).cornerRadius(16)
                     }
                     biliCard
-                }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 20)
+                }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
                  .frame(maxWidth: 860).frame(maxWidth: .infinity)
             }
             .background(Color(.systemGroupedBackground))
@@ -1948,7 +2440,7 @@ struct HomeView: View {
         }
     }
     private var statsRow: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             statCard("已做", "\(store.doneCount) 题")
             statCard("正确率", accuracyText)
             statCard("错题", "\(store.wrong.count) 道")
@@ -2008,13 +2500,13 @@ struct RepeatView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 TodayTasksView()
                 WeakSpotCard(limit: 8)
                 reviewCard
                 lessonsCard
                 essayMockCard
-            }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 20)
+            }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
              .frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
         .background(Color(.systemGroupedBackground))
@@ -2058,8 +2550,10 @@ struct RepeatView: View {
             Text("到期复测 \(store.reviewDue.count) 道 · 队列共 \(store.reviewQueue.count) 道")
                 .font(.subheadline)
             Button("开始到期复测(\(store.reviewDue.count) 道)") {
-                store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
-                                            questions: dueQuestions())
+                Task {
+                    let qs = await store.drawReviewQuestions()
+                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7天", questions: qs)
+                }
             }.font(.subheadline.bold()).foregroundColor(kTeal)
         }
     }
@@ -2162,7 +2656,7 @@ struct PracticeView: View {
                     CategoryListView()
                     Text("模块树：每行显示题量 / 已做 / 已做正确率。点大类展开小类，再选入门5题 / 标准10题 / 强化20题，答错自动进错题本。\n\(kFilterNote)")
                         .font(.caption).foregroundColor(.secondary)
-                }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 20)
+                }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("刷题")
@@ -2308,6 +2802,8 @@ struct QuizView: View {
     @State var pending: [(String, Question, Bool, Int)] = [] // 会话id+含每题秒数,逐题写会话文件防杀进程
     @State var pendingErr: [Int: String] = [:]
     @State var pickedErr: String? = nil
+    @State var explainOpen = false
+    @State var seenIds: Set<Int> = [] // v90 打开解析标记
 
     var body: some View {
         ScrollView {
@@ -2351,7 +2847,8 @@ struct QuizView: View {
                             RichText(html: mat, font: .subheadline)
                         }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                     }
-                    if isDisputedQ(q.id) { Text("⚠️ 争议题：解析与答案不一致，待人工看图定版。本题只供刷题参考，不计过关/掌握。").font(.caption).foregroundColor(.orange) }
+                    if isGatedQ(q.id) { Text("题库治理隔离题（C/D/争议）：只供刷题参考，不计过关/掌握/模考分。").font(.caption.bold()).foregroundColor(.orange) }
+                    else if isDisputedQ(q.id) { Text("⚠️ 争议题：解析与答案不一致，待人工看图定版。本题只供刷题参考，不计过关/掌握。").font(.caption).foregroundColor(.orange) }
                     RichText(html: q.s)
                     if picked != nil { FavNoteBar(q: QuizQ(question: q, module: catKey == "__daily__" ? "每日一练" : catKey)) }
                     ForEach(Array(q.o.enumerated()), id: \.offset) { i, opt in
@@ -2376,7 +2873,7 @@ struct QuizView: View {
                     }
                     if picked != nil {
                         if let w = q.w, !w.isEmpty {
-                            DisclosureGroup("解析（点开看）") {
+                            DisclosureGroup("解析（点开看）", isExpanded: $explainOpen) {
                                 RichText(html: w, font: .subheadline).padding(.top, 6)
                             }.font(.subheadline).padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                         }
@@ -2404,14 +2901,24 @@ struct QuizView: View {
                 store.updateSessionErr(id: item.0, code: code)
             }
         }
+        .onChange(of: explainOpen) { open in // v90 看过解析标记
+            if open, idx < questions.count,
+               let item = pending.last(where: { $0.1.id == questions[idx].id }) {
+                seenIds.insert(questions[idx].id)
+                store.updateSessionSeen(id: item.0)
+            }
+        }
         .onDisappear { flushPending() }
     }
     func flushPending() {
         if pending.isEmpty && !finished { return }
         let mod = catKey == "__daily__" ? "每日一练" : catKey
         store.applyPendingAnswers(pending.map {
-            PendingAnswer(id: $0.0, q: QuizQ(question: $0.1, module: mod),
-                          correct: $0.2, secs: $0.3, errTag: pendingErr[$0.1.id], kind: "record")
+            var qq = QuizQ(question: $0.1, module: mod)
+            qq.subcat = catKey.contains("/") ? catKey : nil
+            return PendingAnswer(id: $0.0, q: qq,
+                          correct: $0.2, secs: $0.3, errTag: pendingErr[$0.1.id], kind: "record",
+                          seenAnswer: seenIds.contains($0.1.id), stage: "quiz")
         })
         pending = []; pendingErr = [:]
         if finished && !reportedFinish { reportedFinish = true; onFinish?(score, questions.count) }
@@ -2428,12 +2935,14 @@ struct QuizView: View {
         let q = questions[idx]
         let ok = i == q.a
         UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
-        if ok { score += 1 }
+        if ok && !isIsolatedQ(q.id) { score += 1 } // v91 隔离题不计分
         times.append(max(1, Int(Date().timeIntervalSince(startAt))))
         let secs = times.last ?? 0
+        var qq = QuizQ(question: q, module: catKey == "__daily__" ? "每日一练" : catKey)
+        qq.subcat = catKey.contains("/") ? catKey : nil
         let sid = store.appendSessionAnswer(
-            q: QuizQ(question: q, module: catKey == "__daily__" ? "每日一练" : catKey),
-            correct: ok, secs: secs, kind: "record") // 只写文件,不碰@Published
+            q: qq, correct: ok, secs: secs, kind: "record",
+            stage: "quiz", picked: i) // 只写文件,不碰@Published
         pending.append((sid, q, ok, secs))
         pickedErr = nil
         if ok && store.autoNext {
@@ -2456,6 +2965,7 @@ struct QuizView: View {
         }
         pickedErr = nil
         picked = nil
+        explainOpen = false
         startAt = Date()
         if idx + 1 >= questions.count {
             finished = true // 落盘+onFinish延到离开本页(flushPending),完成页不被store变化弹走
@@ -3433,6 +3943,7 @@ struct EssayView: View {
                         Section {
                             TextField("筛选：年份 / 地区 / 关键词，如 2025 河南", text: $search)
                                 .textFieldStyle(.roundedBorder)
+                                .padding(.vertical, 2)
                             if !search.isEmpty {
                                 let toks = search.split(whereSeparator: { $0.isWhitespace }).map(String.init)
                                 let hits = entries.filter { e in toks.allSatisfy { (e.title + (e.type ?? "") + (e.cat ?? "")).contains($0) } }
@@ -3453,12 +3964,12 @@ struct EssayView: View {
                                 Label("申论弱项教程（8节）", systemImage: "pencil.and.list.clipboard")
                             }
                         }
+                        Section(header: Text("真题分类")) {
                         ForEach([("归纳概括","圈词分条，前置词拼字",["概括举措","概括综合","概括成效","概括问题","概括原因"]),
 ("综合分析","表态理由对策，词句拆本义",["词句理解","分析综合","原因分析","启示分析","看法评价","变化分析","关系分析"]),
 ("对策建议","问题对策一一对应",["对策建议","提出对策"]),
 ("贯彻执行","文种骨架，对象语气",["发言讲话","贯彻其他","宣传简报","汇报报告","书信类","方案计划","通知公告"]),
 ("文章写作","立意分论点，材料论证",["大作文","短评评论","评论短文"])], id: \.0) { g in
-                            Section {
                                 DisclosureGroup("\(g.0) · \(g.1)") {
                                 ForEach(g.2, id: \.self) { cat in
                                     let n = entries.filter { ($0.cat ?? "") == cat }.count
@@ -3469,13 +3980,13 @@ struct EssayView: View {
                                     }
                                 }
                                 }
-                            }
                         }
-                        Section { Color.clear.frame(height: 8).listRowBackground(Color.clear) }
+                        }
                     }
                 }
             }.navigationTitle("申论")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.visible, for: .navigationBar)
             .task { await load() }
         }
     }
@@ -3744,6 +4255,9 @@ struct MineView: View {
     @State private var dsKeyInput = ""
     @State private var keyHint = ""
     @State private var showSettings = false
+    @State private var syncCodeInput = ""
+    @State private var syncSharedInput = false
+    @State private var cacheHint = ""
     var body: some View {
         NavigationStack {
             List {
@@ -3774,6 +4288,15 @@ struct MineView: View {
                     ForEach(store.kpStats.sorted { $0.key < $1.key }, id: \.key) { kp, st in
                         KpRowView(kp: kp, st: st)
                     }
+                    ForEach(store.expTree.sorted { $0.key < $1.key }, id: \.key) { kp, node in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("经验 · " + (node.title.isEmpty ? kp : node.title))
+                                .font(.subheadline.bold())
+                            ForEach(Array(node.items.enumerated()), id: \.offset) { _, item in
+                                Text("• " + item.text).font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                    }
                     ForEach(kErrDef.filter { (store.errTags[$0.0] ?? 0) > 0 }, id: \.0) { code, name in
                         HStack { Text(name); Spacer()
                             Text("\(store.errTags[code] ?? 0) 次").foregroundColor(.secondary) }
@@ -3799,8 +4322,29 @@ struct MineView: View {
                         Text(store.syncStatus).foregroundColor(.secondary).font(.subheadline) }
                     HStack { Text("本机同步码"); Spacer()
                         Text(store.syncCode).foregroundColor(kTeal).font(.subheadline).bold() }
-                    Text("1个App1条云端记录，每台默认不同码隔离，同码才互通。题库说明：行测39276道，河南标注59道（覆盖有限、已标注不冒充全覆盖）；申论索引3562条＋内置原创4道＝3566道。")
+                    HStack { Text("云端行"); Spacer()
+                        Text(store.syncRowId).foregroundColor(.secondary).font(.caption) }
+                    TextField("改同步码（4-32位大写字母/数字/连字符）", text: $syncCodeInput)
+                        .autocapitalization(.allCharacters).disableAutocorrection(true)
+                    Toggle("共行互通（与网页/其他设备同码共享）", isOn: $syncSharedInput)
+                    Button("保存同步码") {
+                        let code = syncCodeInput.isEmpty ? store.syncCode : syncCodeInput
+                        keyHint = store.setSyncCode(code, shared: syncSharedInput)
+                            ? "同步码已保存，正在同步…" : "同步码格式不对：4-32位大写字母/数字/连字符。"
+                        if !syncCodeInput.isEmpty { syncCodeInput = "" }
+                    }.foregroundColor(kTeal)
+                    Text("默认不勾共行：1个App1条云端记录（kaogong-ios-同步码），每台隔离；勾选共行才走 kaogong-shared-同步码 与网页互通。题库说明：行测39276道，河南标注59道（覆盖有限、已标注不冒充全覆盖）；申论索引3562条＋内置原创4道＝3566道。")
                         .font(.caption).foregroundColor(.secondary)
+                    Text("题库审核（只读）").font(.subheadline).bold()
+                    Text("A 39166 · B 50 · C 60 · D 0 · 争议 158 · 事件账本 \(store.attemptEvents.count) 条 · FSRS 影子模式（只记录不改到期日） · schema v\(store.schemaVersion) · revision \(store.revision) · 冲突记录 \(store.syncConflicts.count)")
+                        .font(.caption).foregroundColor(.secondary)
+                    Button("刷新题库缓存") {
+                        let n = store.clearBankCache()
+                        cacheHint = "已清 \(n) 个缓存文件，下次进题库自动重新下载（进度不受影响）。"
+                    }.foregroundColor(kTeal)
+                    if !cacheHint.isEmpty {
+                        Text(cacheHint).font(.caption).foregroundColor(.secondary)
+                    }
                     if let e = store.saveError {
                         Text(e).foregroundColor(.red).font(.caption)
                     }
@@ -3840,6 +4384,8 @@ struct MineView: View {
                 }
             }.navigationTitle("我的")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { syncSharedInput = store.syncShared }
+            .toolbarBackground(.visible, for: .navigationBar)
         }
     }
 }
@@ -3934,6 +4480,15 @@ struct WrongDetailView: View {
                     Text(errAdvice(code)).font(.subheadline).foregroundColor(kTeal)
                         .frame(maxWidth: .infinity, alignment: .leading).padding()
                         .background(kTeal.opacity(0.12)).cornerRadius(16)
+                    // v92 错因->训练动作映射,可点直达
+                    if let act = kErrActions[code] {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("下一步训练：" + act.0).font(.subheadline.bold())
+                            Text(act.1).font(.caption).foregroundColor(.secondary)
+                            errActionLink(code)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding()
+                         .background(Color(.secondarySystemBackground)).cornerRadius(16)
+                    }
                 }
                 VariantButton(item: item)
                 if let v = store.teach5.variant?[String(item.qid)] {
@@ -3967,6 +4522,27 @@ struct WrongDetailView: View {
                 }
             }.padding()
         }.navigationTitle("错题")
+        .onAppear { store.markSeenAnswer(qid: item.qid) } // v90 看过解析标记
+    }
+    @ViewBuilder func errActionLink(_ code: String) -> some View {
+        let lesson = item.kpId.flatMap { kp in kLessons.first { kpIdForLesson($0.id) == kp } }
+        if ["ERR_CONCEPT", "ERR_STEP", "ERR_GUESS"].contains(code), let lesson = lesson {
+            NavigationLink(destination: CoachView(lesson: lesson).environmentObject(store)) {
+                Text("去补这课：\(lesson.id) \(lesson.title) ›")
+                    .font(.subheadline.bold()).foregroundColor(kTeal)
+            }
+        } else if code == "ERR_TIME" {
+            NavigationLink(destination: QuizView(catKey: "__daily__", title: "限时练 · 每日一练", count: 10).environmentObject(store)) {
+                Text("限时练一组 ›").font(.subheadline.bold()).foregroundColor(kTeal)
+            }
+        } else if let cat = item.subcat ?? similarCat {
+            NavigationLink(destination: QuizView(catKey: cat, title: "同类题 · \(cat)", count: 10).environmentObject(store)) {
+                Text("练同类题 ›").font(.subheadline.bold()).foregroundColor(kTeal)
+            }
+        } else {
+            Text("暂无法映射到同类题，先看解析补经验。")
+                .font(.caption).foregroundColor(.secondary)
+        }
     }
 }
 
@@ -4160,6 +4736,16 @@ struct InstantQuizView: View {
                             RichText(html: mat, font: .subheadline)
                         }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                     }
+                    if isGatedQ(q.qid ?? q.key) {
+                        Text("题库治理隔离题（C/D/争议）：只供刷题参考，不计过关/掌握/模考分。")
+                            .font(.caption.bold()).foregroundColor(.orange)
+                    } else if q.fallback == true {
+                        Text("复测回退原题（看过答案）：本档不算独立掌握，答对只顺延明天。")
+                            .font(.caption.bold()).foregroundColor(.orange)
+                    } else if q.reviewKey != nil {
+                        Text("独立复测新题：同知识点未见题，无提示作答。")
+                            .font(.caption.bold()).foregroundColor(kTeal)
+                    }
                     RichText(html: q.stem)
                     FavNoteBar(q: q)
                     ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
@@ -4225,10 +4811,13 @@ struct InstantQuizView: View {
         let q = questions[idx]
         let ok = i == q.answer
         UINotificationFeedbackGenerator().notificationOccurred(ok ? .success : .error)
-        if ok { score += 1 }
+        if ok && !isIsolatedQ(q.qid ?? q.key) { score += 1 } // v91 隔离题不计分
         lastSecs = max(1, Int(Date().timeIntervalSince(startAt)))
         let kind = sessionKind ?? (onAnswer == nil ? "record" : "custom")
-        let sid = store.appendSessionAnswer(q: q, correct: ok, secs: lastSecs, kind: kind)
+        let sid = store.appendSessionAnswer(q: q, correct: ok, secs: lastSecs, kind: kind,
+                                            seenAnswer: !hideExplain, fallback: q.fallback,
+                                            stage: q.reviewKey != nil ? "review" : "instant",
+                                            picked: i)
         pending.append((sid, q, ok, lastSecs))
         pickedErr = nil
     }
@@ -4237,7 +4826,9 @@ struct InstantQuizView: View {
         let kind = sessionKind ?? (onAnswer == nil ? "record" : "custom")
         let items = pending.map {
             PendingAnswer(id: $0.0, q: $0.1, correct: $0.2, secs: $0.3,
-                          errTag: pendingErr[$0.1.key], kind: kind)
+                          errTag: pendingErr[$0.1.key], kind: kind,
+                          seenAnswer: !hideExplain, fallback: $0.1.fallback,
+                          stage: $0.1.reviewKey != nil ? "review" : "instant")
         }
         if kind == "record" {
             store.applyPendingAnswers(items) // errTag 与计分同事务落盘,不再单独 tagErr
@@ -4951,6 +5542,8 @@ func drawLessonQuestions(_ lesson: Lesson, store: Store) async throws -> [QuizQ]
 // 流程:①诊断quiz[0]不计分 ②讲解sum+method首条 ③示范ex ④模仿ex2计分带提示
 // ⑤变式quiz[1]计分 ⑥独立3题(quiz[2]+题库抽2,无提示逐题批改;申论课改初写+逐采分自查+二次重写)
 // ⑦纠错traps+二次改1题 ⑧结课5计分题>=4过关,复测1/3/7/14排期。进度存UserDefaults,暂停续学。
+struct CoachCause: Codable { var cause: String; var day: String? = nil }
+struct CoachNote: Codable { var note: String; var cause: String? = nil; var day: String? = nil }
 struct CoachSession: Codable {
     var lessonId: String
     var step: Int = 0                 // 0诊断 1讲解 2示范 3模仿 4变式 5独立 6纠错 7结课
@@ -4973,6 +5566,13 @@ struct CoachSession: Codable {
     var shentiLimits: [String]? = nil
     var shentiFind: Int? = nil
     var shentiOutput: Int? = nil
+    var causes: [CoachCause]? = nil // v91 错因回写源(旧数据 nil)
+    var notes: [CoachNote]? = nil   // v91 一句话经验回写经验树
+    var jiagongPhase: Int? = nil    // v88 材料加工:0示范1判要素2短写1 3短写2 4完成
+    var jiagongPick: Int? = nil
+    var jiagongText1: String? = nil; var jiagongText2: String? = nil
+    var jiagongMsg: String? = nil
+    var jcause: String? = nil       // v88 错因自查主因
     var finished: Bool = false
     var day: String = todayString()
     var updatedAt: Double = 0
@@ -5131,7 +5731,9 @@ func coachDrill(_ id: String, _ seed: Int) -> CoachDrill? {
     case "L13","L14","L21","L22","L61","L62","L63","L64","L65","L66":
         let items = [
             CoachDrill(title: "申论·总括词", q: "一段材料先列三条做法，最后一句「由此，社区服务更贴心了」。总括词先去哪找？", o: ["只看第一句","先看尾句总述，再回看前文三条是否真支撑它","挑出现次数最多的词就行","自己想一个大词概括"], a: 1, why: "分总结构总括先看尾，但位置只是线索：尾句要能罩住前文做法才算总括词，罩不住就组合材料原词。", wrong: "总括词不在哪一句，而在哪一层逻辑。首尾句都要验证是否真展开、真支撑。"),
-            CoachDrill(title: "申论·变化类", q: "题干问「概括改革以来的新变化」。你主要写哪部分？", o: ["改革前和改革后各一半","重点写改革之后的新状态，前后对比只在能衬托变化时带一句","只写改革的原因","只写下一步对策"], a: 1, why: "问「前后的变化」才前后都写；问「以来/之后的新变化」重点写之后。判错问法，找点全偏。", wrong: "变化类先圈时间词：前后、以来、之后、新变化，问什么写什么。")]
+            CoachDrill(title: "申论·变化类", q: "题干问「概括改革以来的新变化」。你主要写哪部分？", o: ["改革前和改革后各一半","重点写改革之后的新状态，前后对比只在能衬托变化时带一句","只写改革的原因","只写下一步对策"], a: 1, why: "问「前后的变化」才前后都写；问「以来/之后的新变化」重点写之后。判错问法，找点全偏。", wrong: "变化类先圈时间词：前后、以来、之后、新变化，问什么写什么。"),
+            CoachDrill(title: "申论·动词句找做法", q: "材料里哪句是「做法」，不是问题也不是原因？", o: ["老旧小区停车位长期不足，居民投诉多", "车位不足主要因为建设时规划标准低", "社区新建了两处立体停车场，并推行错时共享", "停车难让居民出行幸福感下降"], a: 2, why: "动词句不等于对策：要结合主语、语境和题干——社区（主体）新建、推行（动作）才是做法；负面现状是问题，因为是原因，幸福感下降是影响。六类要素（问题/原因/影响/做法/内容/变化）只是分类工具，题干要哪类写哪类，不用找齐六类。", wrong: "分不清问题/原因/对策，先看句式与主语：负面现状=问题，因为/由于=原因，谁做了什么=做法。"),
+            CoachDrill(title: "申论·定任务单", q: "题干：假如你是社区工作人员，依据资料2写一份工作简报，只写主要做法和成效，不超过300字。动笔前任务单该定什么？", o: ["把资料1到4都写进去，越全越好", "身份是社区工作人员，只写做法+成效两部分，只用资料2，300字内先保两部分都全", "先写背景和问题，再自由发挥对策", "格式越完整越好，字数超一点没关系"], a: 1, why: "任务单四件事：我是谁（身份口吻）、写哪几部分（每部分是什么要素）、依据哪则材料、字数怎么分。只写题干要的部分，多写不加分还挤字数。", wrong: "只写哪几部分是硬限定，多写背景问题不但不加分，还挤占采分点字数。")]
         return items[abs(seed) % items.count]
     default: return nil
     }
@@ -5142,6 +5744,54 @@ let kShentiFind = ["问题句：不足/困难/滞后/缺失/矛盾","原因句�
 let kShentiCmd = ["找负面词，一句一问题短语化；不写原因对策。","找因为/由于/根源，原因与问题分栏；不把表现当原因。","找应/要/建议，写谁+做什么；材料没对策就问题反推。","找主体+动作+效果连成链；不堆现象套话。","先表态/释义，再找依据，最后结论；不只抄材料。","先定立意分论点，材料只作论据；公文先看身份格式。"]
 let kShentiOutput = ["分条短语：每条前置词+材料原词，不写原因对策","分栏写：问题一栏、原因一栏，不混写","逐条对策：谁+做什么+效果，不空喊口号","做法成效链：主体+动作+效果分条","先表态/释义，再依据，最后结论","先身份格式/立意分论点，材料作论据"]
 let kShentiLimits = ["对象/主体：谁的事","材料范围：根据哪则","身份/读者：我是谁写给谁","文体/格式","字数/条数/分条"]
+// v88 材料加工五步:定位原文→提取意思→转化概括→合并同类→总括句+内容;3套原创材料按种子轮换(同步网页8696行附近)
+struct JiagongProduce { let ask: String; let need: [[String]]; let labels: [String]; let forbid: [String]; let model: String }
+struct JiagongSet {
+    let title: String; let mat: String; let demo: String
+    let q1: CoachDrill; let p1: JiagongProduce; let p2: JiagongProduce
+}
+let kJiagong: [JiagongSet] = [
+    JiagongSet(title: "老年助餐",
+        mat: "某社区60岁以上老人占三成，不少独居老人做饭难。社区把闲置房改成助餐点，引入餐饮企业运营，每餐补贴3元；志愿者为行动不便的老人送餐上门。半年后，日均就餐老人从20人增至150人，满意度达95%。",
+        demo: "示范加工一条：定位「把闲置房改成助餐点，引入餐饮企业运营」→提取意思：改造闲置房、企业来运营→转化概括：盘活闲置资源，引入社会力量运营→成句：盘活资源引入运营。改造闲置房为助餐点，引入餐饮企业运营。",
+        q1: CoachDrill(title: "加工练1·判要素", q: "材料里哪句是「成效」，不是做法？", o: ["独居老人做饭难", "每餐补贴3元", "日均就餐老人从20人增至150人", "志愿者送餐上门"], a: 2, why: "成效是结果变化（人数增、满意度高）；补贴、送餐是主体做的动作，是做法；做饭难是问题。结合主语语境判，不只看动词。", wrong: "做法=谁做了什么，成效=做完变成什么样。人数从20增至150是结果。"),
+        p1: JiagongProduce(ask: "亲手加工：把「每餐补贴3元」和「志愿者为行动不便老人送餐上门」写成一条采分点（总括词+具体内容，12-60字）。", need: [["补贴", "补助", "降低"], ["送餐", "上门"]], labels: ["补贴/降成本", "送餐上门"], forbid: [], model: "降低成本、便利特殊老人。每餐补贴3元，志愿者为行动不便老人送餐上门。"),
+        p2: JiagongProduce(ask: "合并成句：闲置房改助餐点、餐饮企业运营——只写做法采分点，不要把成效（150人/满意度）写进来（12-60字）。", need: [["闲置"], ["企业", "社会力量", "运营"]], labels: ["闲置资源", "企业/社会力量运营"], forbid: ["150", "满意度", "95%"], model: "盘活资源引入运营。改造闲置房为助餐点，引入餐饮企业运营。")),
+    JiagongSet(title: "垃圾分类",
+        mat: "某小区垃圾混投严重，桶边常堆满厨余垃圾，居民投诉多。物业撤掉楼道垃圾桶，在小区门口设分类投放站，安排督导员早晚值守指导；对正确分类的住户每月发积分换日用品。三个月后，分类准确率从35%升到82%，桶边堆积基本消失。",
+        demo: "示范加工一条：定位「撤掉楼道垃圾桶，设分类投放站」→提取：撤桶、集中设站→转化：优化投放布局→成句：优化投放布局。撤除楼道垃圾桶，集中设置分类投放站。",
+        q1: CoachDrill(title: "加工练1·判要素", q: "材料里哪句是「问题」，不是原因也不是做法？", o: ["垃圾混投严重，桶边堆满厨余垃圾", "分类准确率从35%升到82%", "安排督导员早晚值守指导", "正确分类住户发积分换日用品"], a: 0, why: "问题是负面现状；准确率上升是成效；督导值守、积分激励是主体动作，是做法。", wrong: "先分清：负面现状=问题，结果变化=成效，谁做了什么=做法。"),
+        p1: JiagongProduce(ask: "亲手加工：把「督导员早晚值守指导」和「正确分类发积分换日用品」写成一条采分点（总括词+具体内容，12-60字）。", need: [["督导", "值守", "指导"], ["积分", "激励", "奖励"]], labels: ["督导指导", "积分激励"], forbid: [], model: "加强引导激励。安排督导员值守指导，对正确分类住户给予积分奖励。"),
+        p2: JiagongProduce(ask: "合并成句：撤楼道桶、门口设分类站——只写做法，不要把成效（82%/堆积消失）写进来（12-60字）。", need: [["撤", "取消"], ["投放站", "分类站", "集中"]], labels: ["撤桶", "集中设站"], forbid: ["82%", "准确率", "消失"], model: "优化投放布局。撤除楼道垃圾桶，集中设置分类投放站。")),
+    JiagongSet(title: "县域公交",
+        mat: "某县乡镇居民进城办事，班车一天只有两趟，错过就要等半天。县交通局加密班次到每30分钟一趟，开通手机查车小程序显示实时位置，并在乡镇集市口增设停靠站。运行两个月，客流量增长四成，群众投诉量下降六成。",
+        demo: "示范加工一条：定位「加密班次到每30分钟一趟」→提取：增加班次密度→转化：加密班次缩短候车→成句：加密班次。班车加密至每30分钟一趟，缩短候车时间。",
+        q1: CoachDrill(title: "加工练1·判要素", q: "材料里哪句是「成效」？", o: ["班车一天只有两趟", "开通手机查车小程序", "客流量增长四成，投诉下降六成", "集市口增设停靠站"], a: 2, why: "客流增、投诉降是结果变化，是成效；加密班次、开小程序、增设站是做法；班车少是问题。", wrong: "成效看结果数字变化，做法看主体动作，别混。"),
+        p1: JiagongProduce(ask: "亲手加工：把「手机查车显示实时位置」和「集市口增设停靠站」写成一条采分点（总括词+具体内容，12-60字）。", need: [["查车", "实时", "小程序", "信息化"], ["停靠站", "站点", "增设"]], labels: ["信息化查车", "增设站点"], forbid: [], model: "便利乘车。开通手机实时查车，在乡镇集市口增设停靠站。"),
+        p2: JiagongProduce(ask: "合并成句：班次加密到30分钟一趟——只写做法，不要把成效（客流/投诉）写进来（12-60字）。", need: [["加密", "增加班次", "班次"], ["30分钟", "半小时", "候车"]], labels: ["加密班次", "间隔/候车"], forbid: ["客流", "投诉", "四成", "六成"], model: "加密班次。班车加密至每30分钟一趟，缩短候车时间。")),
+]
+let kJiagongCauses: [(String, String)] = [
+    ("找不到", "回材料逐段定位：先找题干要素对应的原句，段首段尾先看。"),
+    ("找错了", "结合主语语境重判：谁做了什么=做法，结果变化=成效，负面现状=问题。"),
+    ("不会概括", "先摘材料原词，再压缩：口语案例换规范词，总括词从材料上位词里提。"),
+    ("漏点", "对照任务单逐部分数采分点，缺哪部分回哪段找。"),
+    ("重复", "同义合并：意思相同的只留一条，删掉换说法重复的。"),
+    ("答非所问", "回任务单：只写题干要的部分，多写的整段删。"),
+]
+func jiagongSet(_ seed: Int) -> JiagongSet { kJiagong[abs(seed) % kJiagong.count] }
+func judgeProduce(_ txt0: String, _ prod: JiagongProduce) -> (Bool, String) {
+    let txt = txt0.trimmingCharacters(in: .whitespacesAndNewlines)
+    if txt.count < 12 { return (false, "太短：写成总括词+具体内容，至少12字。") }
+    if txt.count > 80 { return (false, "太长：压缩到80字内，删口语和重复。") }
+    let forb = prod.forbid.filter { txt.contains($0) }
+    if !forb.isEmpty { return (false, "要素错配：把成效「" + forb.joined(separator: "、") + "」写进做法了，删掉只写做法。") }
+    var miss: [String] = []
+    for (i, group) in prod.need.enumerated() where !group.contains(where: { txt.contains($0) }) {
+        miss.append(prod.labels[i])
+    }
+    if !miss.isEmpty { return (false, "还缺采分点：" + miss.joined(separator: "、") + "。回材料定位原句，提取意思再转化，别照抄整句。") }
+    return (true, "采分点齐了。")
+}
 
 struct CoachView: View {
     @EnvironmentObject var theme: ThemeStore
@@ -5156,6 +5806,7 @@ struct CoachView: View {
     @State private var overwriteOK = false
     @State private var confirmRestart = false
     @State private var coachWarn = "" // v82 动手练/审题点错纠偏(不落盘)
+    @State private var coachNoteText = ""
     init(lesson: Lesson) {
         self.lesson = lesson
         _session = State(initialValue: CoachSession(lessonId: lesson.id))
@@ -5249,7 +5900,8 @@ struct CoachView: View {
     private var passLine: Int { validTotal >= 5 ? 4 : validTotal }
     private var score: Int {
         var s = validScoredKeys.filter { k in
-            isCorrect(k) && session.confidence?[k] != "蒙的" && !(k == "mimic" && session.hintUsed)
+            isCorrect(k) && session.confidence?[k] != "蒙的" && session.confidence?[k] != "不会"
+                && !(k == "mimic" && session.hintUsed)
         }.count
         if isShenlun {
             if session.essayPhase >= 1 { s += 1 } // 初写完成
@@ -5258,6 +5910,26 @@ struct CoachView: View {
         }
         return s
     }
+    // v91 coachPass:无独立题不放行;正式课至少2道有效独立题;申论以写作段计
+    private var indepKeys: [String] { ["ind0", "ind1", "ind2"].filter { validScoredKeys.contains($0) } }
+    private var indepAnswered: Int {
+        isShenlun ? min(session.essayPhase, 3)
+                  : indepKeys.filter { session.answers[$0] != nil }.count
+    }
+    private var indepScore: Int {
+        if isShenlun { return min(session.essayPhase, 3) }
+        return indepKeys.filter {
+            isCorrect($0) && session.confidence?[$0] != "蒙的"
+                && session.confidence?[$0] != "不会"
+        }.count
+    }
+    private var coachPass: Bool {
+        if answeredScored <= 0 { return false }
+        if !isShenlun && indepAnswered < 2 { return false }
+        let need = answeredScored >= 5 ? 4 : Int((Double(answeredScored) * 0.8).rounded(.up))
+        return score >= need && indepScore >= min(2, indepAnswered)
+    }
+    private var finalPass: Bool { coachPass && answeredScored > 0 }
     private var answeredScored: Int {
         var n = validScoredKeys.filter { session.answers[$0] != nil }.count
         if isShenlun { n += min(session.essayPhase, 3) }
@@ -5338,8 +6010,10 @@ struct CoachView: View {
             Text("⏰ 到期复测 \(store.reviewDue.count) 道").font(.caption.bold())
             Spacer()
             Button("开始复测") {
-                store.quizCover = QuizCover(title: "到期复测 · 1/3/7天",
-                                            questions: coachReviewQuestions())
+                Task {
+                    let qs = await store.drawReviewQuestions()
+                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7天", questions: qs)
+                }
             }.font(.caption.bold()).foregroundColor(kTeal)
             Button("稍后") { reviewSkipped = true }
                 .font(.caption).foregroundColor(.secondary)
@@ -5581,12 +6255,21 @@ private func sampleCardText(_ id: String) -> String? {
         }
     }
     // 申论独立段:初写 -> 逐采分自查(方法=采分点,traps=避坑项) -> 二次重写
-    private var essayCheckItems: [String] {
+    private var essayCheckItems: [String] { // v88 查漏8项(含要素错配/字数合规)
         ["审题卡对上了：题型没答偏、限定没丢",
-         "每个要点都有材料原词、前置词下有动词",
-         "标了漏/多/错位：成效没误入做法、背景没混入"]
-        + lesson.method.map { "采分点：\($0)" } + lesson.traps.map { "避坑：\($0)" }
+         "要素没错配：成效没误入做法、背景没混入、问题原因对策没串",
+         "核心采分点没漏：任务单每部分都写了",
+         "每点有材料依据：摘了材料原词，没自编对策",
+         "无同义重复：意思相同的只留一条",
+         "总括词+具体内容成句，前置词下有动词",
+         "字数合规：没超字数，各部分分配合理",
+         "表达规范、条理清楚：分条分段，身份口吻对"]
     }
+    private var jiagongPhaseEff: Int {
+        if let ph = session.jiagongPhase { return ph }
+        return (session.essayPhase > 0 || !session.essayDraft.isEmpty) ? 4 : 0 // 旧进度不打回
+    }
+    private var jiagong: JiagongSet { jiagongSet(session.variantSeed ?? 1) }
     private var shentiPhaseEff: Int {
         if let ph = session.shentiPhase { return ph }
         return (session.essayPhase > 0 || !session.essayDraft.isEmpty) ? 4 : 0 // 旧进度不打回重审
@@ -5639,7 +6322,7 @@ private func sampleCardText(_ id: String) -> String? {
                     session.shentiPhase = 2; persist()
                 }
             } else if shentiPhaseEff == 2 {
-                coachLine("审题第三步 · 分段找点：带着任务读材料，每段先贴一个主标签。按你刚判的题型，你先找哪类句？一段一标签，先看段首段尾，案例只提炼，背景不写。")
+                coachLine("审题第三步 · 分段找点：六类要素（问题/原因/影响/做法/内容/变化）是分类工具不是模板，题干要哪类找哪类，不用找齐六类。动词句不等于对策，结合主语、语境和题干判断：谁做了什么才是做法。带着任务读材料，先看段首段尾，案例只提炼，背景不写。按你刚判的题型，你先找哪类句？")
                 ForEach(Array(kShentiFind.enumerated()), id: \.offset) { i, t in
                     shentiOption("\(letter(i))  \(t)") {
                         if let ty = session.shentiType, i != ty {
@@ -5649,7 +6332,7 @@ private func sampleCardText(_ id: String) -> String? {
                     }
                 }
             } else if shentiPhaseEff == 3 {
-                coachLine("审题第四步 · 定输出：几问就分几部分，每部分分条写。按你判的题型，最后交哪种？动词解码：概括=摘原词分条；分析=表态+依据+结论；对策=谁+做什么；公文文章=先格式立意。")
+                coachLine("审题第四步 · 定任务单：动笔前定四件事——写哪几部分、每部分是什么要素（问题/原因/做法/成效…）、我是谁写给谁（身份口吻）、字数怎么分给各部分。几问就分几部分，每部分分条写。按你判的题型，最后交哪种？")
                 ForEach(Array(kShentiOutput.enumerated()), id: \.offset) { i, t in
                     shentiOption("\(letter(i))  \(t)") {
                         if let ty = session.shentiType, i != ty {
@@ -5659,7 +6342,7 @@ private func sampleCardText(_ id: String) -> String? {
                     }
                 }
             } else {
-                coachLine("审题收尾 · 复述：合上材料，用一句话复述任务。选对才进初写。")
+                coachLine("审题收尾 · 复述任务单：合上材料，用一句话复述——写哪几部分、每部分什么要素、什么身份、字数怎么分。选对才进材料加工。")
                 ForEach(Array(["要什么、不要什么、写成什么样","材料讲了什么就写什么","先想金句和事例再说"].enumerated()), id: \.offset) { i, t in
                     shentiOption("\(letter(i))  \(t)") {
                         if i != 0 { coachWarn = "复述要答清三件事：要什么、不要什么、写成什么样。再选。" }
@@ -5671,10 +6354,91 @@ private func sampleCardText(_ id: String) -> String? {
             if !coachWarn.isEmpty { Text(coachWarn).font(.subheadline).foregroundColor(.red) }
         }
     }
+    // v88 材料加工五步示范+3个加工练(判要素+两次短写产出,关键词判定)
+    private var stepJiagong: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            coachLine("材料加工五步：定位原文→提取意思→转化概括→合并同类→总括句+内容。先看示范，再亲手加工三练，短写过关才进初写。")
+            card {
+                Text("材料 · " + jiagong.title).font(.caption.bold()).foregroundColor(kTeal)
+                Text(jiagong.mat).font(.subheadline)
+            }
+            if jiagongPhaseEff == 0 {
+                card {
+                    Text("示范加工").font(.caption.bold()).foregroundColor(kTeal)
+                    Text(jiagong.demo).font(.subheadline)
+                    Text("记住：先定位原句，提取意思，转化成规范词，同类合并，最后总括词+具体内容成句。六类要素只是分类工具，题干要哪类写哪类。")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                nextButton("开始加工练1：判要素", enabled: true) {
+                    session.jiagongPhase = 1; persist()
+                }
+            } else if jiagongPhaseEff == 1 {
+                card {
+                    Text(jiagong.q1.title).font(.caption.bold()).foregroundColor(kTeal)
+                    Text(jiagong.q1.q).font(.subheadline.bold())
+                    ForEach(Array(jiagong.q1.o.enumerated()), id: \.offset) { i, opt in
+                        shentiOption("\(letter(i))  \(opt)") {
+                            session.jiagongPick = i
+                            if i == jiagong.q1.a {
+                                session.jiagongPhase = 2; coachWarn = ""
+                            } else {
+                                coachWarn = jiagong.q1.wrong + " 再选一次。"
+                                var arr = session.causes ?? []
+                                arr.append(CoachCause(cause: "申论-找错了", day: todayString()))
+                                session.causes = arr
+                            }
+                            persist()
+                        }
+                    }
+                    if session.jiagongPick == jiagong.q1.a {
+                        Text(jiagong.q1.why).font(.caption).foregroundColor(kTeal)
+                    }
+                }
+            } else {
+                let prod = jiagongPhaseEff == 2 ? jiagong.p1 : jiagong.p2
+                card {
+                    Text(jiagongPhaseEff == 2 ? "加工练2·提取转化短写" : "加工练3·合并成句短写")
+                        .font(.caption.bold()).foregroundColor(kTeal)
+                    Text(prod.ask).font(.subheadline)
+                    essayEditor(text: jiagongBinding, placeholder: "在这里写采分点…")
+                    if let msg = session.jiagongMsg, !msg.isEmpty {
+                        Text(msg).font(.subheadline)
+                            .foregroundColor(msg.hasPrefix("采分点齐了") ? .green : .red)
+                    }
+                }
+                nextButton("判定这条采分点", enabled: true) {
+                    let txt = (jiagongPhaseEff == 2 ? session.jiagongText1 : session.jiagongText2) ?? ""
+                    let (ok, msg) = judgeProduce(txt, prod)
+                    session.jiagongMsg = msg
+                    if ok {
+                        session.jiagongPhase = jiagongPhaseEff + 1
+                        session.jiagongMsg = nil; coachWarn = ""
+                    } else {
+                        var arr = session.causes ?? []
+                        let cause = msg.contains("要素错配") ? "申论-找错了"
+                            : (msg.contains("缺采分点") ? "申论-漏点" : "申论-不会概括")
+                        arr.append(CoachCause(cause: cause, day: todayString()))
+                        session.causes = arr
+                    }
+                    persist()
+                }
+            }
+            if !coachWarn.isEmpty { Text(coachWarn).font(.subheadline).foregroundColor(.red) }
+        }
+    }
+    private var jiagongBinding: Binding<String> {
+        Binding(get: { (jiagongPhaseEff == 2 ? session.jiagongText1 : session.jiagongText2) ?? "" },
+                set: { v in
+                    if jiagongPhaseEff == 2 { session.jiagongText1 = v } else { session.jiagongText2 = v }
+                    persist()
+                })
+    }
     private var stepEssay: some View {
         VStack(alignment: .leading, spacing: 12) {
             if shentiPhaseEff < 5 {
                 stepShenti
+            } else if jiagongPhaseEff < 4 {
+                stepJiagong
             } else {
             coachLine("申论审题第一步（写前四问）：①判题型——问题找负面/原因找因为/对策找要应；②圈限定——对象、材料范围、身份文体字数；③分段找点——一段一标签，先段首段尾；④定输出——几问分几部分、分条交，先摘材料原词保分再安前置词，帽下必须有动词。审题卡对上再初写，查漏标漏/多/错位。申论独立段不判分：先初写，再逐采分自查查漏，最后二次重写。计分 3-5/5 按完成计，质量去申论页 AI 逐采分批改（只查漏、不判分）。")
             if session.essayPhase == 0 {
@@ -5716,8 +6480,36 @@ private func sampleCardText(_ id: String) -> String? {
                     Text("已表态 \(session.essayChecks.count)/\(essayCheckItems.count) · 漏 \(session.essayChecks.values.filter { !$0 }.count) 项")
                         .font(.caption).foregroundColor(.secondary)
                 }
+                if session.essayChecks.count >= essayCheckItems.count {
+                    card {
+                        Text("错因自查：这次最主要栽在哪？选一个，补练方向随之定。")
+                            .font(.subheadline.bold())
+                        ForEach(kJiagongCauses, id: \.0) { cause, fix in
+                            Button(action: {
+                                if session.jcause != cause {
+                                    session.jcause = cause
+                                    var arr = session.causes ?? []
+                                    arr.append(CoachCause(cause: "申论-" + cause, day: todayString()))
+                                    session.causes = arr
+                                }
+                                persist()
+                            }) {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Text(session.jcause == cause ? "●" : "○")
+                                        .foregroundColor(session.jcause == cause ? kTeal : .secondary)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(cause).font(.subheadline.bold())
+                                        Text(fix).font(.caption).foregroundColor(.secondary)
+                                    }
+                                    Spacer()
+                                }.padding(.vertical, 4)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
                 nextButton("自查完成，二次重写",
-                           enabled: session.essayChecks.count >= essayCheckItems.count) {
+                           enabled: session.essayChecks.count >= essayCheckItems.count
+                               && session.jcause != nil) {
                     if session.essayRewrite.isEmpty { session.essayRewrite = session.essayDraft }
                     session.essayPhase = 2; persist()
                 }
@@ -5737,6 +6529,15 @@ private func sampleCardText(_ id: String) -> String? {
                     DisclosureGroup("对照初写") {
                         Text(session.essayDraft).font(.subheadline).padding(.vertical, 2)
                     }.font(.subheadline)
+                    if jiagongPhaseEff >= 4, let mine = session.jiagongText1, !mine.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("好句对照（加工练示范句）").font(.caption.bold()).foregroundColor(kTeal)
+                            Text("你写的：" + mine).font(.caption)
+                            Text("示范：" + jiagong.p1.model).font(.caption).foregroundColor(kTeal)
+                            Text("对照看：总括词有没有、采分点全不全、有没有自行发挥。")
+                                .font(.caption).foregroundColor(.secondary)
+                        }
+                    }
                     essayEditor(text: rewriteBinding, placeholder: "在这里二次重写…")
                     Text("\(session.essayRewrite.trimmingCharacters(in: .whitespacesAndNewlines).count) 字")
                         .font(.caption).foregroundColor(.secondary)
@@ -5752,6 +6553,9 @@ private func sampleCardText(_ id: String) -> String? {
             }
             }
         }
+    }
+    private var coachNoteBinding: Binding<String> {
+        Binding(get: { coachNoteText }, set: { coachNoteText = $0 })
     }
     private var draftBinding: Binding<String> {
         Binding(get: { session.essayDraft },
@@ -5839,7 +6643,7 @@ private func sampleCardText(_ id: String) -> String? {
         ["mimic": "模仿", "variant": "变式", "ind0": "独立1", "ind1": "独立2", "ind2": "独立3"][key] ?? key
     }
     private var stepFinish: some View {
-        let passed = validTotal > 0 && score >= passLine
+        let passed = finalPass
         return VStack(alignment: .leading, spacing: 12) {
             coachLine(passed ? "过关。今天这课的方法你已经能自己走一遍了。"
                              : "还没过关，不硬进下一课。明天我用同型题再带你一遍。")
@@ -5869,6 +6673,22 @@ private func sampleCardText(_ id: String) -> String? {
                 Text("复测排期 1/3/7/14 天").font(.subheadline.bold())
                 Text("错题已进错题本与复测队列：\(addDaysString(1)) 空白重做，答对后依次 \(addDaysString(3))、\(addDaysString(7)) 再测；私教同型复测排在 \(passed ? addDaysString(14) : addDaysString(1))\(passed ? "" : "（未过关，明天同型再带）")，到时首页私教卡会提醒。")
                     .font(.caption).foregroundColor(.secondary)
+            }
+            card {
+                Text("一句话经验（可选，存进经验树）").font(.caption.bold()).foregroundColor(kTeal)
+                TextField("这课最容易栽在哪？一句话…", text: coachNoteBinding)
+                    .textFieldStyle(.roundedBorder)
+                Button("存经验") {
+                    let t = coachNoteText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !t.isEmpty {
+                        var arr = session.notes ?? []
+                        arr.append(CoachNote(note: t, cause: session.jcause.map { "申论-" + $0 } ?? "",
+                                             day: todayString()))
+                        session.notes = arr; coachNoteText = ""
+                        persist()
+                        _ = store.coachWriteback(); store.saveAll()
+                    }
+                }.font(.subheadline.bold()).foregroundColor(kTeal)
             }
             Button("完成，返回") { dismiss() }
                 .frame(maxWidth: .infinity).padding()
@@ -5961,7 +6781,7 @@ private func sampleCardText(_ id: String) -> String? {
                 if picked == nil && scored {
                     Text("先标把握，再选：蒙对不算掌握。").font(.caption.bold()).foregroundColor(kTeal)
                     HStack(spacing: 10) {
-                        ForEach(["确定", "不确定", "蒙的"], id: \.self) { v in
+                        ForEach(["确定", "不确定", "蒙的", "不会"], id: \.self) { v in
                             Button(v) {
                                 var m = session.confidence ?? [:]; m[key] = v
                                 session.confidence = m; persist()
@@ -6004,10 +6824,10 @@ private func sampleCardText(_ id: String) -> String? {
                      .disabled(picked == nil && scored && session.confidence?[key] == nil)
                 }
                 if let pk = picked {
-                    Text(pk == q.answer ? (session.confidence?[key] == "蒙的" ? "蒙对了，不算掌握" : "选对了 ✓") : "选错了 ✗ 看解析错在哪一步")
+                    Text(pk == q.answer ? ((session.confidence?[key] == "蒙的" || session.confidence?[key] == "不会") ? "蒙对了，不算掌握" : "选对了 ✓") : "选错了 ✗ 看解析错在哪一步")
                         .bold().foregroundColor(pk == q.answer ? .green : .red)
                     if !q.explain.isEmpty { explainParas(q.explain) }
-                    if scored && (pk != q.answer || session.confidence?[key] == "蒙的") {
+                    if scored && (pk != q.answer || session.confidence?[key] == "蒙的" || session.confidence?[key] == "不会") {
                         ErrTagRow(selected: errBinding(key: key, q: q))
                         if let code = session.errTags[key] {
                             Text(errAdvice(code)).font(.caption).foregroundColor(.secondary)
@@ -6053,13 +6873,24 @@ private func sampleCardText(_ id: String) -> String? {
         if scored {
             var qq = q
             qq.kpId = kpIdForLesson(lesson.id)
-            store.recordQuizQ(qq, correct: idx == q.answer)
+            store.recordQuizQ(qq, correct: idx == q.answer,
+                              confidence: session.confidence?[key],
+                              seenAfter: true,
+                              hint: key == "mimic" && session.hintUsed,
+                              stage: key.hasPrefix("ind") ? "coach-ind" : "coach",
+                              picked: idx)
         }
         persist()
     }
     private func setErr(key: String, q: QuizQ, code: String) {
+        let prev = session.errTags[key]
         session.errTags[key] = code
         store.tagErr(qid: q.key, code: code)
+        if prev != code { // v91 错因回写源(增量去重靠coachIngested)
+            var arr = session.causes ?? []
+            arr.append(CoachCause(cause: code, day: todayString()))
+            session.causes = arr
+        }
         persist()
     }
     private func goStep(_ step: Int) {
@@ -6075,8 +6906,13 @@ private func sampleCardText(_ id: String) -> String? {
         session.finished = true
         session.day = todayString()
         store.recordCoachLesson(id: lesson.id, title: lesson.title,
-                                score: score, total: max(validTotal, 1), passLine: passLine)
-        CoachStore.setRetest(lesson.id, (validTotal > 0 && score >= passLine) ? addDaysString(14) : addDaysString(1))
+                                score: score, total: max(validTotal, 1), passLine: passLine,
+                                passed: finalPass)
+        CoachStore.setRetest(lesson.id, finalPass ? addDaysString(14) : addDaysString(1))
+        persist()
+        _ = store.coachWriteback() // v91 错因->ERR_*、笔记->经验树
+        store.coachBackup = store.coachBackupCapture()
+        store.saveAll()
         store.checkinToday()
         persist()
     }
@@ -6571,6 +7407,13 @@ struct MockExamView: View {
     @State private var confirmSubmit = false
     @State private var onlyWrong = false
     @State private var pendingWrong: [QuizQ] = []
+    @State private var pendingReview: [QuizQ] = []
+    @State private var pendingErrTags: [String: String] = [:]
+    @State private var pendingDiag: MockDiag? = nil
+    @State private var pendingEvents: [AttemptEvent] = []
+    @State private var showAllWeak = false
+    @State private var subcatMap: [Int: String] = [:]
+    @State private var qEnteredAt = Date()
     @State private var pendingHistory: MockHistoryItem? = nil
     @State private var pendingClearOnly = false
     @State private var pendingRecordId = UUID().uuidString
@@ -6584,6 +7427,12 @@ struct MockExamView: View {
         if p.marked.count < p.items.count {
             p.marked += Array(repeating: false, count: p.items.count - p.marked.count)
         }
+        var conf = p.confidence ?? []
+        if conf.count < p.items.count { conf += Array(repeating: "", count: p.items.count - conf.count) }
+        p.confidence = conf
+        var qt = p.qTimes ?? []
+        if qt.count < p.items.count { qt += Array(repeating: 0, count: p.items.count - qt.count) }
+        p.qTimes = qt
         p.idx = min(max(p.idx, 0), max(p.items.count - 1, 0))
         _prog = State(initialValue: p)
     }
@@ -6593,8 +7442,8 @@ struct MockExamView: View {
         if let dl = prog.deadline { return max(0, Int(ceil(dl - now.timeIntervalSince1970))) }
         return prog.remaining
     }
-    var score: Int {
-        zip(prog.items, prog.picked).filter { $0.1 == $0.0.a }.count
+    var score: Int { // v91 隔离题不计模考分
+        zip(prog.items, prog.picked).filter { $0.1 == $0.0.a && !isIsolatedQ($0.0.id) }.count
     }
     var unanswered: [Int] { prog.picked.indices.filter { prog.picked[$0] < 0 } }
     func fmtClock(_ s: Int) -> String { String(format: "%02d:%02d", s / 60, s % 60) }
@@ -6615,7 +7464,8 @@ struct MockExamView: View {
             if phase == .background && !finished { autosave() }
         }
         .onAppear {
-            now = Date()
+            now = Date(); qEnteredAt = Date()
+            Task { subcatMap = await store.loadSubcatMap() }
             if !prog.paused && remaining <= 0 && prog.picked.contains(where: { $0 >= 0 }) {
                 submit(auto: true) // 离开期间已超时：回来自动交卷
             } else if !finished {
@@ -6627,7 +7477,7 @@ struct MockExamView: View {
         .alert(isPresented: $confirmSubmit) {
             Alert(title: Text("确认交卷？"),
                   message: Text(unanswered.isEmpty ? "全部已答，交卷后看成绩和解析。"
-                               : "还有 \(unanswered.count) 道没答（第 \(unanswered.prefix(12).map { String($0 + 1) }.joined(separator: "、"))\(unanswered.count > 12 ? " 等" : "") 题），未答按错题计。"),
+                               : "还有 \(unanswered.count) 道没答（第 \(unanswered.prefix(12).map { String($0 + 1) }.joined(separator: "、"))\(unanswered.count > 12 ? " 等" : "") 题），未答单独计、不入错题本。"),
                   primaryButton: .default(Text("交卷")) { submit(auto: false) },
                   secondaryButton: .cancel(Text("继续答题")))
         }
@@ -6669,6 +7519,21 @@ struct MockExamView: View {
                              .background(prog.picked[prog.idx] == i ? kTeal.opacity(0.18) : Color(.secondarySystemBackground))
                              .cornerRadius(16).foregroundColor(.primary)
                         }
+                    }
+                    // v90 把握度四档(再点取消):蒙对/不会猜对排复测,蒙错自动ERR_GUESS
+                    HStack(spacing: 8) {
+                        Text("把握").font(.caption.bold()).foregroundColor(kTeal)
+                        ForEach([("sure", "确定"), ("unsure", "不确定"), ("guess", "蒙的"), ("unknown", "不会")], id: \.0) { code, label in
+                            Button(label) {
+                                var conf = prog.confidence ?? Array(repeating: "", count: prog.items.count)
+                                conf[prog.idx] = conf[prog.idx] == code ? "" : code
+                                prog.confidence = conf; autosave()
+                            }.font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 8)
+                             .background((prog.confidence?[prog.idx] ?? "") == code ? kTeal : Color(.secondarySystemBackground))
+                             .foregroundColor((prog.confidence?[prog.idx] ?? "") == code ? .white : .primary)
+                             .cornerRadius(99)
+                        }
+                        Spacer()
                     }
                     HStack(spacing: 12) {
                         Button(action: toggleMark) {
@@ -6718,7 +7583,7 @@ struct MockExamView: View {
                         .font(.subheadline).foregroundColor(.secondary)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 8) {
                         ForEach(Array(prog.items.indices), id: \.self) { i in
-                            Button(action: { prog.idx = i; autosave(); showCard = false }) {
+                            Button(action: { accumulateQTime(); prog.idx = i; autosave(); showCard = false }) {
                                 Text("\(i + 1)")
                                     .font(.subheadline).bold()
                                     .frame(maxWidth: .infinity).padding(.vertical, 10)
@@ -6750,6 +7615,7 @@ struct MockExamView: View {
                         .multilineTextAlignment(.center)
                     Toggle("只看错题（含未答）", isOn: $onlyWrong)
                 }.frame(maxWidth: .infinity)
+                if let d = pendingDiag ?? store.mockDiag { diagCard(d) }
                 ForEach(Array(prog.items.enumerated()), id: \.offset) { i, q in
                     if !onlyWrong || prog.picked[i] != q.a {
                         VStack(alignment: .leading, spacing: 10) {
@@ -6786,12 +7652,62 @@ struct MockExamView: View {
             }.padding()
         }
     }
+    // v90 诊断卡:弱项聚合,去补这课/练同类题直达,显5个+查看全部,未归类不硬凑课
+    func diagCard(_ d: MockDiag) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("模考诊断").font(.headline)
+            Text("蒙 \(d.guessN) · 不会 \(d.unknownN) · 未答 \(d.unansweredN)（不入错题） · 超时答对 \(d.timeoutN) · 未归类 \(d.unclassifiedN)")
+                .font(.caption).foregroundColor(.secondary)
+            if d.weakKp.isEmpty {
+                Text("没有聚合出弱项：保持节奏，错题进复测。").font(.subheadline).foregroundColor(.secondary)
+            }
+            ForEach(Array((showAllWeak ? d.weakKp : Array(d.weakKp.prefix(5))).enumerated()), id: \.offset) { _, w in
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(weakTitle(w)).font(.subheadline.bold())
+                        Text("相关 \(w.n) · 错 \(w.wrong) · 蒙 \(w.guess) · 不会 \(w.unknown) · 超时 \(w.timeout)")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    if let lesson = weakLesson(w) {
+                        NavigationLink(destination: CoachView(lesson: lesson).environmentObject(store)) {
+                            Text("去补这课 ›").font(.caption.bold()).foregroundColor(kTeal)
+                        }
+                    } else if let sub = w.subcat, !sub.isEmpty {
+                        NavigationLink(destination: QuizView(catKey: sub, title: sub, count: 10).environmentObject(store)) {
+                            Text("练同类题 ›").font(.caption.bold()).foregroundColor(kTeal)
+                        }
+                    }
+                }.padding(.vertical, 2)
+            }
+            if d.weakKp.count > 5 && !showAllWeak {
+                Button("查看全部弱项（\(d.weakKp.count)）") { showAllWeak = true }
+                    .font(.subheadline.bold()).foregroundColor(kTeal)
+            }
+            if d.unclassifiedN > 0 {
+                Text("\(d.unclassifiedN) 道暂无法映射到具体知识点（子类未归类），不硬凑课程，先看逐题解析。")
+                    .font(.caption).foregroundColor(.orange)
+            }
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+         .background(Color(.secondarySystemBackground)).cornerRadius(16)
+    }
+    func weakLesson(_ w: MockDiagWeak) -> Lesson? {
+        if w.kpId.hasPrefix("kp-") && !w.kpId.hasPrefix("kp-sub-") {
+            return kLessons.first { kpIdForLesson($0.id) == w.kpId }
+        }
+        if let sub = w.subcat { return store.lessonForSubcat(sub) }
+        return nil
+    }
+    func weakTitle(_ w: MockDiagWeak) -> String {
+        if let l = weakLesson(w) { return l.id + " " + l.title }
+        return w.subcat ?? w.kpId
+    }
     var perModText: String {
         var m: [String: ModScore] = [:]
         for (q, p) in zip(prog.items, prog.picked) {
             let k = q.mod ?? "综合"
             m[k, default: ModScore(s: 0, t: 0)].t += 1
-            if p == q.a { m[k, default: ModScore(s: 0, t: 0)].s += 1 }
+            if p == q.a && !isIsolatedQ(q.id) { m[k, default: ModScore(s: 0, t: 0)].s += 1 }
         }
         return m.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.s)/\($0.value.t)" }.joined(separator: " · ")
     }
@@ -6799,14 +7715,22 @@ struct MockExamView: View {
         prog.picked[prog.idx] = i
         autosave()
     }
+    func accumulateQTime() {
+        var qt = prog.qTimes ?? Array(repeating: 0, count: prog.items.count)
+        if qt.indices.contains(prog.idx) {
+            qt[prog.idx] += max(0, Int(Date().timeIntervalSince(qEnteredAt)))
+        }
+        prog.qTimes = qt; qEnteredAt = Date()
+    }
     func move(_ d: Int) {
+        accumulateQTime()
         prog.idx = min(max(prog.idx + d, 0), prog.items.count - 1)
         autosave()
     }
     func toggleMark() { prog.marked[prog.idx].toggle(); autosave() }
     func jumpUnanswered() {
         if let next = unanswered.first(where: { $0 > prog.idx }) ?? unanswered.first {
-            prog.idx = next; autosave()
+            accumulateQTime(); prog.idx = next; autosave()
         }
     }
     func pause() {
@@ -6830,8 +7754,11 @@ struct MockExamView: View {
         if pendingClearOnly { pendingClearOnly = false; store.saveMockProgress(nil); return }
         guard let h = pendingHistory else { return }
         pendingHistory = nil
-        store.applyMockPending(MockPendingRecord(id: pendingRecordId, history: h, wrong: pendingWrong))
-        pendingWrong = []
+        store.applyMockPending(MockPendingRecord(id: pendingRecordId, history: h, wrong: pendingWrong,
+            reviewQs: pendingReview, wrongErrTags: pendingErrTags,
+            diag: pendingDiag, events: pendingEvents))
+        pendingWrong = []; pendingReview = []; pendingErrTags = [:]
+        pendingDiag = nil; pendingEvents = []
     }
     func submit(auto: Bool) {
         guard !finished else { return }
@@ -6841,17 +7768,84 @@ struct MockExamView: View {
         if auto && !prog.picked.contains(where: { $0 >= 0 }) {
             pendingClearOnly = true; return // 过期且一题没答:只清进度,不记0分不灌错题
         }
+        accumulateQTime()
         var perMod: [String: ModScore] = [:]
-        for (q, p) in zip(prog.items, prog.picked) {
+        var diag = MockDiag(day: todayString(), mockId: prog.id)
+        var weak: [String: MockDiagWeak] = [:]
+        let conf = prog.confidence ?? []
+        let qTimes = prog.qTimes ?? []
+        for (i, q) in prog.items.enumerated() {
+            let p = prog.picked[i]
             let k = q.mod ?? "综合"
+            let gated = isIsolatedQ(q.id)
+            let ok = p == q.a
+            let unans = p < 0
+            let c = conf.indices.contains(i) && !conf[i].isEmpty ? conf[i] : nil
+            let secs = qTimes.indices.contains(i) ? qTimes[i] : nil
+            let timeout = ok && secs != nil && secs! > timeLimitSecs(k)
             perMod[k, default: ModScore(s: 0, t: 0)].t += 1
-            if p == q.a { perMod[k, default: ModScore(s: 0, t: 0)].s += 1 }
-            else if !auto || p >= 0 { pendingWrong.append(QuizQ(bank: q, module: k)) }
+            if ok && !gated { perMod[k, default: ModScore(s: 0, t: 0)].s += 1 }
+            if c == "guess" { diag.guessN += 1 }
+            if c == "unknown" { diag.unknownN += 1 }
+            if unans { diag.unansweredN += 1 }
+            if timeout && !gated { diag.timeoutN += 1 }
+            let subcat = subcatMap[q.id] ?? store.subcatById[q.id]
+            let unclassified = subcat == nil || (subcat?.contains("其他") ?? false)
+            if unclassified && !gated { diag.unclassifiedN += 1 }
+            let kp = subcat.map { store.kpForSubcat($0) } ?? kpIdForModule(k)
+            diag.items.append(MockDiagItem(key: String(q.id), qid: q.id, kpId: kp,
+                subcat: subcat, ok: ok, unanswered: unans, confidence: c,
+                marked: prog.marked.indices.contains(i) ? prog.marked[i] : false,
+                secs: secs, timeout: timeout))
+            // v91 事件账本(隔离题也记,gated=true不计mastery)
+            let unseen = !store.attemptEvents.contains { $0.qid == q.id }
+                && !store.wrong.contains { $0.qid == q.id }
+                && !store.reviewQueue.contains { $0.qid == q.id }
+            let eligible = ok && !unans && c != "guess" && c != "unknown" && !timeout && !gated
+            pendingEvents.append(AttemptEvent(
+                id: "ev" + String(Int(Date().timeIntervalSince1970 * 1000), radix: 36)
+                    + "-" + String(i) + String(UUID().uuidString.prefix(4)).lowercased(),
+                ts: Date().timeIntervalSince1970 * 1000, day: todayString(),
+                qid: q.id, kpId: kp, stage: "fullexam",
+                picked: unans ? nil : p, correct: ok && !unans, confidence: c,
+                hint: false, seenAnswer: false, unseen: unseen, fallback: false,
+                timeout: timeout, gated: gated, mastery: eligible, secs: secs,
+                errTag: (c == "guess" && !ok && !unans) ? "ERR_GUESS" : nil, legacy: false))
+            if gated { continue } // 隔离题不进错题/复测/弱项
+            let bad = !ok || c == "guess" || c == "unknown" || timeout
+            if bad && !unclassified {
+                var w = weak[kp] ?? MockDiagWeak(kpId: kp, n: 0, wrong: 0, guess: 0,
+                                                 unknown: 0, timeout: 0, subcat: subcat)
+                w.n += 1
+                if !ok && !unans { w.wrong += 1 }
+                if c == "guess" { w.guess += 1 }
+                if c == "unknown" { w.unknown += 1 }
+                if timeout { w.timeout += 1 }
+                weak[kp] = w
+            }
+            var qq = QuizQ(bank: q, module: k)
+            qq.subcat = subcat; qq.kpId = kp; qq.seenAnswer = true
+            if unans {
+                // v90 未答单独计,不入错题本
+            } else if !ok {
+                pendingWrong.append(qq)
+                if c == "guess" { pendingErrTags[String(q.id)] = "ERR_GUESS" }
+            } else if c == "guess" || c == "unknown" {
+                pendingReview.append(qq) // 蒙对/不会猜对排复测
+            }
         }
+        diag.weakKp = weak.values.sorted {
+            ($0.wrong + $0.guess + $0.unknown) > ($1.wrong + $1.guess + $1.unknown)
+        }
+        pendingDiag = diag
         pendingHistory = MockHistoryItem(day: todayString(), id: prog.id, title: prog.title,
-                                         score: score, total: prog.items.count, perMod: perMod)
+                                         score: score, total: prog.items.count, perMod: perMod,
+                                         guessN: diag.guessN, unknownN: diag.unknownN,
+                                         unansweredN: diag.unansweredN, timeoutN: diag.timeoutN)
         if let h = pendingHistory { // 只写文件,不碰@Published
-            store.writeMockPending(MockPendingRecord(id: pendingRecordId, history: h, wrong: pendingWrong))
+            store.writeMockPending(MockPendingRecord(id: pendingRecordId, history: h, wrong: pendingWrong,
+                reviewQs: pendingReview, wrongErrTags: pendingErrTags,
+                diag: pendingDiag, events: pendingEvents))
         }
         UINotificationFeedbackGenerator().notificationOccurred(auto ? .warning : .success)
     }
@@ -6914,6 +7908,48 @@ func essayFiles(for id: String) -> [String] {
     }
 }
 
+// v92 二稿diff:按句切分+LCS,删红加绿;采分点增删对照
+func splitSentences(_ text: String) -> [String] {
+    var parts: [String] = []; var buf = ""
+    for ch in text {
+        buf.append(ch)
+        if "。！？；\n".contains(ch) {
+            let t = buf.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty { parts.append(t) }
+            buf = ""
+        }
+    }
+    let tail = buf.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !tail.isEmpty { parts.append(tail) }
+    if parts.count < 2 && text.count > 40 {
+        let chars = Array(text)
+        return stride(from: 0, to: chars.count, by: 24).map {
+            String(chars[$0..<min($0 + 24, chars.count)])
+        }
+    }
+    return Array(parts.prefix(200))
+}
+func diffChunks(_ a0: String, _ b0: String) -> [(String, Int)] { // 0同 1删 -1加
+    let a = splitSentences(a0); let b = splitSentences(b0)
+    let n = a.count; let m = b.count
+    if n == 0 { return b.map { ($0, -1) } }
+    if m == 0 { return a.map { ($0, 1) } }
+    var dp = Array(repeating: Array(repeating: 0, count: m + 1), count: n + 1)
+    for i in stride(from: n - 1, through: 0, by: -1) {
+        for j in stride(from: m - 1, through: 0, by: -1) {
+            dp[i][j] = a[i] == b[j] ? dp[i + 1][j + 1] + 1 : max(dp[i + 1][j], dp[i][j + 1])
+        }
+    }
+    var out: [(String, Int)] = []; var i = 0; var j = 0
+    while i < n && j < m {
+        if a[i] == b[j] { out.append((a[i], 0)); i += 1; j += 1 }
+        else if dp[i + 1][j] >= dp[i][j + 1] { out.append((a[i], 1)); i += 1 }
+        else { out.append((b[j], -1)); j += 1 }
+    }
+    while i < n { out.append((a[i], 1)); i += 1 }
+    while j < m { out.append((b[j], -1)); j += 1 }
+    return out
+}
 struct EssayDetailView: View {
     @EnvironmentObject var theme: ThemeStore
     let entry: EssayEntry
@@ -6932,6 +7968,7 @@ struct EssayDetailView: View {
     @State private var followBusy = false
     @State private var followHint = ""
     @State private var followLoaded = false
+    @State private var draft2Hint = ""
     @FocusState private var draftFocused: Bool
 
     var wordCount: Int { draft.count}
@@ -6970,6 +8007,9 @@ struct EssayDetailView: View {
                         Text("\(wordCount) 字 · 草稿自动保存本机").font(.caption).foregroundColor(.secondary)
                         Text("格子估算：按每行 25 格、标点也占 1 格，已写约 \(wordCount) 格 ≈ \((wordCount + 24) / 25) 行；段首空 2 格、标题居中另占行，字数上限以题干要求为准。")
                             .font(.caption).foregroundColor(kTeal)
+                    }
+                    if let rec = store.essayDraftRecs[entry.id], !rec.draft1.isEmpty {
+                        section("二稿对照") { draftRecView(rec) }
                     }
                     section("追问查漏 · 先追问再批改（最多2轮，只查漏不判分）") {
                         followView
@@ -7124,11 +8164,95 @@ struct EssayDetailView: View {
         }.padding().frame(maxWidth:.infinity, alignment:.leading)
             .background(Color(.secondarySystemBackground)).cornerRadius(16)
     }
+    func draftStateText(_ rec: EssayDraftRec) -> String {
+        switch rec.state {
+        case "written": return "二稿已写 · 待批改"
+        case "graded": return "二稿已批改"
+        default: return "待写二稿"
+        }
+    }
+    func draftRecView(_ rec: EssayDraftRec) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(draftStateText(rec)).font(.subheadline.bold()).foregroundColor(kTeal)
+            Text("一稿 \(rec.draft1.count) 字\(rec.grade1.map { " · \(fmtNum($0.total))/\(fmtNum($0.max)) 分" } ?? "") · 二稿 \(rec.draft2.count) 字\(rec.grade2.map { " · \(fmtNum($0.total))/\(fmtNum($0.max)) 分" } ?? "")")
+                .font(.caption).foregroundColor(.secondary)
+            HStack(spacing: 12) {
+                Button("写二稿（隐藏一稿重写）") {
+                    draft = rec.draft2
+                    draft2Hint = "一稿已保存并隐藏：凭记忆重写，写完点「保存二稿看diff」。"
+                }.font(.subheadline.bold()).foregroundColor(kTeal)
+                Button("保存二稿看diff") {
+                    let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if t.count < 10 { draft2Hint = "二稿至少写10个字再保存。" }
+                    else {
+                        store.saveEssayDraft2(id: entry.id, text: draft)
+                        draft2Hint = "二稿已保存，下面看一稿二稿对照。"
+                    }
+                }.font(.subheadline.bold()).foregroundColor(kTeal)
+                if rec.state == "written" {
+                    Button("批改二稿") { Task { await grade() } }
+                        .font(.subheadline.bold()).foregroundColor(kTeal)
+                }
+            }
+            if !draft2Hint.isEmpty {
+                Text(draft2Hint).font(.caption).foregroundColor(.secondary)
+            }
+            if !rec.draft2.isEmpty {
+                Text("一稿 → 二稿（红删绿加）").font(.caption.bold()).foregroundColor(kTeal)
+                diffText(rec.draft1, rec.draft2)
+                pointsChangeView(rec)
+            }
+        }
+    }
+    func diffText(_ a: String, _ b: String) -> some View {
+        var t = Text("")
+        for (chunk, kind) in diffChunks(a, b) {
+            if kind == 1 {
+                t = t + Text(chunk).foregroundColor(.red).strikethrough()
+            } else if kind == -1 {
+                t = t + Text(chunk).foregroundColor(.green).bold()
+            } else {
+                t = t + Text(chunk)
+            }
+        }
+        return t.font(.subheadline).lineSpacing(4)
+    }
+    func pointsChangeView(_ rec: EssayDraftRec) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if rec.state == "written" {
+                Text("采分点增删要批改二稿后才判定。").font(.caption).foregroundColor(.secondary)
+            } else if let p1 = rec.grade1?.pointsCheck, let p2 = rec.grade2?.pointsCheck {
+                Text("采分点变化").font(.caption.bold()).foregroundColor(kTeal)
+                ForEach(Array(p2.enumerated()), id: \.offset) { i, pc in
+                    let before = p1.indices.contains(i) ? p1[i].status : "unknown"
+                    let hitBefore = before == "hit" || before == "partial"
+                    let hitNow = pc.status == "hit" || pc.status == "partial"
+                    let label = !hitBefore && hitNow ? "新增命中"
+                        : (hitBefore && !hitNow ? "退步"
+                           : (hitNow ? "保持命中" : "仍漏"))
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(label).font(.caption.bold())
+                            .foregroundColor(label == "新增命中" ? .green
+                                             : (label == "退步" ? .red : .secondary))
+                        Text(pc.point).font(.caption)
+                    }
+                }
+            }
+        }
+    }
+    // v92 申论失分四类 -> 训练动作直达
+    func essayLossKind(_ name: String) -> String {
+        if name.contains("审题") || name.contains("题意") || name.contains("任务") { return "审题" }
+        if name.contains("要点") || name.contains("内容") || name.contains("材料") { return "要点" }
+        if name.contains("结构") || name.contains("逻辑") || name.contains("条理") { return "结构" }
+        return "语言"
+    }
     func gradeView(_ g: EssayGrade) -> some View {
         VStack(alignment:.leading, spacing: 8) {
             Text("AI 批改 · \(g.providerName) · \(g.day)").font(.caption).foregroundColor(.secondary)
             if let scores = g.scores {
-                Text("总分 \(fmtNum(g.total)) / \(fmtNum(g.max)) 分").font(.headline)
+                Text("总分 \(fmtNum(g.total)) / \(fmtNum(g.max)) 分\((g.missingScore ?? 0) > 0 ? "（\(g.missingScore ?? 0) 项异常未给分，未默认零）" : "")")
+                    .font(.headline)
                 ForEach(Array(scores.enumerated()), id: \.offset) { _, s in
                     HStack {
                         VStack(alignment:.leading, spacing: 2) {
@@ -7138,18 +8262,97 @@ struct EssayDetailView: View {
                             }
                         }
                         Spacer()
-                        Text("\(fmtNum(s.score))/\(fmtNum(s.max))").bold()
+                        if let sc = s.score {
+                            Text("\(fmtNum(sc))/\(fmtNum(s.max))").bold()
+                        } else {
+                            Text("异常：AI未给分").bold().foregroundColor(.red)
+                        }
+                    }
+                }
+                if let issues = g.validationIssues, !issues.isEmpty {
+                    Text("批改校验异常").bold().font(.subheadline).foregroundColor(.red)
+                    ForEach(Array(issues.enumerated()), id: \.offset) { _, x in
+                        Text("• " + x).font(.caption).foregroundColor(.red)
+                    }
+                }
+                if let pcs = g.pointsCheck, !pcs.isEmpty {
+                    Text("逐采分点核对").bold().font(.subheadline)
+                    ForEach(Array(pcs.enumerated()), id: \.offset) { _, pc in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(alignment: .top, spacing: 6) {
+                                Text(pc.status == "hit" ? "✓" : (pc.status == "partial" ? "△"
+                                     : (pc.status == "unknown" ? "?" : "✗")))
+                                    .bold()
+                                    .foregroundColor(pc.status == "hit" ? .green
+                                                     : (pc.status == "partial" ? .orange : .red))
+                                Text(pc.point).font(.subheadline)
+                            }
+                            if !pc.materialEvidence.isEmpty {
+                                Text("材料依据：" + pc.materialEvidence)
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                            if !pc.evidence.isEmpty {
+                                Text("你的表述：" + pc.evidence)
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                            if !pc.fix.isEmpty {
+                                Text("补法：" + pc.fix).font(.caption).foregroundColor(kTeal)
+                            }
+                        }.padding(.vertical, 2)
                     }
                 }
                 if !g.feedback.isEmpty {
                     Text("丢分原因").bold().font(.subheadline)
                     Text(g.feedback).font(.subheadline)
                 }
+                if let t = g.technique, !t.isEmpty {
+                    Text("技巧点评").bold().font(.subheadline)
+                    Text(t).font(.subheadline)
+                }
+                if let miss = g.missing, !miss.isEmpty {
+                    Text("漏掉的要点").bold().font(.subheadline)
+                    ForEach(Array(miss.enumerated()), id: \.offset) { _, x in
+                        Text("• " + x).font(.subheadline)
+                    }
+                }
                 if !g.rewrite.isEmpty {
-                    Text("改写建议").bold().font(.subheadline)
+                    Text("修改方向（只评不代写）").bold().font(.subheadline)
                     Text(g.rewrite).font(.subheadline)
                 }
+                let weak = scores.filter { $0.max > 0 && ($0.score ?? 1e9) / $0.max < 0.7 }
+                    .sorted { (($0.score ?? 0) / $0.max) < (($1.score ?? 0) / $1.max) }
+                if !weak.isEmpty {
+                    Text("失分训练动作").bold().font(.subheadline)
+                    ForEach(Array(weak.prefix(3).enumerated()), id: \.offset) { _, s in
+                        let kind = essayLossKind(s.name)
+                        HStack(spacing: 8) {
+                            Text(kind + "弱").font(.caption.bold()).foregroundColor(.red)
+                            if (kind == "审题" || kind == "要点"),
+                               let l13 = kLessons.first(where: { $0.id == "L13" }) {
+                                NavigationLink(destination: CoachView(lesson: l13).environmentObject(store)) {
+                                    Text((kind == "审题" ? "L13 审题四步带练 ›" : "L13 材料加工找点带练 ›"))
+                                        .font(.caption.bold()).foregroundColor(kTeal)
+                                }
+                            } else {
+                                Button(kind == "结构" ? "回申论页重写结构" : "对照规范词改二稿") {
+                                    if let rec = store.essayDraftRecs[entry.id] {
+                                        draft = rec.draft2
+                                        draft2Hint = kind == "结构"
+                                            ? "隐藏一稿重写结构：先分部分再填采分点。"
+                                            : "对照规范词改二稿：口语案例换材料原词/规范词。"
+                                    }
+                                }.font(.caption.bold()).foregroundColor(kTeal)
+                            }
+                            Spacer()
+                        }
+                    }
+                }
             } else if let raw = g.raw {
+                if let issues = g.validationIssues, !issues.isEmpty {
+                    ForEach(Array(issues.enumerated()), id: \.offset) { _, x in
+                        Text("• " + x).font(.caption).foregroundColor(.red)
+                    }
+                }
                 Text("AI 没按标准格式返回，以下是原文（分数请自己对照打分表）：").font(.caption).foregroundColor(.secondary)
                 Text(raw).font(.subheadline)
             }
@@ -7194,7 +8397,8 @@ struct EssayDetailView: View {
         grading = true; gradeHint = ""
         do {
             let g = try await deepseekGrade(detail: d, materials: materials, answer: answer, key: key)
-            store.saveEssayGrade(id: entry.id, grade: g, title: entry.title, type: entry.type ?? "")
+            store.saveEssayGrade(id: entry.id, grade: g, title: entry.title,
+                                 type: entry.type ?? "", answer: answer)
             gradeHint = g.scores != nil ? "批改完成，结果已保存。" : "批改完成，但 AI 返回格式不标准，已显示原文。"
         } catch {
             gradeHint = (error as NSError).localizedDescription
@@ -7225,10 +8429,11 @@ func filterEssayMaterials(prompt: String, mats: String) -> String {
 func deepseekGrade(detail d: EssayDetail, materials: String, answer: String, key: String) async throws -> EssayGrade {
     let rubricText = d.rubric.map { "\($0.name)（\(Int($0.max)) 分）：\($0.desc)"}.joined(separator: "\n")
     let pointsText = d.points.enumerated().map { "\($0.offset + 1). \($0.element)"}.joined(separator: "\n")
-    let system = "你是一位公务员考试申论阅卷老师。按给定的参考要点和评分标准批改考生作答。只输出 JSON，不要任何解释，不要 markdown 代码块。JSON 结构：{\"scores\":[{\"name\":\"评分项名称\",\"score\":数字,\"max\":数字,\"comment\":\"一句话点评\"}],\"total\":数字,\"feedback\":\"总体点评：主要丢分原因\",\"rewrite\":\"改写建议：给一段可直接用的改进表述或开头\"}。scores 里的 name 必须和评分标准里的名称一字不差，score 不超过 max。"
-    let user = "\(d.title)（\(d.type)）\n\n\(materials)\n\n\(d.prompt)\n\n\(pointsText)\n\n\(rubricText)\n\n\(answer)"
+    // v92 批改提示词规范:只评不代写/强制JSON/逐采分点材料依据
+    let system = "你是一位公务员考试申论阅卷老师。按给定的参考要点和评分标准批改考生作答。只评不代写：不给整段改写范文，rewrite只给一句修改方向。只输出合法JSON，不要任何解释，不要markdown代码块。JSON结构：{\"scores\":[{\"name\":\"评分项名称\",\"score\":数字,\"max\":数字,\"comment\":\"一句话点评\"}],\"total\":数字,\"feedback\":\"总体点评：主要丢分原因\",\"rewrite\":\"一句修改方向\",\"pointsCheck\":[{\"point\":\"参考要点原文\",\"status\":\"hit或partial或miss\",\"materialEvidence\":\"材料原词或原句\",\"evidence\":\"考生原句或未写\",\"fix\":\"一句补法\"}],\"technique\":\"技巧点评\",\"missing\":[\"漏掉的要点\"],\"followUps\":[\"查漏追问\"]}。硬约束：scores每项必须齐全且name与评分标准一字不差，score不超过max，total等于各分项之和；pointsCheck条数与参考要点条数一致，point照抄参考要点原文，每点必须给材料依据materialEvidence；合理转述算hit，不要求措辞一致；空答或跑题给低分并在feedback说明；followUps只查漏不判分，最多2条。"
+    let user = "题目：\(d.title)（\(d.type)）\n\n【给定材料】\n\(materials)\n\n【作答要求】\n\(d.prompt)\n\n【参考要点】\n\(pointsText)\n\n【评分标准】\n\(rubricText)\n\n【考生作答】\n\(answer)"
     let body: [String: Any] = [
-    "model": "deepseek-v4-flash", "temperature": 0.3, "max_tokens": 1600,
+    "model": "deepseek-v4-flash", "temperature": 0.1, "max_tokens": 1600,
     "messages": [["role": "system", "content": system], ["role": "user", "content": user]],
     ]
     guard let gradeURL = URL(string: "https://api.deepseek.com/v1/chat/completions") else {
@@ -7319,34 +8524,104 @@ func deepseekEssayFollow(detail d: EssayDetail, materials: String, answer: Strin
     return content
 }
 
+// v92 严格校验:score=null标异常不默认零,分项不超满分,每采分点有状态
 func parseAiGrade(_ content: String, detail d: EssayDetail) -> EssayGrade {
-    let maxTotal = d.rubric.reduce(0) { $0 + $1.max}
+    let maxTotal = d.rubric.reduce(0) { $0 + $1.max }
     let txt = content.replacingOccurrences(of: "```json", with: "")
         .replacingOccurrences(of: "```", with: "")
-        .trimmingCharacters(in:.whitespacesAndNewlines)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
     struct Raw: Codable {
-        struct S: Codable { let name: String?; let score: Double?; let max: Double?; let comment: String?}
+        struct S: Codable { let name: String?; let score: Double?; let max: Double?; let comment: String? }
+        struct PC: Codable {
+            let point: String?; let status: String?; let hit: Bool?
+            let evidence: String?; let materialEvidence: String?; let fix: String?
+        }
         let scores: [S]?; let total: Double?; let feedback: String?; let rewrite: String?
+        let pointsCheck: [PC]?; let technique: String?
+        let missing: [String]?; let followUps: [String]?
     }
-    if let data = txt.data(using:.utf8),
-    let raw = try? JSONDecoder().decode(Raw.self, from: data),
-    let rawScores = raw.scores {
+    func fuzzy(_ a: String, _ b: String) -> Bool {
+        !a.isEmpty && !b.isEmpty && (a.contains(b) || b.contains(a))
+    }
+    if let data = txt.data(using: .utf8),
+       let raw = try? JSONDecoder().decode(Raw.self, from: data),
+       let rawScores = raw.scores {
+        var issues: [String] = []
         var scores: [GradeScore] = []
         var total = 0.0
+        var missingScore = 0
         for r in d.rubric {
-            let found = rawScores.first { $0.name == r.name}
-            var sc = found?.score ?? 0
-            sc = min(max(sc, 0), r.max)
-            scores.append(GradeScore(name: r.name, score: sc, max: r.max, comment: found?.comment ?? ""))
+            let found = rawScores.first { $0.name == r.name }
+                ?? rawScores.first { fuzzy($0.name ?? "", r.name) }
+            if found == nil {
+                issues.append("评分项「" + r.name + "」缺失，未默认零分")
+                scores.append(GradeScore(name: r.name, score: nil, max: r.max, comment: ""))
+                missingScore += 1
+                continue
+            }
+            guard let rawScore = found?.score else {
+                issues.append("评分项「" + r.name + "」分数非数字，未默认零分")
+                scores.append(GradeScore(name: r.name, score: nil, max: r.max,
+                                         comment: found?.comment ?? ""))
+                missingScore += 1
+                continue
+            }
+            var sc = rawScore
+            if sc < 0 || sc > r.max {
+                issues.append("评分项「" + r.name + "」分数越界，已钳到0-" + String(Int(r.max)))
+                sc = min(max(sc, 0), r.max)
+            }
+            scores.append(GradeScore(name: r.name, score: sc, max: r.max,
+                                     comment: found?.comment ?? ""))
             total += sc
         }
+        if let aiTotal = raw.total, missingScore == 0, abs(aiTotal - total) > 0.51 {
+            issues.append("AI总分与分项和不一致，已用分项和")
+        }
+        let rawPC = raw.pointsCheck ?? []
+        var pcs: [PointCheck] = []
+        for (i, point) in d.points.enumerated() {
+            let found = rawPC.first { $0.point == point }
+                ?? rawPC.first { fuzzy($0.point ?? "", point) }
+                ?? (rawPC.indices.contains(i) ? rawPC[i] : nil)
+            guard let f = found else {
+                issues.append("采分点未逐条核对：" + String(point.prefix(20)))
+                pcs.append(PointCheck(point: point, status: "unknown", hit: nil,
+                                      evidence: "AI未逐条核对（异常）",
+                                      materialEvidence: "", fix: "对照材料原词自查"))
+                continue
+            }
+            var status = f.status ?? ""
+            if !["hit", "partial", "miss"].contains(status) {
+                if let h = f.hit { status = h ? "hit" : "miss" }
+                else {
+                    status = "unknown"
+                    issues.append("采分点状态异常：" + String(point.prefix(20)))
+                }
+            }
+            if (f.materialEvidence ?? "").isEmpty {
+                issues.append("采分点缺材料依据：" + String(point.prefix(20)))
+            }
+            pcs.append(PointCheck(point: point, status: status,
+                                  hit: status == "hit" ? true
+                                       : (status == "miss" ? false : f.hit),
+                                  evidence: f.evidence ?? "",
+                                  materialEvidence: f.materialEvidence ?? "",
+                                  fix: f.fix ?? ""))
+        }
         return EssayGrade(scores: scores, total: total, max: maxTotal,
-        feedback: raw.feedback ?? "", rewrite: raw.rewrite ?? "", raw: nil,
-        day: webDayString(todayString()), providerName: "DeepSeek V4 · deepseek-v4-flash")
+            feedback: raw.feedback ?? "", rewrite: raw.rewrite ?? "", raw: nil,
+            day: webDayString(todayString()),
+            providerName: "DeepSeek V4 · deepseek-v4-flash",
+            pointsCheck: pcs, validationIssues: issues, missingScore: missingScore,
+            technique: raw.technique,
+            missing: raw.missing.map { Array($0.prefix(4)) },
+            followUps: raw.followUps.map { Array($0.prefix(2)) })
     }
     return EssayGrade(scores: nil, total: 0, max: maxTotal, feedback: "", rewrite: "",
-    raw: content, day: webDayString(todayString()),
-    providerName: "DeepSeek V4 · deepseek-v4-flash")
+        raw: content, day: webDayString(todayString()),
+        providerName: "DeepSeek V4 · deepseek-v4-flash",
+        validationIssues: ["AI返回不是合法JSON，未默认零分"])
 }
 
 // MARK: - 收藏与笔记列表（我的页）
@@ -7455,7 +8730,31 @@ enum JSONValue: Codable {
 
 extension Store {
     var syncCode: String { if let c=UserDefaults.standard.string(forKey:"native.syncCode"),!c.isEmpty {return c}; let c="KG-"+String(UUID().uuidString.prefix(6)); UserDefaults.standard.set(c,forKey:"native.syncCode"); return c }
-    var syncRowId: String { "kaogong-ios-"+syncCode }
+    var syncShared: Bool { UserDefaults.standard.bool(forKey: "native.syncShared") }
+    // v90 默认每台隔离(kaogong-ios-),勾选共行才互通(kaogong-shared-);不改默认防数据分裂
+    var syncRowId: String { (syncShared ? "kaogong-shared-" : "kaogong-ios-") + syncCode }
+    @discardableResult
+    func setSyncCode(_ code: String, shared: Bool) -> Bool {
+        let c = code.trimmingCharacters(in: .whitespaces).uppercased()
+        guard c.range(of: "^[A-Z0-9-]{4,32}$", options: .regularExpression) != nil else { return false }
+        UserDefaults.standard.set(c, forKey: "native.syncCode")
+        UserDefaults.standard.set(shared, forKey: "native.syncShared")
+        UserDefaults.standard.removeObject(forKey: "native.lastSyncRevision")
+        UserDefaults.standard.removeObject(forKey: "native.lastSyncGen")
+        syncStatus = "同步码已保存"
+        Task { await syncNow() }
+        return true
+    }
+    static var kKnownSyncKeys: Set<String> { [
+        "passed", "results", "lessonRound", "lessonRoundPassed", "lessonPassCount",
+        "wrong", "wrongDeleted", "fav", "favDeleted", "checkins", "checkedIn", "day",
+        "essays", "aiGrades", "mockHistory", "mockProgress", "doneByMod", "rightByMod",
+        "log", "flags", "reviewQueue", "reviewDeleted", "errTags", "kpStats",
+        "essayDue", "dailyEssay", "teach5", "szWrong", "szHistory",
+        "attemptEvents", "kpState", "mockDiag", "expTree", "coachIngested",
+        "coachBackup", "essayDrafts", "essayDraftRecs", "syncConflicts",
+        "revision", "schemaVersion", "qualityAudit", "fsrsMode",
+    ] }
     @MainActor
     func syncNow() async {
         guard syncEnabled else { syncStatus = "同步已关闭（仅本机）"; return }
@@ -7520,6 +8819,8 @@ extension Store {
                 syncStatus = "同步失败（\(pstatus)），本机进度不受影响"; return
             }
             let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "M月d日 HH:mm"
+            UserDefaults.standard.set(Int(merged["revision"]?.num ?? 0), forKey: "native.lastSyncRevision")
+            UserDefaults.standard.set(dirtyGen, forKey: "native.lastSyncGen")
             syncStatus = "已同步 · " + f.string(from: Date())
             applyingCloud = true; saveAll(); applyingCloud = false // 落盘合并结果，不再触发下一轮同步
         } catch {
@@ -7529,6 +8830,19 @@ extension Store {
 
     // 云端 state -> 本机（并集/取优，不删本机已有）
     func applyCloudToLocal(_ cloud: [String: JSONValue]) {
+        // v90 未知字段透传 + revision/schemaVersion + 冲突记录
+        for (k, v) in cloud where !Store.kKnownSyncKeys.contains(k) { unknownFields[k] = v }
+        let cloudRev = Int(cloud["revision"]?.num ?? 0)
+        let lastRev = UserDefaults.standard.integer(forKey: "native.lastSyncRevision")
+        let lastGen = UserDefaults.standard.integer(forKey: "native.lastSyncGen")
+        if cloudRev > lastRev && lastRev > 0 && dirtyGen != lastGen {
+            syncConflicts.append(SyncConflict(ts: Date().timeIntervalSince1970 * 1000,
+                cloudRevision: cloudRev, localRevision: revision,
+                note: "云端与本机都有新进度，已按并集/取新合并"))
+            if syncConflicts.count > 20 { syncConflicts = Array(syncConflicts.suffix(20)) }
+        }
+        revision = max(revision, cloudRev)
+        schemaVersion = max(5, schemaVersion, Int(cloud["schemaVersion"]?.num ?? 5))
         for (k, v) in cloud["favDeleted"]?.obj ?? [:] {
             if let ts = v.num { favDeleted[k] = max(favDeleted[k] ?? 0, ts) }
         }
@@ -7593,6 +8907,8 @@ extension Store {
                 if (wrong[i].exp ?? "").isEmpty, let e = o["exp"]?.str, !e.isEmpty { wrong[i].exp = e }
                 if wrong[i].errTag == nil { wrong[i].errTag = o["errTag"]?.str }
                 if wrong[i].kpId == nil { wrong[i].kpId = o["kpId"]?.str }
+                if o["seenAnswer"]?.boolean == true { wrong[i].seenAnswer = true }
+                if wrong[i].subcat == nil { wrong[i].subcat = o["subcat"]?.str }
             } else {
                 wrong.append(WrongItem(qid: qid, module: o["mod"]?.str ?? "综合", stem: s, options: opts,
                                        answer: Int(a), explain: o["w"]?.str ?? "",
@@ -7600,7 +8916,9 @@ extension Store {
                                        wrongCount: Int(o["wrongCount"]?.num ?? 1),
                                        lastWrong: (o["lastWrongMs"]?.num).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date(),
                                        errTag: o["errTag"]?.str, kpId: o["kpId"]?.str,
-                                       exp: o["exp"]?.str))
+                                       exp: o["exp"]?.str,
+                                       seenAnswer: o["seenAnswer"]?.boolean,
+                                       subcat: o["subcat"]?.str))
             }
         }
         for f in cloud["fav"]?.arr ?? [] {
@@ -7666,7 +8984,11 @@ extension Store {
                 }
                 mockHistory.append(MockHistoryItem(day: day, id: id, title: o["title"]?.str ?? id,
                                                    score: Int(score), total: Int(o["total"]?.num ?? 120),
-                                                   perMod: perMod))
+                                                   perMod: perMod,
+                                                   guessN: o["guessN"]?.num.map { Int($0) },
+                                                   unknownN: o["unknownN"]?.num.map { Int($0) },
+                                                   unansweredN: o["unansweredN"]?.num.map { Int($0) },
+                                                   timeoutN: o["timeoutN"]?.num.map { Int($0) }))
             }
         }
         if let dbm = cloud["doneByMod"]?.obj {
@@ -7746,11 +9068,91 @@ extension Store {
             szHistory.sort { $0.ts < $1.ts }
             if szHistory.count > 50 { szHistory = Array(szHistory.suffix(50)) }
         }
+        // v90/v91/v92 新字段合并
+        if let v = cloud["attemptEvents"], let d = try? JSONEncoder().encode(v),
+           let evs = try? JSONDecoder().decode([AttemptEvent].self, from: d) {
+            for e in evs where !attemptEvents.contains(where: { $0.id == e.id }) {
+                attemptEvents.append(e)
+            }
+            attemptEvents.sort { $0.ts < $1.ts }
+            if attemptEvents.count > 2000 { attemptEvents = Array(attemptEvents.suffix(2000)) }
+        }
+        if let v = cloud["kpState"], let d = try? JSONEncoder().encode(v),
+           let states = try? JSONDecoder().decode([String: KpState].self, from: d) {
+            for (kp, st) in states where st.updatedAt >= (kpState[kp]?.updatedAt ?? -1) {
+                kpState[kp] = st
+            }
+        }
+        if let v = cloud["mockDiag"], let d = try? JSONEncoder().encode(v),
+           let diag = try? JSONDecoder().decode(MockDiag.self, from: d) {
+            if mockDiag == nil || diag.day >= (mockDiag?.day ?? "") { mockDiag = diag }
+        }
+        if let v = cloud["expTree"], let d = try? JSONEncoder().encode(v),
+           let tree = try? JSONDecoder().decode([String: ExpTreeNode].self, from: d) {
+            for (kp, node) in tree {
+                var cur = expTree[kp] ?? ExpTreeNode(title: node.title, items: [])
+                if cur.title.isEmpty { cur.title = node.title }
+                for item in node.items
+                where !cur.items.contains(where: { $0.text == item.text && $0.qkey == item.qkey && $0.day == item.day }) {
+                    cur.items.append(item)
+                }
+                cur.items = Array(cur.items.suffix(5))
+                expTree[kp] = cur
+            }
+        }
+        if let v = cloud["coachIngested"], let d = try? JSONEncoder().encode(v),
+           let ing = try? JSONDecoder().decode([String: CoachIngested].self, from: d) {
+            for (lid, x) in ing {
+                var cur = coachIngested[lid] ?? CoachIngested()
+                cur.causes = max(cur.causes, x.causes); cur.notes = max(cur.notes, x.notes)
+                coachIngested[lid] = cur
+            }
+        }
+        if let v = cloud["essayDrafts"] ?? cloud["essayDraftRecs"],
+           let d = try? JSONEncoder().encode(v),
+           let recs = try? JSONDecoder().decode([String: EssayDraftRec].self, from: d) {
+            for (eid, rec) in recs where rec.updatedAt >= (essayDraftRecs[eid]?.updatedAt ?? -1) {
+                essayDraftRecs[eid] = rec
+            }
+        }
+        if let v = cloud["syncConflicts"], let d = try? JSONEncoder().encode(v),
+           let confs = try? JSONDecoder().decode([SyncConflict].self, from: d) {
+            for c in confs where !syncConflicts.contains(where: { $0.ts == c.ts }) {
+                syncConflicts.append(c)
+            }
+            syncConflicts.sort { $0.ts < $1.ts }
+            if syncConflicts.count > 20 { syncConflicts = Array(syncConflicts.suffix(20)) }
+        }
+        if let cb = cloud["coachBackup"],
+           (cb.obj["ts"]?.num ?? 0) >= (coachBackup?.obj["ts"]?.num ?? 0) {
+            coachBackup = cb
+            restoreCoachBackup(cb) // 仅本机无私教数据时恢复会话
+        }
+    }
+    // v90 coachBackup恢复:本机已有私教数据绝不覆盖;无会话才恢复,错因/笔记增量回写
+    func restoreCoachBackup(_ cb: JSONValue) {
+        let data = cb.obj["data"]?.obj ?? [:]
+        if CoachStore.load() == nil, let sessV = data["session"],
+           let d = try? JSONEncoder().encode(sessV),
+           let sess = try? JSONDecoder().decode(CoachSession.self, from: d) {
+            CoachStore.save(sess)
+        }
+        for (lid, lv) in data["lessons"]?.obj ?? [:] {
+            let causes: [(String, String)] = (lv.obj["causes"]?.arr ?? []).map {
+                ($0.obj["cause"]?.str ?? "", $0.obj["day"]?.str ?? "")
+            }
+            let notes: [(String, String, String)] = (lv.obj["notes"]?.arr ?? []).map {
+                ($0.obj["note"]?.str ?? "", $0.obj["cause"]?.str ?? "", $0.obj["day"]?.str ?? "")
+            }
+            _ = ingestCoachCausesNotes(lessonId: lid, causes: causes, notes: notes)
+        }
+        _ = coachWriteback()
     }
 
     // 本机 -> 云端 state（在云端原对象上合并，未知字段原样保留）
     func mergedCloudState(base: [String: JSONValue]) -> [String: JSONValue] {
         var s = base
+        for (k, v) in unknownFields where s[k] == nil { s[k] = v } // 未知字段透传
         // passed / results（课程）
         var passed = s["passed"]?.obj ?? [:]
         var results = s["results"]?.obj ?? [:]
@@ -7793,7 +9195,11 @@ extension Store {
         // wrong 并集（按网页 qKey）
         var wrongByKey: [String: JSONValue] = [:]
         for w in s["wrong"]?.arr ?? [] {
-            if let k = w.obj["key"]?.str, wrongDeleted[k] == nil { wrongByKey[k] = w }
+            // 墓碑max合并防复活;删除后又答错(lastWrongMs更新)保留
+            if let k = w.obj["key"]?.str,
+               (wrongDeleted[k] ?? 0) < (w.obj["lastWrongMs"]?.num ?? 0) || wrongDeleted[k] == nil {
+                wrongByKey[k] = w
+            }
         }
         s["wrongDeleted"] = .object(wrongDeleted.mapValues { .number($0) })
         for w in wrong {
@@ -7813,6 +9219,8 @@ extension Store {
             if let e = w.exp, !e.isEmpty { o["exp"] = .string(e) }
             if let t = w.errTag { o["errTag"] = .string(t) }
             if let kp = w.kpId { o["kpId"] = .string(kp) }
+            if w.seenAnswer == true { o["seenAnswer"] = .bool(true) }
+            if let sc = w.subcat { o["subcat"] = .string(sc) }
             o["lastWrongMs"] = .number(max(o["lastWrongMs"]?.num ?? 0, w.lastWrong.timeIntervalSince1970 * 1000))
             o["qid"] = w.qid > 0 ? .number(Double(w.qid)) : (o["qid"] ?? .null)
             wrongByKey[k] = .object(o)
@@ -7886,9 +9294,14 @@ extension Store {
                 for (mk, mv) in h.perMod {
                     perMod[mk] = .object(["s": .number(Double(mv.s)), "t": .number(Double(mv.t))])
                 }
-                hist.append(.object(["day": .string(webDayString(h.day)), "id": .string(h.id),
+                var ho: [String: JSONValue] = ["day": .string(webDayString(h.day)), "id": .string(h.id),
                                      "title": .string(h.title), "score": .number(Double(h.score)),
-                                     "total": .number(Double(h.total)), "perMod": .object(perMod)]))
+                                     "total": .number(Double(h.total)), "perMod": .object(perMod)]
+                if let v = h.guessN { ho["guessN"] = .number(Double(v)) }
+                if let v = h.unknownN { ho["unknownN"] = .number(Double(v)) }
+                if let v = h.unansweredN { ho["unansweredN"] = .number(Double(v)) }
+                if let v = h.timeoutN { ho["timeoutN"] = .number(Double(v)) }
+                hist.append(.object(ho))
             }
         }
         s["mockHistory"] = .array(Array(hist.suffix(50)))
@@ -7948,6 +9361,31 @@ extension Store {
         s["teach5"] = JSONValue.from(teach5)
         s["szWrong"] = .object(szWrong.mapValues { .number(Double($0)) })
         s["szHistory"] = JSONValue.from(szHistory)
+        // v90/v91/v92 新字段上云
+        var evById: [String: JSONValue] = [:]
+        for e in s["attemptEvents"]?.arr ?? [] {
+            if let id = e.obj["id"]?.str { evById[id] = e }
+        }
+        for e in attemptEvents { evById[e.id] = JSONValue.from(e) }
+        let evs = evById.values.sorted { ($0.obj["ts"]?.num ?? 0) < ($1.obj["ts"]?.num ?? 0) }
+        s["attemptEvents"] = .array(Array(evs.suffix(2000)))
+        s["kpState"] = JSONValue.from(kpState)
+        if let d = mockDiag { s["mockDiag"] = JSONValue.from(d) }
+        s["expTree"] = JSONValue.from(expTree)
+        s["coachIngested"] = JSONValue.from(coachIngested)
+        if let cb = coachBackupCapture() { coachBackup = cb; s["coachBackup"] = cb }
+        s["essayDrafts"] = JSONValue.from(essayDraftRecs) // 网页v92同键
+        s["essayDraftRecs"] = JSONValue.from(essayDraftRecs)
+        s["syncConflicts"] = JSONValue.from(Array(syncConflicts.suffix(20)))
+        s["qualityAudit"] = .object(["a": .number(39166), "b": .number(50),
+                                     "c": .number(60), "d": .number(0),
+                                     "disputed": .number(158),
+                                     "ts": .number(Date().timeIntervalSince1970 * 1000)])
+        s["fsrsMode"] = .string("shadow")
+        revision = max(revision, Int(base["revision"]?.num ?? 0)) + 1
+        schemaVersion = max(5, schemaVersion, Int(base["schemaVersion"]?.num ?? 5))
+        s["revision"] = .number(Double(revision))
+        s["schemaVersion"] = .number(Double(schemaVersion))
         return s
     }
 }
