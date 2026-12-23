@@ -10023,10 +10023,8 @@ fun EssayDraftCard(entry: EssayEntry, store: Store, draft: String,
 // v92批改提示词规范:只评不改写/强制JSON/逐点材料依据;严格校验score=null标异常不默认零
 suspend fun aiGradeEssay(store: Store, es: EssayFull, answer: String,
                          followText: String = ""): String {
-    val rubricText = es.rubric.joinToString("
-") { "${it.name}（${it.max} 分）：${it.desc}" }
-    val pointsText = es.points.mapIndexed { i, p -> "${i + 1}. $p" }.joinToString("
-")
+    val rubricText = es.rubric.joinToString("\n") { "${it.name}（${it.max} 分）：${it.desc}" }
+    val pointsText = es.points.mapIndexed { i, p -> "${i + 1}. $p" }.joinToString("\n")
     val body = JSONObject()
         .put("model", "deepseek-v4-flash").put("temperature", 0.1).put("max_tokens", 1600)
         .put("messages", JSONArray()
@@ -10034,21 +10032,9 @@ suspend fun aiGradeEssay(store: Store, es: EssayFull, answer: String,
                 "你是一位公务员考试申论阅卷老师。只评不代写：不给整段改写范文，rewrite只给一句修改方向。按参考要点和评分标准批改，逐采分点给材料依据。只输出合法JSON，不要解释，不要markdown。结构：{\"scores\":[{\"name\":\"与评分标准一字不差\",\"score\":数字,\"max\":数字,\"comment\":\"一句话\"}],\"total\":数字,\"feedback\":\"主要丢分原因\",\"rewrite\":\"一句修改方向\",\"pointsCheck\":[{\"point\":\"参考要点原文\",\"status\":\"hit或partial或miss\",\"materialEvidence\":\"材料原词/原句依据\",\"evidence\":\"考生原句或未写\",\"fix\":\"补法一句\"}],\"technique\":\"一句技巧\",\"missing\":[\"漏点标材料原词最多4条\"],\"followUps\":[\"追问最多2个\"]}。硬约束：scores每项必须齐全、score不超过max、total等于分项和；pointsCheck必须与参考要点条数一致逐条给status/materialEvidence/evidence，合理异述算hit不要求措辞相同；空答或完全跑题给低分并在feedback说明。followUps只查漏不判分。" +
                     if (followText.isNotEmpty()) "若有追问补漏记录，核对漏点是否已补进作答。" else ""))
             .put(JSONObject().put("role", "user").put("content",
-                "【题目】${es.title}（${es.type}）
-【给定材料】
-${es.materials}
-【作答要求】
-${es.prompt}
-【参考要点】
-$pointsText
-【评分标准】
-$rubricText" +
-                    (if (followText.isNotEmpty()) "
-【追问补漏记录】
-$followText" else "") +
-                    "
-【考生作答】
-$answer")))
+                "【题目】${es.title}（${es.type}）\n【给定材料】\n${es.materials}\n【作答要求】\n${es.prompt}\n【参考要点】\n$pointsText\n【评分标准】\n$rubricText" +
+                    (if (followText.isNotEmpty()) "\n【追问补漏记录】\n$followText" else "") +
+                    "\n【考生作答】\n$answer")))
         .toString()
     val resp = withContext(Dispatchers.IO) {
         store.httpPostJson("https://api.deepseek.com/v1/chat/completions",
