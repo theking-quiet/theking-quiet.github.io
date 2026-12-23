@@ -1709,7 +1709,7 @@
           h += '<b style="font-size:13px;">这题错在哪？点一下确认（7 类选 1）：</b><div class="t5-chips">' +
             ERR_DEF.map(function (e) { return '<button type="button" class="t5-chip" data-act="t5-wrong-cause" data-arg="' + en.key + '|' + e[0] + '">' + e[1] + '</button>'; }).join("") + '</div>';
         }
-        h += '<button type="button" class="btn tint sm" data-act="wrong-similar" data-arg="' + esc(topic) + '">变式练同类题（5 道）›</button></div>';
+        h += '<button type="button" class="btn tint sm" data-act="wrong-similar" data-arg="' + esc(topic) + '">变式练同类题（5 道）›</button>' + (en.errTag ? errActionHtml(en.errTag, topic, en.kpId) : "") + '</div>';
         return h;
       }
       /* ---- 3 每日独立验收：5题无提示、答后选理由防蒙、≥4/5过 ---- */
@@ -2921,6 +2921,8 @@ document.addEventListener("click", function (e) {
   else if (act === "study-ciyu") { location.href = "ciyu.html"; }   /* v12：本页打开（window.open("_blank") 在 Capacitor WebView 里不稳，且包里本无此文件） */
   else if (act === "weak-practice") startWeakPractice();
   else if (act === "ai-grade") aiGradeEssay();
+  else if (act === "essay-draft2-start") { var _ta = $("essayText"); var _r = essayDraftRec(t.getAttribute("data-arg")); if (_ta) { _ta.value = (_r && _r.draft2) || ""; var _c = $("essayCount"); if (_c) _c.textContent = _ta.value.length; _ta.scrollIntoView({ block: "center" }); _ta.focus(); } var _h = $("aiGradeHint"); if (_h) _h.textContent = "一稿已保存并隐藏。凭记忆重写二稿，写完点「保存二稿看diff」。"; }
+  else if (act === "essay-draft2-save") { var _id = t.getAttribute("data-arg"), _ta2 = $("essayText"), _r2 = essayDraftRec(_id); if (_r2 && _ta2 && _ta2.value.trim().length >= 10) { _r2.draft2 = _ta2.value; if (_r2.state !== "graded") _r2.state = "written"; _r2.updatedAt = Date.now(); var _st = essayState(_id); _st.text = _ta2.value; saveState(); renderAiGradeBox(_id); } else { var _h2 = $("aiGradeHint"); if (_h2) _h2.textContent = "先写二稿（至少10字）再保存看diff。"; } }
   else if (act === "ai-key-guide") {
     showView("settings");
     setTimeout(function () {
@@ -3463,48 +3465,79 @@ function aiGradeErrorText(err, pid) {
   if (err && err.name === "TypeError") return "请求发不出去：请检查网络；如果网络正常，可能是" + nm + "接口不允许从 App 内直接调用（跨域限制），告诉我，我换种方式接。";
   return "网络不通或请求失败：请检查网络后重试。";
 }
+
+/* ===== v92 P0:申论二稿diff/批改校验/错因动作映射(jsdiff/Zod思路内联,无外部库) ===== */
+function splitSentences(t){var a=String(t||"").replace(/\r/g,"").split(/(?<=[。！？；\n])/).map(function(x){return x.trim()}).filter(Boolean);if(a.length<2&&String(t||"").length>40){a=[];var v=String(t);for(var i=0;i<v.length;i+=24)a.push(v.slice(i,i+24));}return a.slice(0,200);}
+function diffDraftHtml(a,b){var A=splitSentences(a),B=splitSentences(b),n=A.length,m=B.length,dp=[];for(var i=0;i<=n;i++){dp.push(new Array(m+1).fill(0));}for(i=n-1;i>=0;i--)for(var j=m-1;j>=0;j--)dp[i][j]=A[i]===B[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);var out=[],x=0,y=0;while(x<n&&y<m){if(A[x]===B[y]){out.push(esc(A[x]));x++;y++;}else if(dp[x+1][y]>=dp[x][y+1]){out.push('<span style="background:rgba(220,60,60,.18);text-decoration:line-through;">'+esc(A[x])+'</span>');x++;}else{out.push('<span style="background:rgba(40,180,90,.22);font-weight:600;">'+esc(B[y])+'</span>');y++;}}while(x<n){out.push('<span style="background:rgba(220,60,60,.18);text-decoration:line-through;">'+esc(A[x++])+'</span>');}while(y<m){out.push('<span style="background:rgba(40,180,90,.22);font-weight:600;">'+esc(B[y++])+'</span>');}return out.join(" ");}
+function essayDraftRec(id){if(!S.essayDrafts)S.essayDrafts={};return S.essayDrafts[id]||null;}
+function pointsChangeHtml(g1,g2){if(!g1||!g2||!g1.pointsCheck||!g2.pointsCheck)return "";var h='<div class="ai-sec"><b>采分点变化（一稿→二稿）</b>';g2.pointsCheck.forEach(function(pc,i){var before=(g1.pointsCheck[i]||{}).status||((g1.pointsCheck[i]||{}).hit?"hit":"miss");var now=pc.status||(pc.hit?"hit":"miss");var tag=now==="hit"&&before!=="hit"?'<span style="color:#1a9e54;font-weight:700;">＋新增命中</span>':now!=="hit"&&before==="hit"?'<span style="color:#d97706;font-weight:700;">－退步</span>':now==="hit"?'<span style="color:#1a9e54;">✓保持命中</span>':'<span style="color:#dc2626;">✗仍漏</span>';h+='<div>'+tag+' '+esc(pc.point||"")+'</div>';});return h+'</div>';}
+function essayDraftHtml(id,g){if(!id)return "";var r=essayDraftRec(id);var state=r?r.state:"todo";var stateCn={todo:"待写二稿",written:"二稿已写·待批改",graded:"二稿已批改"}[state]||state;var h='<div class="ai-box" style="margin-top:10px;"><h4>申论二稿闭环 · '+stateCn+'</h4>';if(!r||!r.draft1){h+='<p class="muted">批改后一稿会自动保存，在这里写二稿并对照diff。</p></div>';return h;}h+='<p class="muted">一稿已保存（'+r.draft1.length+'字）'+(r.grade1?' · 一稿估分 '+r.grade1.total+'/'+r.grade1.max:'')+(r.draft2?' · 二稿 '+r.draft2.length+'字':'')+(r.grade2?' · 二稿估分 '+r.grade2.total+'/'+r.grade2.max:'')+'</p>';h+='<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn accent sm" data-act="essay-draft2-start" data-arg="'+id+'">写二稿（隐藏一稿重写）</button><button type="button" class="btn tint sm" data-act="essay-draft2-save" data-arg="'+id+'">保存二稿看diff</button>'+(state==="written"?'<button type="button" class="btn accent sm" data-act="ai-grade">批改二稿</button>':'')+'</div>';if(r.draft2){h+='<div class="ai-sec"><b>一稿→二稿 diff</b>（<span style="background:rgba(220,60,60,.18);">红删</span> <span style="background:rgba(40,180,90,.22);">绿增</span>）<div style="line-height:1.9;margin-top:6px;">'+diffDraftHtml(r.draft1,r.draft2)+'</div></div>';h+=pointsChangeHtml(r.grade1,r.grade2);if(state==="written")h+='<p class="muted">采分点增删要批改二稿后才判定，不凭字面猜。</p>';}return h+'</div>';}
+var ERR_ACTIONS={ERR_CONCEPT:{label:"去补这课/同类题",desc:"概念没懂先补课再做同类题"},ERR_READ:{label:"审题练同类题",desc:"先圈限定词再做同类题"},ERR_STEP:{label:"步骤练同类题",desc:"按步骤链慢做同类题"},ERR_CALC:{label:"限时计算练",desc:"同类题限时练速度"},ERR_TRAP:{label:"防陷阱同类题",desc:"逐项排除练同类题"},ERR_TIME:{label:"限时练",desc:"去练习页限时做一组"},ERR_GUESS:{label:"补课+复测",desc:"没思路先补课，蒙对排复测"}};
+function errActionHtml(code,topic,kpId){var a=ERR_ACTIONS[code];if(!a)return "";var btn;if((code==="ERR_CONCEPT"||code==="ERR_STEP"||code==="ERR_GUESS")&&kpId&&kpId.indexOf("kp-l")===0)btn='<button type="button" class="btn accent sm" data-act="open-lesson" data-arg="'+kpId.slice(3).toUpperCase()+'">'+a.label+' ›</button>';else if(code==="ERR_TIME")btn='<button type="button" class="btn accent sm" data-act="tab" data-arg="practice">'+a.label+' ›</button>';else btn='<button type="button" class="btn accent sm" data-act="wrong-similar" data-arg="'+esc(topic||"")+'">'+a.label+' ›</button>';return '<div style="margin-top:8px;"><span class="muted">下一步训练：'+a.desc+'。</span> '+btn+'</div>';}
+var ESSAY_LOSS_ACTIONS=[["审题","openCoach('L13')","审题四步带练"],["要点","openCoach('L13')","材料加工找点带练"],["结构","tab-essay","回申论页重写结构"],["语言","tab-essay","对照规范词改二稿"]];
+function essayLossHtml(g){if(!g||!g.scores)return "";var weak=g.scores.filter(function(x){return x.score!=null&&x.max>0&&x.score/x.max<0.7;});if(!weak.length)return "";var h='<div class="ai-sec"><b>失分→训练动作</b>';weak.slice(0,3).forEach(function(x){var cat=/审题|题意|任务/.test(x.name)?ESSAY_LOSS_ACTIONS[0]:/要点|内容|材料/.test(x.name)?ESSAY_LOSS_ACTIONS[1]:/结构|逻辑|条理/.test(x.name)?ESSAY_LOSS_ACTIONS[2]:ESSAY_LOSS_ACTIONS[3];var btn=cat[1].indexOf("openCoach")===0?'<button type="button" class="btn tint sm" onclick="window.openCoach&&window.openCoach(\'L13\')">'+cat[2]+' ›</button>':'<button type="button" class="btn tint sm" data-act="essay-draft2-start" data-arg="'+(typeof currentEssay!=="undefined"?currentEssay:"")+'">'+cat[2]+' ›</button>';h+='<div>'+esc(x.name)+'（'+cat[0]+'类失分） '+btn+'</div>';});return h+'</div>';}
 function parseAiGrade(content, es) {
   var txt = String(content || "").replace(/```json|```/g, "").trim();
+  var issues = [];
   try {
     var d = JSON.parse(txt);
-    if (d && Object.prototype.toString.call(d.scores) === "[object Array]") {
-      var scores = [], total = 0;
+    if (d && Array.isArray(d.scores)) {
+      var scores = [], total = 0, missingScore = 0;
       for (var i = 0; i < es.rubric.length; i++) {
         var r = es.rubric[i], found = null;
         for (var j = 0; j < d.scores.length; j++) if (d.scores[j] && d.scores[j].name === r.name) { found = d.scores[j]; break; }
-        if(!found){ for(var fj=0;fj<d.scores.length;fj++){ var dn=String((d.scores[fj]||{}).name||""); if(dn&&(dn.indexOf(r.name)>=0||r.name.indexOf(dn)>=0)){found=d.scores[fj];break;} } }
-        var sc = found ? Number(found.score) || 0 : 0;
-        if (sc < 0) sc = 0;
-        if (sc > r.max) sc = r.max;
+        if (!found) for (var fj = 0; fj < d.scores.length; fj++) { var dn = String((d.scores[fj] || {}).name || ""); if (dn && (dn.indexOf(r.name) >= 0 || r.name.indexOf(dn) >= 0)) { found = d.scores[fj]; break; } }
+        var sc = null;
+        if (!found) { issues.push("评分项「" + r.name + "」缺失，未默认零分"); missingScore++; }
+        else if (found.score == null || isNaN(Number(found.score))) { issues.push("评分项「" + r.name + "」分数非数字，未默认零分"); missingScore++; }
+        else { sc = Number(found.score); if (sc < 0 || sc > r.max) { issues.push("评分项「" + r.name + "」分数越界（" + sc + "/" + r.max + "），已截断"); sc = Math.max(0, Math.min(r.max, sc)); } total += sc; }
         scores.push({ name: r.name, score: sc, max: r.max, comment: found && found.comment ? String(found.comment) : "" });
-        total += sc;
       }
-      return { scores: scores, total: total, max: rubricTotal(es), feedback: d.feedback ? String(d.feedback) : "", rewrite: d.rewrite ? String(d.rewrite) : "", pointsCheck: (Array.isArray(d.pointsCheck)&&d.pointsCheck.length) ? d.pointsCheck.slice(0, 12) : (es.points||[]).map(function(p){return {point:p,hit:false,evidence:"AI未逐条核对",fix:"对照材料原词自查"};}), technique: d.technique ? String(d.technique) : "", missing: Array.isArray(d.missing) ? d.missing.slice(0, 4).map(String) : [], followUps: Array.isArray(d.followUps) ? d.followUps.slice(0, 2).map(String) : [], raw: null }; /* v66 追问批改 */
+      if (d.total != null && !isNaN(Number(d.total)) && Math.abs(Number(d.total) - total) > 0.51 && !missingScore) issues.push("AI总分与分项和不一致，已按分项和计");
+      if (total < 0 || total > rubricTotal(es)) issues.push("总分越界");
+      var rawPc = Array.isArray(d.pointsCheck) ? d.pointsCheck : [];
+      if (!rawPc.length) issues.push("pointsCheck缺失，采分点未逐条核对");
+      var pointsCheck = (es.points || []).map(function (p, pi) {
+        var pc = null;
+        for (var k = 0; k < rawPc.length; k++) { var pn = String((rawPc[k] || {}).point || ""); if (pn === p || (pn && (pn.indexOf(p.slice(0, 8)) >= 0 || p.indexOf(pn.slice(0, 8)) >= 0))) { pc = rawPc[k]; break; } }
+        if (!pc) pc = rawPc[pi] || null;
+        if (!pc) { issues.push("采分点「" + p.slice(0, 16) + "」未核对"); return { point: p, status: "unknown", hit: null, evidence: "AI未逐条核对（异常）", materialEvidence: "", fix: "对照材料原词自查" }; }
+        var status = pc.status && ["hit", "partial", "miss"].indexOf(pc.status) >= 0 ? pc.status : (pc.hit === true ? "hit" : pc.hit === false ? "miss" : "unknown");
+        if (status === "unknown") issues.push("采分点「" + p.slice(0, 16) + "」状态缺失");
+        var ev = pc.evidence ? String(pc.evidence) : "";
+        if (!ev) issues.push("采分点「" + p.slice(0, 16) + "」证据缺失");
+        return { point: p, status: status, hit: status === "hit" ? true : status === "unknown" ? null : false, evidence: ev || "证据缺失（异常）", materialEvidence: pc.materialEvidence ? String(pc.materialEvidence) : "", fix: pc.fix ? String(pc.fix) : "" };
+      });
+      return { scores: scores, total: total, max: rubricTotal(es), missingScore: missingScore, validation: { ok: !issues.length, issues: issues }, feedback: d.feedback ? String(d.feedback) : "", rewrite: d.rewrite ? String(d.rewrite) : "", pointsCheck: pointsCheck, technique: d.technique ? String(d.technique) : "", missing: Array.isArray(d.missing) ? d.missing.slice(0, 4).map(String) : [], followUps: Array.isArray(d.followUps) ? d.followUps.slice(0, 2).map(String) : [], raw: null };
     }
-  } catch (e) {}
-  return { scores: null, total: 0, max: rubricTotal(es), feedback: "", rewrite: "", missing: [], followUps: [], raw: content };
+    issues.push("scores字段缺失或非数组");
+  } catch (e) { issues.push("JSON解析失败"); }
+  return { scores: null, total: 0, max: rubricTotal(es), validation: { ok: false, issues: issues }, feedback: "", rewrite: "", missing: [], followUps: [], raw: content };
 }
 function aiGradeHtml(g, essayId) {
   if (!g) return "";
   var who = g.providerName ? "AI 批改 · " + g.providerName + " · " + g.day : "AI 批改 · " + g.day;
   var h = '<div class="ai-box"><h4>' + who + '</h4>';
   if (g.scores) {
-    h += '<div style="font-size:17px;font-weight:700;margin-bottom:6px;">总分 ' + g.total + ' / ' + g.max + ' 分</div>';
+    h += '<div style="font-size:17px;font-weight:700;margin-bottom:6px;">AI估分 ' + g.total + ' / ' + g.max + ' 分' + (g.missingScore ? '（缺' + g.missingScore + '项待复核）' : '') + '</div>';
     for (var i = 0; i < g.scores.length; i++) {
       var s = g.scores[i];
-      h += '<div class="ai-row"><span>' + esc(s.name) + '</span><b>' + s.score + ' / ' + s.max + ' 分</b></div>';
+      h += '<div class="ai-row"><span>' + esc(s.name) + '</span><b>' + (s.score == null ? '异常：AI未给分' : s.score + ' / ' + s.max + ' 分') + '</b></div>';
       if (s.comment) h += '<div class="ai-cmt">' + esc(s.comment) + '</div>';
     }
     if (g.weakTags && g.weakTags.length) h += '<div class="ai-sec"><b>弱项（先攻）</b>' + esc(g.weakTags.join("、")) + ' · 已排二稿复测</div>';
     if (g.feedback) h += '<div class="ai-sec"><b>丢分原因</b>' + esc(g.feedback) + '</div>';
-    if (g.rewrite) h += '<div class="ai-sec"><b>改写建议</b>' + esc(g.rewrite) + '</div>';
-    if (g.pointsCheck && g.pointsCheck.length) { h += '<div class="ai-sec"><b>逐项采分点</b>'; g.pointsCheck.forEach(function (pc) { h += '<div>' + (pc.hit ? "✓ " : "✗ ") + esc(pc.point || "") + (pc.evidence ? "｜" + esc(pc.evidence) : "") + (!pc.hit && pc.fix ? "｜补：" + esc(pc.fix) : "") + '</div>'; }); h += '</div>'; }
+    if (g.rewrite) h += '<div class="ai-sec"><b>修改方向（只评不代写）</b>' + esc(g.rewrite) + '</div>';
+    if (g.validation && g.validation.issues && g.validation.issues.length) h += '<div class="ai-sec" style="color:#d97706;"><b>批改校验异常</b>' + esc(g.validation.issues.join('；')) + '</div>';
+    h += essayLossHtml(g);
+    if (g.pointsCheck && g.pointsCheck.length) { h += '<div class="ai-sec"><b>逐项采分点</b>'; g.pointsCheck.forEach(function (pc) { var icon = pc.status === 'hit' || pc.hit === true ? '✓ ' : pc.status === 'partial' ? '◐部分 ' : pc.hit == null ? '?未核对 ' : '✗ '; h += '<div>' + icon + esc(pc.point || '') + (pc.materialEvidence ? '｜材料：' + esc(pc.materialEvidence) : '') + (pc.evidence ? '｜作答：' + esc(pc.evidence) : '') + (pc.hit !== true && pc.fix ? '｜补：' + esc(pc.fix) : '') + '</div>'; }); h += '</div>'; }
     if (g.technique) h += '<div class="ai-sec"><b>本题技巧</b>' + esc(g.technique) + '</div>';
     if (g.missing && g.missing.length) h += '<div class="ai-sec"><b>查漏（对照材料原词）</b>' + esc(g.missing.join("；")) + '</div>';
   } else {
     h += '<div class="ai-sec">AI 没按标准格式返回，以下是原文（分数请自己对照打分表）：\n' + esc(g.raw || "") + '</div>';
   }
   h += '</div>';
+  if (essayId) h += essayDraftHtml(essayId, g);
   if (essayId) h += essayAskHtml(essayId, g); /* v66 追问区：≤2轮一次一问只查漏 */
   return h;
 }
@@ -3551,9 +3584,9 @@ function aiGradeEssay() {
   for (var i = 0; i < es.rubric.length; i++) rubricText += es.rubric[i].name + "（" + es.rubric[i].max + " 分）：" + es.rubric[i].desc + "\n";
   for (var j = 0; j < es.points.length; j++) pointsText += (j + 1) + ". " + es.points[j] + "\n";
   var body = {
-    model: cfg.model, temperature: 0.3, max_tokens: 1600,
+    model: cfg.model, temperature: 0.1, max_tokens: 1600,
     messages: [
-      { role: "system", content: "你是一位公务员考试申论阅卷老师。按给定的参考要点和评分标准批改考生作答。只输出 JSON，不要任何解释，不要 markdown 代码块。JSON 结构：{\"scores\":[{\"name\":\"评分项名称\",\"score\":数字,\"max\":数字,\"comment\":\"一句话点评\"}],\"total\":数字,\"feedback\":\"总体点评：主要丢分原因\",\"rewrite\":\"改写建议：给一段可直接用的改进表述或开头\",\"pointsCheck\":[{\"point\":\"参考要点原文\",\"hit\":true,\"evidence\":\"考生原句或未写\",\"fix\":\"补法一句\"}],\"technique\":\"本题技巧一句（原因题:主体→原因→材料原词→规范表达）\",\"missing\":[\"漏掉的材料要点（标材料原词），最多4条\"],\"followUps\":[\"追问1\",\"追问2\"]}。scores 里的 name 必须和评分标准里的名称一字不差，score 不超过 max。pointsCheck 必须逐条对照【参考要点】每一条给 hit/evidence/fix，hit=false 的 fix 标材料原词；technique 按题型给一句可复用技巧。followUps 最多2个、一次只问一个关键问题，只查漏（材料要点/逻辑衔接）不判分不评价分数，问句要能让考生点选确认先补什么。" },
+      { role: "system", content: "你是一位公务员考试申论阅卷老师。只评不代写：不给整段改写范文，rewrite只给一句修改方向。按参考要点和评分标准批改，逐采分点给材料依据。只输出合法JSON，不要解释，不要markdown。结构：{\"scores\":[{\"name\":\"与评分标准一字不差\",\"score\":数字,\"max\":数字,\"comment\":\"一句话\"}],\"total\":数字,\"feedback\":\"主要丢分原因\",\"rewrite\":\"一句修改方向\",\"pointsCheck\":[{\"point\":\"参考要点原文\",\"status\":\"hit或partial或miss\",\"materialEvidence\":\"材料原词/原句依据\",\"evidence\":\"考生原句或未写\",\"fix\":\"补法一句\"}],\"technique\":\"一句技巧\",\"missing\":[\"漏点标材料原词最多4条\"],\"followUps\":[\"追问最多2个\"]}。硬约束：scores每项必须齐全、score不超过max、total等于分项和；pointsCheck必须与参考要点条数一致逐条给status/materialEvidence/evidence，合理异述算hit不要求措辞相同；空答或完全跑题给低分并在feedback说明。followUps只查漏不判分。" },
       { role: "user", content: "【题目】" + es.title + "（" + es.type + "）\n【给定材料】\n" + es.materials + "\n【作答要求】\n" + es.prompt + "\n【参考要点】\n" + pointsText + "\n【评分标准】\n" + rubricText + "\n【考生作答】\n" + answer }
     ]
   };
@@ -3576,18 +3609,25 @@ function aiGradeEssay() {
        原来批改只存分数，今日任务/弱项完全感知不到，批完就断了。 */
     g.weakTags = [];
     if (g.scores) {
-      var weak = g.scores.filter(function (x) { return x.max > 0 && x.score / x.max < 0.7; })
+      var weak = g.scores.filter(function (x) { return x.score != null && x.max > 0 && x.score / x.max < 0.7; })
         .sort(function (a, b) { return (a.score / a.max) - (b.score / b.max); });
       g.weakTags = weak.slice(0, 2).map(function (x) { return x.name; });
     }
     if (!S.aiGrades) S.aiGrades = {};
     S.aiGrades[currentEssay] = g;
+    /* v92二稿状态机:首次批改存一稿待写;已保存二稿再批改=二稿已批改 */
+    if (!S.essayDrafts) S.essayDrafts = {};
+    var _dr = S.essayDrafts[currentEssay];
+    var _gsum = { total: g.total, max: g.max, day: g.day, pointsCheck: g.pointsCheck || [] };
+    if (_dr && _dr.draft1 && _dr.state === "written" && answer.trim() !== _dr.draft1.trim()) { _dr.draft2 = answer; _dr.grade2 = _gsum; _dr.state = "graded"; _dr.updatedAt = Date.now(); }
+    else if (!_dr || !_dr.draft1 || _dr.state === "graded") { S.essayDrafts[currentEssay] = { draft1: answer, grade1: _gsum, draft2: "", grade2: null, state: "todo", updatedAt: Date.now() }; }
+    else { _dr.grade1 = _gsum; _dr.updatedAt = Date.now(); }
     ensureTeach5().essayAsk[currentEssay] = { round: 0, answers: [], done: false, day: todayKey() }; /* v66 新批改重置追问 */
     if (!S.essayWeak) S.essayWeak = {};
     S.essayWeak[currentEssay] = { tags: g.weakTags, day: g.day, ts: g.ts, total: g.total, max: g.max };
     if (!S.essayDue) S.essayDue = [];
     S.essayDue = S.essayDue.filter(function (e) { return e.id !== currentEssay; });
-    S.essayDue.push({ id: currentEssay, title: es.title, step: 0, due: addDaysStr(todayKey(), 1), weakTags: g.weakTags });
+    S.essayDue.push({ id: currentEssay, title: es.title, step: 0, due: addDaysStr(todayKey(), 1), weakTags: g.weakTags, draftState: (S.essayDrafts[currentEssay] || {}).state || "todo" });
     saveState();
     renderAiGradeBox(currentEssay);
     if (typeof renderToday === "function") renderToday();
@@ -7667,6 +7707,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         h += '<div class="exp-row"><input type="text" id="expIn-' + qkey + '" maxlength="80" placeholder="一句话经验：下次看到…先…" value="' + esc(exp) + '" aria-label="一句话经验">' +
           '<button type="button" class="btn tint" data-act="exp-save" data-arg="' + qkey + '">' + (exp ? "更新经验" : "挂到经验树") + '</button></div>' +
           (exp ? '<div class="exp-line">🌳 我的经验：' + esc(exp) + '</div>' : '<p class="muted" style="margin:6px 0 0;">写一条就够：下次看到什么信号，先做哪一步。会存下来挂到这个知识点。</p>');
+        if (current) h += errActionHtml(current, (en && (en.subcat || en.mod)) || "", en && en.kpId);
         return h + "</div>";
       }
       function tagWrongErr(qkey, code) {
@@ -7807,7 +7848,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           diagnosis: S.diagnosis, daily: S.daily, reviewQueue: S.reviewQueue, customMocks: S.customMocks,
           pilot: S.pilot, errTags: S.errTags, attempts: S.attempts, kpStats: S.kpStats, essayDue: S.essayDue,
           round: ensureRound(), expTree: ensureExpTree(), expPending: S.expPending || {},
-          quizSession: S.quizSession || null, reviewDeleted: S.reviewDeleted || {}, essayWeak: S.essayWeak || {}, dailyEssay: S.dailyEssay || {}, teach5: ensureTeach5(), schema: 3, schemaVersion: 5, revision: S.revision||0, writerId: S.writerId||"web", mockDiag: S.mockDiag||null, coachBackup: S.coachBackup||null, syncConflicts: S.syncConflicts||[], attemptEvents: (S.attemptEvents||[]).slice(-2000), kpState: S.kpState||{}, qualityAudit: S.qualityAudit||{}, coachIngested: S.coachIngested||{}, fsrsMode: S.fsrsMode||"shadow",
+          quizSession: S.quizSession || null, reviewDeleted: S.reviewDeleted || {}, essayWeak: S.essayWeak || {}, essayDrafts: S.essayDrafts || {}, dailyEssay: S.dailyEssay || {}, teach5: ensureTeach5(), schema: 3, schemaVersion: 5, revision: S.revision||0, writerId: S.writerId||"web", mockDiag: S.mockDiag||null, coachBackup: S.coachBackup||null, syncConflicts: S.syncConflicts||[], attemptEvents: (S.attemptEvents||[]).slice(-2000), kpState: S.kpState||{}, qualityAudit: S.qualityAudit||{}, coachIngested: S.coachIngested||{}, fsrsMode: S.fsrsMode||"shadow",
           day: todayKey(), checkins: checkinDates
         };
         var _out={}; for(var _uk in (S._unknown||{})) _out[_uk]=S._unknown[_uk];
@@ -7817,7 +7858,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
       function applyState(d) {
         if (!d) return;
         /* v90未知字段透传:不认识的顶层字段原样保留,下次保存/推送带回去 */
-        var KNOWN={passed:1,results:1,log:1,examReview:1,fullExamReview:1,wrong:1,essays:1,aiGrades:1,doneByMod:1,doneBySubcat:1,fav:1,favDeleted:1,wrongDeleted:1,topicMaster:1,flags:1,checkedIn:1,targetScore:1,mockHistory:1,mockProgress:1,diagnosis:1,daily:1,reviewQueue:1,customMocks:1,pilot:1,errTags:1,attempts:1,kpStats:1,essayDue:1,round:1,expTree:1,expPending:1,quizSession:1,reviewDeleted:1,essayWeak:1,dailyEssay:1,teach5:1,schema:1,schemaVersion:1,revision:1,writerId:1,mockDiag:1,coachBackup:1,syncConflicts:1,attemptEvents:1,kpState:1,qualityAudit:1,coachIngested:1,fsrsMode:1,day:1,checkins:1,shared:1,app:1};
+        var KNOWN={passed:1,results:1,log:1,examReview:1,fullExamReview:1,wrong:1,essays:1,aiGrades:1,doneByMod:1,doneBySubcat:1,fav:1,favDeleted:1,wrongDeleted:1,topicMaster:1,flags:1,checkedIn:1,targetScore:1,mockHistory:1,mockProgress:1,diagnosis:1,daily:1,reviewQueue:1,customMocks:1,pilot:1,errTags:1,attempts:1,kpStats:1,essayDue:1,round:1,expTree:1,expPending:1,quizSession:1,reviewDeleted:1,essayWeak:1,essayDrafts:1,dailyEssay:1,teach5:1,schema:1,schemaVersion:1,revision:1,writerId:1,mockDiag:1,coachBackup:1,syncConflicts:1,attemptEvents:1,kpState:1,qualityAudit:1,coachIngested:1,fsrsMode:1,day:1,checkins:1,shared:1,app:1};
         if(!S._unknown)S._unknown={};
         for(var _u in d) if(!KNOWN[_u]) S._unknown[_u]=d[_u];
         S.schemaVersion=Math.max(S.schemaVersion||0,d.schemaVersion||0,5);
@@ -7990,6 +8031,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
             if (!curG || (inG.ts || 0) >= (curG.ts || 0)) S.aiGrades[agk] = inG;
           }
         }
+        if (d.essayDrafts) { if (!S.essayDrafts) S.essayDrafts = {}; for (var edk in d.essayDrafts) { var curD = S.essayDrafts[edk], inD = d.essayDrafts[edk]; if (!curD || (inD.updatedAt || 0) >= (curD.updatedAt || 0)) S.essayDrafts[edk] = inD; } }
         if (d.doneByMod) S.doneByMod = d.doneByMod;
         if (d.doneBySubcat) S.doneBySubcat = d.doneBySubcat;
         if (d.checkins) checkinDates = d.checkins;
