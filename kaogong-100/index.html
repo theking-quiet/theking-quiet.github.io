@@ -1204,7 +1204,8 @@
 .progress-mod-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0 2px 8px}
 .progress-mod-head b{font-size:15px}.progress-mod-head span{font-size:12.5px;color:var(--muted)}
 .progress-nodes{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px}
-.progress-node{display:flex;flex-direction:column;gap:3px;align-items:flex-start;min-height:72px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.progress-node{display:flex;flex-direction:row;align-items:center;gap:10px;width:100%;box-sizing:border-box;margin:0 0 8px;min-height:52px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.progress-node .pn-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .progress-node .pn-no{font-size:11.5px;color:var(--muted)}
 .progress-node .pn-title{font-size:13.5px;font-weight:600;line-height:1.4}
 .progress-node .pn-state{margin-top:auto;font-size:12px;color:var(--muted)}
@@ -5280,7 +5281,7 @@ function renderCourseV11() {
   }
   for (var oi = 0; oi < showList.length; oi++) html += lessonRowHtmlV15(showList[oi].l, showList[oi].i);
   if (matched.length > 3) html += '<button type="button" class="btn ghost" data-act="course-show-all" style="display:block;width:100%;margin:10px 0;">' +
-    (courseShowAll ? "收起，只看当前3课 ▴" : "展开全部 " + matched.length + " 课（L" + lessonNum(matched[0].l) + "–L" + lessonNum(matched[matched.length - 1].l) + "）▾") + "</button>";
+    (courseShowAll ? "收起，只看当前3课 ▴" : "展开全部 " + matched.length + " 课（当前显示 " + showList.length + " 课）▾") + "</button>";
   var drillShown = false;
   for (var j = 0; j < DRILLS.length; j++) { if (matchFilter(DRILLS[j])) { drillShown = true; break; } }
   if (drillShown) {
@@ -6297,7 +6298,7 @@ function renderMaterials() {
         if (!S.wrong.length) {
           if (wrongFilter !== "全部") wrongFilter = "全部";
           body.innerHTML = '<div class="card"><div class="empty">错题本是空的，很好。</div><p class="set-note" style="margin-top:8px;">刷题答错会自动收进来；每道错题写一条一句话经验记到错题备注，重做答对移出后经验仍保留。</p></div>' +
-            '<div style="margin-top:14px;"><button class="btn accent" data-act="tab" data-arg="learn">去学习</button></div>';
+            '<div style="margin-top:14px;display:flex;flex-direction:column;gap:10px;"><button class="btn accent" data-act="tab" data-arg="practice" style="width:100%;">去刷题</button><button class="btn" data-act="daily-start" style="width:100%;">每日一练（10 道）</button><button class="btn ghost" data-act="tab" data-arg="learn" style="width:100%;">去学习</button></div>';
           return;
         }
         // 模块筛选（只列有错题的模块）
@@ -7164,6 +7165,78 @@ function renderMaterials() {
         if(d.unclassifiedN)h+='<p class="muted">未归类 '+d.unclassifiedN+' 题暂无法映射知识点（子类索引缺失），不硬推课，先看逐题解析。</p>';
         h+='<p class="muted">补完课后，错题与蒙对题已排 1/3/7/14 复测，优先用同知识点未见新题验证。</p></div>';
         return h;
+      }
+      /* v97 D2：中途退出只结算已答题（picked>=0 && revealed），复用 finishQuiz 错题本同步分支；
+         只累计已做数，不写整组成绩/过关/daily 打卡；结算后由调用方清会话防双计。 */
+      function settleAnswered(quiz) {
+        if (!quiz || quiz._finished || quiz._settled) return 0;
+        var answered = [];
+        for (var ai = 0; ai < quiz.items.length; ai++)
+          if (quiz.picked[ai] >= 0 && quiz.revealed && quiz.revealed[ai]) answered.push(ai);
+        if (!answered.length) return 0;
+        quiz._settled = true;
+        var correctN = 0;
+        answered.forEach(function (i) {
+          var q = quiz.items[i];
+          if (quiz.picked[i] === q.a) correctN++;
+          if (quiz.kind !== "diagnosis" && !isDisputedQ(q))
+            recordAttempt(quiz, q, i, quiz.picked[i], quiz.qTimes ? quiz.qTimes[i] : null);
+        });
+        if (quiz.kind === "wrongbook") {
+          answered.forEach(function (wi) {
+            var wq = quiz.items[wi], wen = findWrong(wq._key);
+            if (quiz.picked[wi] === wq.a) { if (wen) { removeWrong(wq._key); reviewQueueAdd(wen); } }
+            else if (wen) { wen.wrongCount++; wen.lastPicked = quiz.picked[wi]; wen.lastDay = todayKey(); if (wq.errTag) wen.errTag = wq.errTag; reviewQueueAdd(wen, true); }
+          });
+        } else if (quiz.kind === "review") {
+          answered.forEach(function (ri) {
+            var rq = quiz.items[ri];
+            if (quiz.picked[ri] === rq.a && (rq._fallback || (quiz.confidence && quiz.confidence[ri] === "guess") || isFakeMastery(rq, quiz, quiz.qTimes ? quiz.qTimes[ri] : null))) {
+              for (var qg = 0; qg < S.reviewQueue.length; qg++) if (S.reviewQueue[qg].key === rq.key) { S.reviewQueue[qg].next = addDaysStr(todayKey(), 1); break; }
+            } else if (quiz.picked[ri] === rq.a) {
+              if (rq.step >= 3) reviewQueueRemove(rq.key);
+              else for (var qi = 0; qi < S.reviewQueue.length; qi++) if (S.reviewQueue[qi].key === rq.key) {
+                S.reviewQueue[qi].step = rq.step + 1;
+                S.reviewQueue[qi].next = addDaysStr(todayKey(), rq.step === 0 ? 3 : rq.step === 1 ? 7 : 14);
+                break;
+              }
+            } else {
+              if (!rq._reviewNew) reviewQueueRemove(rq.key);
+              recordWrong(rq, quiz.picked[ri], quiz.title, quiz.mod, quiz.data);
+              reviewQueueAdd(findWrong(qKey(rq)), true);
+            }
+          });
+        } else if (quiz.kind !== "diagnosis" && quiz.kind !== "recite") {
+          answered.forEach(function (ci) {
+            var cq = quiz.items[ci]; if (isDisputedQ(cq)) return;
+            if (quiz.picked[ci] === cq.a) {
+              var wenC = findWrong(qKey(cq)), wasWrong = !!wenC;
+              removeWrong(qKey(cq));
+              if (wasWrong || isFakeMastery(cq, quiz, quiz.qTimes ? quiz.qTimes[ci] : null) || (quiz.kind === "dailycheck" && quiz._reasons && quiz._reasons[ci] === "guess") || (quiz.confidence && (quiz.confidence[ci] === "guess" || quiz.confidence[ci] === "unknown"))) {
+                reviewQueueAdd({ key: qKey(cq), s: cq.s, o: cq.o, a: cq.a, w: cq.w, f: cq.f || null, d: cq.d || quiz.data || null,
+                  mod: cq.mod || quiz.mod || "综合", src: quiz.title, qid: cq.qid || null,
+                  kpId: cq.kpId || (wenC && wenC.kpId) || null, errTag: cq.errTag || (wenC && wenC.errTag) || null,
+                  exp: cq.exp || (wenC && wenC.exp) || "", real: cq.real === true, year: cq.year || null, region: cq.region || null });
+              }
+            } else {
+              if (quiz.confidence && quiz.confidence[ci] === "guess" && !cq.errTag) cq.errTag = "ERR_GUESS";
+              recordWrong(cq, quiz.picked[ci], quiz.title, quiz.mod, quiz.data);
+              reviewQueueAdd(findWrong(qKey(cq)), true);
+            }
+          });
+        }
+        if (quiz.kind !== "wrongbook" && quiz.kind !== "exam" && quiz.kind !== "fullexam" && quiz.kind !== "review" && quiz.kind !== "diagnosis" && quiz.mod) {
+          if (!S.doneByMod) S.doneByMod = {};
+          S.doneByMod[quiz.mod] = (S.doneByMod[quiz.mod] || 0) + answered.length;
+          if (quiz.subcat) {
+            if (!S.doneBySubcat) S.doneBySubcat = {};
+            var sc = S.doneBySubcat[quiz.subcat] || { done: 0, correct: 0 };
+            sc.done += answered.length; sc.correct += correctN; sc.lastDay = todayKey();
+            S.doneBySubcat[quiz.subcat] = sc;
+          }
+        }
+        S.flags.quizzed = true;
+        return answered.length;
       }
       function finishQuiz() {
         if (!Q || Q._finished) return; // v45 防重复计分：同一场只交一次
@@ -8842,7 +8915,9 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
             var _ans = 0; for (var _qi = 0; _qi < Q.picked.length; _qi++) if (Q.picked[_qi] >= 0) _ans++;
             if (_ans && !confirm("已答 " + _ans + " 题，现在退出这场考试不保存进度，确定退出？")) return;
           }
+          var _settledN = (Q && Q.mode === "instant") ? settleAnswered(Q) : 0; // v97 D2 已答先结算，exam/fullexam 保持现行为
           if (Q && Q.timerId) clearInterval(Q.timerId); if (Q) saveMockProgress(); clearQuizSession(); saveState(); Q = null; showView(currentTab); // v45 主动退出清会话（模考进度仍保留可续考）
+          if (_settledN) alert("已答 " + _settledN + " 题，错题已进错题本");
         }
         else if (act === "mock-pause") toggleMockPause();
         else if (act === "mock-resume") resumeMock();
