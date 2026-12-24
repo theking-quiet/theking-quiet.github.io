@@ -1922,9 +1922,10 @@ class Store(ctx: Context) {
                             catch (e: Exception) { cur }
                         entry.put("step", 1).put("due", addDaysStr(3))
                             .put("draftState", "stranger")
-                            .remove("strangerTargetId").remove("strangerTargetTitle")
-                            .remove("strangerTargetType").remove("strangerTargetCat")
-                            .remove("strangerTargetMins").remove("strangerTargetMax")
+                        // JSONObject.remove returns Object, cannot chain
+                        entry.remove("strangerTargetId"); entry.remove("strangerTargetTitle")
+                        entry.remove("strangerTargetType"); entry.remove("strangerTargetCat")
+                        entry.remove("strangerTargetMins"); entry.remove("strangerTargetMax")
                         putEssayDue(entry); stampRejoin("essayDue", originId)
                     }
                 }
