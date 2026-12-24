@@ -4128,7 +4128,7 @@ var SYNC_CFG = {
 var SB_KEY_LS = "kaogong100-supabase-anon-key";
 var SYNC_CODE_LS="kaogong100-sync-code-web";
 function syncCode(){try{var c=localStorage.getItem(SYNC_CODE_LS);if(!c){c="KG-"+Math.random().toString(36).slice(2,8).toUpperCase();localStorage.setItem(SYNC_CODE_LS,c);}return c;}catch(e){return "KG-WEB";}}
-function syncShared(){try{return localStorage.getItem("kaogong100-sync-shared")==="1";}catch(e){return false;}}
+function syncShared(){try{return localStorage.getItem("kaogong100-sync-shared")!=="0";}catch(e){return true;}} /* 默认共行互通开,显式取消才隔离 */
 function syncRowId(){return (syncShared()?"kaogong-shared-":"kaogong-web-")+syncCode();} /* v90共行决策:默认隔离防串行,设置页填同码+勾共行才共行,原生待同步同协议 */
 var SYNC_META_LS = "kaogong100-sync-v1";
 var SYNC = { status: "unknown", lastSyncAt: null, lastHash: "", lastRevision: 0, tableMissing: false, busy: false, timer: null, pending: null, pendingCb: null };
@@ -8432,7 +8432,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<p class="set-note" id="backupNote" style="margin-top:10px;"></p>' +
           '<p class="set-note" style="margin-top:14px;"><b>云同步</b></p>' +
           '<p class="set-note">同步到你自己的 Supabase，在线自动拉取/上传，离线用本机进度。</p>' +
-          '<p class="set-note">本机同步行：<b>' + syncRowId() + '</b>（默认每台隔离；三端填同一同步码并勾选共行才互通，原生待周包同步此协议）</p>' +
+          '<p class="set-note">本机同步行：<b>' + syncRowId() + '</b>（共行互通默认开；三端同一同步码即互通，取消勾选才隔离）</p>' +
           '<form onsubmit="return false" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="text" id="syncCodeInput" value="' + syncCode() + '" style="flex:1;min-width:140px;" autocomplete="off" /><label class="set-note"><input type="checkbox" id="syncSharedInput"' + (syncShared() ? ' checked' : '') + ' /> 共行互通</label><button type="button" class="btn" data-act="sync-code-save">保存同步码</button><button type="button" class="btn ghost" data-act="cache-refresh">刷新题库缓存</button></form>' +
           qualityAuditHtml() + '<p class="set-note">本机进度约 ' + Math.round(JSON.stringify(snapshotState()).length/1024) + ' KB · schema v' + (S.schemaVersion||4) + ' · revision ' + (S.revision||0) + (S.syncConflicts&&S.syncConflicts.length ? ' · 同步冲突已合并 ' + S.syncConflicts.length + ' 次' : '') + '</p>' +
           '<form onsubmit="return false" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="sbKeyInput" placeholder="粘贴 Supabase anon public key（eyJ 开头）" style="flex:1;min-width:200px;" autocomplete="off" /><button type="button" class="btn" data-act="sb-key-save">保存并同步</button></form>' +

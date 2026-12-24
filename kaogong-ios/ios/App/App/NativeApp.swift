@@ -5324,7 +5324,7 @@ struct MineView: View {
                             ? "同步码已保存，正在同步…" : "同步码格式不对：4-32位大写字母/数字/连字符。"
                         if !syncCodeInput.isEmpty { syncCodeInput = "" }
                     }.foregroundColor(kTeal)
-                    Text("默认不勾共行：1个App1条云端记录（kaogong-ios-同步码），每台隔离；勾选共行才走 kaogong-shared-同步码 与网页互通。题库说明：行测39276道，河南标注59道（覆盖有限、已标注不冒充全覆盖）；申论索引3562条＋内置原创4道＝3566道。")
+                    Text("共行互通默认开：走 kaogong-shared-同步码 与安卓/网页互通（同码即互通）；取消勾选才隔离为 kaogong-ios-同步码。题库说明：行测39276道，河南标注59道（覆盖有限、已标注不冒充全覆盖）；申论索引3562条＋内置原创4道＝3566道。")
                         .font(.caption).foregroundColor(.secondary)
                     Text("题库审核（只读）").font(.subheadline).bold()
                     Text("\(store.qualityAudit.summary) · 题库版本 \(store.bankManifestInfo) · 事件账本 \(store.attemptEvents.count) 条 · FSRS 影子模式（只记录不改到期日） · schema v\(store.schemaVersion) · revision \(store.revision) · 冲突记录 \(store.syncConflicts.count)")
@@ -10199,8 +10199,8 @@ enum SyncFetchError: Error {
 }
 
 extension Store {
-    var syncCode: String { if let c=UserDefaults.standard.string(forKey:"native.syncCode"),!c.isEmpty {return c}; let c="KG-"+String(UUID().uuidString.prefix(6)); UserDefaults.standard.set(c,forKey:"native.syncCode"); return c }
-    var syncShared: Bool { UserDefaults.standard.bool(forKey: "native.syncShared") }
+    var syncCode: String { if let c=UserDefaults.standard.string(forKey:"native.syncCode"),!c.isEmpty {return c}; let preset="__KG_SYNC_CODE__"; let c=preset.hasPrefix("__") ? "KG-"+String(UUID().uuidString.prefix(6)) : preset; UserDefaults.standard.set(c,forKey:"native.syncCode"); return c } // 私人包构建时注入预置同步码(CI Secret),公开源码只有占位符
+    var syncShared: Bool { UserDefaults.standard.object(forKey: "native.syncShared") == nil ? true : UserDefaults.standard.bool(forKey: "native.syncShared") } // 默认共行互通开
     // v90 默认每台隔离(kaogong-ios-),勾选共行才互通(kaogong-shared-);不改默认防数据分裂
     var syncRowId: String { (syncShared ? "kaogong-shared-" : "kaogong-ios-") + syncCode }
     @discardableResult
