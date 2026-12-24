@@ -318,7 +318,15 @@ let kErrActions: [String: (String, String)] = [
     "ERR_GUESS": ("补课+复测", "没思路先补课，蒙对排复测"),
 ]
 func kpIdForLesson(_ id: String) -> String { "kp-" + id.lowercased() }
-func kpIdForModule(_ mod: String) -> String { "kp-mod-" + mod }
+func kpIdForModule(_ mod: String) -> String { "kp-mod-" + mod } // 旧临时桶名,仅兼容存量迁移,新记录禁止再写
+// P0统一协议:无真实知识点分类时 kp 必须如实写 "unclassified",不得用 kp-mod-模块/kp-general 冒充真分类。
+// 临时 kp(unclassified/kp-general/kp-mod-*/nil)下游只作未归类展示,索引到达后由 migrateTemporaryKp 迁移。
+let kUnclassifiedKp = "unclassified"
+func isTemporaryKp(_ kp: String?) -> Bool {
+    guard let kp = kp, !kp.isEmpty else { return true }
+    return kp == kUnclassifiedKp || kp == "kp-general" || kp.hasPrefix("kp-mod-")
+}
+func isRealKp(_ kp: String?) -> Bool { !isTemporaryKp(kp) }
 func timeLimitSecs(_ mod: String) -> Int {
     // catKey/module 可能是"大类/小类"(如 言语理解与表达/逻辑填空),先取大类再查表,
     // 否则整串查不到全落默认60:数量/资料假会误判、常识漏判
@@ -328,6 +336,17 @@ func timeLimitSecs(_ mod: String) -> Int {
 }
 // v91 FSRS影子状态:只记录不改到期日(到期仍1/3/7固定档)
 struct FsrsShadow: Codable { var s: Double = 1; var d: Double = 5; var last: String = ""; var due: String? = nil; var reps: Int = 0; var lapses: Int = 0; var state: String = "shadow" }
+// P0 FSRS影子更新(只记录不改到期日,s/d为影子估计非完整FSRS参数,无V50双轨队列):
+// 独立答对 s放大d降;答错 lapse+s缩小d升;蒙对/看过/回退等不独立只记reps不放大s。
+func fsrsShadowUpdated(_ prev: FsrsShadow?, correct: Bool, independent: Bool, due: String) -> FsrsShadow {
+    var fs = prev ?? FsrsShadow()
+    if fs.s <= 0 { fs.s = 1 }; if fs.d <= 0 { fs.d = 5 }
+    fs.reps += 1
+    if !correct { fs.lapses += 1; fs.s = max(0.5, fs.s * 0.5); fs.d = min(10, fs.d + 0.5) }
+    else if independent { fs.s = min(30, fs.s * 1.8); fs.d = max(1, fs.d - 0.3) }
+    fs.last = todayString(); fs.due = due; fs.state = "shadow"
+    return fs
+}
 struct ReviewItem: Codable, Identifiable {
     var id: String { key }
     var key: String; var qid: Int; var module: String; var stem: String
@@ -346,11 +365,124 @@ struct EssayDue: Codable, Identifiable {
     var weak: String? = nil            // v45 旧弱项字符串(兼容旧数据/旧端)
     var weakTags: [String]? = nil      // 与网页对齐的结构化弱项
     var draftState: String? = nil      // 与网页对齐:todo/written/graded/stranger
+    var updatedAt: Double? = nil       // P0合并取新ms(旧数据 nil=0,Android同名字段)
+    var seq: Double? = nil             // P0统一协议:条目因果 seq(Lamport),合并 seq 高胜;旧数据 nil=0
+}
+// P0统一协议 essayDue 墓碑 canonical:essayDueTombstones[{id,seq,deletedAt}](deletedAt=ms)
+// 合并:seq 高胜,平局墓碑胜;重加入条目 seq 更高才复活。旧字段 essayDueDeleted/tombstoneSeq/
+// rejoinSeq/Android essayDueRejoined/tombMeta 只读兼容并镜像写 essayDueDeleted,不再作主判据。
+struct EssayDueTombstone: Codable {
+    var id: String; var seq: Double; var deletedAt: Double
 }
 func addDaysString(_ n: Int) -> String {
     let d = Calendar.current.date(byAdding: .day, value: n, to: Date()) ?? Date()
     let c = Calendar.current.dateComponents([.year,.month,.day], from: d)
     return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0) // 与 todayString 同格式,字符串比较才成立
+}
+
+// MARK: P0申论写作门禁(分层:硬门禁拦灌水/抄材料,结构审题只提示不拦)
+// 硬门禁:有效汉字下限 / 去重占比(单字+二元组) / 非纯标点(标点占比上限) / 材料重合上限 / 要点命中下限。
+// 提示层:分条成句、审题任务单,只提示不拦。门禁是结构验收,不是 AI 评分,不代表得分。
+let kEssayGateDisclaimer = "写作门禁只查有效汉字/重复/标点/材料重合/要点命中,是结构验收,不是AI评分、不代表得分;真批改去申论页AI逐采分查漏。"
+struct EssayGateResult {
+    var hardFailures: [String] = []
+    var hints: [String] = []
+    var hanCount: Int = 0
+    var uniqueRatio: Double = 0
+    var punctRatio: Double = 0
+    var materialOverlap: Double = 0
+    var pointHits: Int = 0
+    var pointTotal: Int = 0
+    var passed: Bool { hardFailures.isEmpty }
+}
+func essayHanChars(_ s: String) -> [Character] {
+    s.filter { ch in
+        ch.unicodeScalars.contains {
+            (0x4E00...0x9FFF).contains(Int($0.value)) || (0x3400...0x4DBF).contains(Int($0.value))
+        }
+    }
+}
+func essayWritingGate(text: String, material: String = "", points: [String] = [],
+                      minHan: Int) -> EssayGateResult {
+    var r = EssayGateResult()
+    let han = essayHanChars(text)
+    r.hanCount = han.count
+    let nonSpace = text.filter { !$0.isWhitespace }
+    let punct = nonSpace.filter { ch in
+        ch.unicodeScalars.allSatisfy {
+            CharacterSet.punctuationCharacters.contains($0) || CharacterSet.symbols.contains($0)
+        }
+    }
+    r.punctRatio = nonSpace.isEmpty ? 1 : Double(punct.count) / Double(nonSpace.count)
+    r.uniqueRatio = han.isEmpty ? 0 : Double(Set(han).count) / Double(han.count)
+    func ngrams(_ chars: [Character], _ n: Int) -> [String] {
+        guard chars.count >= n else { return [] }
+        return (0...(chars.count - n)).map { String(chars[$0..<($0 + n)]) }
+    }
+    let bigrams = ngrams(han, 2)
+    let bigramUnique = bigrams.isEmpty ? 0
+        : Double(Set(bigrams).count) / Double(bigrams.count)
+    let matHan = essayHanChars(material)
+    if matHan.count >= 4 && han.count >= 4 {
+        let matGrams = Set(ngrams(matHan, 4))
+        let ansGrams = ngrams(han, 4)
+        r.materialOverlap = ansGrams.isEmpty ? 0
+            : Double(ansGrams.filter { matGrams.contains($0) }.count) / Double(ansGrams.count)
+    }
+    let stopChars = Set("的了是和与及在为对把被从到有也都就而或之其这那一个不没要会能可应以于中上下里后前时")
+    for point in points {
+        let content = Set(essayHanChars(point)).subtracting(stopChars)
+        guard content.count >= 3 else { continue }
+        r.pointTotal += 1
+        let covered = content.intersection(Set(han)).count
+        if Double(covered) / Double(content.count) >= 0.45 { r.pointHits += 1 }
+    }
+    if r.hanCount < minHan {
+        r.hardFailures.append("有效汉字 \(r.hanCount)/\(minHan),先按任务单把采分点写全")
+    }
+    if r.hanCount == 0 || r.punctRatio > 0.35 {
+        r.hardFailures.append("标点占比 \(Int(r.punctRatio * 100))% 过高,不能用纯标点凑字数")
+    }
+    let uniqueNeed = r.hanCount < 100 ? 0.50 : (r.hanCount < 300 ? 0.40 : 0.28)
+    if r.hanCount >= 10 && r.uniqueRatio < uniqueNeed {
+        r.hardFailures.append("去重占比 \(Int(r.uniqueRatio * 100))% 太低,重复字灌水不算写作")
+    }
+    let bigramNeed = r.hanCount < 100 ? 0.55 : 0.45
+    if r.hanCount >= 20 && bigramUnique < bigramNeed {
+        r.hardFailures.append("重复句式太多(二元组去重 \(Int(bigramUnique * 100))%),同义重复只留一条")
+    }
+    if r.materialOverlap > 0.65 {
+        r.hardFailures.append("材料重合 \(Int(r.materialOverlap * 100))% 超上限,抄材料不算作答,先提炼再概括")
+    }
+    if r.pointTotal > 0 && (r.pointHits == 0 || r.pointHits * 4 < r.pointTotal) {
+        r.hardFailures.append("要点命中 \(r.pointHits)/\(r.pointTotal) 不足,先分段找点再写")
+    }
+    // 提示层(不拦):结构与审题
+    let delimiters = text.filter { "。；;\n".contains($0) }.count
+    if delimiters < 2 { r.hints.append("结构提示:分条成句(至少两句/两条),总括词+具体内容") }
+    if !["一是", "二是", "首先", "其次", "一、", "二、", "1.", "（一）"].contains(where: { text.contains($0) }) {
+        r.hints.append("结构提示:可分条标序,每条帽下有动词")
+    }
+    r.hints.append("审题提示:对照任务单查题型/限定/材料范围/身份字数,别答偏")
+    return r
+}
+// 与网页 essayWritePass 一致的独立写作验收:初写有效汉字>=35、二稿>=45、二稿成段分条、查漏全标、两稿不同;
+// 在此之上叠加硬门禁(去重/标点/材料重合),防 35/45 字灌水绕过。
+func lessonWritingGate(draft1: String, draft2: String, checks: Int,
+                       material: String = "") -> (Bool, [String]) {
+    var failures: [String] = []
+    let g1 = essayWritingGate(text: draft1, material: material, minHan: 35)
+    let g2 = essayWritingGate(text: draft2, material: material, minHan: 45)
+    failures += g1.hardFailures.map { "初写:" + $0 }
+    failures += g2.hardFailures.map { "二稿:" + $0 }
+    let d1 = draft1.filter { !$0.isWhitespace }
+    let d2 = draft2.filter { !$0.isWhitespace }
+    if !d1.isEmpty && d1 == d2 { failures.append("二稿与初写完全相同,须查漏后重写") }
+    if draft2.filter({ "。；;\n".contains($0) }).count < 2 {
+        failures.append("二稿未成段分条(至少两句/两条)")
+    }
+    if checks < 8 { failures.append("逐采分自查未全标(\(checks)/8)") }
+    return (failures.isEmpty, failures)
 }
 
 // MARK: - 通用题目模型（刷题/随堂测/模考/错题/收藏共用）
@@ -457,6 +589,12 @@ struct LessonResult: Codable {
     var round: Int? = nil        // 最近一次过关所属轮次
     var roundPassed: Bool? = nil // 本轮是否已过关(开新轮时清 false,历史 passed/best 不动)
     var passCount: Int? = nil    // 累计过关轮数=掌握度(每轮首次过关 +1)
+}
+// P0申论随堂测双过证据:独立写作(初写/二稿/查漏)按轮次留痕,随堂测知识点达线但无本轮写作证据不判过关。
+// 同题二稿只证明改过,不销 essayDue 错因(销项仍须陌生题验证,见 evaluateStranger)。
+struct LessonWritingEvidence: Codable {
+    var round: Int; var draft1: String; var draft2: String
+    var checks: Int; var day: String; var updatedAt: Double
 }
 // 红标弱项(轮回经验树):level 2=红标 1=黄标;kind: lesson/kp/wrong/err/exp
 struct WeakSpot: Identifiable {
@@ -606,6 +744,9 @@ struct NativeState: Codable {
     var reviewQueue: [ReviewItem]? = nil
     var kpStats: [String: KpStat]? = nil
     var essayDue: [EssayDue]? = nil
+    var essayDueDeleted: [String: Double]? = nil // 旧字段镜像 id->ms,canonical 见 essayDueTombstones
+    var essayDueTombstones: [EssayDueTombstone]? = nil // P0统一协议墓碑 [{id,seq,deletedAt}]
+    var lessonWriting: [String: LessonWritingEvidence]? = nil // P0申论独立写作证据 lessonId->证据
     var lessonRound: Int? = nil // 反复学当前轮次(旧数据 nil=第1轮)
     var reviewDeleted: [String: Double]? = nil // v45 复测掌握移出墓碑 key->ms,防云同步复活
     var flushedSessionIds: [String]? = nil // v45 已落盘会话答题 id,防杀进程恢复重复计分
@@ -718,6 +859,9 @@ final class Store: ObservableObject {
     @Published var reviewQueue: [ReviewItem] = []
     @Published var kpStats: [String: KpStat] = [:]
     @Published var essayDue: [EssayDue] = []
+    var essayDueDeleted: [String: Double] = [:] // 旧字段镜像,canonical 见 essayDueTombstones
+    var essayDueTombstones: [String: EssayDueTombstone] = [:] // P0统一协议墓碑 id->墓碑
+    @Published var lessonWriting: [String: LessonWritingEvidence] = [:] // P0申论独立写作证据
     @Published var dailyEssay: [String: DailyEssayState] = [:] // v60 每日范文
     @Published var teach5: Teach5State = Teach5State() // GPT教学五项
     @Published var attemptEvents: [AttemptEvent] = [] // v91 事件账本(上限2000)
@@ -800,7 +944,12 @@ final class Store: ObservableObject {
             szWrong = st.szWrong ?? [:]; doneByMod = st.doneByMod ?? [:]; rightByMod = st.rightByMod ?? [:]; log = st.log ?? []
             syncEnabled = st.syncEnabled ?? true
             errTags = st.errTags ?? [:]; reviewQueue = st.reviewQueue ?? []
-            kpStats = st.kpStats ?? [:]; essayDue = st.essayDue ?? []
+            kpStats = st.kpStats ?? [:]; essayDue = st.essayDue ?? []; essayDueDeleted = st.essayDueDeleted ?? [:]
+            essayDueTombstones = (st.essayDueTombstones ?? []).reduce(into: [:]) { acc, t in
+                if let old = acc[t.id], old.seq > t.seq { return }
+                acc[t.id] = t
+            }
+            lessonWriting = st.lessonWriting ?? [:]
             reviewDeleted = st.reviewDeleted ?? [:]; flushedSessionIds = st.flushedSessionIds ?? []
             dailyEssay = st.dailyEssay ?? [:]
             teach5 = st.teach5 ?? Teach5State()
@@ -813,7 +962,21 @@ final class Store: ObservableObject {
             schemaVersion = max(kSchemaVersion, st.schemaVersion ?? kSchemaVersion) // 单调:只升不降
             tombstoneSeq = st.tombstoneSeq ?? [:]; rejoinSeq = st.rejoinSeq ?? [:]
             tombstoneClock = st.tombstoneClock ?? 0; writerId = st.writerId ?? ""
+            // P0旧字段兼容:无 canonical 墓碑时由 essayDueDeleted+tombstoneSeq 合成,seq 缺失记0走时间比较
+            for (id, ms) in essayDueDeleted where essayDueTombstones[id] == nil {
+                essayDueTombstones[id] = EssayDueTombstone(
+                    id: id, seq: tombstoneSeq["essayDue|\(id)"] ?? 0, deletedAt: ms)
+            }
+            for t in essayDueTombstones.values {
+                essayDueDeleted[t.id] = max(essayDueDeleted[t.id] ?? 0, t.deletedAt)
+                if t.seq > 0 {
+                    tombstoneSeq["essayDue|\(t.id)"] = max(tombstoneSeq["essayDue|\(t.id)"] ?? 0, t.seq)
+                }
+                tombstoneClock = max(tombstoneClock, t.seq)
+            }
+            for d in essayDue { tombstoneClock = max(tombstoneClock, d.seq ?? 0) }
             migrateLoadedState(from: st.schemaVersion ?? 5)
+            normalizeTemporaryKp() // 存量 kp-mod/kp-general 临时桶归一为 unclassified,不冒充真分类
             unknownFields = st.unknownFields ?? [:]
             lessonRound = max(1, st.lessonRound ?? 1)
         } else {
@@ -876,26 +1039,69 @@ final class Store: ObservableObject {
         switch kind {
         case "wrong": wrongDeleted[key] = nowMs
         case "fav": favDeleted[key] = nowMs
+        case "essayDue":
+            essayDueDeleted[key] = nowMs
+            let old = essayDueTombstones[key]
+            if old == nil || seq >= (old?.seq ?? 0) {
+                essayDueTombstones[key] = EssayDueTombstone(id: key, seq: seq, deletedAt: nowMs)
+            }
         default: reviewDeleted[key] = nowMs
         }
     }
     func markRejoined(kind: String, key: String) {
-        // 删除后重新加入:rejoin seq 必须大于墓碑 seq,云端旧墓碑再合并进来也不吞;
-        // 从未删过的不写 seq,防账本无界膨胀。
+        // 删除后重新加入:rejoin seq 必须大于已知墓碑 seq,云端旧墓碑再合并进来也不吞。
+        // essayDue 例外:每次重加入/新排期都发 seq(条目 seq 用它),修并发重加入误删——
+        // 此前未见过墓碑时不写 seq,云端墓碑一合并就把新条目吞掉。
         let ck = "\(kind)|\(key)"
+        if kind == "essayDue" {
+            tombstoneClock = max(tombstoneClock, tombstoneSeq[ck] ?? 0,
+                                 essayDueTombstones[key]?.seq ?? 0)
+            rejoinSeq[ck] = nextTombstoneSeq()
+            essayDueDeleted.removeValue(forKey: key)
+            return
+        }
         let hadTombstone = tombstoneSeq[ck] != nil
-            || (kind == "wrong" ? wrongDeleted[key] : kind == "fav" ? favDeleted[key] : reviewDeleted[key]) != nil
-        if hadTombstone { rejoinSeq[ck] = nextTombstoneSeq() }
+            || (kind == "wrong" ? wrongDeleted[key] : kind == "fav" ? favDeleted[key]
+                : reviewDeleted[key]) != nil
+        if hadTombstone {
+            tombstoneClock = max(tombstoneClock, tombstoneSeq[ck] ?? 0)
+            rejoinSeq[ck] = nextTombstoneSeq()
+        }
         switch kind {
         case "wrong": wrongDeleted.removeValue(forKey: key)
         case "fav": favDeleted.removeValue(forKey: key)
         default: reviewDeleted.removeValue(forKey: key)
         }
     }
+    // essayDue 条目是否胜过墓碑(P0统一协议):seq 高胜,平局墓碑胜,重加入 seq 更高复活;
+    // 双方都无 seq 的旧数据退回时间比较(updatedAt>deletedAt 才活,平局墓碑胜)。
+    func essayDueAlive(_ due: EssayDue, tombstone: EssayDueTombstone?) -> Bool {
+        guard let t = tombstone else { return true }
+        let entrySeq = due.seq ?? rejoinSeq["essayDue|\(due.id)"] ?? 0
+        if entrySeq > 0 || t.seq > 0 { return entrySeq > t.seq }
+        return (due.updatedAt ?? 0) > t.deletedAt
+    }
+    func essayDueAlive(_ due: EssayDue) -> Bool {
+        essayDueAlive(due, tombstone: essayDueTombstones[due.id])
+    }
+    // essayDue 两条目合并取胜者:seq 高胜;seq 平/都旧时 updatedAt 新胜,step 只作最后 tiebreak
+    // (修旧逻辑 step 高者吞因果新状态:陌生未过回退 step0 会被旧高 step 覆盖)。
+    func essayDueWinner(_ a: EssayDue, _ b: EssayDue) -> EssayDue {
+        let sa = a.seq ?? 0, sb = b.seq ?? 0
+        if sa != sb { return sa > sb ? a : b }
+        let ua = a.updatedAt ?? 0, ub = b.updatedAt ?? 0
+        if ua != ub { return ua > ub ? a : b }
+        return a.step >= b.step ? a : b
+    }
     // 墓碑是否仍生效:seq 为主(有 seq 时时间不否决,防快时钟设备误杀重加入),
     // 无 seq 的旧墓碑退回时间比较(itemMs 为条目更新时刻 ms)。
     func tombstoneActive(kind: String, key: String, deletedMs: Double?, itemMs: Double) -> Bool {
         let ck = "\(kind)|\(key)"
+        if kind == "essayDue", let t = essayDueTombstones[key] {
+            let entrySeq = rejoinSeq[ck] ?? 0
+            if entrySeq > 0 || t.seq > 0 { return entrySeq <= t.seq }
+            return t.deletedAt >= itemMs
+        }
         if let ds = tombstoneSeq[ck] {
             if let rs = rejoinSeq[ck], rs > ds { return false }
             return true
@@ -918,7 +1124,12 @@ final class Store: ObservableObject {
                 rejoinSeq.removeValue(forKey: ck)
             }
         }
-        gc(&wrongDeleted, kind: "wrong"); gc(&favDeleted, kind: "fav"); gc(&reviewDeleted, kind: "review")
+        gc(&wrongDeleted, kind: "wrong"); gc(&favDeleted, kind: "fav"); gc(&reviewDeleted, kind: "review"); gc(&essayDueDeleted, kind: "essayDue")
+        // canonical 墓碑同标准回收(重加入后旧镜像已删,墓碑仍须留待合并,不能按镜像误删)
+        essayDueTombstones = essayDueTombstones.filter { _, t in
+            !(t.deletedAt < cutoff && t.seq > 0 && t.seq < acked
+              && (rejoinSeq["essayDue|\(t.id)"] ?? 0) < acked)
+        }
     }
     func saveAll() {
         let st = NativeState(wrong: wrong, done: doneCount, right: rightCount, checkins: checkins,
@@ -929,7 +1140,9 @@ final class Store: ObservableObject {
                              localEssayDraftUpdated: localEssayDraftUpdated, essayGrades: essayGrades,
                              szHistory: szHistory, szWrong: szWrong, doneByMod: doneByMod, rightByMod: rightByMod,
                              log: Array(log.prefix(200)), syncEnabled: syncEnabled,
-                             errTags: errTags, reviewQueue: reviewQueue, kpStats: kpStats, essayDue: essayDue,
+                             errTags: errTags, reviewQueue: reviewQueue, kpStats: kpStats, essayDue: essayDue, essayDueDeleted: essayDueDeleted,
+                             essayDueTombstones: essayDueTombstones.values.sorted { $0.id < $1.id },
+                             lessonWriting: lessonWriting,
                              lessonRound: lessonRound, reviewDeleted: reviewDeleted,
                              flushedSessionIds: Array(flushedSessionIds.suffix(500)), dailyEssay: dailyEssay,
                              teach5: teach5,
@@ -1090,8 +1303,158 @@ final class Store: ObservableObject {
         default: return c
         }
     }
+    // 真实 kp 解析:题目自带真 kp > 子类映射 > 子类索引(qid) > unclassified。
+    // 禁止 kp-mod-模块 回退:模块不是知识点,回退会把聚合记错桶且下游当真分类用。
+    func resolvedKp(for q: QuizQ) -> String {
+        if isRealKp(q.kpId) { return q.kpId! }
+        if let sc = q.subcat, !sc.isEmpty, !sc.contains("其他") { return kpForSubcat(sc) }
+        let qid = q.qid ?? q.key
+        if qid > 0, let sc = subcatById[qid], !sc.contains("其他") { return kpForSubcat(sc) }
+        return kUnclassifiedKp
+    }
+    // 存量临时 kp 归一:attempts/错题/复测/诊断条目改标 unclassified,kpStats/kpState 临时桶合并入 unclassified 桶
+    func normalizeTemporaryKp() {
+        for i in attemptEvents.indices where isTemporaryKp(attemptEvents[i].kpId) {
+            attemptEvents[i].kpId = kUnclassifiedKp
+        }
+        for i in wrong.indices where isTemporaryKp(wrong[i].kpId) { wrong[i].kpId = kUnclassifiedKp }
+        for i in reviewQueue.indices where isTemporaryKp(reviewQueue[i].kpId) {
+            reviewQueue[i].kpId = kUnclassifiedKp
+        }
+        if var d = mockDiag {
+            for i in d.items.indices where isTemporaryKp(d.items[i].kpId) {
+                d.items[i].kpId = kUnclassifiedKp
+            }
+            d.weakKp.removeAll { isTemporaryKp($0.kpId) }
+            mockDiag = d
+        }
+        for kp in Array(kpStats.keys) where isTemporaryKp(kp) && kp != kUnclassifiedKp {
+            guard let old = kpStats.removeValue(forKey: kp) else { continue }
+            var cur = kpStats[kUnclassifiedKp] ?? KpStat(title: "未归类")
+            cur.attempts += old.attempts; cur.correct += old.correct
+            cur.lastDay = max(nativeDayString(cur.lastDay), nativeDayString(old.lastDay))
+            kpStats[kUnclassifiedKp] = cur
+        }
+        for kp in Array(kpState.keys) where isTemporaryKp(kp) && kp != kUnclassifiedKp {
+            guard let old = kpState.removeValue(forKey: kp) else { continue }
+            var cur = kpState[kUnclassifiedKp] ?? KpState(kpId: kUnclassifiedKp)
+            cur.indAttempts += old.indAttempts; cur.indCorrect += old.indCorrect
+            for (k, v) in old.errDist { cur.errDist[k, default: 0] += v }
+            cur.lastStudy = max(nativeDayString(cur.lastStudy), nativeDayString(old.lastStudy))
+            cur.updatedAt = max(cur.updatedAt, old.updatedAt)
+            cur.mastery = cur.indAttempts > 0 ? cur.indCorrect * 100 / cur.indAttempts : 0
+            kpState[kUnclassifiedKp] = cur
+        }
+    }
+    // 子类索引到达后迁移临时 kp:attemptEvents 改标并搬 kpStats/kpState 聚合,错题/复测队列改标,
+    // 模考诊断 items 改标后重建 weakKp/unclassifiedN。幂等:真 kp 条目不动。
+    func migrateTemporaryKp(_ map: [Int: String]) {
+        guard !map.isEmpty else { return }
+        var changed = false
+        func realKp(qid: Int?, subcat: String?) -> String? {
+            if let sc = subcat, !sc.isEmpty, !sc.contains("其他") { return kpForSubcat(sc) }
+            if let qid = qid, qid > 0, let sc = map[qid], !sc.contains("其他") {
+                return kpForSubcat(sc)
+            }
+            return nil
+        }
+        for i in attemptEvents.indices where isTemporaryKp(attemptEvents[i].kpId) {
+            let e = attemptEvents[i]
+            guard let nk = realKp(qid: e.qid, subcat: nil) else { continue }
+            let okp = e.kpId ?? kUnclassifiedKp
+            // kpStats 只由 recordQuizQ 计(模考 fullexam/隔离题不计),搬运口径与之一致;
+            // 旧桶无可搬计数(云端已迁移等)时只改标事件,不凭空加聚合防双计。
+            if !e.gated && e.stage != "fullexam",
+               var old = kpStats[okp], old.attempts > 0 {
+                old.attempts -= 1
+                if e.correct { old.correct = max(0, old.correct - 1) }
+                if old.attempts <= 0 { kpStats.removeValue(forKey: okp) }
+                else { kpStats[okp] = old }
+                var st = kpStats[nk] ?? KpStat(title: map[e.qid ?? 0] ?? nk)
+                st.attempts += 1
+                if e.correct { st.correct += 1 }
+                st.lastDay = max(nativeDayString(st.lastDay), nativeDayString(e.day))
+                kpStats[nk] = st
+            }
+            if var oldS = kpState[okp] {
+                if e.unseen && !e.gated {
+                    oldS.indAttempts = max(0, oldS.indAttempts - 1)
+                    if e.mastery { oldS.indCorrect = max(0, oldS.indCorrect - 1) }
+                }
+                if let code = e.errTag, let n = oldS.errDist[code] {
+                    oldS.errDist[code] = max(0, n - 1)
+                }
+                oldS.mastery = oldS.indAttempts > 0
+                    ? oldS.indCorrect * 100 / oldS.indAttempts : 0
+                kpState[okp] = oldS
+                var ns = kpState[nk] ?? KpState(kpId: nk)
+                if e.unseen && !e.gated {
+                    ns.indAttempts += 1
+                    if e.mastery { ns.indCorrect += 1 }
+                }
+                if let code = e.errTag { ns.errDist[code, default: 0] += 1 }
+                ns.lastStudy = max(nativeDayString(ns.lastStudy), nativeDayString(e.day))
+                ns.updatedAt = max(ns.updatedAt, e.ts)
+                ns.mastery = ns.indAttempts > 0 ? ns.indCorrect * 100 / ns.indAttempts : 0
+                kpState[nk] = ns
+            }
+            attemptEvents[i].kpId = nk
+            changed = true
+        }
+        for i in wrong.indices where isTemporaryKp(wrong[i].kpId) {
+            if let nk = realKp(qid: wrong[i].qid, subcat: wrong[i].subcat) {
+                wrong[i].kpId = nk
+                if wrong[i].subcat == nil { wrong[i].subcat = map[wrong[i].qid] }
+                changed = true
+            }
+        }
+        for i in reviewQueue.indices where isTemporaryKp(reviewQueue[i].kpId) {
+            if let nk = realKp(qid: reviewQueue[i].qid, subcat: reviewQueue[i].subcat) {
+                reviewQueue[i].kpId = nk
+                if reviewQueue[i].subcat == nil { reviewQueue[i].subcat = map[reviewQueue[i].qid] }
+                changed = true
+            }
+        }
+        if var d = mockDiag {
+            var diagChanged = false
+            for i in d.items.indices where isTemporaryKp(d.items[i].kpId) {
+                if let nk = realKp(qid: d.items[i].qid, subcat: d.items[i].subcat) {
+                    d.items[i].kpId = nk
+                    if d.items[i].subcat == nil, let qid = d.items[i].qid {
+                        d.items[i].subcat = map[qid]
+                    }
+                    diagChanged = true
+                }
+            }
+            if diagChanged {
+                var weak: [String: MockDiagWeak] = [:]
+                var uncl = 0
+                for it in d.items {
+                    if isTemporaryKp(it.kpId) { uncl += 1; continue }
+                    let bad = !it.ok || it.confidence == "guess"
+                        || it.confidence == "unknown" || it.timeout
+                    guard bad, let kp = it.kpId else { continue }
+                    var w = weak[kp] ?? MockDiagWeak(kpId: kp, n: 0, wrong: 0, guess: 0,
+                                                     unknown: 0, timeout: 0, subcat: it.subcat)
+                    w.n += 1
+                    if !it.ok && !it.unanswered { w.wrong += 1 }
+                    if it.confidence == "guess" { w.guess += 1 }
+                    if it.confidence == "unknown" { w.unknown += 1 }
+                    if it.timeout { w.timeout += 1 }
+                    weak[kp] = w
+                }
+                d.weakKp = weak.values.sorted {
+                    ($0.wrong + $0.guess + $0.unknown) > ($1.wrong + $1.guess + $1.unknown)
+                }
+                d.unclassifiedN = uncl
+                mockDiag = d
+                changed = true
+            }
+        }
+        if changed { saveAll() }
+    }
     func updateKpState(event e: AttemptEvent) {
-        let kp = e.kpId ?? "kp-general"
+        let kp = isRealKp(e.kpId) ? e.kpId! : kUnclassifiedKp
         var ks = kpState[kp] ?? KpState(kpId: kp)
         if e.unseen && !e.gated { ks.indAttempts += 1; if e.mastery { ks.indCorrect += 1 } }
         ks.streak = e.mastery ? ks.streak + 1 : 0
@@ -1113,7 +1476,7 @@ final class Store: ObservableObject {
             && !reviewQueue.contains { $0.qid == q.key }
         let eligible = correct && conf != "guess" && conf != "unknown"
             && !seenAnswer && !hint && !fallback && !timeout && !gated
-        let kp = q.kpId ?? q.subcat.map { kpForSubcat($0) } ?? kpIdForModule(q.module)
+        let kp = resolvedKp(for: q)
         let e = AttemptEvent(id: "ev" + String(Int(Date().timeIntervalSince1970 * 1000), radix: 36)
                                 + String(UUID().uuidString.prefix(6)).lowercased(),
                              ts: Date().timeIntervalSince1970 * 1000, day: todayString(),
@@ -1150,8 +1513,8 @@ final class Store: ObservableObject {
             doneCount += 1
             doneByMod[q.module, default: 0] += 1
             if correct { rightCount += 1; rightByMod[q.module, default: 0] += 1 }
-            let kp = q.kpId ?? q.subcat.map { kpForSubcat($0) } ?? kpIdForModule(q.module)
-            var st = kpStats[kp] ?? KpStat(title: q.module)
+            let kp = resolvedKp(for: q)
+            var st = kpStats[kp] ?? KpStat(title: kp == kUnclassifiedKp ? "未归类" : q.module)
             st.attempts += 1; if correct { st.correct += 1 }; st.lastDay = todayString()
             kpStats[kp] = st
         }
@@ -1183,10 +1546,9 @@ final class Store: ObservableObject {
             }
             if reviewQueue.indices.contains(ri) {
                 reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
-                var fs = reviewQueue[ri].fsrs ?? FsrsShadow()
-                fs.reps += 1; if !correct { fs.lapses += 1 }
-                fs.last = todayString(); fs.due = reviewQueue[ri].next; fs.state = "shadow"
-                reviewQueue[ri].fsrs = fs
+                reviewQueue[ri].fsrs = fsrsShadowUpdated(reviewQueue[ri].fsrs, correct: correct,
+                    independent: correct && !fb && !guessy && !seenPre && !hint && !fake,
+                    due: reviewQueue[ri].next)
                 if seenPre || seenAfter { reviewQueue[ri].seenAnswer = true }
             }
             saveAll(); return
@@ -1208,13 +1570,13 @@ final class Store: ObservableObject {
             if let ri = reviewQueue.firstIndex(where: { $0.key == key }) {
                 reviewQueue[ri].step = 0; reviewQueue[ri].next = addDaysString(1)
                 if let c2 = code ?? wrong.first(where: { $0.qid == q.key })?.errTag { reviewQueue[ri].errTag = c2 }
-                reviewQueue[ri].kpId = q.kpId ?? reviewQueue[ri].kpId ?? kpIdForModule(q.module)
+                reviewQueue[ri].kpId = isRealKp(q.kpId) ? q.kpId
+                    : (isRealKp(reviewQueue[ri].kpId) ? reviewQueue[ri].kpId : resolvedKp(for: q))
                 if let e = wrong.first(where: { $0.qid == q.key })?.exp, !e.isEmpty { reviewQueue[ri].exp = e }
                 reviewQueue[ri].seenAnswer = seenPre || seenAfter
                 reviewQueue[ri].subcat = q.subcat ?? reviewQueue[ri].subcat
-                var fs = reviewQueue[ri].fsrs ?? FsrsShadow()
-                fs.reps += 1; fs.lapses += 1; fs.last = todayString(); fs.due = reviewQueue[ri].next; fs.state = "shadow"
-                reviewQueue[ri].fsrs = fs
+                reviewQueue[ri].fsrs = fsrsShadowUpdated(reviewQueue[ri].fsrs, correct: false,
+                    independent: false, due: reviewQueue[ri].next)
                 reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
             } else {
                 scheduleReview(q, errTag: code)
@@ -1241,9 +1603,9 @@ final class Store: ObservableObject {
                     }
                 }
                 if reviewQueue.indices.contains(ri) {
-                    var fs = reviewQueue[ri].fsrs ?? FsrsShadow()
-                    fs.reps += 1; fs.last = todayString(); fs.due = reviewQueue[ri].next; fs.state = "shadow"
-                    reviewQueue[ri].fsrs = fs
+                    reviewQueue[ri].fsrs = fsrsShadowUpdated(reviewQueue[ri].fsrs, correct: true,
+                        independent: !(fake || guessy || seenPre || hint || fb),
+                        due: reviewQueue[ri].next)
                 }
             } else if wasWrong || fake || guessy { // v90 蒙对/不会猜对排复测
                 scheduleReview(q, errTag: guessy ? "ERR_GUESS" : prevErr, exp: prevExp)
@@ -1256,7 +1618,8 @@ final class Store: ObservableObject {
         markRejoined(kind: "review", key: key)
         if let ri = reviewQueue.firstIndex(where: { $0.key == key }) {
             if let code = errTag { reviewQueue[ri].errTag = code }
-            if let kp = q.kpId { reviewQueue[ri].kpId = kp }
+            if isRealKp(q.kpId) { reviewQueue[ri].kpId = q.kpId }
+            else if isTemporaryKp(reviewQueue[ri].kpId) { reviewQueue[ri].kpId = resolvedKp(for: q) }
             if let e = exp ?? wrong.first(where: { $0.qid == q.key })?.exp, !e.isEmpty { reviewQueue[ri].exp = e }
             if q.seenAnswer == true { reviewQueue[ri].seenAnswer = true }
             if let sc = q.subcat { reviewQueue[ri].subcat = sc }
@@ -1266,7 +1629,9 @@ final class Store: ObservableObject {
             options: q.options, answer: q.answer, explain: q.explain, material: q.material,
             step: 0, next: addDaysString(1),
             errTag: errTag ?? wrong.first { $0.qid == q.key }?.errTag,
-            kpId: q.kpId ?? wrong.first { $0.qid == q.key }?.kpId ?? kpIdForModule(q.module),
+            kpId: isRealKp(q.kpId) ? q.kpId
+                : (isRealKp(wrong.first { $0.qid == q.key }?.kpId)
+                   ? wrong.first { $0.qid == q.key }?.kpId : resolvedKp(for: q)),
             exp: exp ?? wrong.first { $0.qid == q.key }?.exp,
             updatedAt: Date().timeIntervalSince1970 * 1000,
             seenAnswer: q.seenAnswer, subcat: q.subcat,
@@ -1293,6 +1658,7 @@ final class Store: ObservableObject {
             for (_, ids) in chunks { for id in ids { map[id] = key } }
         }
         subcatById = map
+        migrateTemporaryKp(map) // 索引到达:迁移此前落盘的临时 kp 聚合/队列
         return map
     }
     func drawReviewQuestions() async -> [QuizQ] {
@@ -1334,7 +1700,7 @@ final class Store: ObservableObject {
                           cand.o.count >= 2, cand.a >= 0, cand.a < cand.o.count, !cand.s.isEmpty
                     else { continue }
                     var q = QuizQ(question: cand, module: r.module)
-                    q.kpId = r.kpId ?? kpForSubcat(subcat); q.subcat = subcat
+                    q.kpId = isRealKp(r.kpId) ? r.kpId : kpForSubcat(subcat); q.subcat = subcat
                     q.reviewKey = r.key; q.fallback = false; q.seenAnswer = false
                     placed = q; seen.insert(cid); break
                 }
@@ -1462,7 +1828,8 @@ final class Store: ObservableObject {
         markRejoined(kind: "wrong", key: key)
         if let i = wrong.firstIndex(where: { $0.qid == q.key }) {
             wrong[i].wrongCount += 1; wrong[i].lastWrong = Date()
-            if let kp = q.kpId { wrong[i].kpId = kp }
+            if isRealKp(q.kpId) { wrong[i].kpId = q.kpId }
+            else if isTemporaryKp(wrong[i].kpId) { wrong[i].kpId = resolvedKp(for: q) }
             if (wrong[i].exp ?? "").isEmpty, let e = reviewQueue.first(where: { $0.key == key })?.exp { wrong[i].exp = e }
         } else {
             // v45 改对移出后又错:一句话经验/错因从复测队列带回来,不清零
@@ -1470,7 +1837,8 @@ final class Store: ObservableObject {
             wrong.insert(WrongItem(qid: q.key, module: q.module, stem: q.stem, options: q.options,
                                    answer: q.answer, explain: q.explain, material: q.material,
                                    wrongCount: 1, lastWrong: Date(), errTag: ri?.errTag,
-                                   kpId: q.kpId ?? ri?.kpId ?? kpIdForModule(q.module),
+                                   kpId: isRealKp(q.kpId) ? q.kpId
+                                       : (isRealKp(ri?.kpId) ? ri?.kpId : resolvedKp(for: q)),
                                    exp: ri?.exp), at: 0)
         }
     }
@@ -1517,10 +1885,54 @@ final class Store: ObservableObject {
     }
 
     // MARK: 课程 / 模考 / 时政 / 申论记录
+    func isShenlunLesson(_ id: String) -> Bool {
+        kLessons.first { $0.id == id }?.mod == "申论"
+    }
+    func lessonWritingMaterial(_ l: Lesson) -> String {
+        (l.data ?? "") + (l.quiz.indices.contains(2)
+            ? (l.quiz[2].d ?? "") + l.quiz[2].s : "")
+    }
+    // 独立写作证据有效性:本轮证据 + 按当前门禁复算通过(存量证据被改/门禁升级后不冒充)
+    func writingEvidenceValid(_ id: String, round: Int) -> Bool {
+        guard let ev = lessonWriting[id], ev.round == round,
+              let l = kLessons.first(where: { $0.id == id }) else { return false }
+        return lessonWritingGate(draft1: ev.draft1, draft2: ev.draft2, checks: ev.checks,
+                                 material: lessonWritingMaterial(l)).0
+    }
+    @discardableResult
+    func stampLessonWriting(lesson l: Lesson, draft1: String, draft2: String,
+                            checks: Int) -> Bool {
+        guard lessonWritingGate(draft1: draft1, draft2: draft2, checks: checks,
+                                material: lessonWritingMaterial(l)).0 else { return false }
+        let old = lessonWriting[l.id]
+        if old?.round == lessonRound && old?.draft1 == draft1 && old?.draft2 == draft2 {
+            return true
+        }
+        lessonWriting[l.id] = LessonWritingEvidence(
+            round: lessonRound, draft1: draft1, draft2: draft2, checks: checks,
+            day: todayString(), updatedAt: Date().timeIntervalSince1970 * 1000)
+        saveAll()
+        return true
+    }
+    // 私教独立写作刚完成(今日会话)但证据未落账时补账;旧会话不补,防上一轮写作冒充本轮
+    func refreshWritingEvidenceFromCoach(_ id: String) {
+        guard isShenlunLesson(id), !writingEvidenceValid(id, round: lessonRound),
+              let sess = CoachStore.load(), sess.lessonId == id,
+              sess.day == todayString(), sess.essayPhase >= 3,
+              let l = kLessons.first(where: { $0.id == id }) else { return }
+        stampLessonWriting(lesson: l, draft1: sess.essayDraft,
+                           draft2: sess.essayRewrite, checks: sess.essayChecks.count)
+    }
     func recordLesson(id: String, title: String, score: Int, total: Int, passLine: Int) {
         let old = lessonProg[id]
         let wasRoundPassed = isRoundPassed(id)
-        let nowPass = score >= passLine
+        // P0申论随堂测双过:知识点达线 + 本轮独立写作门禁过,缺一不判过关(成绩/次数照记)
+        let kpPass = score >= passLine
+        var nowPass = kpPass
+        if isShenlunLesson(id) {
+            refreshWritingEvidenceFromCoach(id)
+            nowPass = kpPass && writingEvidenceValid(id, round: lessonRound)
+        }
         // 掌握度:每轮首次过关才 +1;旧数据 passed 且无 passCount 按已掌握1轮兼容
         let basePass = old?.passCount ?? ((old?.passed == true) ? 1 : 0)
         lessonProg[id] = LessonResult(best: max(old?.best ?? 0, score), last: score, total: total,
@@ -1529,13 +1941,20 @@ final class Store: ObservableObject {
                                       round: nowPass ? lessonRound : old?.round,
                                       roundPassed: wasRoundPassed || nowPass,
                                       passCount: basePass + ((nowPass && !wasRoundPassed) ? 1 : 0))
-        log.insert(LogEntry(name: title + " · 随堂测", score: score, total: total, day: webDayString(todayString())), at: 0)
+        log.insert(LogEntry(name: title + " · 随堂测"
+                            + (isShenlunLesson(id) && kpPass && !nowPass ? "(知识点过·独立写作未过)" : ""),
+                            score: score, total: total, day: webDayString(todayString())), at: 0)
         saveAll()
     }
     // MARK: 反复学轮次(兼容旧进度:第1轮时历史 passed 即本轮过关,不丢已学进度)
     func isRoundPassed(_ id: String) -> Bool {
         guard let r = lessonProg[id] else { return false }
-        return r.roundPassed ?? (lessonRound <= 1 && r.passed)
+        let base = r.roundPassed ?? (lessonRound <= 1 && r.passed)
+        // 申论新记录(round 已落账)须有同轮独立写作证据;旧数据 round=nil 按历史兼容不追溯清零
+        if base && isShenlunLesson(id), let rd = r.round, rd == lessonRound {
+            return writingEvidenceValid(id, round: rd)
+        }
+        return base
     }
     func passRounds(_ id: String) -> Int {
         guard let r = lessonProg[id] else { return 0 }
@@ -1557,7 +1976,11 @@ final class Store: ObservableObject {
     func recordCoachLesson(id: String, title: String, score: Int, total: Int, passLine: Int, passed: Bool? = nil) {
         let old = lessonProg[id]
         let wasRoundPassed = isRoundPassed(id)
-        let nowPass = passed ?? (score >= passLine) // v91 finalPass统一判定
+        var nowPass = passed ?? (score >= passLine) // v91 finalPass统一判定
+        if isShenlunLesson(id) {
+            refreshWritingEvidenceFromCoach(id)
+            nowPass = nowPass && writingEvidenceValid(id, round: lessonRound)
+        }
         let basePass = old?.passCount ?? ((old?.passed == true) ? 1 : 0)
         var best = max(old?.best ?? 0, score); var last = score; var tot = total
         if let o = old, o.total != total { best = o.best; last = o.last; tot = o.total }
@@ -1627,6 +2050,7 @@ final class Store: ObservableObject {
         return 1
     }
     func masteryLevelKp(_ kp: String) -> Int {
+        if isTemporaryKp(kp) { return 0 } // 未归类不算掌握度,临时桶不作真分类
         if let l = kLessons.first(where: { kpIdForLesson($0.id) == kp }) { return masteryLevel(lesson: l) }
         guard let st = kpStats[kp], st.attempts > 0 else { return 0 }
         let acc = st.correct * 100 / st.attempts
@@ -1703,7 +2127,7 @@ final class Store: ObservableObject {
             }
         }
         var kpTitles: Set<String> = []
-        for (kp, st) in kpStats where st.attempts >= 5 {
+        for (kp, st) in kpStats where st.attempts >= 5 && isRealKp(kp) { // 未归类桶不推弱项课
             let acc = st.correct * 100 / st.attempts
             guard acc < 75 else { continue }
             var title = st.title.isEmpty ? kp : st.title
@@ -1816,19 +2240,24 @@ final class Store: ObservableObject {
             if let rec = rec { essayDraftRecs[id] = rec }
         }
         essayDue.removeAll { $0.id == id }
+        markRejoined(kind: "essayDue", key: id) // P0新排期胜旧墓碑
         if isDraft2Grade {
             // 二稿批改后不销项:step1 +3天陌生复测(得分率低也先陌生验证,同题再改不算关闭)
             essayDue.append(EssayDue(id: id, title: title.isEmpty ? id : title, step: 1,
                                      due: addDaysString(3),
                                      weak: weakDims.isEmpty ? nil : weakDims.joined(separator: "、"),
-                                     weakTags: weakDims, draftState: "stranger"))
+                                     weakTags: weakDims, draftState: "stranger",
+                                     updatedAt: Date().timeIntervalSince1970 * 1000,
+                                     seq: rejoinSeq["essayDue|\(id)"]))
         } else {
             // 一稿批改:step0 +1天写二稿(与网页对齐,不再按得分率跳档)
             _ = oldStep
             essayDue.append(EssayDue(id: id, title: title.isEmpty ? id : title, step: 0,
                                      due: addDaysString(1),
                                      weak: weakDims.isEmpty ? nil : weakDims.joined(separator: "、"),
-                                     weakTags: weakDims, draftState: "todo"))
+                                     weakTags: weakDims, draftState: "todo",
+                                     updatedAt: Date().timeIntervalSince1970 * 1000,
+                                     seq: rejoinSeq["essayDue|\(id)"]))
         }
         // 本题若是某道题的陌生复测题:用这次批改判定原题错因是否关闭
         evaluateStranger(gradedId: id, ratio: ratio, missN: missN)
@@ -1853,22 +2282,29 @@ final class Store: ObservableObject {
             if passed {
                 let nextStep = min((cur?.step ?? 1) + 1, 3)
                 if nextStep >= 3 && (cur?.step ?? 1) >= 3 {
-                    // 已走完 +14 天档且陌生再过:销项关闭
+                    // 已走完 +14 天档且陌生再过:销项关闭并写墓碑,云端旧条目不复活
+                    markDeleted(kind: "essayDue", key: oid)
                     continue
                 }
                 let gap = nextStep == 2 ? 7 : 14
+                markRejoined(kind: "essayDue", key: oid)
                 essayDue.append(EssayDue(id: oid, title: cur?.title ?? oid, step: nextStep,
                                          due: addDaysString(gap), weak: cur?.weak,
-                                         weakTags: cur?.weakTags, draftState: "stranger"))
+                                         weakTags: cur?.weakTags, draftState: "stranger",
+                                         updatedAt: Date().timeIntervalSince1970 * 1000,
+                                         seq: rejoinSeq["essayDue|\(oid)"]))
                 // 下一档换一题陌生题再验(清掉已用陌生题,详情页重新分配)
                 if var r2 = essayDraftRecs[oid] {
                     r2.strangerId = nil; r2.strangerState = "pending"
                     essayDraftRecs[oid] = r2
                 }
             } else {
+                markRejoined(kind: "essayDue", key: oid)
                 essayDue.append(EssayDue(id: oid, title: cur?.title ?? oid, step: 0,
                                          due: addDaysString(1), weak: cur?.weak,
-                                         weakTags: cur?.weakTags, draftState: "todo"))
+                                         weakTags: cur?.weakTags, draftState: "todo",
+                                         updatedAt: Date().timeIntervalSince1970 * 1000,
+                                         seq: rejoinSeq["essayDue|\(oid)"]))
             }
         }
     }
@@ -1902,7 +2338,11 @@ final class Store: ObservableObject {
         // 二稿已写待批改:召回提前到今天,首屏/申论页能直接点回批改
         if rec.state == "written", let i = essayDue.firstIndex(where: { $0.id == id }) {
             essayDue[i].draftState = "written"
-            if essayDue[i].due > todayString() { essayDue[i].due = todayString() }
+            if nativeDayString(essayDue[i].due) > todayString() { essayDue[i].due = todayString() } // P0补零归一后比较
+            // 条目状态变更发新 seq(>已知墓碑),合并时不被旧墓碑/旧条目吞
+            markRejoined(kind: "essayDue", key: id)
+            essayDue[i].seq = rejoinSeq["essayDue|\(id)"]
+            essayDue[i].updatedAt = Date().timeIntervalSince1970 * 1000
         }
         localEssayDrafts[id] = text; localEssayDraftUpdated[id] = Date().timeIntervalSince1970
         writeEssayDraftDisk(id: id, text: text)
@@ -1910,7 +2350,7 @@ final class Store: ObservableObject {
     }
     // MARK: 申论 P0 只读聚合(私教首屏/诊断/证据账本共用,不新增状态)
     var essayDueSorted: [EssayDue] {
-        essayDue.sorted { ($0.due, $0.title) < ($1.due, $1.title) }
+        essayDue.sorted { (nativeDayString($0.due), $0.title) < (nativeDayString($1.due), $1.title) }
     }
     var essayDueToday: [EssayDue] { // 到期召回(含逾期),按到期日排
         essayDueSorted.filter { nativeDayString($0.due) <= todayString() }
@@ -1991,7 +2431,7 @@ final class Store: ObservableObject {
             return ("红标", sub, 0)
         }
         let reviewHere = reviewQueue.contains { $0.kpId == kp && nativeDayString($0.next) <= todayString() }
-        let coachRetestDue = (CoachStore.retests()[l.id] ?? "9999") <= todayString()
+        let coachRetestDue = nativeDayString(CoachStore.retests()[l.id] ?? "9999-12-31") <= todayString()
         if reviewHere || coachRetestDue { return ("待复测", sub, 1) }
         let coachHere: Bool = {
             guard let s = CoachStore.load() else { return false }
@@ -2542,7 +2982,7 @@ struct ExpTreeDetailView: View {
     private var reviewHere: [ReviewItem] {
         guard let kp = kp else { return [] }
         return store.reviewQueue.filter { $0.kpId == kp }
-            .sorted { $0.next < $1.next }
+            .sorted { nativeDayString($0.next) < nativeDayString($1.next) }
     }
     private var expsHere: [String] {
         var out: [String] = []
@@ -2734,7 +3174,7 @@ struct TodayTasksView: View {
     }
     private func essayTask() -> TodayTaskItem? {
         let today: String = todayString()
-        let essayDueN: Int = store.essayDue.filter { $0.due <= today }.count
+        let essayDueN: Int = store.essayDue.filter { nativeDayString($0.due) <= today }.count
         if essayDueN > 0, let first = store.essayDueToday.first {
             return TodayTaskItem(id: "essay", label: "申论二稿召回",
                 title: "二稿到期 \(essayDueN) 篇:\(first.title)",
@@ -3284,7 +3724,7 @@ struct RepeatView: View {
     // CI#137:essayDueN 原为 ViewBuilder 内 let,移出为显式计算属性
     private var essayLineText: String {
         let today: String = todayString()
-        let essayDueN: Int = store.essayDue.filter { $0.due <= today }.count
+        let essayDueN: Int = store.essayDue.filter { nativeDayString($0.due) <= today }.count
         if essayDueN > 0 {
             return "申论二稿到期 \(essayDueN) 篇,点开直达改二稿。"
         }
@@ -6053,6 +6493,12 @@ struct LessonDetailView: View {
     @State private var quizError: String? = nil
 
     var lessonPracticeTarget: (String, String)? { lessonPracticeTargetFor(lesson.id) }
+    private var lessonKpOK: Bool {
+        (store.lessonProg[lesson.id]?.best ?? 0) >= lessonPassLine(lesson)
+    }
+    private var lessonWriteOK: Bool {
+        store.writingEvidenceValid(lesson.id, round: store.lessonRound)
+    }
     var shenlunTypeText: String {
         switch lesson.id {
         case "L13": return "归纳概括题"
@@ -6162,6 +6608,20 @@ struct LessonDetailView: View {
                             .font(.subheadline)
                     }
                 }
+                if lesson.mod == "申论" {
+                    // P0双过:知识点随堂测与独立写作分开验收,选择题达线不能代替写作
+                    section("申论过关 · 双过验收") {
+                        Text("知识点随堂测:\(lessonKpOK ? "✓ 已达线" : "✗ 未达线(\(lessonPassLine(lesson))/\(lessonQuizTotal(lesson)))") · 独立写作:\(lessonWriteOK ? "✓ 本轮已过(初写≥35/二稿≥45有效汉字+查漏全标)" : "✗ 本轮未过")。两项都过才算本课过关;同题二稿只证明改过,错因销项仍须陌生题验证。")
+                            .font(.subheadline)
+                        Text(kEssayGateDisclaimer).font(.caption).foregroundColor(.secondary)
+                        if !lessonWriteOK {
+                            NavigationLink(destination: CoachView(lesson: lesson).environmentObject(store)) {
+                                Text("去私教独立写作(审题→初写→查漏→二稿) ›")
+                                    .font(.subheadline.bold()).foregroundColor(kTeal)
+                            }
+                        }
+                    }
+                }
                 if let r = store.teach5.resume, r.kind == "lesson", r.ref == lesson.id,
                    let qs = r.questions, !qs.isEmpty {
                     Button(action: {
@@ -6222,7 +6682,7 @@ struct LessonDetailView: View {
                         .background(Color(.secondarySystemBackground)).cornerRadius(16)
                 }
                 Text(lesson.mod == "申论"
-                     ? "申论课用本课累计内置题（与网页版一致，L13 为 5 道）。"
+                     ? "申论课用本课累计内置题（与网页版一致，L13 为 5 道）；过关须知识点+独立写作双过,只做选择题不销项。"
                      : "随堂测从本课对口题池抽 10 道（真题优先），首次需联网下载分片，之后离线。")
                     .font(.caption).foregroundColor(.secondary)
             }.padding()
@@ -6428,7 +6888,7 @@ enum CoachStore {
     }
     static func dueRetestLessonId() -> String? {
         let today = todayString()
-        return retests().filter { $0.value <= today }.sorted { $0.value < $1.value }.first?.key
+        return retests().filter { nativeDayString($0.value) <= today }.sorted { nativeDayString($0.value) < nativeDayString($1.value) }.first?.key
     }
 }
 // 坏题隔离:题干空/选项<2/答案越界的题不进私教计分
@@ -6528,7 +6988,7 @@ struct CoachPickerView: View {
     func rowSub(_ l: Lesson) -> String {
         var s = "\(l.id) · 约 \(l.mins) 分钟"
         if let d = CoachStore.retests()[l.id] {
-            s += d <= todayString() ? " · 私教复测已到期" : " · 私教复测 \(d)"
+            s += nativeDayString(d) <= todayString() ? " · 私教复测已到期" : " · 私教复测 \(d)"
         }
         if let p = store.lessonProg[l.id], p.attempts > 0 {
             s += " · 测过 \(p.attempts) 次"
@@ -6809,6 +7269,17 @@ struct CoachView: View {
         }.count
     }
     private var coachPass: Bool {
+        // P0申论双过:知识点(选择题)与独立写作分开验收,两项都过才结课。
+        // 独立写作与网页 essayWritePass 一致(初写>=35/二稿>=45有效汉字+成段分条+查漏全标+两稿不同)
+        // 并叠加硬门禁(去重/标点/材料重合),20字灌水不再过关。
+        if isShenlun {
+            if session.essayPhase < 3 { return false }
+            let ok = lessonWritingGate(draft1: session.essayDraft,
+                                       draft2: session.essayRewrite,
+                                       checks: session.essayChecks.count,
+                                       material: store.lessonWritingMaterial(lesson)).0
+            if !ok { return false }
+        }
         if answeredScored <= 0 { return false }
         if !isShenlun && indepAnswered < 2 { return false }
         let need = answeredScored >= 5 ? 4 : Int((Double(answeredScored) * 0.8).rounded(.up))
@@ -7151,6 +7622,23 @@ private func sampleCardText(_ id: String) -> String? {
         }
     }
     // 申论独立段:初写 -> 逐采分自查(方法=采分点,traps=避坑项) -> 二次重写
+    private var draftGate: EssayGateResult {
+        essayWritingGate(text: session.essayDraft,
+                         material: store.lessonWritingMaterial(lesson), minHan: 35)
+    }
+    private var rewriteGate: EssayGateResult {
+        essayWritingGate(text: session.essayRewrite,
+                         material: store.lessonWritingMaterial(lesson), minHan: 45)
+    }
+    @ViewBuilder private func gateLines(_ g: EssayGateResult) -> some View {
+        ForEach(g.hardFailures, id: \.self) { f in
+            Text("✗ " + f).font(.caption).foregroundColor(.red)
+        }
+        ForEach(g.hints, id: \.self) { h in
+            Text(h).font(.caption).foregroundColor(.orange)
+        }
+        Text(kEssayGateDisclaimer).font(.caption2).foregroundColor(.secondary)
+    }
     private var essayCheckItems: [String] { // v88 查漏8项(含要素错配/字数合规)
         ["审题卡对上了：题型没答偏、限定没丢",
          "要素没错配：成效没误入做法、背景没混入、问题原因对策没串",
@@ -7500,11 +7988,11 @@ private func sampleCardText(_ id: String) -> String? {
                     }
                     Text("提交前检查:限定没丢 · 要素没串栏 · 每部分都写了 · 分条成句 · 字数合规。")
                         .font(.caption).foregroundColor(.secondary)
-                    Text("\(session.essayDraft.trimmingCharacters(in: .whitespacesAndNewlines).count) 字（至少 20 字）")
+                    Text("有效汉字 \(draftGate.hanCount)/35 · 去重 \(Int(draftGate.uniqueRatio * 100))%")
                         .font(.caption).foregroundColor(.secondary)
+                    gateLines(draftGate)
                 }
-                nextButton("初写完成，逐采分自查",
-                           enabled: session.essayDraft.trimmingCharacters(in: .whitespacesAndNewlines).count >= 20) {
+                nextButton("初写完成，逐采分自查", enabled: draftGate.passed) {
                     session.essayPhase = 1; persist()
                 }
             } else if session.essayPhase == 1 {
@@ -7586,16 +8074,22 @@ private func sampleCardText(_ id: String) -> String? {
                     ForEach(writeTimeHints(session.essayRewrite), id: \.self) { h in
                         Text(h).font(.caption).foregroundColor(.orange)
                     }
-                    Text("\(session.essayRewrite.trimmingCharacters(in: .whitespacesAndNewlines).count) 字")
+                    Text("有效汉字 \(rewriteGate.hanCount)/45 · 去重 \(Int(rewriteGate.uniqueRatio * 100))% · 二稿须成段分条且与初写不同")
                         .font(.caption).foregroundColor(.secondary)
+                    gateLines(rewriteGate)
                     Text("写完去底部「申论」页签选同题型真题，粘贴重写稿让 AI 逐采分批改：只查漏、不判分。")
                         .font(.caption).foregroundColor(kTeal)
                 }
                 nextButton("重写完成，去纠错",
-                           enabled: session.essayRewrite.trimmingCharacters(in: .whitespacesAndNewlines).count >= 20
-                               && session.essayRewrite.trimmingCharacters(in: .whitespacesAndNewlines)
-                                   != session.essayDraft.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                    session.essayPhase = 3; goStep(6)
+                           enabled: lessonWritingGate(draft1: session.essayDraft,
+                                                      draft2: session.essayRewrite,
+                                                      checks: session.essayChecks.count,
+                                                      material: store.lessonWritingMaterial(lesson)).0) {
+                    session.essayPhase = 3
+                    store.stampLessonWriting(lesson: lesson, draft1: session.essayDraft,
+                                             draft2: session.essayRewrite,
+                                             checks: session.essayChecks.count)
+                    goStep(6)
                 }
             }
             }
@@ -7952,6 +8446,11 @@ private func sampleCardText(_ id: String) -> String? {
         guard !session.finished else { return }
         session.finished = true
         session.day = todayString()
+        if isShenlun && session.essayPhase >= 3 {
+            store.stampLessonWriting(lesson: lesson, draft1: session.essayDraft,
+                                     draft2: session.essayRewrite,
+                                     checks: session.essayChecks.count)
+        }
         store.recordCoachLesson(id: lesson.id, title: lesson.title,
                                 score: score, total: max(validTotal, 1), passLine: passLine,
                                 passed: finalPass)
@@ -8757,6 +9256,7 @@ struct MockExamView: View {
         return nil
     }
     func weakTitle(_ w: MockDiagWeak) -> String {
+        if isTemporaryKp(w.kpId) { return "未归类（子类索引未到）" }
         if let l = weakLesson(w) { return l.id + " " + l.title }
         return w.subcat ?? w.kpId
     }
@@ -8850,7 +9350,7 @@ struct MockExamView: View {
             let subcat = subcatMap[q.id ?? 0] ?? store.subcatById[q.id ?? 0]
             let unclassified = subcat == nil || (subcat?.contains("其他") ?? false)
             if unclassified && !gated { diag.unclassifiedN += 1 }
-            let kp = subcat.map { store.kpForSubcat($0) } ?? kpIdForModule(k)
+            let kp = subcat.flatMap { $0.contains("其他") ? nil : store.kpForSubcat($0) } ?? kUnclassifiedKp // P0统一协议:无子类如实标 unclassified,不伪造模块kp
             diag.items.append(MockDiagItem(key: String(q.id ?? 0), qid: q.id ?? 0, kpId: kp,
                 subcat: subcat, ok: ok, unanswered: unans, confidence: c,
                 marked: prog.marked.indices.contains(i) ? prog.marked[i] : false,
@@ -8882,7 +9382,7 @@ struct MockExamView: View {
                 weak[kp] = w
             }
             var qq = QuizQ(bank: q, module: k)
-            qq.subcat = subcat; qq.kpId = kp; qq.seenAnswer = true
+            qq.subcat = subcat; qq.kpId = kp; qq.seenAnswer = true // unclassified 为真实标记,下游按未归类处理
             if unans {
                 // v90 未答单独计,不入错题本
             } else if !ok {
@@ -9032,6 +9532,15 @@ struct EssayDetailView: View {
     @FocusState private var draftFocused: Bool
 
     var wordCount: Int { draft.count}
+    // P0写作门禁:材料用按题过滤后文本;要点命中只在提交批改时判定/提示,写作中不显示防泄要点
+    var gateMaterial: String {
+        let m = filterEssayMaterials(prompt: detail?.prompt ?? "", mats: materials)
+        return m.contains("材料范围待核") ? "" : m
+    }
+    var draftGate: EssayGateResult {
+        essayWritingGate(text: draft, material: gateMaterial,
+                         points: detail?.points ?? [], minHan: 45)
+    }
     var body: some View {
         ScrollView {
             Color.clear.frame(height: 1).onTapGesture { draftFocused = false }
@@ -9067,6 +9576,15 @@ struct EssayDetailView: View {
                         }
                         Text(wordLimitText(d)).font(.caption)
                             .foregroundColor(wordLimitExceeded(d) ? .red : .secondary)
+                        Text("写作门禁:有效汉字 \(draftGate.hanCount)/45 · 去重 \(Int(draftGate.uniqueRatio * 100))% · 材料重合 \(Int(draftGate.materialOverlap * 100))%(上限65%)")
+                            .font(.caption).foregroundColor(.secondary)
+                        ForEach(draftGate.hardFailures.filter { !$0.hasPrefix("要点命中") }, id: \.self) { f in
+                            Text("✗ " + f).font(.caption).foregroundColor(.red)
+                        }
+                        ForEach(draftGate.hints, id: \.self) { h in
+                            Text(h).font(.caption).foregroundColor(.orange)
+                        }
+                        Text(kEssayGateDisclaimer).font(.caption2).foregroundColor(.secondary)
                         ForEach(detailWriteHints(d), id: \.self) { h in
                             Text(h).font(.caption).foregroundColor(.orange)
                         }
@@ -9201,7 +9719,11 @@ struct EssayDetailView: View {
     func askFollow(round: Int) async {
         guard let d = detail else { return }
         let answer = draft.trimmingCharacters(in:.whitespacesAndNewlines)
-        if answer.count < 10 { followHint = "先写一点答案再追问查漏（至少 10 个字）。"; return }
+        let gate = essayWritingGate(text: answer, material: gateMaterial, minHan: 35)
+        if !gate.passed {
+            followHint = "写作门禁未过:" + gate.hardFailures.joined(separator:";") + "。" + kEssayGateDisclaimer
+            return
+        }
         if round == 2 && followAnswer.trimmingCharacters(in:.whitespacesAndNewlines).count < 2 {
             followHint = "先补答第1轮追问,再进第2轮。"; return
         }
@@ -9323,7 +9845,10 @@ struct EssayDetailView: View {
                 }.font(.subheadline.bold()).foregroundColor(kTeal)
                 Button("保存二稿看diff") {
                     let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if t.count < 10 { draft2Hint = "二稿至少写10个字再保存。" }
+                    let gate = essayWritingGate(text: t, material: gateMaterial, minHan: 45)
+                    if !gate.passed {
+                        draft2Hint = "二稿写作门禁未过:" + gate.hardFailures.joined(separator:";")
+                    }
                     else {
                         store.saveEssayDraft2(id: entry.id, text: draft)
                         draft2Hint = "二稿已保存，下面看一稿二稿对照。"
@@ -9670,7 +10195,14 @@ struct EssayDetailView: View {
     func grade() async {
         guard let d = detail else { return}
         let answer = draft.trimmingCharacters(in:.whitespacesAndNewlines)
-        if answer.count < 10 { gradeHint = "先写一点答案再批改（至少 10 个字）。"; return}
+        // P0硬门禁:有效汉字/去重/标点/材料重合/要点命中全过才送 AI 批改,灌水抄材料当场拦
+        let gate = essayWritingGate(text: answer, material: gateMaterial,
+                                    points: d.points, minHan: 45)
+        if !gate.passed {
+            gradeHint = "写作门禁未过:" + gate.hardFailures.joined(separator:";")
+                + "。" + gate.hints.joined(separator:";") + "。" + kEssayGateDisclaimer
+            return
+        }
         let key = store.deepseekKey
         if key.isEmpty { gradeHint = "还没填 DeepSeek Key：去底部「我的」→ 设置（AI 批改）里填一次再回来批改。"; return}
         store.saveEssayDraft(id: entry.id, text: draft)
@@ -10058,7 +10590,8 @@ extension Store {
         "wrong", "wrongDeleted", "fav", "favDeleted", "checkins", "checkedIn", "day",
         "essays", "aiGrades", "mockHistory", "mockProgress", "doneByMod", "rightByMod",
         "log", "flags", "reviewQueue", "reviewDeleted", "errTags", "kpStats",
-        "essayDue", "dailyEssay", "teach5", "szWrong", "szHistory",
+        "essayDue", "essayDueDeleted", "essayDueTombstones", "lessonWriting",
+        "dailyEssay", "teach5", "szWrong", "szHistory",
         "attemptEvents", "kpState", "mockDiag", "expTree", "coachIngested",
         "coachBackup", "essayDrafts", "essayDraftRecs", "syncConflicts",
         "revision", "schemaVersion", "qualityAudit", "fsrsMode",
@@ -10323,13 +10856,22 @@ extension Store {
             return tombstoneActive(kind: "wrong", key: k, deletedMs: wrongDeleted[k],
                                    itemMs: w.lastWrong.timeIntervalSince1970 * 1000)
         }
+        // P0独立写作证据先合并(申论 roundPassed 判定依赖它):同课取 updatedAt 新者
+        if let v = cloud["lessonWriting"], let d = try? JSONEncoder().encode(v),
+           let evs = try? JSONDecoder().decode([String: LessonWritingEvidence].self, from: d) {
+            for (lid, ev) in evs where ev.updatedAt >= (lessonWriting[lid]?.updatedAt ?? 0) {
+                lessonWriting[lid] = ev
+            }
+        }
         if let passed = cloud["passed"]?.obj {
             for (lid, v) in passed where v.boolean == true {
                 if var r = lessonProg[lid] { r.passed = true; lessonProg[lid] = r }
                 else if let l = kLessons.first(where: { $0.id == lid }) {
+                    // 历史 passed 恢复;申论无写作证据不冒充本轮双过(roundPassed 显式 false)
                     lessonProg[lid] = LessonResult(best: lessonPassLine(l), last: lessonPassLine(l),
                                                    total: lessonQuizTotal(l), passed: true,
-                                                   attempts: 1, lastDay: todayString())
+                                                   attempts: 1, lastDay: todayString(),
+                                                   roundPassed: l.mod == "申论" ? false : nil)
                 }
             }
         }
@@ -10355,7 +10897,11 @@ extension Store {
         for (lid, v) in cloud["lessonRoundPassed"]?.obj ?? [:] {
             guard let rn = v.num, Int(rn) == lessonRound else { continue }
             if var r = lessonProg[lid] {
-                r.roundPassed = true; r.passed = true; r.round = lessonRound; lessonProg[lid] = r
+                // 申论本轮过关须同轮独立写作证据,云端只有知识点过关不销项
+                let writeOK = !isShenlunLesson(lid)
+                    || writingEvidenceValid(lid, round: lessonRound)
+                r.roundPassed = writeOK; r.passed = true; r.round = lessonRound
+                lessonProg[lid] = r
             }
         }
         for (lid, v) in cloud["lessonPassCount"]?.obj ?? [:] {
@@ -10509,16 +11055,75 @@ extension Store {
                 cur.attempts = max(cur.attempts, st.attempts)
                 cur.correct = min(cur.attempts, max(cur.correct, st.correct))
                 if cur.title.isEmpty { cur.title = st.title }
-                cur.lastDay = max(cur.lastDay, st.lastDay)
+                cur.lastDay = max(nativeDayString(cur.lastDay), nativeDayString(st.lastDay))
                 kpStats[kp] = cur
+            }
+        }
+        // P0 essayDue 墓碑统一合并:canonical essayDueTombstones[{id,seq,deletedAt}] 为主,
+        // 旧字段 essayDueDeleted/tombstoneSeq 与 Android essayDueRejoined/tombMeta 只读兼容。
+        func mergeEssayTombstone(_ t: EssayDueTombstone) {
+            if let old = essayDueTombstones[t.id] {
+                if t.seq > old.seq || (t.seq == old.seq && t.deletedAt > old.deletedAt) {
+                    essayDueTombstones[t.id] = t
+                }
+            } else { essayDueTombstones[t.id] = t }
+            tombstoneClock = max(tombstoneClock, t.seq)
+        }
+        if let v = cloud["essayDueTombstones"], let d = try? JSONEncoder().encode(v),
+           let tombs = try? JSONDecoder().decode([EssayDueTombstone].self, from: d) {
+            for t in tombs { mergeEssayTombstone(t) }
+        }
+        for (k, v) in cloud["essayDueDeleted"]?.obj ?? [:] {
+            if let ts = v.num {
+                essayDueDeleted[k] = max(essayDueDeleted[k] ?? 0, ts)
+                mergeEssayTombstone(EssayDueTombstone(
+                    id: k, seq: tombstoneSeq["essayDue|\(k)"] ?? 0, deletedAt: ts))
+            }
+        }
+        // Android tombMeta 兼容:{id:{seq,deletedAt}} 或 {id:number}
+        for (k, v) in cloud["tombMeta"]?.obj ?? [:] {
+            if let n = v.num {
+                mergeEssayTombstone(n > 1e11
+                    ? EssayDueTombstone(id: k, seq: 0, deletedAt: n)
+                    : EssayDueTombstone(id: k, seq: n, deletedAt: 0))
+            } else {
+                let o = v.obj
+                mergeEssayTombstone(EssayDueTombstone(
+                    id: o["id"]?.str ?? k, seq: o["seq"]?.num ?? 0,
+                    deletedAt: o["deletedAt"]?.num ?? o["deletedMs"]?.num ?? o["ts"]?.num ?? 0))
+            }
+        }
+        // Android essayDueRejoined 兼容:{id:seq} 或 [{id,seq}]
+        for (k, v) in cloud["essayDueRejoined"]?.obj ?? [:] {
+            if let n = v.num, n <= 1e11 {
+                rejoinSeq["essayDue|\(k)"] = max(rejoinSeq["essayDue|\(k)"] ?? 0, n)
+                tombstoneClock = max(tombstoneClock, n)
+            }
+        }
+        for v in cloud["essayDueRejoined"]?.arr ?? [] {
+            if let id = v.obj["id"]?.str, let n = v.obj["seq"]?.num {
+                rejoinSeq["essayDue|\(id)"] = max(rejoinSeq["essayDue|\(id)"] ?? 0, n)
+                tombstoneClock = max(tombstoneClock, n)
             }
         }
         if let v = cloud["essayDue"], let d = try? JSONEncoder().encode(v),
            let dues = try? JSONDecoder().decode([EssayDue].self, from: d) {
             for due in dues {
+                tombstoneClock = max(tombstoneClock, due.seq ?? 0)
+                // seq 高胜/平局墓碑胜/重加入 seq 更高复活;并发重加入条目 seq 已发,不被旧墓碑误删
+                guard essayDueAlive(due) else { continue }
                 if let i = essayDue.firstIndex(where: { $0.id == due.id }) {
-                    if nativeDayString(due.due) > nativeDayString(essayDue[i].due) { essayDue[i] = due }
+                    essayDue[i] = essayDueWinner(essayDue[i], due)
                 } else { essayDue.append(due) }
+            }
+        }
+        essayDue.removeAll { !essayDueAlive($0) }
+        for i in essayDue.indices { essayDue[i].due = nativeDayString(essayDue[i].due) }
+        // 旧字段镜像回写内存态(上传时随行,旧端仍能读)
+        for t in essayDueTombstones.values {
+            essayDueDeleted[t.id] = max(essayDueDeleted[t.id] ?? 0, t.deletedAt)
+            if t.seq > 0 {
+                tombstoneSeq["essayDue|\(t.id)"] = max(tombstoneSeq["essayDue|\(t.id)"] ?? 0, t.seq)
             }
         }
         if let v = cloud["dailyEssay"], let d = try? JSONEncoder().encode(v),
@@ -10573,7 +11178,7 @@ extension Store {
         }
         if let v = cloud["mockDiag"], let d = try? JSONEncoder().encode(v),
            let diag = try? JSONDecoder().decode(MockDiag.self, from: d) {
-            if mockDiag == nil || diag.day >= (mockDiag?.day ?? "") { mockDiag = diag }
+            if mockDiag == nil || nativeDayString(diag.day) >= nativeDayString(mockDiag?.day ?? "") { mockDiag = diag } // P0补零比较,旧不补零day不误判新旧
         }
         if let v = cloud["expTree"], let d = try? JSONEncoder().encode(v),
            let tree = try? JSONDecoder().decode([String: ExpTreeNode].self, from: d) {
@@ -10635,6 +11240,8 @@ extension Store {
             }
             _ = ingestCoachCausesNotes(lessonId: lid, causes: causes, notes: notes)
         }
+        normalizeTemporaryKp() // 云端临时 kp 归一 unclassified,不把 kp-mod 当真分类
+        if !subcatById.isEmpty { migrateTemporaryKp(subcatById) }
         _ = coachWriteback()
     }
 
@@ -10851,7 +11458,13 @@ extension Store {
         s["reviewDeleted"] = .object(reviewDeleted.mapValues { .number($0) })
         s["errTags"] = .object(errTags.mapValues { .number(Double($0)) })
         s["kpStats"] = JSONValue.from(kpStats)
-        s["essayDue"] = JSONValue.from(essayDue)
+        s["essayDue"] = JSONValue.from(essayDue.filter { essayDueAlive($0) })
+        s["essayDueTombstones"] = JSONValue.from(
+            essayDueTombstones.values.sorted { $0.id < $1.id }) // P0统一协议墓碑随行
+        s["essayDueDeleted"] = .object(essayDueTombstones.values.reduce(into: [String: JSONValue]()) {
+            $0[$1.id] = .number(max($0[$1.id]?.num ?? 0, $1.deletedAt))
+        }) // 旧字段镜像,旧端兼容
+        s["lessonWriting"] = JSONValue.from(lessonWriting) // P0独立写作证据随行
         s["dailyEssay"] = JSONValue.from(dailyEssay)
         s["teach5"] = JSONValue.from(teach5)
         s["szWrong"] = .object(szWrong.mapValues { .number(Double($0)) })

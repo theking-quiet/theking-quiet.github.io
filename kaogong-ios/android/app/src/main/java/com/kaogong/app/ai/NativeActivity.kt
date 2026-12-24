@@ -260,7 +260,151 @@ val ERR_DEF = listOf("ERR_CONCEPT" to "概念不清", "ERR_READ" to "审题漏�
     "ERR_TIME" to "时间不够", "ERR_GUESS" to "蒙的")
 fun errName(code: String): String = ERR_DEF.firstOrNull { it.first == code }?.second ?: code
 fun kpIdForLesson(id: String): String = "kp-" + id.lowercase()
-fun kpIdForModule(mod: String): String = "kp-mod-$mod"
+// P0模考诊断kp传递:子类->课程映射(与iOS lessonPracticeTargetFor同表),无映射落kp-sub-
+val LESSON_PRACTICE_TARGET = mapOf(
+    "L1" to "言语理解与表达/逻辑填空", "L2" to "言语理解与表达/片段阅读",
+    "L3" to "言语理解与表达/语句表达", "L4" to "判断推理/图形推理",
+    "L5" to "判断推理/定义判断", "L6" to "判断推理/逻辑判断",
+    "L7" to "数量关系/方程与经济利润", "L8" to "数量关系/行程与工程",
+    "L9" to "资料分析/增长", "L10" to "资料分析/比重与平均数",
+    "L11" to "常识判断/法律常识", "L12" to "常识判断/科技常识",
+    "L15" to "言语理解与表达/细节判断", "L16" to "判断推理/真假推理",
+    "L17" to "数量关系/几何", "L18" to "数量关系/浓度与年龄",
+    "L19" to "资料分析/综合分析", "L20" to "政治理论")
+fun kpForSubcat(subcat: String): String {
+    val lid = LESSON_PRACTICE_TARGET.entries.firstOrNull { it.value == subcat }?.key
+    return if (lid != null) kpIdForLesson(lid) else "kp-sub-$subcat"
+}
+// P0统一协议:未归类kp一律"unclassified",禁止下游回退kp-mod-模块/kp-general冒充分类;
+// 旧值只作存量识别,索引到达后迁移(Store.migrateUnclassifiedKp),迁移不了也归一为unclassified。
+const val UNCLASSIFIED_KP = "unclassified"
+fun isUnclassifiedKp(kp: String): Boolean =
+    kp.isEmpty() || kp == UNCLASSIFIED_KP || kp == "kp-general" || kp.startsWith("kp-mod-")
+fun normalizeKp(kp: String): String = if (isUnclassifiedKp(kp)) UNCLASSIFIED_KP else kp
+
+// P0申论分层硬门禁(本地证据校验,非AI评分、不判采分质量):
+// 有效汉字/去重占比/非纯标点/材料重合上限/要点命中,任一不过即拦;结构审题只提示不拦。
+data class EssayGateResult(val pass: Boolean, val reasons: List<String>,
+    val hints: List<String>, val han: Int, val distinctRatio: Double,
+    val punctRatio: Double, val materialOverlap: Double,
+    val pointHits: Int, val pointTotal: Int)
+fun hanChars(text: String): String = text.filter { it in '\u3400'..'\u9fff' }
+fun hanBigrams(text: String): Set<String> {
+    val h = hanChars(text)
+    return if (h.length < 2) emptySet() else (0 until h.length - 1).map { h.substring(it, it + 2) }.toSet()
+}
+fun essayGate(text: String, material: String = "", points: List<String> = emptyList(),
+              minHan: Int = 20, minPointHits: Int = -1): EssayGateResult {
+    val han = hanChars(text)
+    val nonSpace = text.count { !it.isWhitespace() }
+    val punct = text.count { !it.isWhitespace() && !it.isLetterOrDigit() && it !in '\u3400'..'\u9fff' }
+    val punctRatio = if (nonSpace > 0) punct.toDouble() / nonSpace else 1.0
+    val distinctRatio = if (han.isNotEmpty()) han.toSet().size.toDouble() / han.length else 0.0
+    val topRatio = if (han.isNotEmpty())
+        (han.groupingBy { it }.eachCount().values.maxOrNull() ?: 0).toDouble() / han.length else 1.0
+    val ansBi = hanBigrams(text)
+    val materialOverlap = if (material.isNotEmpty() && ansBi.isNotEmpty())
+        ansBi.intersect(hanBigrams(material)).size.toDouble() / ansBi.size else 0.0
+    val pointHits = points.count { pt ->
+        val pb = hanBigrams(pt)
+        pb.isNotEmpty() && ansBi.intersect(pb).size >=
+            maxOf(1, minOf(2, kotlin.math.ceil(pb.size * 0.3).toInt()))
+    }
+    val needHits = if (minPointHits >= 0) minPointHits else if (points.isEmpty()) 0 else 1
+    val reasons = mutableListOf<String>()
+    if (han.length < minHan) reasons += "有效汉字 ${han.length}，至少 $minHan"
+    if (han.isEmpty() || punctRatio > 0.35)
+        reasons += "标点占比 ${(punctRatio * 100).toInt()}%，不能纯标点/符号凑字"
+    if (han.length >= minHan && (distinctRatio < 0.35 || topRatio > 0.30))
+        reasons += "重复灌水：去重占比 ${(distinctRatio * 100).toInt()}%，换真实内容重写"
+    if (material.isNotEmpty() && han.length >= minHan && materialOverlap > 0.85)
+        reasons += "与材料重合 ${(materialOverlap * 100).toInt()}%，疑似整段复制材料，摘原词成句别整抄"
+    if (points.isNotEmpty() && pointHits < needHits)
+        reasons += "要点命中 $pointHits/${points.size}，至少命中 $needHits 个要点（回材料找原词）"
+    val hints = mutableListOf<String>()
+    val sentences = text.count { it == '。' || it == '；' || it == ';' || it == '\n' }
+    if (han.length >= 40 && sentences < 2) hints += "结构提示：分条/分句写，总括词在前、每点一句"
+    if (han.length >= 60 && listOf("一是", "首先", "第一", "①", "1.", "1、").none { text.contains(it) })
+        hints += "审题提示：对照任务单核题型/限定/要素，只写题干要的部分"
+    return EssayGateResult(reasons.isEmpty(), reasons, hints, han.length,
+        distinctRatio, punctRatio, materialOverlap, pointHits, points.size)
+}
+fun essayGateText(r: EssayGateResult): String =
+    (r.reasons + r.hints).joinToString("；") + "（本地硬门禁只查有效写作证据，非AI评分）"
+// 陌生题验证判定:独立写作过硬门禁 + 批改达标 + 要点命中达标,三者齐才销项
+fun strangerVerifyPass(ratio: Double, hit: Int, partial: Int, miss: Int,
+                       gatePass: Boolean, pointsKnown: Boolean): Boolean {
+    if (!gatePass || ratio < 0.7) return false
+    if (!pointsKnown) return true
+    val total = hit + partial + miss
+    return total > 0 && (hit + partial * 0.5) / total >= 0.6
+}
+// P0 essayDue统一合并:条目seq高胜(平局updatedAt新者、再平局step高者);
+// 墓碑essayDueTombstones[{id,seq,deletedAt}]与条目比seq,平局墓碑胜,条目seq更高=重加入复活。
+// 旧字段兼容:essayDueDeleted(map)合成seq=0墓碑,与旧条目(seq=0)比deletedAt/updatedAt/essayDueRejoined。
+// 合并只复制不改条目seq/updatedAt,未改条目时间戳不刷新(修时间戳污染)。
+data class EssayDueMerge(val entries: JSONArray, val tombstones: JSONArray)
+fun mergeEssayDue(aEntries: JSONArray, bEntries: JSONArray,
+                  aTombs: JSONArray, bTombs: JSONArray,
+                  legacyDeleted: Map<String, Long>,
+                  legacyRejoined: Map<String, Long>): EssayDueMerge {
+    fun copy(o: JSONObject): JSONObject = try { JSONObject(o.toString()) } catch (e: Exception) { o }
+    val bestEntry = linkedMapOf<String, JSONObject>()
+    for (arr in listOf(aEntries, bEntries)) for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val id = o.optString("id"); if (id.isEmpty()) continue
+        val cur = bestEntry[id]
+        if (cur == null || o.optLong("seq") > cur.optLong("seq") ||
+            (o.optLong("seq") == cur.optLong("seq") &&
+                (o.optLong("updatedAt") > cur.optLong("updatedAt") ||
+                    (o.optLong("updatedAt") == cur.optLong("updatedAt") &&
+                        o.optInt("step") > cur.optInt("step")))))
+            bestEntry[id] = copy(o)
+    }
+    val bestTomb = linkedMapOf<String, JSONObject>()
+    for (arr in listOf(aTombs, bTombs)) for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val id = o.optString("id"); if (id.isEmpty()) continue
+        val cur = bestTomb[id]
+        if (cur == null || o.optLong("seq") > cur.optLong("seq") ||
+            (o.optLong("seq") == cur.optLong("seq") &&
+                o.optLong("deletedAt") > cur.optLong("deletedAt")))
+            bestTomb[id] = copy(o)
+    }
+    legacyDeleted.forEach { (id, ts) ->
+        val cur = bestTomb[id]
+        val entry = bestEntry[id]
+        when {
+            cur == null ->
+                bestTomb[id] = JSONObject().put("id", id).put("seq", 0L).put("deletedAt", ts)
+            cur.optLong("seq") == 0L && ts > cur.optLong("deletedAt") ->
+                bestTomb[id] = JSONObject().put("id", id).put("seq", 0L).put("deletedAt", ts)
+            // 旧端(只有map)在新墓碑/条目之后删除:ts新于墓碑与条目与重加入,
+            // 合成同seq墓碑平局胜;派生回写的旧map ts==墓碑deletedAt不触发,防误杀复活条目
+            ts > cur.optLong("deletedAt") &&
+                ts > (entry?.optLong("updatedAt") ?: 0L) &&
+                ts > (legacyRejoined[id] ?: 0L) ->
+                bestTomb[id] = JSONObject().put("id", id)
+                    .put("seq", maxOf(cur.optLong("seq"), entry?.optLong("seq") ?: 0L))
+                    .put("deletedAt", ts)
+        }
+    }
+    val outEntries = JSONArray()
+    bestEntry.keys.sorted().forEach { id ->
+        val e = bestEntry[id] ?: return@forEach
+        val t = bestTomb[id]
+        val alive = when {
+            t == null -> true
+            e.optLong("seq") > 0 || t.optLong("seq") > 0 -> e.optLong("seq") > t.optLong("seq")
+            else -> maxOf(e.optLong("updatedAt"), legacyRejoined[id] ?: 0L) > t.optLong("deletedAt")
+        }
+        if (alive) outEntries.put(e)
+    }
+    val tombs = bestTomb.values.sortedBy { it.optString("id") }
+        .let { if (it.size > 3000) it.sortedBy { o -> o.optLong("deletedAt") }.takeLast(3000) else it }
+    val outTombs = JSONArray(); tombs.forEach { outTombs.put(it) }
+    return EssayDueMerge(outEntries, outTombs)
+}
 fun timeLimitSecs(mod: String): Int {
     val head = mod.substringBefore("/")
     return when {
@@ -272,13 +416,34 @@ fun timeLimitSecs(mod: String): Int {
     }
 }
 fun addDaysStr(n: Int): String {
-    val c = Calendar.getInstance(); c.add(Calendar.DAY_OF_MONTH, n); return webDay(c.time)
+    // P0日期补零:到期日一律yyyy-MM-dd,字符串/数值比较才成立(旧webDay不补零,跨月日位数错位)
+    val c = Calendar.getInstance(); c.add(Calendar.DAY_OF_MONTH, n)
+    return "%04d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+}
+// P0 FSRS影子更新(只记录不改到期日,s/d为影子估计非完整FSRS参数):
+// 独立答对 s放大d降;答错 lapse+s缩小d升;蒙对/看过/回退等不独立只记reps不放大s。
+fun fsrsShadowUpdate(prevJson: String, correct: Boolean, independent: Boolean, due: String): String {
+    val fs = try { if (prevJson.isNotEmpty()) JSONObject(prevJson) else JSONObject() } catch (e: Exception) { JSONObject() }
+    var s = fs.optDouble("s", 1.0); if (s <= 0) s = 1.0
+    var d = fs.optDouble("d", 5.0); if (d <= 0) d = 5.0
+    fs.put("reps", fs.optInt("reps") + 1)
+    if (!correct) { fs.put("lapses", fs.optInt("lapses") + 1); s = maxOf(0.5, s * 0.5); d = minOf(10.0, d + 0.5) }
+    else if (independent) { s = minOf(30.0, s * 1.8); d = maxOf(1.0, d - 0.3) }
+    fs.put("s", s); fs.put("d", d); fs.put("last", todayStr()); fs.put("due", due); fs.put("state", "shadow")
+    return fs.toString()
+}
+// 任意格式日期(补零/不补零)转数值键比较,旧数据不迁移也能比对
+fun dayNumStr(d: String): Int {
+    val a = d.split("-")
+    return if (a.size == 3) (a[0].toIntOrNull() ?: 0) * 10000 +
+        (a[1].toIntOrNull() ?: 0) * 100 + (a[2].toIntOrNull() ?: 0) else Int.MAX_VALUE
 }
 data class ReviewItem(val key: String, val qid: Int, val module: String, val stem: String,
                       val options: List<String>, val answer: Int, val explain: String,
                       val material: String, val step: Int, val next: String,
                       val errTag: String = "", val kpId: String = "", val exp: String = "",
-                      val seenAnswer: Boolean = false, val subcat: String = "")
+                      val seenAnswer: Boolean = false, val subcat: String = "",
+                      val fsrsJson: String = "") // P0 FSRS影子原文保留,保存时不再伪造重置
 data class FavItem(val key: String, val qid: Int, val module: String, val stem: String,
                    val options: List<String>, val answer: Int, val explain: String,
                    val material: String, val src: String, val note: String, val day: String, val updatedAt: Long = 0)
@@ -426,6 +591,8 @@ class Store(ctx: Context) {
     private val memCacheAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val cacheMetaLock = Any()
     @Volatile private var fenbiCache: Map<String, Map<String, List<Int>>>? = null
+    @Volatile private var fenbiById: Map<Int, String> = emptyMap() // qid->子类,索引到达后迁移unclassified
+    private val kpMigrateLock = Any()
     private val fenbiMutex = Mutex()
     private val chunkCache = object : LinkedHashMap<String, List<Question>>(8, 0.75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, List<Question>>) = size > 3
@@ -446,6 +613,8 @@ class Store(ctx: Context) {
     var favRejoined: MutableMap<String, Long> = loadDeleted("fav-rejoined.json")
     var wrongRejoined: MutableMap<String, Long> = loadDeleted("wrong-rejoined.json")
     var reviewRejoined: MutableMap<String, Long> = loadDeleted("review-rejoined.json")
+    var essayDueDeleted: MutableMap<String, Long> = loadDeleted("essaydue-deleted.json") // P0 essayDue销项墓碑
+    var essayDueRejoined: MutableMap<String, Long> = loadDeleted("essaydue-rejoined.json")
     private var tombMeta: JSONObject = try {
         JSONObject(readFileOrNull("tomb-meta.json") ?: "{}")
     } catch (e: Exception) { JSONObject() }
@@ -458,8 +627,10 @@ class Store(ctx: Context) {
     var syncConflicts by mutableStateOf(loadGovArray("syncConflicts"))
     var essayDraftRecs by mutableStateOf(loadEssayDraftRecs())
     // 申论二稿召回(与网页/iOS essayDue 同键同义):[{id,title,step,due,weakTags,draftState,updatedAt}]
-    // step 统一推进:一稿批改 step0 due+1;二稿批改未达70% step+1 due按1/3/7/14;二稿批改>=70%销项
+    // step 统一推进:一稿批改 step0 due+1写二稿;二稿批改 step1 due+3陌生复测(同题>=70%不销项,错因须陌生验证)
     var essayDue by mutableStateOf(loadEssayDue())
+    // P0统一墓碑:[{id,seq,deletedAt}],与条目seq比序;旧essayDueDeleted/Rejoined map保留兼容旧端
+    var essayDueTombstones by mutableStateOf(loadEssayDueTombs())
     var localRevision: Int = prefs.getInt("sync-revision", 0)
     // 课程：lessonPassed=历史已过关集合（兼容旧进度/云同步 passed，不清零）；
     // lessonBest=id->历史最高分。反复学另记本轮：lessonRound=当前轮次，
@@ -552,20 +723,63 @@ class Store(ctx: Context) {
     }
     private fun loadEssayDue(): JSONArray =
         loadGovRoot().optJSONArray("essayDue") ?: JSONArray()
+    private fun loadEssayDueTombs(): JSONArray {
+        val arr = loadGovRoot().optJSONArray("essayDueTombstones")
+        if (arr != null && arr.length() > 0) return arr
+        // 旧数据只有essayDueDeleted map:合成seq=0墓碑,合并时按旧规则比时间
+        val out = JSONArray()
+        essayDueDeleted.forEach { (id, ts) ->
+            out.put(JSONObject().put("id", id).put("seq", 0L).put("deletedAt", ts)) }
+        return out
+    }
+    fun essayDueTombSeq(id: String): Long {
+        var best = 0L
+        for (i in 0 until essayDueTombstones.length()) {
+            val o = essayDueTombstones.optJSONObject(i) ?: continue
+            if (o.optString("id") == id) best = maxOf(best, o.optLong("seq"))
+        }
+        return best
+    }
+    private fun upsertEssayDueTomb(id: String, seq: Long, deletedAt: Long) {
+        val out = JSONArray(); var done = false
+        for (i in 0 until essayDueTombstones.length()) {
+            val o = essayDueTombstones.optJSONObject(i) ?: continue
+            if (o.optString("id") == id) {
+                if (!done) {
+                    out.put(JSONObject().put("id", id)
+                        .put("seq", maxOf(seq, o.optLong("seq")))
+                        .put("deletedAt", maxOf(deletedAt, o.optLong("deletedAt"))))
+                    done = true
+                }
+            } else out.put(o)
+        }
+        if (!done) out.put(JSONObject().put("id", id).put("seq", seq).put("deletedAt", deletedAt))
+        essayDueTombstones = out
+    }
     fun saveGov() {
         val o = JSONObject().put("attemptEvents", attemptEvents).put("kpState", kpState)
             .put("coachIngested", coachIngested).put("qualityAudit", qualityAudit)
             .put("syncConflicts", syncConflicts).put("essayDraftRecs", essayDraftRecs)
-            .put("essayDrafts", essayDraftRecs).put("essayDue", essayDue).put("schemaVersion", 6)
+            .put("essayDrafts", essayDraftRecs).put("essayDue", essayDue)
+            .put("essayDueTombstones", essayDueTombstones).put("schemaVersion", 6)
             .put("fsrsMode", "shadow")
         if (mockDiag != null) o.put("mockDiag", mockDiag)
         writeFile("v91-state.json", o.toString())
     }
     // v91事件账本+掌握去污染:蒙对/不会/看过答案/提示/回退/超时/隔离不计掌握;FSRS影子只记录
+    // kp解析:已有真分类保留;未归类先用已到达索引按qid补,补不了落unclassified,禁回退模块桶
+    fun resolveKp(q: Question, kpId: String): String {
+        val raw = kpId.ifEmpty { q.kpId }
+        if (!isUnclassifiedKp(raw)) return raw
+        val sub = fenbiById[q.id]
+        return if (q.id != 0 && sub != null && !sub.contains("其他")) kpForSubcat(sub)
+            else UNCLASSIFIED_KP
+    }
     fun recordAttemptEvent(q: Question, kp: String, correct: Boolean, picked: Int,
                            confidence: String = "", seenAnswer: Boolean = false,
                            hint: Boolean = false, fallback: Boolean = false,
                            secs: Int = -1, stage: String = "quiz", errTag: String = ""): Boolean {
+        val kpN = resolveKp(q, kp)
         val gated = isIsolatedQ(q.id)
         val unseen = (0 until attemptEvents.length()).none {
             val e = attemptEvents.optJSONObject(it)
@@ -578,7 +792,7 @@ class Store(ctx: Context) {
         val ev = JSONObject().put("id", "ev" + System.currentTimeMillis().toString(36) +
             java.util.UUID.randomUUID().toString().take(6)).put("ts", System.currentTimeMillis())
             .put("day", webDay()).put("qid", if (q.id == 0) JSONObject.NULL else q.id)
-            .put("qkey", qKeyOf(q)).put("kpId", kp).put("stage", stage).put("picked", picked)
+            .put("qkey", qKeyOf(q)).put("kpId", kpN).put("stage", stage).put("picked", picked)
             .put("correct", correct).put("confidence", confidence.ifEmpty { JSONObject.NULL })
             .put("hint", hint).put("seenAnswer", seenAnswer || q.seenAnswer)
             .put("unseen", unseen).put("fallback", fallback || q.fallback)
@@ -588,7 +802,7 @@ class Store(ctx: Context) {
         val arr = JSONArray(); val from = maxOf(0, attemptEvents.length() - 1999)
         for (i in from until attemptEvents.length()) arr.put(attemptEvents.opt(i))
         arr.put(ev); attemptEvents = arr
-        val ks = kpState.optJSONObject(kp) ?: JSONObject().put("kpId", kp)
+        val ks = kpState.optJSONObject(kpN) ?: JSONObject().put("kpId", kpN)
             .put("indAttempts", 0).put("indCorrect", 0).put("streak", 0)
             .put("errDist", JSONObject()).put("mastery", 0)
         if (unseen && !gated) {
@@ -607,9 +821,14 @@ class Store(ctx: Context) {
         val fs = ks.optJSONObject("fsrs") ?: JSONObject().put("s", 1).put("d", 5)
             .put("reps", 0).put("lapses", 0).put("state", "shadow")
         fs.put("reps", fs.optInt("reps") + 1)
-        if (!eligible) fs.put("lapses", fs.optInt("lapses") + 1)
-        fs.put("last", webDay()); fs.put("due", JSONObject.NULL); fs.put("state", "shadow")
-        ks.put("fsrs", fs); kpState.put(kp, ks)
+        // P0影子去污染:蒙对/超时/看过等非独立不记lapse、不放大s;只有答错记lapse
+        var fsS = fs.optDouble("s", 1.0); if (fsS <= 0) fsS = 1.0
+        var fsD = fs.optDouble("d", 5.0); if (fsD <= 0) fsD = 5.0
+        if (!correct) { fs.put("lapses", fs.optInt("lapses") + 1); fsS = maxOf(0.5, fsS * 0.5); fsD = minOf(10.0, fsD + 0.5) }
+        else if (eligible) { fsS = minOf(30.0, fsS * 1.8); fsD = maxOf(1.0, fsD - 0.3) }
+        fs.put("s", fsS); fs.put("d", fsD)
+        fs.put("last", todayStr()); fs.put("due", JSONObject.NULL); fs.put("state", "shadow")
+        ks.put("fsrs", fs); kpState.put(kpN, ks)
         kpState = try { JSONObject(kpState.toString()) } catch (e: Exception) { kpState }
         saveGov()
         return eligible
@@ -822,7 +1041,8 @@ class Store(ctx: Context) {
                     o.optString("s"), (0 until optsArr.length()).map { optsArr.optString(it) },
                     o.optInt("a"), o.optString("w"), o.optString("d"),
                     o.optInt("step"), o.optString("next"), o.optString("errTag"), o.optString("kpId"),
-                    o.optString("exp"), o.optBoolean("seenAnswer"), o.optString("subcat"))
+                    o.optString("exp"), o.optBoolean("seenAnswer"), o.optString("subcat"),
+                    o.optJSONObject("fsrs")?.toString() ?: "")
             }
         } catch (e: Exception) { emptyList() }
     }
@@ -832,11 +1052,12 @@ class Store(ctx: Context) {
             put("key", r.key); put("qid", r.qid); put("mod", r.module); put("s", r.stem)
             put("o", JSONArray(r.options)); put("a", r.answer); put("w", r.explain)
             put("d", r.material); put("step", r.step); put("next", r.next)
-            put("errTag", r.errTag); put("kpId", r.kpId); put("exp", r.exp)
+            put("errTag", r.errTag); put("kpId", normalizeKp(r.kpId)); put("exp", r.exp)
             put("seenAnswer", r.seenAnswer); put("subcat", r.subcat.ifEmpty { JSONObject.NULL })
-            put("fsrs", JSONObject().put("s", 1).put("d", 5).put("last", webDay())
-                .put("due", JSONObject.NULL).put("reps", r.step).put("lapses", 0)
-                .put("state", "shadow")) }) }
+            put("fsrs", try { if (r.fsrsJson.isNotEmpty()) JSONObject(r.fsrsJson)
+                else JSONObject().put("s", 1).put("d", 5).put("last", todayStr())
+                    .put("due", r.next).put("reps", 0).put("lapses", 0).put("state", "shadow")
+            } catch (e: Exception) { JSONObject().put("s", 1).put("d", 5).put("state", "shadow") }) }) }
         writeFile("review-queue.json", arr.toString())
     }
     private fun loadKpStats(): Map<String, Pair<Int, Int>> {
@@ -852,13 +1073,13 @@ class Store(ctx: Context) {
         kpStats.forEach { (k, v) -> o.put(k, JSONObject().put("attempts", v.first).put("correct", v.second)) }
         writeFile("kp-stats.json", o.toString())
     }
-    val reviewDue: List<ReviewItem> get() = reviewQueue.filter { it.next <= webDay() }
+    val reviewDue: List<ReviewItem> get() = reviewQueue.filter { dayNumStr(it.next) <= dayNumStr(webDay()) } // P0数值比较,旧不补零next不漏到期
     fun scheduleReview(module: String, q: Question, kpId: String = "",
                        errTag: String = "", exp: String = "") {
         if (isIsolatedQ(q.id)) return
         val key = qKeyOf(q)
         stampRejoin("review", key)
-        val kp = kpId.ifEmpty { kpIdForModule(module) }
+        val kp = resolveKp(q, kpId)
         val w = wrong.firstOrNull { it.key == key }
         val tag = errTag.ifEmpty { w?.errTag ?: "" }
         val xp = exp.ifEmpty { w?.exp ?: "" }
@@ -890,14 +1111,17 @@ class Store(ctx: Context) {
             saveReview(); markDirty(); return
         }
         reviewQueue = if (!correct) {
-            reviewQueue.map { if (it.key == key) it.copy(step = 0, next = addDaysStr(1)) else it }
+            reviewQueue.map { if (it.key == key) it.copy(step = 0, next = addDaysStr(1),
+                fsrsJson = fsrsShadowUpdate(it.fsrsJson, false, false, addDaysStr(1))) else it }
         } else if (item.step >= 2) {
             stampTomb("review", key)
             reviewQueue.filter { it.key != key }
         } else {
             val nextStep = item.step + 1
             reviewQueue.map { if (it.key == key)
-                it.copy(step = nextStep, next = addDaysStr(listOf(1, 3, 7)[nextStep])) else it }
+                it.copy(step = nextStep, next = addDaysStr(listOf(1, 3, 7)[nextStep]),
+                    fsrsJson = fsrsShadowUpdate(it.fsrsJson, true, true,
+                        addDaysStr(listOf(1, 3, 7)[nextStep]))) else it }
         }
         saveReview(); markDirty()
     }
@@ -960,7 +1184,7 @@ class Store(ctx: Context) {
         put("f", JSONObject.NULL); put("mod", w.module); put("src", w.src)
         put("wrongCount", w.wrongCount); put("lastPicked", w.lastPicked)
         put("lastDay", webDay()); put("qid", if (w.qid == 0) JSONObject.NULL else w.qid)
-        put("errTag", w.errTag.ifEmpty { JSONObject.NULL }); put("kpId", w.kpId.ifEmpty { JSONObject.NULL })
+        put("errTag", w.errTag.ifEmpty { JSONObject.NULL }); put("kpId", normalizeKp(w.kpId))
         put("exp", w.exp.ifEmpty { JSONObject.NULL })
         put("seenAnswer", w.seenAnswer); put("subcat", w.subcat.ifEmpty { JSONObject.NULL })
     }
@@ -972,7 +1196,7 @@ class Store(ctx: Context) {
                     errTag: String = "") {
         if (isIsolatedQ(q.id)) return
         val key = qKeyOf(q); stampRejoin("wrong", key)
-        val kp = kpId.ifEmpty { kpIdForModule(module) }
+        val kp = resolveKp(q, kpId)
         val existing = wrong.firstOrNull { it.key == key }
         wrong = if (existing != null) {
             wrong.map { if (it.key == key) it.copy(wrongCount = it.wrongCount + 1,
@@ -990,7 +1214,7 @@ class Store(ctx: Context) {
                secs: Int = -1, kpId: String = "", confidence: String = "",
                seenAnswer: Boolean = false, hint: Boolean = false,
                fallback: Boolean = false, stage: String = "quiz") {
-        val kp0 = kpId.ifEmpty { q.kpId }.ifEmpty { kpIdForModule(module) }
+        val kp0 = resolveKp(q, kpId)
         val guessLike = confidence == "guess" || confidence == "unknown" ||
             confidence == "蒙的" || confidence == "不会"
         recordAttemptEvent(q.copy(mod = q.mod.ifEmpty { module }), kp0, correct, picked,
@@ -1118,10 +1342,10 @@ class Store(ctx: Context) {
         return n
     }
     private fun tombMapOf(kind: String): MutableMap<String, Long> = when (kind) {
-        "fav" -> favDeleted; "wrong" -> wrongDeleted; else -> reviewDeleted
+        "fav" -> favDeleted; "wrong" -> wrongDeleted; "essayDue" -> essayDueDeleted; else -> reviewDeleted
     }
     private fun rejoinMapOf(kind: String): MutableMap<String, Long> = when (kind) {
-        "fav" -> favRejoined; "wrong" -> wrongRejoined; else -> reviewRejoined
+        "fav" -> favRejoined; "wrong" -> wrongRejoined; "essayDue" -> essayDueRejoined; else -> reviewRejoined
     }
     private fun metaBucket(kind: String, side: String): JSONObject {
         val k = kind + side
@@ -1134,7 +1358,13 @@ class Store(ctx: Context) {
     }
     fun stampTomb(kind: String, key: String) {
         val now = System.currentTimeMillis()
-        tombMapOf(kind)[key] = now; stampMeta(kind, "Tomb", key, now); saveDeleted()
+        tombMapOf(kind)[key] = now; stampMeta(kind, "Tomb", key, now)
+        if (kind == "essayDue") {
+            // 统一墓碑seq须压过被删条目seq,合并平局墓碑胜、更高seq重加入才复活
+            val entrySeq = essayDueEntry(key)?.optLong("seq") ?: 0L
+            upsertEssayDueTomb(key, maxOf(entrySeq, essayDueTombSeq(key)) + 1, now)
+        }
+        saveDeleted()
     }
     fun stampRejoin(kind: String, key: String) {
         val now = System.currentTimeMillis()
@@ -1164,7 +1394,7 @@ class Store(ctx: Context) {
     private fun gcTombstones() {
         // GC:180天窗口(超长离线设备可能复活已删项,取舍已注明);单类上限3000防无限涨
         val cutoff = System.currentTimeMillis() - 180L * 24 * 3600 * 1000
-        for (kind in listOf("fav", "wrong", "review")) {
+        for (kind in listOf("fav", "wrong", "review", "essayDue")) {
             val tomb = tombMapOf(kind); val re = rejoinMapOf(kind)
             val drop = tomb.entries.filter { (k, v) ->
                 v < cutoff && (re[k] ?: 0L) < cutoff
@@ -1195,6 +1425,8 @@ class Store(ctx: Context) {
         writeFile("fav-rejoined.json", JSONObject(favRejoined as Map<*, *>).toString())
         writeFile("wrong-rejoined.json", JSONObject(wrongRejoined as Map<*, *>).toString())
         writeFile("review-rejoined.json", JSONObject(reviewRejoined as Map<*, *>).toString())
+        writeFile("essaydue-deleted.json", JSONObject(essayDueDeleted as Map<*, *>).toString())
+        writeFile("essaydue-rejoined.json", JSONObject(essayDueRejoined as Map<*, *>).toString())
         writeFile("tomb-meta.json", tombMeta.toString())
     }
     private fun favToJson(f: FavItem): JSONObject = JSONObject().apply {
@@ -1241,6 +1473,15 @@ class Store(ctx: Context) {
 
     // ---- 课程成绩 ----
     fun recordLesson(lesson: Lesson, score: Int, total: Int, passLine: Int) {
+        // P0申论过关双过:知识点随堂测达线 + 独立写作(初写/二次重写各过分层硬门禁
+        // 且重写!=初写)才记过关;只达线记成绩不记过关,防选择题冒充会写。行测不受影响。
+        val essayWritingDone = if (lesson.mod != "申论") true else {
+            val co = teach5Obj("coach", lesson.id)
+            val f = co?.optString("essayFirst")?.trim() ?: ""
+            val r = co?.optString("essayRewrite")?.trim() ?: ""
+            essayGate(f).pass && essayGate(r).pass && r != f
+        }
+        val passNow = score >= passLine && essayWritingDone
         val best = lessonBest[lesson.id]
         if (best == null || score > best.first) {
             lessonBest = lessonBest + (lesson.id to (score to total))
@@ -1248,14 +1489,14 @@ class Store(ctx: Context) {
             lessonBest.forEach { (k, v) -> o.put(k, JSONObject().put("score", v.first).put("total", v.second)) }
             prefs.edit().putString("lessonBest", o.toString()).apply()
         }
-        if (score >= passLine && lesson.id !in lessonPassed) {
+        if (passNow && lesson.id !in lessonPassed) {
             lessonPassed = lessonPassed + lesson.id
             prefs.edit().putStringSet("lessonPassed", lessonPassed).apply()
         }
         // 本轮进度：最高分与过关都记进当前轮（历史记录上面已保留）
         val rb = roundBest[lesson.id]
         if (rb == null || score > rb.first) roundBest = roundBest + (lesson.id to (score to total))
-        if (score >= passLine && lesson.id !in roundPassed) roundPassed = roundPassed + lesson.id
+        if (passNow && lesson.id !in roundPassed) roundPassed = roundPassed + lesson.id
         saveRound()
         resultsJson.put(lesson.id, JSONObject().put("score", score).put("total", total)
             .put("mod", lesson.mod).put("name", lesson.title + " · 随堂测"))
@@ -1281,24 +1522,68 @@ class Store(ctx: Context) {
         writeFile("essay-draft-at.json", JSONObject(essayDraftAt as Map<*, *>).toString())
         saveStringMap("essay-drafts.json", essayDrafts); markDirty()
     }
-    // essayDue 写入:按 id 替换一条,重组 JSONArray 触发界面刷新
+    // essayDue 本机写入:按 id 替换一条;seq=max(条目/现存/墓碑)+1,updatedAt=now。
+    // 合并路径不走这里(mergeEssayDue原样保留seq/updatedAt),未改条目不刷时间戳。
     private fun putEssayDue(entry: JSONObject) {
         val id = entry.optString("id")
         val arr = JSONArray()
+        var curSeq = 0L
         for (i in 0 until essayDue.length()) {
             val o = essayDue.optJSONObject(i) ?: continue
-            if (o.optString("id") != id) arr.put(o)
+            if (o.optString("id") != id) arr.put(o) else curSeq = o.optLong("seq")
         }
+        entry.put("seq", maxOf(entry.optLong("seq"), curSeq, essayDueTombSeq(id)) + 1)
         entry.put("updatedAt", System.currentTimeMillis())
         arr.put(entry); essayDue = arr
     }
     private fun removeEssayDue(id: String) {
+        stampTomb("essayDue", id) // P0销项写统一墓碑(seq压过条目),云端旧条目不复活
         val arr = JSONArray()
         for (i in 0 until essayDue.length()) {
             val o = essayDue.optJSONObject(i) ?: continue
             if (o.optString("id") != id) arr.put(o)
         }
-        essayDue = arr
+        essayDue = arr; saveGov()
+    }
+    // 陌生题验证链选题:同类(cat优先,type兜底)、未写过(无批改/无一稿/草稿<20汉字)、
+    // 非原题、非其他召回条目;已选目标仍陌生则保持,确定性按id排序+原题哈希轮转。
+    fun ensureStrangerTarget(originId: String, candidates: List<EssayEntry>): EssayEntry? {
+        val cur = essayDueEntry(originId) ?: return null
+        if (cur.optString("draftState") != "stranger") return null
+        val origin = candidates.firstOrNull { it.id == originId }
+        fun isStranger(e: EssayEntry): Boolean =
+            e.id != originId && e.id !in aiGrades &&
+                (essayDraftRecs.optJSONObject(e.id)?.optString("draft1") ?: "").isEmpty() &&
+                hanChars(essayDrafts[e.id] ?: "").length < 20 &&
+                essayDueEntry(e.id) == null
+        val storedId = cur.optString("strangerTargetId")
+        candidates.firstOrNull { it.id == storedId }?.let {
+            // 已选题写到一半仍是这道验证题,批改判定前不换题
+            if (it.id !in aiGrades &&
+                (essayDraftRecs.optJSONObject(it.id)?.optString("draft1") ?: "").isEmpty())
+                return it
+        }
+        if (origin == null) return null
+        val pool = candidates.filter { isStranger(it) && it.cat == origin.cat }
+            .ifEmpty { candidates.filter { isStranger(it) && it.type == origin.type } }
+            .sortedBy { it.id }
+        if (pool.isEmpty()) return null
+        val pick = pool[((originId.hashCode() % pool.size) + pool.size) % pool.size]
+        val entry = try { JSONObject(cur.toString()) } catch (e: Exception) { cur }
+        entry.put("strangerTargetId", pick.id).put("strangerTargetTitle", pick.title)
+            .put("strangerTargetType", pick.type).put("strangerTargetCat", pick.cat)
+            .put("strangerTargetMins", pick.mins).put("strangerTargetMax", pick.max)
+        putEssayDue(entry); saveGov(); markDirty()
+        return pick
+    }
+    fun strangerOriginFor(targetId: String): JSONObject? {
+        for (i in 0 until essayDue.length()) {
+            val o = essayDue.optJSONObject(i) ?: continue
+            if (o.optString("draftState") == "stranger" &&
+                o.optString("strangerTargetId") == targetId &&
+                o.optString("id") != targetId) return o
+        }
+        return null
     }
     fun essayDueEntry(id: String): JSONObject? {
         for (i in 0 until essayDue.length()) {
@@ -1312,12 +1597,13 @@ class Store(ctx: Context) {
                                  ratio: Double, weakTags: List<String>) {
         val cur = essayDueEntry(id)
         val curStep = (cur?.optInt("step") ?: 0).coerceIn(0, 3)
-        if (state == "graded" && ratio >= 0.7) { removeEssayDue(id); return }
+        // P0:二稿同题批改>=70%不销项、不绕陌生验证(旧逻辑直接remove,错因假关闭);
+        // 一律进step1陌生复测档+3天,与iOS saveEssayGrade对齐。ratio仅留弱项判定。
         val intervals = listOf(1, 3, 7, 14)
         val step: Int; val due: String
         when {
             state == "graded" -> {
-                step = if (cur == null) 1 else minOf(curStep + 1, 3)
+                step = 1
                 due = addDaysStr(intervals[step])
             }
             cur != null && cur.optString("due").isNotEmpty() -> {
@@ -1325,11 +1611,23 @@ class Store(ctx: Context) {
             }
             else -> { step = 0; due = addDaysStr(1) }
         }
-        putEssayDue(JSONObject().put("id", id)
+        val entry = JSONObject().put("id", id)
             .put("title", title.ifEmpty { cur?.optString("title") ?: "" })
             .put("step", step).put("due", due)
             .put("weakTags", JSONArray(weakTags))
-            .put("draftState", state))
+            .put("draftState", if (state == "graded") "stranger" else state)
+        // 已在陌生档且非新一轮批改:保留已选陌生题;新进陌生档清旧目标待重选
+        if (state != "graded" && cur?.optString("draftState") == "stranger" &&
+            cur.optString("strangerTargetId").isNotEmpty()) {
+            entry.put("strangerTargetId", cur.optString("strangerTargetId"))
+                .put("strangerTargetTitle", cur.optString("strangerTargetTitle"))
+                .put("strangerTargetType", cur.optString("strangerTargetType"))
+                .put("strangerTargetCat", cur.optString("strangerTargetCat"))
+                .put("strangerTargetMins", cur.optInt("strangerTargetMins"))
+                .put("strangerTargetMax", cur.optInt("strangerTargetMax"))
+        }
+        putEssayDue(entry)
+        stampRejoin("essayDue", id) // P0新排期seq压过旧墓碑=重加入复活
     }
     fun saveEssayDraft2(id: String, text: String) {
         val rec = essayDraftRecs.optJSONObject(id) ?: JSONObject()
@@ -1342,20 +1640,27 @@ class Store(ctx: Context) {
         // 二稿已写待批改:召回条目 draftState 同步,到期日不晚于今天(进今日召回)
         if (text.isNotBlank()) {
             val cur = essayDueEntry(id)
-            putEssayDue(JSONObject().put("id", id)
-                .put("title", cur?.optString("title") ?: "")
+            val entry = if (cur != null) try { JSONObject(cur.toString()) }
+                catch (e: Exception) { JSONObject().put("id", id) }
+                else JSONObject().put("id", id)
+            entry.put("title", cur?.optString("title") ?: "")
                 .put("step", (cur?.optInt("step") ?: 0).coerceIn(0, 3))
                 .put("due", if (cur != null && cur.optString("due").isNotEmpty() &&
-                    essayDayKey(cur.optString("due")) < essayDayKey(webDay())) cur.optString("due") else webDay())
+                    essayDayKey(cur.optString("due")) < essayDayKey(webDay())) cur.optString("due") else todayStr())
                 .put("weakTags", cur?.optJSONArray("weakTags") ?: JSONArray())
-                .put("draftState", "written"))
+                .put("draftState", "written")
+            putEssayDue(entry); stampRejoin("essayDue", id)
         }
         saveGov(); markDirty()
     }
-    fun saveAiGrade(id: String, gradeJson: String, answer: String = "", title: String = "") {
+    fun saveAiGrade(id: String, gradeJson: String, answer: String = "", title: String = "",
+                    material: String = "", points: List<String> = emptyList()) {
         var stored = gradeJson
         var gradeRatio = -1.0
         var weakTagList = listOf<String>()
+        var pcHit = 0; var pcPartial = 0; var pcMiss = 0
+        // 陌生验证判定须在给本题排二稿召回前锁定原题条目
+        val strangerOrigin = if (answer.isNotBlank()) strangerOriginFor(id) else null
         try {
             val g = JSONObject(gradeJson)
             g.put("updatedAt", System.currentTimeMillis())
@@ -1377,6 +1682,13 @@ class Store(ctx: Context) {
                 .filter { !it.isNull("score") && it.optInt("max") > 0 &&
                     it.optDouble("score") / it.optInt("max") < 0.7 }
                 .map { it.optString("name") }.filter { it.isNotEmpty() }
+            g.optJSONArray("pointsCheck")?.let { pcs ->
+                for (i in 0 until pcs.length()) {
+                    when (pcs.optJSONObject(i)?.optString("status")) {
+                        "hit" -> pcHit++; "partial" -> pcPartial++; "miss" -> pcMiss++
+                    }
+                }
+            }
             essayWeak = if (weakName.isNotEmpty() && weakRatio < 0.7) // v91申论弱项阈值统一70%
                 essayWeak + (id to "弱项「$weakName」$weakText · ${addDaysStr(3)} 前重写同类题复测")
             else essayWeak - id
@@ -1410,6 +1722,29 @@ class Store(ctx: Context) {
             val draftState = essayDraftRecs.optJSONObject(id)?.optString("state")
                 ?.ifEmpty { "todo" } ?: "todo"
             scheduleEssayDue(id, title, draftState, gradeRatio, weakTagList)
+            // 陌生题验证销项生效:本题是原题的陌生验证题且独立写作过硬门禁+
+            // 批改>=70%+要点命中>=60%才销原题召回(写墓碑);未达标原题保留陌生档,
+            // 清已选目标待重选同类陌生题,到期顺延3天。同题重写不走这里,不销项。
+            if (strangerOrigin != null) {
+                val originId = strangerOrigin.optString("id")
+                val gate = essayGate(answer, material, points, minHan = 35)
+                if (strangerVerifyPass(gradeRatio, pcHit, pcPartial, pcMiss,
+                        gate.pass, points.isNotEmpty())) {
+                    removeEssayDue(originId)
+                } else {
+                    val cur = essayDueEntry(originId)
+                    if (cur != null && cur.optString("draftState") == "stranger") {
+                        val entry = try { JSONObject(cur.toString()) }
+                            catch (e: Exception) { cur }
+                        entry.put("step", 1).put("due", addDaysStr(3))
+                            .put("draftState", "stranger")
+                            .remove("strangerTargetId").remove("strangerTargetTitle")
+                            .remove("strangerTargetType").remove("strangerTargetCat")
+                            .remove("strangerTargetMins").remove("strangerTargetMax")
+                        putEssayDue(entry); stampRejoin("essayDue", originId)
+                    }
+                }
+            }
             saveGov()
         } else {
             scheduleEssayDue(id, title, "todo", gradeRatio, weakTagList)
@@ -1591,14 +1926,201 @@ class Store(ctx: Context) {
         }
     }
 
-    // 分类索引只解析一次（39,276 个 id），之后刷题直接查内存
+    // P0索引到达迁移:unclassified/旧kp-mod/kp-general的attempts(attemptEvents+kpState)/
+    // kpStats/错题队列(wrong+reviewQueue)/mockDiag按qid子类迁到真kp;迁不了归一unclassified。
+    // 幂等:已迁事件kp为真分类不再动,kpStats只按计入统计的事件(picked>=0且非隔离)搬账,不重复计。
+    fun migrateUnclassifiedKp(byId: Map<Int, String>): Boolean =
+        synchronized(kpMigrateLock) { migrateUnclassifiedKpLocked(byId) }
+    private fun migrateUnclassifiedKpLocked(byId: Map<Int, String>): Boolean {
+        if (byId.isEmpty()) return false
+        var changed = false
+        val stats = kpStats.toMutableMap()
+        fun statsAdd(kp: String, dAtt: Int, dCorr: Int) {
+            val cur = stats[kp] ?: (0 to 0)
+            val na = maxOf(0, cur.first + dAtt)
+            val nc = (cur.second + dCorr).coerceIn(0, na)
+            if (na == 0) stats.remove(kp) else stats[kp] = na to nc
+        }
+        fun moveKpState(oldKp: String, newKp: String, ev: JSONObject) {
+            val src = kpState.optJSONObject(oldKp) ?: return
+            val dst = kpState.optJSONObject(newKp) ?: JSONObject().put("kpId", newKp)
+                .put("indAttempts", 0).put("indCorrect", 0).put("streak", 0)
+                .put("errDist", JSONObject()).put("mastery", 0)
+            if (ev.optBoolean("unseen") && !ev.optBoolean("gated")) {
+                src.put("indAttempts", maxOf(0, src.optInt("indAttempts") - 1))
+                dst.put("indAttempts", dst.optInt("indAttempts") + 1)
+                if (ev.optBoolean("mastery")) {
+                    src.put("indCorrect", maxOf(0, src.optInt("indCorrect") - 1))
+                    dst.put("indCorrect", dst.optInt("indCorrect") + 1)
+                }
+            }
+            val err = ev.optString("errTag")
+            if (err.isNotEmpty() && err != "null") {
+                val se = src.optJSONObject("errDist") ?: JSONObject()
+                val left = se.optInt(err) - 1
+                if (left <= 0) se.remove(err) else se.put(err, left)
+                src.put("errDist", se)
+                val de = dst.optJSONObject("errDist") ?: JSONObject()
+                de.put(err, de.optInt(err) + 1); dst.put("errDist", de)
+            }
+            // 时间戳只取事件原ts,不刷新为迁移时刻
+            dst.put("updatedAt", maxOf(dst.optLong("updatedAt"), ev.optLong("ts")))
+            val dia = dst.optInt("indAttempts")
+            dst.put("mastery", if (dia > 0)
+                Math.round(dst.optInt("indCorrect") * 100.0 / dia).toInt() else 0)
+            kpState.put(newKp, dst)
+            if (src.optInt("indAttempts") <= 0) kpState.remove(oldKp) else {
+                val sia = src.optInt("indAttempts")
+                src.put("mastery", Math.round(src.optInt("indCorrect") * 100.0 / sia).toInt())
+                kpState.put(oldKp, src)
+            }
+        }
+        val evArr = JSONArray()
+        for (i in 0 until attemptEvents.length()) {
+            val o = attemptEvents.optJSONObject(i)
+            if (o == null) { evArr.put(attemptEvents.opt(i)); continue }
+            val oldKp = o.optString("kpId")
+            if (!isUnclassifiedKp(oldKp)) { evArr.put(o); continue }
+            val qid = o.optInt("qid"); val sub = byId[qid]
+            val newKp = if (qid != 0 && sub != null && !sub.contains("其他"))
+                kpForSubcat(sub) else UNCLASSIFIED_KP
+            if (newKp == oldKp) { evArr.put(o); continue }
+            changed = true
+            val copy = try { JSONObject(o.toString()) } catch (e: Exception) { o }
+            copy.put("kpId", newKp)
+            if (sub != null && newKp != UNCLASSIFIED_KP) copy.put("subcat", sub)
+            evArr.put(copy)
+            if (newKp != UNCLASSIFIED_KP) {
+                if (!o.optBoolean("gated") && o.optInt("picked", -1) >= 0) {
+                    statsAdd(oldKp, -1, if (o.optBoolean("correct")) -1 else 0)
+                    statsAdd(newKp, 1, if (o.optBoolean("correct")) 1 else 0)
+                }
+                moveKpState(oldKp, newKp, o)
+            }
+        }
+        if (changed) attemptEvents = evArr
+        // 事件已截断/丢失的存量旧桶:剩余聚合归一unclassified,不再留kp-mod/kp-general
+        stats.keys.filter { isUnclassifiedKp(it) && it != UNCLASSIFIED_KP }.forEach { legacy ->
+            val v = stats.remove(legacy) ?: return@forEach
+            val cur = stats[UNCLASSIFIED_KP] ?: (0 to 0)
+            stats[UNCLASSIFIED_KP] = (cur.first + v.first) to (cur.second + v.second)
+            changed = true
+        }
+        kpState.keys().asSequence().filter { isUnclassifiedKp(it) && it != UNCLASSIFIED_KP }
+            .toList().forEach { legacy ->
+                val src = kpState.optJSONObject(legacy) ?: return@forEach
+                val dst = kpState.optJSONObject(UNCLASSIFIED_KP) ?: JSONObject()
+                    .put("kpId", UNCLASSIFIED_KP).put("indAttempts", 0).put("indCorrect", 0)
+                    .put("streak", 0).put("errDist", JSONObject()).put("mastery", 0)
+                dst.put("indAttempts", dst.optInt("indAttempts") + src.optInt("indAttempts"))
+                dst.put("indCorrect", dst.optInt("indCorrect") + src.optInt("indCorrect"))
+                dst.put("streak", maxOf(dst.optInt("streak"), src.optInt("streak")))
+                dst.put("updatedAt", maxOf(dst.optLong("updatedAt"), src.optLong("updatedAt")))
+                val de = dst.optJSONObject("errDist") ?: JSONObject()
+                src.optJSONObject("errDist")?.let { se ->
+                    se.keys().forEach { k -> de.put(k, de.optInt(k) + se.optInt(k)) } }
+                dst.put("errDist", de)
+                val ia = dst.optInt("indAttempts")
+                dst.put("mastery", if (ia > 0)
+                    Math.round(dst.optInt("indCorrect") * 100.0 / ia).toInt() else 0)
+                kpState.put(UNCLASSIFIED_KP, dst); kpState.remove(legacy)
+                changed = true
+            }
+        val newWrong = wrong.map { w ->
+            if (!isUnclassifiedKp(w.kpId)) w else {
+                val sub = byId[w.qid]
+                if (w.qid != 0 && sub != null && !sub.contains("其他"))
+                    w.copy(kpId = kpForSubcat(sub), subcat = sub)
+                else w.copy(kpId = UNCLASSIFIED_KP)
+            }
+        }
+        if (newWrong != wrong) { wrong = newWrong; changed = true }
+        val newReview = reviewQueue.map { r ->
+            if (!isUnclassifiedKp(r.kpId)) r else {
+                val sub = byId[r.qid]
+                if (r.qid != 0 && sub != null && !sub.contains("其他"))
+                    r.copy(kpId = kpForSubcat(sub), subcat = sub)
+                else r.copy(kpId = UNCLASSIFIED_KP)
+            }
+        }
+        if (newReview != reviewQueue) { reviewQueue = newReview; changed = true }
+        mockDiag?.let { d ->
+            val items = d.optJSONArray("items")
+            if (items != null && (0 until items.length()).any {
+                    isUnclassifiedKp(items.optJSONObject(it)?.optString("kpId") ?: "") }) {
+                val diag = try { JSONObject(d.toString()) } catch (e: Exception) { d }
+                val dItems = diag.optJSONArray("items") ?: JSONArray()
+                val weakMap = linkedMapOf<String, JSONObject>()
+                diag.optJSONArray("weakKp")?.let { wa ->
+                    for (i in 0 until wa.length()) {
+                        val w = wa.optJSONObject(i) ?: continue
+                        if (w.optString("kpId").isNotEmpty()) weakMap[w.optString("kpId")] = w
+                    }
+                }
+                var uncl = 0
+                for (i in 0 until dItems.length()) {
+                    val it = dItems.optJSONObject(i) ?: continue
+                    val oldKp = it.optString("kpId")
+                    if (isUnclassifiedKp(oldKp)) {
+                        val sub = byId[it.optInt("qid")]
+                        val newKp = if (it.optInt("qid") != 0 && sub != null &&
+                            !sub.contains("其他")) kpForSubcat(sub) else UNCLASSIFIED_KP
+                        it.put("kpId", newKp)
+                        if (sub != null && newKp != UNCLASSIFIED_KP) it.put("subcat", sub)
+                        val bad = !it.optBoolean("ok") ||
+                            it.optString("confidence") == "guess" ||
+                            it.optString("confidence") == "unknown" ||
+                            it.optBoolean("timeout")
+                        if (bad && newKp != UNCLASSIFIED_KP) {
+                            val w = weakMap[newKp] ?: JSONObject().put("kpId", newKp)
+                                .put("n", 0).put("wrong", 0).put("guess", 0)
+                                .put("unknown", 0).put("timeout", 0)
+                                .put("subcat", sub ?: "")
+                            w.put("n", w.optInt("n") + 1)
+                            if (!it.optBoolean("ok") && !it.optBoolean("unanswered"))
+                                w.put("wrong", w.optInt("wrong") + 1)
+                            if (it.optString("confidence") == "guess")
+                                w.put("guess", w.optInt("guess") + 1)
+                            if (it.optString("confidence") == "unknown")
+                                w.put("unknown", w.optInt("unknown") + 1)
+                            if (it.optBoolean("timeout"))
+                                w.put("timeout", w.optInt("timeout") + 1)
+                            weakMap[newKp] = w
+                        }
+                    }
+                    val bad2 = !it.optBoolean("ok") ||
+                        it.optString("confidence") == "guess" ||
+                        it.optString("confidence") == "unknown" || it.optBoolean("timeout")
+                    if (bad2 && isUnclassifiedKp(it.optString("kpId"))) uncl++
+                }
+                val weakArr = JSONArray()
+                weakMap.values.sortedByDescending { it.optInt("n") }.forEach { weakArr.put(it) }
+                diag.put("weakKp", weakArr); diag.put("unclassifiedN", uncl)
+                mockDiag = diag; changed = true
+            }
+        }
+        if (changed) {
+            kpStats = stats; saveKpStats(); saveWrong(); saveReview()
+            kpState = try { JSONObject(kpState.toString()) } catch (e: Exception) { kpState }
+            saveGov(); markDirty()
+        }
+        return changed
+    }
+
+    // 分类索引只解析一次（39,276 个 id），之后刷题直接查内存;索引到达即迁移unclassified
     suspend fun fenbiIndex(): Map<String, Map<String, List<Int>>> {
-        fenbiCache?.let { return it }
+        fenbiCache?.let {
+            if (fenbiById.isNotEmpty()) migrateUnclassifiedKp(fenbiById)
+            return it
+        }
         return fenbiMutex.withLock {
-            fenbiCache?.let { return@withLock it }
-            withContext(Dispatchers.Default) {
+            fenbiCache?.let {
+                if (fenbiById.isNotEmpty()) migrateUnclassifiedKp(fenbiById)
+                return@withLock it
+            }
+            val out = withContext(Dispatchers.Default) {
                 val index = JSONObject(fetchData("fenbi-categories.json")).getJSONObject("index")
-                val out = mutableMapOf<String, Map<String, List<Int>>>()
+                val parsed = mutableMapOf<String, Map<String, List<Int>>>()
                 index.keys().forEach { key ->
                     val chunks = index.getJSONObject(key)
                     val m = mutableMapOf<String, List<Int>>()
@@ -1606,11 +2128,17 @@ class Store(ctx: Context) {
                         val ids = chunks.getJSONArray(chunk)
                         m[chunk] = (0 until ids.length()).map { ids.getInt(it) }
                     }
-                    out[key] = m
+                    parsed[key] = m
                 }
-                fenbiCache = out
-                out
+                parsed
             }
+            fenbiCache = out
+            val byId = HashMap<Int, String>()
+            out.forEach { (sub, chunks) -> chunks.values.forEach { ids ->
+                ids.forEach { byId[it] = sub } } }
+            fenbiById = byId
+            migrateUnclassifiedKp(byId)
+            out
         }
     }
 
@@ -1919,7 +2447,9 @@ class Store(ctx: Context) {
             mergedMeta.optJSONObject(kind + side)?.optJSONObject(k)
         val wrongByKey = linkedMapOf<String, JSONObject>()
         cloudBase.optJSONArray("wrong")?.let { arr -> for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
+            val rawO = arr.optJSONObject(i) ?: continue
+            val o = try { JSONObject(rawO.toString()) } catch (e: Exception) { rawO }
+            if (isUnclassifiedKp(o.optString("kpId"))) o.put("kpId", UNCLASSIFIED_KP)
             val k = o.optString("key")
             if (k.isNotEmpty() && !tombWinsWith(mergedWrongDel[k], mergedWrongRe[k],
                     metaAt("wrong", "Tomb", k), metaAt("wrong", "Rejoin", k),
@@ -1953,6 +2483,10 @@ class Store(ctx: Context) {
         val mergedReviewRe = mergedLongMap(cloudBase.optJSONObject("reviewRejoined"), reviewRejoined)
         s.put("reviewDeleted", JSONObject(mergedReviewDel as Map<*, *>))
         s.put("reviewRejoined", JSONObject(mergedReviewRe as Map<*, *>))
+        val mergedEssayDel = mergedLongMap(cloudBase.optJSONObject("essayDueDeleted"), essayDueDeleted)
+        val mergedEssayRe = mergedLongMap(cloudBase.optJSONObject("essayDueRejoined"), essayDueRejoined)
+        s.put("essayDueDeleted", JSONObject(mergedEssayDel as Map<*, *>))
+        s.put("essayDueRejoined", JSONObject(mergedEssayRe as Map<*, *>))
         s.put("tombMeta", mergedMeta)
         val essays = try { JSONObject(cloudBase.optJSONObject("essays")?.toString() ?: "{}") }
             catch (e: Exception) { JSONObject() }
@@ -1985,7 +2519,9 @@ class Store(ctx: Context) {
         // 复测/错因/知识点/申论弱项/时政:此前不在快照里,换设备即丢;按key合并防旧覆新
         val reviewByKey = linkedMapOf<String, JSONObject>()
         cloudBase.optJSONArray("reviewQueue")?.let { arr -> for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
+            val rawO = arr.optJSONObject(i) ?: continue
+            val o = try { JSONObject(rawO.toString()) } catch (e: Exception) { rawO }
+            if (isUnclassifiedKp(o.optString("kpId"))) o.put("kpId", UNCLASSIFIED_KP)
             val k = o.optString("key")
             if (k.isNotEmpty() && !tombWinsWith(mergedReviewDel[k], mergedReviewRe[k],
                     metaAt("review", "Tomb", k), metaAt("review", "Rejoin", k),
@@ -1998,11 +2534,12 @@ class Store(ctx: Context) {
                 put("key", r.key); put("qid", r.qid); put("mod", r.module); put("s", r.stem)
                 put("o", JSONArray(r.options)); put("a", r.answer); put("w", r.explain)
                 put("d", r.material); put("step", r.step); put("next", r.next)
-                put("errTag", r.errTag); put("kpId", r.kpId); put("exp", r.exp)
+                put("errTag", r.errTag); put("kpId", normalizeKp(r.kpId)); put("exp", r.exp)
                 put("seenAnswer", r.seenAnswer); put("subcat", r.subcat.ifEmpty { JSONObject.NULL })
-                put("fsrs", JSONObject().put("s", 1).put("d", 5).put("last", webDay())
-                    .put("due", JSONObject.NULL).put("reps", r.step).put("lapses", 0)
-                    .put("state", "shadow")) }
+                put("fsrs", try { if (r.fsrsJson.isNotEmpty()) JSONObject(r.fsrsJson)
+                    else JSONObject().put("s", 1).put("d", 5).put("last", todayStr())
+                        .put("due", r.next).put("reps", 0).put("lapses", 0).put("state", "shadow")
+            } catch (e: Exception) { JSONObject().put("s", 1).put("d", 5).put("state", "shadow") }) }
             val cur = reviewByKey[r.key]
             // 本机 step 更高或 next 更晚视为更新;同档取本机(errTag/exp 可能刚回流);
             // 云端档位更高时保留云端,但把本机 exp/errTag 补进云端空缺,不丢一句话经验
@@ -2023,11 +2560,21 @@ class Store(ctx: Context) {
         s.put("errTags", errObj)
         val kpObj = try { JSONObject(cloudBase.optJSONObject("kpStats")?.toString() ?: "{}") }
             catch (e: Exception) { JSONObject() }
-        kpStats.forEach { (k, v) ->
+        kpStats.forEach { (k0, v) ->
+            val k = normalizeKp(k0) // 存量旧桶归一unclassified,不再上传kp-mod/kp-general
             val cur = kpObj.optJSONObject(k)
             if (cur == null || v.first >= cur.optInt("attempts"))
                 kpObj.put(k, JSONObject().put("attempts", v.first).put("correct", v.second))
         }
+        // 云端旧桶同样归一(合并取attempts大者)
+        kpObj.keys().asSequence().filter { isUnclassifiedKp(it) && it != UNCLASSIFIED_KP }
+            .toList().forEach { legacy ->
+                val lv = kpObj.optJSONObject(legacy); kpObj.remove(legacy)
+                val cur = kpObj.optJSONObject(UNCLASSIFIED_KP)
+                if (lv != null && (cur == null ||
+                        lv.optInt("attempts") > cur.optInt("attempts")))
+                    kpObj.put(UNCLASSIFIED_KP, lv)
+            }
         s.put("kpStats", kpObj)
         val weakObj = try { JSONObject(cloudBase.optJSONObject("essayWeak")?.toString() ?: "{}") }
             catch (e: Exception) { JSONObject() }
@@ -2142,10 +2689,15 @@ class Store(ctx: Context) {
         val confArr = JSONArray(); confMap.values.toList().takeLast(20).forEach { confArr.put(it) }
         s.put("syncConflicts", confArr)
         val evMap = linkedMapOf<String, JSONObject>()
+        fun normEv(raw: JSONObject): JSONObject {
+            if (!isUnclassifiedKp(raw.optString("kpId"))) return raw
+            val o = try { JSONObject(raw.toString()) } catch (e: Exception) { raw }
+            o.put("kpId", UNCLASSIFIED_KP); return o
+        }
         cloudBase.optJSONArray("attemptEvents")?.let { arr -> for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue; if (o.optString("id").isNotEmpty()) evMap[o.optString("id")] = o } }
+            val o = arr.optJSONObject(i) ?: continue; if (o.optString("id").isNotEmpty()) evMap[o.optString("id")] = normEv(o) } }
         for (i in 0 until attemptEvents.length()) {
-            val o = attemptEvents.optJSONObject(i) ?: continue; if (o.optString("id").isNotEmpty()) evMap[o.optString("id")] = o }
+            val o = attemptEvents.optJSONObject(i) ?: continue; if (o.optString("id").isNotEmpty()) evMap[o.optString("id")] = normEv(o) }
         val evArr = JSONArray()
         evMap.values.sortedBy { it.optLong("ts") }.takeLast(2000).forEach { evArr.put(it) }
         s.put("attemptEvents", evArr)
@@ -2156,6 +2708,17 @@ class Store(ctx: Context) {
             if (local != null && (cloud == null || local.optLong("updatedAt") >= cloud.optLong("updatedAt")))
                 kpMerged.put(k, local)
         }
+        kpMerged.keys().asSequence().filter { isUnclassifiedKp(it) && it != UNCLASSIFIED_KP }
+            .toList().forEach { legacy ->
+                val src = kpMerged.optJSONObject(legacy) ?: return@forEach
+                val dst = kpMerged.optJSONObject(UNCLASSIFIED_KP) ?: JSONObject()
+                    .put("kpId", UNCLASSIFIED_KP).put("indAttempts", 0).put("indCorrect", 0)
+                    .put("streak", 0).put("errDist", JSONObject()).put("mastery", 0)
+                dst.put("indAttempts", dst.optInt("indAttempts") + src.optInt("indAttempts"))
+                dst.put("indCorrect", dst.optInt("indCorrect") + src.optInt("indCorrect"))
+                dst.put("updatedAt", maxOf(dst.optLong("updatedAt"), src.optLong("updatedAt")))
+                kpMerged.put(UNCLASSIFIED_KP, dst); kpMerged.remove(legacy)
+            }
         s.put("kpState", kpMerged)
         val qaMerged = try { JSONObject(cloudBase.optJSONObject("qualityAudit")?.toString() ?: "{}") }
             catch (e: Exception) { JSONObject() }
@@ -2197,34 +2760,30 @@ class Store(ctx: Context) {
         s.put("essayDraftRecs", edMerged)
         s.put("essayDrafts", try { JSONObject(edMerged.toString()) }
             catch (e: Exception) { edMerged })
-        // essayDue 合并:按 id 取 step 高者,同 step 取 updatedAt 新者(销项靠 graded 记录不回流旧条目:
-        // 本机已销项而云端仍有旧条目时,以 essayDraftRecs graded 态拦截,不复活)
-        val dueById = linkedMapOf<String, JSONObject>()
-        cloudBase.optJSONArray("essayDue")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                if (o.optString("id").isNotEmpty()) dueById[o.optString("id")] = o
-            }
+        // essayDue统一合并:seq高胜/平局墓碑胜/重加入(seq更高)复活,step不再覆盖因果新状态;
+        // 合并复制条目不刷updatedAt/seq。旧essayDueDeleted/Rejoined同步派生兼容旧端。
+        val dueMerge = mergeEssayDue(
+            cloudBase.optJSONArray("essayDue") ?: JSONArray(), essayDue,
+            cloudBase.optJSONArray("essayDueTombstones") ?: JSONArray(), essayDueTombstones,
+            mergedEssayDel, mergedEssayRe)
+        s.put("essayDue", dueMerge.entries)
+        s.put("essayDueTombstones", dueMerge.tombstones)
+        val legacyDel = mergedEssayDel.toMutableMap()
+        for (i in 0 until dueMerge.tombstones.length()) {
+            val t = dueMerge.tombstones.optJSONObject(i) ?: continue
+            val tid = t.optString("id")
+            legacyDel[tid] = maxOf(legacyDel[tid] ?: 0L, t.optLong("deletedAt"))
         }
-        for (i in 0 until essayDue.length()) {
-            val o = essayDue.optJSONObject(i) ?: continue
-            val id = o.optString("id"); if (id.isEmpty()) continue
-            val cur = dueById[id]
-            if (cur == null || o.optInt("step") > cur.optInt("step") ||
-                (o.optInt("step") == cur.optInt("step") &&
-                    o.optLong("updatedAt") >= cur.optLong("updatedAt")))
-                dueById[id] = o
+        val legacyRe = mergedEssayRe.toMutableMap()
+        for (i in 0 until dueMerge.entries.length()) {
+            val e = dueMerge.entries.optJSONObject(i) ?: continue
+            val eid = e.optString("id")
+            // 存活条目对旧端表现为重加入,防旧墓碑在旧端误杀已复活条目
+            if (e.optLong("updatedAt") > 0)
+                legacyRe[eid] = maxOf(legacyRe[eid] ?: 0L, e.optLong("updatedAt"))
         }
-        val dueArr = JSONArray()
-        dueById.values.forEach { o ->
-            val rec = edMerged.optJSONObject(o.optString("id"))
-            val graded = rec?.optString("state") == "graded"
-            val g2 = rec?.optJSONObject("grade2")
-            val ratio2 = if (g2 != null && g2.optInt("max") > 0)
-                g2.optDouble("total") / g2.optInt("max") else -1.0
-            if (!(graded && ratio2 >= 0.7)) dueArr.put(o)
-        }
-        s.put("essayDue", dueArr)
+        s.put("essayDueDeleted", JSONObject(legacyDel as Map<*, *>))
+        s.put("essayDueRejoined", JSONObject(legacyRe as Map<*, *>))
         s.put("checkedIn", checkedToday)
         s.put("day", webDay())
         return s
@@ -2255,6 +2814,10 @@ class Store(ctx: Context) {
             o.keys().forEach { k -> wrongRejoined[k] = maxOf(wrongRejoined[k] ?: 0, o.optLong(k)) } }
         state.optJSONObject("reviewRejoined")?.let { o ->
             o.keys().forEach { k -> reviewRejoined[k] = maxOf(reviewRejoined[k] ?: 0, o.optLong(k)) } }
+        state.optJSONObject("essayDueDeleted")?.let { o ->
+            o.keys().forEach { k -> essayDueDeleted[k] = maxOf(essayDueDeleted[k] ?: 0, o.optLong(k)) } }
+        state.optJSONObject("essayDueRejoined")?.let { o ->
+            o.keys().forEach { k -> essayDueRejoined[k] = maxOf(essayDueRejoined[k] ?: 0, o.optLong(k)) } }
         state.optJSONObject("tombMeta")?.let { cloudMeta ->
             cloudMeta.keys().forEach { bucket ->
                 val cb = cloudMeta.optJSONObject(bucket) ?: return@forEach
@@ -2340,22 +2903,21 @@ class Store(ctx: Context) {
             }
             essayDraftRecs = try { JSONObject(essayDraftRecs.toString()) } catch (e: Exception) { essayDraftRecs }
         }
-        // essayDue 云合并:step 高者胜,同 step updatedAt 新者胜;graded>=70% 不复活
-        state.optJSONArray("essayDue")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val cv = arr.optJSONObject(i) ?: continue
-                val id = cv.optString("id"); if (id.isEmpty()) continue
-                val rec = essayDraftRecs.optJSONObject(id)
-                val g2 = rec?.optJSONObject("grade2")
-                val ratio2 = if (g2 != null && g2.optInt("max") > 0)
-                    g2.optDouble("total") / g2.optInt("max") else -1.0
-                if (rec?.optString("state") == "graded" && ratio2 >= 0.7) continue
-                val lv = essayDueEntry(id)
-                if (lv == null || cv.optInt("step") > lv.optInt("step") ||
-                    (cv.optInt("step") == lv.optInt("step") &&
-                        cv.optLong("updatedAt") >= lv.optLong("updatedAt")))
-                    putEssayDue(try { JSONObject(cv.toString()) } catch (e: Exception) { cv })
+        // essayDue统一合并(seq/墓碑/旧字段兼容):合并原样保留seq/updatedAt,
+        // 不走putEssayDue刷新时间戳(修合并污染);他端销项墓碑seq更高则本机条目清掉。
+        run {
+            val merged = mergeEssayDue(
+                essayDue, state.optJSONArray("essayDue") ?: JSONArray(),
+                essayDueTombstones, state.optJSONArray("essayDueTombstones") ?: JSONArray(),
+                essayDueDeleted, essayDueRejoined)
+            essayDue = merged.entries
+            essayDueTombstones = merged.tombstones
+            for (i in 0 until merged.tombstones.length()) {
+                val t = merged.tombstones.optJSONObject(i) ?: continue
+                val tid = t.optString("id")
+                essayDueDeleted[tid] = maxOf(essayDueDeleted[tid] ?: 0L, t.optLong("deletedAt"))
             }
+            saveDeleted()
         }
         // coachBackup恢复:本机私教为空才恢复,防覆盖本机新进度
         state.optJSONObject("coachBackup")?.optJSONObject("data")?.optJSONObject("lessons")?.let { lessons ->
@@ -2562,7 +3124,8 @@ class Store(ctx: Context) {
                     o.optString("s"), (0 until optsArr.length()).map { optsArr.optString(it) },
                     o.optInt("a"), o.optString("w"), o.optString("d"),
                     o.optInt("step"), o.optString("next"), o.optString("errTag"), o.optString("kpId"),
-                    o.optString("exp"), o.optBoolean("seenAnswer"), o.optString("subcat"))
+                    o.optString("exp"), o.optBoolean("seenAnswer"), o.optString("subcat"),
+                    o.optJSONObject("fsrs")?.toString() ?: "")
                 if (item.key.isEmpty() || tombWins("review", item.key)) continue
                 val cur = byKey[item.key]
                 if (cur == null) byKey[item.key] = item
@@ -2659,6 +3222,7 @@ class Store(ctx: Context) {
                 fullReviewJson = it.toString(); writeFile("full-review.json", it.toString())
             }
         }
+        if (fenbiById.isNotEmpty()) migrateUnclassifiedKp(fenbiById)
     }
 
     private fun sbHeaders(): Map<String, String> = mapOf(
@@ -3370,7 +3934,7 @@ fun RootView() {
                 is Screen.EssayList -> EssayListView(current.cat, current.entries,
                     { push(Screen.EssayDetail(it)) }, { pop() }, store)
                 is Screen.EssayDetail -> EssayDetailView(current.entry, store, { pop() },
-                    { push(Screen.Coach(it)) })
+                    { push(Screen.Coach(it)) }, { push(Screen.EssayDetail(it)) })
                 is Screen.WrongCats -> WrongCategoryView(store,
                     { push(Screen.WrongList(it)) }) { pop() }
                 is Screen.WrongList -> WrongListView(current.cat, store,
@@ -3529,11 +4093,7 @@ fun redFlags(store: Store): List<RedFlag> {
         var sev = 0
         val wrongMod = store.wrong.count { it.module == m.name }
         if (wrongMod >= 5) { reasons += "错题 $wrongMod"; sev += wrongMod * 4 }
-        val kp = store.kpStats[kpIdForModule(m.name)]
-        if (kp != null && kp.first >= 10) {
-            val acc = kp.second * 100 / kp.first
-            if (acc < 60) { reasons += "$acc%"; sev += 60 - acc }
-        }
+        // 未归类聚合不再冒充模块kp,模块红标只看错题数
         if (reasons.isNotEmpty()) out += RedFlag(m.name, reasons.joinToString(" · "), LESSONS.firstOrNull { it.mod == m.name }, sev)
     }
     return out.sortedByDescending { it.severity }
@@ -5745,9 +6305,13 @@ fun DailyEssayFullCard(store: Store, entries: List<EssayEntry>, openEntry: (Essa
                 Button(onClick = {
                     val o = collect()
                     val allChecked = checks.size >= 6 && checks.all { it }
+                    val gate = essayGate(text, minHan = 60)
                     if (o.optInt("chars") < 80 && !allChecked) {
                         save(o)
                         note = "打卡≠学会：先仿写≥80字（当前${o.optInt("chars")}字），或勾满6项要素清单，才能标记已仿写。"
+                    } else if (o.optInt("chars") >= 80 && !gate.pass) {
+                        save(o)
+                        note = "仿写未过本地硬门禁：" + essayGateText(gate)
                     } else {
                         val now = System.currentTimeMillis()
                         o.put("imitated", now)
@@ -5815,6 +6379,12 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
         }
     }
     LaunchedEffect(Unit) { if (entries.isEmpty()) load() }
+    // 陌生复测选题生效:索引加载后给陌生档条目选同类未写过的验证题并落盘
+    LaunchedEffect(entries) {
+        if (entries.isNotEmpty()) essayDueEntries(store)
+            .filter { it.optString("draftState") == "stranger" }
+            .forEach { store.ensureStrangerTarget(it.optString("id"), entries) }
+    }
 
     var essayQuery by remember { mutableStateOf("") }
     val cats = remember(entries) {
@@ -5880,15 +6450,21 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
                                 val weak = d.optJSONArray("weakTags")?.let { a ->
                                     (0 until a.length()).map { a.optString(it) }
                                 } ?: emptyList()
+                                val isStranger = d.optString("draftState") == "stranger"
+                                val target = entries.firstOrNull {
+                                    it.id == d.optString("strangerTargetId") }
+                                val clickEntry = if (isStranger && target != null) target else entry
                                 val stateCn = when (d.optString("draftState")) {
                                     "written" -> "二稿已写待批改"
+                                    "stranger" -> if (target != null)
+                                        "陌生验证题已选，独立写达标才销项" else "陌生复测待选题（暂无同类陌生题）"
                                     "graded" -> "二稿已批改待复测"
                                     else -> "待写二稿"
                                 }
                                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                                     .background(MaterialTheme.colorScheme.surface)
-                                    .then(if (entry != null) Modifier.clickable(
-                                        role = Role.Button) { openEntry(entry) } else Modifier)
+                                    .then(if (clickEntry != null) Modifier.clickable(
+                                        role = Role.Button) { openEntry(clickEntry) } else Modifier)
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f),
@@ -5897,12 +6473,17 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
                                             fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text("${d.optString("due")} 到期 · 第 ${d.optInt("step") + 1} 档 · $stateCn" +
+                                            (if (isStranger && target != null) " · 验证题：${target.title}" else "") +
                                             if (weak.isNotEmpty()) " · 弱项 ${weak.joinToString("、")}" else "",
                                             fontSize = 12.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
-                                    Text(if (entry != null) "写二稿 ›" else "题未加载",
+                                    Text(when {
+                                        isStranger && target != null -> "写陌生题 ›"
+                                        entry != null -> "写二稿 ›"
+                                        else -> "题未加载"
+                                    },
                                         color = Teal, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 }
                             }
@@ -6098,16 +6679,15 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, open
                         val target = when {
                             kp.startsWith("kp-l") -> LESSONS.firstOrNull {
                                 it.id.equals(kp.removePrefix("kp-"), ignoreCase = true) }
-                            kp.startsWith("kp-mod-") -> LESSONS.firstOrNull {
-                                it.mod == kp.removePrefix("kp-mod-") }
                             else -> null
                         }
+                        val kpLabel = if (isUnclassifiedKp(kp)) "未归类（索引到达后自动迁移）" else kp
                         Row(Modifier.fillMaxWidth()
                             .then(if (target != null) Modifier.clickable(
                                 role = Role.Button) { openLesson(target) } else Modifier)
                             .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text(kp + if (target != null) " · ${target.title}" else "",
+                            Text(kpLabel + if (target != null) " · ${target.title}" else "",
                                 fontSize = 13.sp, modifier = Modifier.weight(1f),
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${if (v.first > 0) v.second * 100 / v.first else 0}% · ${v.second}/${v.first}" +
@@ -7113,7 +7693,7 @@ fun coachTodayLesson(store: Store): Pair<Lesson, String>? {
     }.maxByOrNull { it.second.optLong("updatedAt") }
     if (failed != null) {
         val retry = failed.second.optString("retryDay")
-        val whenText = if (retry.isNotEmpty() && retry > webDay()) "明天同型再带"
+        val whenText = if (retry.isNotEmpty() && dayNumStr(retry) > dayNumStr(webDay())) "明天同型再带"
             else "同型再带到期"
         return failed.first to (dueNote + "$whenText · 上次 ${failed.second.optInt("score")}/${failed.second.optInt("total", 5)}，今天重带也可以")
     }
@@ -7218,10 +7798,12 @@ val JIAGONG = listOf(
  JiagongSet("垃圾分类","某小区垃圾混投严重，桶边常堆满厨余垃圾，居民投诉多。物业撤掉楼道垃圾桶，在小区门口设分类投放站，安排督导员早晚值守指导；对正确分类的住户每月发积分换日用品。三个月后，分类准确率从35%升到82%，桶边堆积基本消失。","示范加工一条：定位「撤掉楼道垃圾桶，设分类投放站」→提取：撤桶、集中设站→转化：优化投放布局→成句：优化投放布局。撤除楼道垃圾桶，集中设置分类投放站。","材料里哪句是「问题」，不是原因也不是做法？",listOf("垃圾混投严重，桶边堆满厨余垃圾","分类准确率从35%升到82%","安排督导员早晚值守指导","正确分类住户发积分换日用品"),0,"问题是负面现状；准确率上升是成效；督导值守、积分激励是主体动作，是做法。","先分清：负面现状=问题，结果变化=成效，谁做了什么=做法。",JiagongProduce("亲手加工：把「督导员早晚值守指导」和「正确分类发积分换日用品」写成一条采分点（总括词+具体内容，12-60字）。",listOf(listOf("督导","值守","指导"),listOf("积分","激励","奖励")),listOf("督导指导","积分激励"),emptyList(),"加强引导激励。安排督导员值守指导，对正确分类住户给予积分奖励。"),JiagongProduce("合并成句：撤楼道桶、门口设分类站——只写做法，不要把成效（82%/堆积消失）写进来（12-60字）。",listOf(listOf("撤","取消"),listOf("投放站","分类站","集中")),listOf("撤桶","集中设站"),listOf("82%","准确率","消失"),"优化投放布局。撤除楼道垃圾桶，集中设置分类投放站。")),
  JiagongSet("县域公交","某县乡镇居民进城办事，班车一天只有两趟，错过就要等半天。县交通局加密班次到每30分钟一趟，开通手机查车小程序显示实时位置，并在乡镇集市口增设停靠站。运行两个月，客流量增长四成，群众投诉量下降六成。","示范加工一条：定位「加密班次到每30分钟一趟」→提取：增加班次密度→转化：加密班次缩短候车→成句：加密班次。班车加密至每30分钟一趟，缩短候车时间。","材料里哪句是「成效」？",listOf("班车一天只有两趟","开通手机查车小程序","客流量增长四成，投诉下降六成","集市口增设停靠站"),2,"客流增、投诉降是结果变化，是成效；加密班次、开小程序、增设站是做法；班车少是问题。","成效看结果数字变化，做法看主体动作，别混。",JiagongProduce("亲手加工：把「手机查车显示实时位置」和「集市口增设停靠站」写成一条采分点（总括词+具体内容，12-60字）。",listOf(listOf("查车","实时","小程序","信息化"),listOf("停靠站","站点","增设")),listOf("信息化查车","增设站点"),emptyList(),"便利乘车。开通手机实时查车，在乡镇集市口增设停靠站。"),JiagongProduce("合并成句：班次加密到30分钟一趟——只写做法，不要把成效（客流/投诉）写进来（12-60字）。",listOf(listOf("加密","增加班次","班次"),listOf("30分钟","半小时","候车")),listOf("加密班次","间隔/候车"),listOf("客流","投诉","四成","六成"),"加密班次。班车加密至每30分钟一趟，缩短候车时间。"))
 )
-fun judgeProduce(txt: String, p: JiagongProduce): Pair<Boolean,String> {
+fun judgeProduce(txt: String, p: JiagongProduce, material: String = ""): Pair<Boolean,String> {
  val t = txt.trim()
  if (t.length < 12) return false to "太短：写成总括词+具体内容，至少12字。"
  if (t.length > 80) return false to "太长：压缩到80字内，删口语和重复。"
+ val gate = essayGate(t, material, minHan = 10)
+ if (!gate.pass) return false to "未过本地硬门禁：" + essayGateText(gate)
  val forb = p.forbid.filter { t.contains(it) }
  if (forb.isNotEmpty()) return false to "要素错配：把成效「${forb.joinToString("、")}」写进做法了，删掉只写做法。"
  val miss = p.need.indices.filter { i -> p.need[i].none { t.contains(it) } }.map { p.labels[it] }
@@ -7666,6 +8248,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
     }
     val st by stState
     val vSeed = remember(lesson.id) { lesson.id.hashCode().toLong() * 31 + System.currentTimeMillis() / 86400000L } // v77 洗牌种子
+    val jgSet = JIAGONG[((vSeed % 3) + 3).toInt() % 3] // 申论写作门禁材料重合对照组
     var coachWarn by remember(lesson.id) { mutableStateOf("") } // v82 动手练/审题点错纠偏
     // v82 角色轮换(同步网页v77):诊断/示范/模仿/变式按种子错位,独立首题不轮换
     val frontPool = remember(lesson.id) {
@@ -7832,8 +8415,12 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                 val idx = k.toIntOrNull() ?: -1
                 idx in LIULEI.indices && lp.optInt(k) == LIULEI[idx].type
             }
-            return essayFirst.trim().length >= 20 &&
-                essayRewrite.trim().length >= 20 && essayRewrite.trim() != essayFirst.trim() &&
+            // 双过:知识点客观题至少对1道 + 独立写作初写/重写各过硬门禁(材料重合对照加工材料,
+            // 要点命中由加工练判定承接) + 加工/六类/错因齐;最终过关还须随堂测达线(recordLesson)
+            return scoredTotal >= 1 && score >= 1 &&
+                essayGate(essayFirst, jgSet.mat).pass &&
+                essayGate(essayRewrite, jgSet.mat).pass &&
+                essayRewrite.trim() != essayFirst.trim() &&
                 st.optBoolean("jgQDone") && st.optBoolean("jgP1Ok") && st.optBoolean("jgP2Ok") &&
                 liuleiOk >= 2 && st.optString("jCause").isNotEmpty()
         }
@@ -8252,7 +8839,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                         OutlinedTextField(jgP1, { jgP1 = it }, Modifier.fillMaxWidth(),
                             placeholder = { Text("总括词+具体内容，12-60字") })
                         OutlinedButton(onClick = {
-                            val (ok, msg) = judgeProduce(jgP1, jg.p1); jgMsg = msg
+                            val (ok, msg) = judgeProduce(jgP1, jg.p1, jg.mat); jgMsg = msg
                             save { o -> o.put("jgP1", jgP1); o.put("jgP1Ok", ok) }
                         }, shape = RoundedCornerShape(12.dp)) {
                             Text(if (st.optBoolean("jgP1Ok")) "加工练2已过 ✓ 再判一次" else "判定加工练2", color = Teal)
@@ -8262,7 +8849,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                         OutlinedTextField(jgP2, { jgP2 = it }, Modifier.fillMaxWidth(),
                             placeholder = { Text("只写做法，别混入成效") })
                         OutlinedButton(onClick = {
-                            val (ok, msg) = judgeProduce(jgP2, jg.p2); jgMsg = msg
+                            val (ok, msg) = judgeProduce(jgP2, jg.p2, jg.mat); jgMsg = msg
                             save { o -> o.put("jgP2", jgP2); o.put("jgP2Ok", ok) }
                         }, shape = RoundedCornerShape(12.dp)) {
                             Text(if (st.optBoolean("jgP2Ok")) "加工练3已过 ✓ 再判一次" else "判定加工练3", color = Teal)
@@ -8293,6 +8880,10 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                             Text(it, fontSize = 13.sp, lineHeight = 19.sp,
                                 color = MaterialTheme.colorScheme.error)
                         }
+                        if (essayFirst.isNotBlank() && !essayGate(essayFirst, jgSet.mat).pass)
+                            Text("初写未过硬门禁：" + essayGateText(essayGate(essayFirst, jgSet.mat)),
+                                fontSize = 13.sp, lineHeight = 19.sp,
+                                color = MaterialTheme.colorScheme.error)
                         Text("逐采分点查漏8项（已写/未写逐项勾，查漏不判分；未写二次重写必须补）",
                             fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
                         checklist.forEachIndexed { i, item ->
@@ -8346,6 +8937,10 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                             Text(it, fontSize = 13.sp, lineHeight = 19.sp,
                                 color = MaterialTheme.colorScheme.error)
                         }
+                        if (essayRewrite.isNotBlank() && !essayGate(essayRewrite, jgSet.mat).pass)
+                            Text("重写未过硬门禁：" + essayGateText(essayGate(essayRewrite, jgSet.mat)),
+                                fontSize = 13.sp, lineHeight = 19.sp,
+                                color = MaterialTheme.colorScheme.error)
                         Text("提交前检查：查漏已勾 ${essayChecks.count { it }}/${essayChecks.size} · " +
                             "初写 ${essayFirst.length} 字 → 重写 ${essayRewrite.length} 字 · " +
                             if (essayRewrite.trim() == essayFirst.trim() && essayFirst.isNotBlank())
@@ -8435,8 +9030,8 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                         Text("初写 ${essayFirst.length} 字 → 二次重写 ${essayRewrite.length} 字 · " +
                             "逐采分自查 ${essayChecks.count { it }}/${essayChecks.size} 条",
                             fontSize = 14.sp, lineHeight = 21.sp)
-                        Text(if (pass) "本课训练完成 ✓ 去申论页 AI 逐采分查漏，再用随堂测确认过关。"
-                             else "自查还没全勾或重写未完成：补齐再结课，或明天同型再带。",
+                        Text(if (pass) "本课训练完成 ✓ 知识点客观题与独立写作双过；去随堂测达线才记过关（双过缺一不记）。"
+                             else "未双过：知识点客观题至少对1道，初写/重写过硬门禁，加工/六类/错因补齐再结课，或明天同型再带。",
                             fontSize = 14.sp, lineHeight = 21.sp)
                         OutlinedButton(onClick = openEssay,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
@@ -8523,8 +9118,8 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                             }
                         } ?: 0) >= 2 &&
                         st.optString("jCause").isNotEmpty() &&
-                        essayFirst.trim().length >= 20 &&
-                        essayRewrite.trim().length >= 20 &&
+                        essayGate(essayFirst, jgSet.mat).pass &&
+                        essayGate(essayRewrite, jgSet.mat).pass &&
                         essayRewrite.trim() != essayFirst.trim()
                          else (sub >= indQs.size || answered("ind$sub") != null) &&
                              !(drawing && indQs.size < 3 && sub >= indQs.size - 1)
@@ -8570,7 +9165,7 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                 }
                 if (!canNext) {
                     Text(when (step) {
-                        5 -> if (isEssay) "加工练过判定、六类辨析选对2题、错因自查选主因、初写和二次重写都写了才能结课纠错。"
+                        5 -> if (isEssay) "加工练过判定、六类辨析选对2题、错因自查选主因、初写和二次重写过本地硬门禁（有效汉字/去重/非纯标点/材料重合，非AI评分）才能结课纠错。"
                              else "先选一个答案，当场批改后再走。"
                         else -> "先选一个答案，再往下带。"
                     }, fontSize = 12.sp,
@@ -9332,8 +9927,8 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
             if (ok && timeout) timeoutN++
             val kp = when {
                 q.kpId.startsWith("kp-l") || q.kpId.startsWith("kp-sub-") -> q.kpId
-                q.subcat.isNotEmpty() && !q.subcat.contains("其他") -> "kp-sub-" + q.subcat
-                else -> "kp-general"
+                q.subcat.isNotEmpty() && !q.subcat.contains("其他") -> kpForSubcat(q.subcat)
+                else -> UNCLASSIFIED_KP // 索引未到/无子类:如实未归类,索引到达后迁移聚合
             }
             diagItems.put(JSONObject().put("key", qKeyOf(q))
                 .put("qid", if (q.id == 0) JSONObject.NULL else q.id)
@@ -9353,7 +9948,7 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                     secs = secs, kpId = kp, confidence = conf, stage = "exam")
                 val bad = !ok || conf == "guess" || conf == "unknown" || timeout
                 if (bad) {
-                    if (kp == "kp-general" || kp.startsWith("kp-mod-")) unclassifiedN++
+                    if (isUnclassifiedKp(kp)) unclassifiedN++
                     else {
                         val w = weak[kp] ?: JSONObject().put("kpId", kp).put("n", 0)
                             .put("wrong", 0).put("guess", 0).put("unknown", 0)
@@ -9448,6 +10043,17 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                 qSecs.clear(); repeat(items.size) { qSecs.add(0) }
                 remaining = 120 * 60
             }
+            // P0模考诊断kp传递:试卷JSON多无subcat/kpId,交卷前用粉笔子类索引按qid补齐;
+            // 索引失败不拦考试,落unclassified,索引到达后migrateUnclassifiedKp迁移聚合/错题队列。
+            try {
+                val idx = store.fenbiIndex()
+                val byId = HashMap<Int, String>()
+                idx.forEach { (sub, chunks) -> chunks.values.forEach { ids -> ids.forEach { byId[it] = sub } } }
+                items = items.map { q ->
+                    if (q.subcat.isNotEmpty() || q.id == 0) q
+                    else byId[q.id]?.let { sub -> q.copy(subcat = sub, kpId = q.kpId.ifEmpty { kpForSubcat(sub) }) } ?: q
+                }
+            } catch (e: Exception) { }
             if (items.isEmpty()) throw Exception("试卷为空，请重试")
             deadline = System.currentTimeMillis() + remaining * 1000L
             qStartAt = System.currentTimeMillis()
@@ -9895,7 +10501,8 @@ text.count { it in '\u4e00'..'\u9fa5' || it.isLetterOrDigit() && it.code < 128}
 
 @Composable
 fun EssayDetailView(entry: EssayEntry, store: Store, onBack: () -> Unit,
-                    openCoach: (Lesson) -> Unit = {}) {
+                    openCoach: (Lesson) -> Unit = {},
+                    openEntry: (EssayEntry) -> Unit = {}) {
 var full by remember { mutableStateOf<EssayFull?>(null)}
 var modelText by remember { mutableStateOf<String?>(null)}
 var error by remember { mutableStateOf<String?>(null)}
@@ -9966,6 +10573,30 @@ modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
 .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f)).padding(12.dp))
 }
 }
+store.strangerOriginFor(entry.id)?.let { origin ->
+Text("🧪 陌生题验证：本题是「${origin.optString("title")}」的同类陌生题。独立写完并AI批改，须过本地硬门禁、批改≥70%且要点命中≥60%才销原题召回；未达标原题保留并重选陌生题。同题重写不销项。",
+fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, color = Teal,
+modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+.background(Teal.copy(alpha = 0.10f)).padding(12.dp))
+}
+store.essayDueEntry(entry.id)?.takeIf { it.optString("draftState") == "stranger" }?.let { d ->
+val targetId = d.optString("strangerTargetId")
+Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+.background(Teal.copy(alpha = 0.10f)).padding(12.dp),
+verticalArrangement = Arrangement.spacedBy(6.dp)) {
+Text(if (targetId.isNotEmpty())
+"🧪 陌生复测已选题：「${d.optString("strangerTargetTitle")}」。去独立写那道同类陌生题并批改达标，本题召回才销项；同题再写不销项。"
+else "🧪 陌生复测待选题：回申论页二稿召回列表会自动选同类未写过的陌生题；暂无同类陌生题时不销项、不冒充已验证。",
+fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, color = Teal)
+if (targetId.isNotEmpty()) Text("去写陌生验证题 ›", color = Teal,
+fontWeight = FontWeight.Bold, fontSize = 14.sp,
+modifier = Modifier.clickable(role = Role.Button) {
+openEntry(EssayEntry(targetId, d.optString("strangerTargetTitle"),
+d.optString("strangerTargetType"), d.optString("strangerTargetCat"),
+d.optInt("strangerTargetMins"), d.optInt("strangerTargetMax")))
+}.padding(vertical = 6.dp))
+}
+}
 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
 .background(Teal.copy(alpha = 0.10f))
 .border(1.dp, Teal.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
@@ -9997,12 +10628,13 @@ Modifier.fillMaxWidth().height(220.dp),
 placeholder = { Text("在这里写作…")})
 Text("格子估算：按每行 25 格、标点也占 1 格，已写约 ${draft.length} 格 ≈ ${(draft.length + 24) / 25} 行；段首空 2 格、标题居中另占行，字数上限以题干要求为准。",
 fontSize = 12.sp, color = Teal)
-Text("提交前检查：${if (draft.trim().length >= 10) "✓" else "○"} 已写 ${essayWordCount(draft)} 字 · ○ 要素没错配（只写题干要的）· ○ 每点有材料依据 · ○ 无同义重复",
+Text("提交前检查（本地硬门禁，非AI评分）：${if (essayGate(draft, filterEssayMaterials(f.prompt, f.materials), f.points, minHan = 35).pass) "✓ 已过" else "○ 未过：" + essayGate(draft, filterEssayMaterials(f.prompt, f.materials), f.points, minHan = 35).reasons.joinToString("；")} · 已写 ${essayWordCount(draft)} 字 · 要素没错配/每点有材料依据自己再核",
 fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 EssayFollowCard(entry, f, store, draft)
 Button(onClick = {
-if (draft.trim().length < 10) {
-gradeHint = "先写一点答案再批改（至少 10 个字）"
+val gate = essayGate(draft, filterEssayMaterials(f.prompt, f.materials), f.points, minHan = 35)
+if (!gate.pass) {
+gradeHint = "未过本地硬门禁，先改再批改：" + essayGateText(gate)
 return@Button
 }
 if (store.deepseekKey.isEmpty()) {
@@ -10020,7 +10652,7 @@ store.saveEssayDraft(entry.id, draft)
 scope.launch {
 try {
 val grade = aiGradeEssay(store, f, draft, essayFollowSummary(store, entry.id))
-store.saveAiGrade(entry.id, grade, draft, f.title)
+store.saveAiGrade(entry.id, grade, draft, f.title, filterEssayMaterials(f.prompt, f.materials), f.points)
 gradeHint = "批改完成，结果已保存"
 } catch (e: Store.HttpError) {
 gradeHint = when (e.code) {
@@ -10057,7 +10689,8 @@ EssayDraftCard(entry, store, draft,
         gradeHint = "已隐藏一稿，在作答框重写二稿，写完点「保存二稿看diff」。"
     },
     onSaveDraft2 = {
-        if (draft.isBlank()) gradeHint = "二稿还是空的，先写再保存。"
+        val gate2 = essayGate(draft, filterEssayMaterials(f.prompt, f.materials), f.points, minHan = 35)
+        if (!gate2.pass) gradeHint = "二稿未过本地硬门禁，未保存为二稿：" + essayGateText(gate2)
         else { store.saveEssayDraft2(entry.id, draft); gradeHint = "二稿已保存，看下面diff；再点 AI 批改批改二稿。" }
     })
 store.essayWeak[entry.id]?.let { w ->
@@ -10256,8 +10889,9 @@ fun EssayFollowCard(entry: EssayEntry, f: EssayFull, store: Store, draft: String
                     fontSize = 13.sp, lineHeight = 19.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = {
-                    if (draft.trim().length < 10) {
-                        hint = "先写一点答案再追问（至少 10 个字）"; return@Button
+                    val gate = essayGate(draft, filterEssayMaterials(f.prompt, f.materials), f.points, minHan = 35)
+                    if (!gate.pass) {
+                        hint = "未过本地硬门禁，先改再追问：" + essayGateText(gate); return@Button
                     }
                     if (store.deepseekKey.isEmpty()) {
                         hint = "还没填 DeepSeek Key：去「我的」→「AI 批改」里粘贴你的 Key"
@@ -10530,8 +11164,11 @@ fun EssayDraftCard(entry: EssayEntry, store: Store, draft: String,
             if (state == "graded") {
                 val dueE = store.essayDueEntry(entry.id)
                 Text(if (dueE == null)
-                    "二稿已达70%销项。错因关闭须陌生题验证：去同类真题独立写一题，能找齐点才算会。"
-                    else "二稿未达70%，已排 ${dueE.optString("due")} 再召回（第 ${dueE.optInt("step") + 1} 档）；先补仍缺采分点，再用陌生同类题验证。",
+                    "二稿召回已销项（陌生题验证达标后关闭）。保持节奏，下一轮再验。"
+                    else "二稿已批改，同题达标不销项：已排 ${dueE.optString("due")} 陌生复测（第 ${dueE.optInt("step") + 1} 档）" +
+                        if (dueE.optString("strangerTargetId").isNotEmpty())
+                            "，验证题已选「${dueE.optString("strangerTargetTitle")}」，去独立写并批改达标才销项。"
+                        else "，回申论页召回列表选题后独立写同类陌生题，批改达标才销项。",
                     fontSize = 13.sp, lineHeight = 20.sp, color = Teal)
             }
             if (state == "written") Text("采分点增删要批改二稿后才判定，不凭字面猜。",
