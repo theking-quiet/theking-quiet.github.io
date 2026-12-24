@@ -9512,11 +9512,12 @@ function load(){try{return JSON.parse(localStorage.getItem(KEY))||{lessons:{}}}c
 function save(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}}
 var DB=load(); if(!DB.lessons)DB.lessons={};
 function escH(t){return String(t==null?"":t).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
-function paras(plain){var s=String(plain||"").replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim();if(!s)return"";
+function paras(plain){var imgs=[];var prot=String(plain||"").replace(/<img[^>]*>/gi,function(m){imgs.push(m);return "\u0001"+(imgs.length-1)+"\u0001"});
+ var s=prot.replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim();if(!s)return"";
  var parts=s.match(/[^。！？；]+[。！？；]?/g)||[s],out=[],buf="";
  parts.forEach(function(x){buf+=x;if(buf.length>=56){out.push(buf);buf=""}});
  if(buf)out.push(buf);
- return out.map(function(x){return "<p>"+escH(x.trim())+"</p>"}).join("")}
+ return out.map(function(x){var r=escH(x.trim());imgs.forEach(function(tag,i){r=r.split("\u0001"+i+"\u0001").join(tag)});return "<p>"+r+"</p>"}).join("")}
 function sayParas(html){return String(html||"").split("\n").filter(function(x){return x.trim()}).map(function(x){return "<p>"+x+"</p>"}).join("")}
 function lessons(){return (typeof LESSONS!=="undefined"&&LESSONS)||[]}
 function byId(id){var L=lessons();for(var i=0;i<L.length;i++)if(L[i].id===id)return L[i];return null}
@@ -9715,7 +9716,12 @@ function drillFor(l,seed){for(var i=0;i<DRILLS.length;i++){if(DRILLS[i].ids.inde
 function buildSteps(l,bankQs,seed){
  var quiz=l.quiz||[],steps=[];seed=seed||1;
  /* 前段题池轮换:诊断/示范/模仿/变式每轮错位换题,不再固定ex当示范 */
- var front=[l.ex,l.ex2,quiz[0],quiz[1]].filter(Boolean);
+ var broken=function(q){if(!q)return true;var t=String(q.s||"")+" "+String(q.w||"")+" "+(q.o||[]).join(" ");
+  return t.indexOf("<img")<0&&/(（1-）|\(1-\)|×[；，]|的后[，。；]|卖出，则|为：，|=[；，])/.test(t)};
+ var seenStem={},front=[l.ex,l.ex2].concat(quiz).filter(function(q){
+  if(!q||broken(q))return false;
+  var k=String(q.s||"").replace(/[\s，。；：、？！（）()]/g,"");
+  if(seenStem[k])return false;seenStem[k]=1;return true});
  var off=front.length?seed%front.length:0;
  var role=function(n){return front.length?front[(off+n)%front.length]:null};
  var diagQ=role(0),demoQ=role(1),mimicQ=role(2),variantQq=role(3);
@@ -9747,7 +9753,10 @@ function buildSteps(l,bankQs,seed){
   steps.push({tag:"⑦ 二次重写",kind:"write",say:"现在二次重写一遍：补漏点、换材料原词、删重复。重写完对比初稿，看自己进步在哪。",field:"draft2"});
   steps.push({tag:"⑦ 好句对照",kind:"jcompare",say:"对照看差距：你的重写 vs 加工示范句。总括词有没有、采分点齐不齐、有没有自行发挥，一眼看清。",model:jg.p1.model});
  }else{
-  var indepPool=[quiz[2],quiz[3],quiz[4]].filter(Boolean);
+  var usedStems={};[diagQ,demoQ,mimicQ,variantQq].forEach(function(q){if(q)usedStems[String(q.s||"").replace(/[\s，。；：、？！（）()]/g,"")]=1});
+  (bankQs||[]).forEach(function(q){if(q)usedStems[String(q.s||"").replace(/[\s，。；：、？！（）()]/g,"")]=1});
+  bankQs=(bankQs||[]).filter(function(q){return q&&!broken(q)});
+  var indepPool=quiz.filter(function(q){return q&&!broken(q)&&!usedStems[String(q.s||"").replace(/[\s，。；：、？！（）()]/g,"")]});
   var ioff=indepPool.length?seed%indepPool.length:0;
   var indepRot=indepPool.map(function(_,i){return indepPool[(ioff+i)%indepPool.length]});
   if(indepRot[0])steps.push(qStep("⑥ 独立 · 第3题（无提示）",variantQ(indepRot[0],seed,"ind0"),{score:true,indep:true,src:"quiz",material:l.data||""}));

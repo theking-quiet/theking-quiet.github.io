@@ -6577,10 +6577,18 @@ enum CoachStore {
     }
 }
 // 坏题隔离:题干空/选项<2/答案越界的题不进私教计分
+// 公式分数被数据清洗剥离的坏题(题干/解析出现(1-)空缺等且无公式图):隔离不进计分池
+func brokenFormula(_ text: String) -> Bool {
+    if text.contains("<img") { return false }
+    let pats = ["（1-）", "(1-)", "×；", "×，", "的后，", "的后。", "卖出，则", "为：，", "=；", "=，"]
+    return pats.contains { text.contains($0) }
+}
 func coachValid(_ q: QuizQ) -> Bool {
     !q.stem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         && q.options.count >= 2 && q.answer >= 0 && q.answer < q.options.count
         && !isIsolatedQ(q.qid ?? q.key)
+        && !brokenFormula(q.stem) && !brokenFormula(q.explain)
+        && !q.options.contains { brokenFormula($0) }
 }
 // 首页私教hero目标:复测到期 > 续学 > 新课
 struct CoachHeroTarget { let lesson: Lesson?; let title: String; let sub: String }
@@ -6889,10 +6897,13 @@ struct CoachView: View {
     private var frontPool: [QuizQ] {
         var pool: [QuizQ] = [exampleQ(lesson.ex)]
         if let ex2 = lesson.ex2 { pool.append(exampleQ(ex2)) }
-        if lesson.quiz.indices.contains(0) { pool.append(builtinQ(lesson.quiz[0])) }
-        if lesson.quiz.indices.contains(1) { pool.append(builtinQ(lesson.quiz[1])) }
-        if pool.count < 4 && lesson.quiz.indices.contains(3) { pool.append(builtinQ(lesson.quiz[3])) }
-        var seen = Set<String>(); return pool.filter { seen.insert($0.stem).inserted }
+        for b in lesson.quiz { pool.append(builtinQ(b)) }
+        // 同课去重:题干规范化指纹,诊断/示范/模仿/变式不重复出同一题
+        var seen = Set<String>()
+        return pool.filter { q in
+            let k = q.stem.replacingOccurrences(of: "[\\s，。；：、？！（）()]", with: "", options: .regularExpression)
+            return seen.insert(k).inserted && coachValid(q)
+        }
     }
     private func frontQ(_ n: Int) -> QuizQ? {
         let pool = frontPool; if pool.isEmpty { return nil }
@@ -6902,7 +6913,10 @@ struct CoachView: View {
     private var demoQ: QuizQ { frontQ(1) ?? exampleQ(lesson.ex) }
     private var diagQ: QuizQ? { frontQ(0) }
     private var variantQ: QuizQ? { frontQ(3) }
-    private var ind0Q: QuizQ? { lesson.quiz.indices.contains(2) ? builtinQ(lesson.quiz[2]) : nil }
+    private var ind0Q: QuizQ? {
+        let used = Set([diagQ?.stem, demoQ.stem, mimicQ.stem, variantQ?.stem].compactMap { $0 })
+        return lesson.quiz.map { builtinQ($0) }.first { coachValid($0) && !used.contains($0.stem) }
+    }
     private var mimicQ: QuizQ { frontQ(2) ?? exampleQ(lesson.ex) }
     private func question(forKey key: String) -> QuizQ? {
         switch key {
@@ -7937,7 +7951,17 @@ private func sampleCardText(_ id: String) -> String? {
     private func letter(_ i: Int) -> String { optionLetter(i) }
     // 解析分段(同步网页v72 paras):按句切,约两句一段,不再一堵墙
     private func coachParas(_ text: String) -> [String] {
-        let plain = text.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+        // 公式是 <img> 图,分段前换占位符保留,分段后还原,防分数被剥离
+        var imgs: [String] = []
+        var protected = text
+        if let re = try? NSRegularExpression(pattern: "<img[^>]*>", options: .caseInsensitive) {
+            let ns = protected as NSString
+            for m in re.matches(in: protected, range: NSRange(location: 0, length: ns.length)).reversed() {
+                imgs.insert(ns.substring(with: m.range), at: 0)
+                protected = (protected as NSString).replacingCharacters(in: m.range, with: "\u{1}\(imgs.count - 1)\u{1}")
+            }
+        }
+        let plain = protected.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
         var parts: [String] = []; var buf = ""
         for ch in plain {
             buf.append(ch)
@@ -7952,7 +7976,12 @@ private func sampleCardText(_ id: String) -> String? {
         if !cur.trimmingCharacters(in: .whitespaces).isEmpty {
             out.append(cur.trimmingCharacters(in: .whitespaces))
         }
-        return out.isEmpty ? [text] : out
+        let restored = (out.isEmpty ? [text] : out).map { para -> String in
+            var r = para
+            for (i, tag) in imgs.enumerated() { r = r.replacingOccurrences(of: "\u{1}\(i)\u{1}", with: tag) }
+            return r
+        }
+        return restored
     }
     private func explainParas(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {

@@ -7338,9 +7338,15 @@ fun coachQFromJson(o: JSONObject): Question? {
 }
 
 // 坏题隔离：题面/选项/答案不全、或已被标记坏题的，不进私教
+fun brokenFormula(text: String): Boolean {
+    if (text.contains("<img")) return false
+    return listOf("（1-）", "(1-)", "×；", "×，", "的后，", "的后。", "卖出，则", "为：，", "=；", "=，")
+        .any { text.contains(it) }
+}
 fun coachValidQ(store: Store, q: Question): Boolean =
     q.s.isNotBlank() && q.o.size >= 2 && q.a in q.o.indices &&
-        q.o.any { it.isNotBlank() } && !store.isBad(q.id) && !isIsolatedQ(q.id)
+        q.o.any { it.isNotBlank() } && !store.isBad(q.id) && !isIsolatedQ(q.id) &&
+        !brokenFormula(q.s) && !brokenFormula(q.w) && q.o.none { brokenFormula(it) }
 
 @Composable
 fun ShentiOpts(opts: List<String>, onPick: (Int) -> Unit) {
@@ -7712,7 +7718,11 @@ fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, onBack: () -> Unit)
 
 // 解析分段(同步网页v72 paras):按句切,约两句一段,不再一堵墙
 fun coachParas(text: String): List<String> {
-    val plain = text.replace(Regex("<[^>]+>"), " ").trim()
+    val imgs = mutableListOf<String>()
+    val protected = Regex("<img[^>]*>", RegexOption.IGNORE_CASE).replace(text) { m ->
+        imgs.add(m.value); "\u0001${imgs.size - 1}\u0001"
+    }
+    val plain = protected.replace(Regex("<[^>]+>"), " ").trim()
     if (plain.isEmpty()) return emptyList()
     val parts = mutableListOf<String>(); val buf = StringBuilder()
     for (ch in plain) {
@@ -7726,7 +7736,11 @@ fun coachParas(text: String): List<String> {
         if (cur.length >= 56) { out.add(cur.toString().trim()); cur.clear() }
     }
     if (cur.isNotBlank()) out.add(cur.toString().trim())
-    return if (out.isEmpty()) listOf(text) else out
+    return (if (out.isEmpty()) listOf(text) else out).map { para ->
+        var r = para
+        imgs.forEachIndexed { i, tag -> r = r.replace("\u0001$i\u0001", tag) }
+        r
+    }
 }
 
 // 私教题目卡：一次一题，先教会再刷题。计分练习题（模仿/变式）三级提示
@@ -8029,8 +8043,9 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
     var coachWarn by remember(lesson.id) { mutableStateOf("") } // v82 动手练/审题点错纠偏
     // v82 角色轮换(同步网页v77):诊断/示范/模仿/变式按种子错位,独立首题不轮换
     val frontPool = remember(lesson.id) {
-        (listOfNotNull(lesson.ex, lesson.ex2, lesson.quiz.getOrNull(0), lesson.quiz.getOrNull(1)) +
-            listOfNotNull(lesson.quiz.getOrNull(3))).distinctBy { it.s }.take(4)
+        (listOfNotNull(lesson.ex, lesson.ex2) + lesson.quiz)
+            .filter { coachValidQ(store, it) }
+            .distinctBy { it.s.replace(Regex("[\\s，。；：、？！（）()]"), "") }
     }
     fun frontQ(n: Int): Question? {
         if (frontPool.isEmpty()) return null
@@ -8190,10 +8205,11 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
     }
     // 独立 3 题：quiz[2] + 题库抽 2 道（申论不用，走写作段）
     val indQs: List<Pair<Question, String>> = mutableListOf<Pair<Question, String>>().apply {
-        lesson.quiz.getOrNull(2)?.takeIf { coachValidQ(store, it) }?.let {
+        val usedStems = (0..3).mapNotNull { frontQ(it)?.s }.toSet()
+        lesson.quiz.firstOrNull { coachValidQ(store, it) && it.s !in usedStems }?.let {
             add(coachVariant(it, vSeed) to "课内题·知识点:${lesson.title}·用途:独立·难度:估")
         }
-        drawn.take(2).forEach { q0 ->
+        drawn.filter { it.s !in usedStems }.distinctBy { it.s }.take(2).forEach { q0 ->
             val q = coachVariant(q0, vSeed)
             add(q to if (drawnSrc == "bank" && !isEssay)
                 "题库39,276·知识点:${lesson.title}·用途:独立·难度:估"
