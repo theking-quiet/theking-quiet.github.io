@@ -116,7 +116,7 @@ struct SafeProgressBar: View {
 }
 // 间隔复习说明：借 FSRS 的到期复测思路，当前是 1/3/7/14 固定档位，不冒充完整 FSRS 参数模型
 let kFsrsNote = "间隔复习（FSRS 思路）：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出，答对且不超时才拉长间隔，再错回退一档、明天再测。当前是固定档位，不是完整 FSRS 参数模型。"
-// 选项字母统一按索引生成 A-H(私教/刷题/模考不硬编码 ABCD);超出 8 项用序号兜底不崩
+// 选项字母统一按索引生成 A-H(一对一带练/刷题/模考不硬编码 ABCD);超出 8 项用序号兜底不崩
 func optionLetter(_ i: Int) -> String {
     let letters = Array("ABCDEFGH")
     return i >= 0 && i < letters.count ? String(letters[i]) : "\(i + 1)"
@@ -529,7 +529,7 @@ struct AttemptEvent: Codable, Identifiable {
     var gated: Bool = false; var mastery: Bool = false
     var secs: Int? = nil; var errTag: String? = nil; var legacy: Bool = false
     var confidenceReason: String? = nil // 把握度一句理由(可选,旧数据 nil;不阻断答题)
-    var hintLevel: Int? = nil // 私教三级提示已用到第几级(可选,旧数据 nil;有提示≠独立掌握)
+    var hintLevel: Int? = nil // 一对一带练三级提示已用到第几级(可选,旧数据 nil;有提示≠独立掌握)
 }
 // v91 kpState聚合(独立题口径)
 struct KpState: Codable {
@@ -871,7 +871,7 @@ final class Store: ObservableObject {
            let rec = try? JSONDecoder().decode(MockPendingRecord.self, from: data) {
             applyMockPending(rec)
         }
-        _ = coachWriteback() // v91 私教错因/笔记增量回写(去重靠coachIngested)
+        _ = coachWriteback() // v91 一对一带练错因/笔记增量回写(去重靠coachIngested)
         if writerId.isEmpty { writerId = "ios-" + String(UUID().uuidString.prefix(8)).lowercased() }
         gcTombstones() // P0 过期墓碑回收(90天+云端已确认)
         loadQualityCache() // P0 治理名单本地缓存(无缓存=内嵌218兜底)
@@ -1582,7 +1582,7 @@ final class Store: ObservableObject {
         for lid in Array(lessonProg.keys) { lessonProg[lid]?.roundPassed = false }
         saveAll()
     }
-    // 私教结课记录:5计分题>=4过关,更新轮次过关状态;与随堂测10题不同量尺,
+    // 一对一带练结课记录:5计分题>=4过关,更新轮次过关状态;与随堂测10题不同量尺,
     // 已有随堂测成绩时不覆盖best/last/total(防出现最高8/5),只更新过关/次数
     func recordCoachLesson(id: String, title: String, score: Int, total: Int, passLine: Int, passed: Bool? = nil) {
         let old = lessonProg[id]
@@ -1597,7 +1597,7 @@ final class Store: ObservableObject {
                                       round: nowPass ? lessonRound : old?.round,
                                       roundPassed: wasRoundPassed || nowPass,
                                       passCount: basePass + ((nowPass && !wasRoundPassed) ? 1 : 0))
-        log.insert(LogEntry(name: title + " · 私教", score: score, total: total, day: webDayString(todayString())), at: 0)
+        log.insert(LogEntry(name: title + " · 一对一带练", score: score, total: total, day: webDayString(todayString())), at: 0)
         saveAll()
     }
     // MARK: GPT教学五项(teach5):苏格拉底/变式/每日验收/申论追问/L0-L4/暂停续学
@@ -1972,7 +1972,7 @@ final class Store: ObservableObject {
         saveAll()
         return true
     }
-    // MARK: 申论 P0 只读聚合(私教首屏/诊断/证据账本共用,不新增状态)
+    // MARK: 申论 P0 只读聚合(一对一带练首屏/诊断/证据账本共用,不新增状态)
     var essayDueSorted: [EssayDue] {
         essayDue.sorted { ($0.due, $0.title) < ($1.due, $1.title) }
     }
@@ -1980,7 +1980,7 @@ final class Store: ObservableObject {
         essayDueSorted.filter { nativeDayString($0.due) <= todayString() }
     }
     // 能力诊断:从最近批改/辨析/二稿归一个错因,只给一个可练动作(不做数据看板)
-    // D1 kind 编码:essay:<id> 直达题目 / coach:<课id>:<segment> 直达私教段(essay 审题/liulei 六类) / essayList 题单
+    // D1 kind 编码:essay:<id> 直达题目 / coach:<课id>:<segment> 直达一对一带练段(essay 审题/liulei 六类) / essayList 题单
     func essayDiagnosis() -> (cause: String, action: String, kind: String) {
         if let due = essayDueToday.first {
             let st = essayDraftRecs[due.id]?.state ?? due.draftState ?? "todo"
@@ -3253,12 +3253,12 @@ struct HomeView: View {
         }.frame(maxWidth: .infinity).padding(.vertical, 10)
          .background(Color(.secondarySystemBackground)).cornerRadius(14)
     }
-    // 私教hero:第一屏唯一主按钮,目标按复测到期>续学>新课(见coachHeroTarget);
+    // 一对一带练hero:第一屏唯一主按钮,目标按复测到期>续学>新课(见coachHeroTarget);
     // 刷题/范文/时政等原入口保留在下方二级,不动
     private var coachHero: some View {
         let t = coachHeroTarget(store)
         return VStack(alignment: .leading, spacing: 10) {
-            Text("🧑‍🏫 私人教练在等你").font(.headline).foregroundColor(.white)
+            Text("🧑‍🏫 一对一带练在等你").font(.headline).foregroundColor(.white)
             Text(t.title).font(.title3.bold()).foregroundColor(.white)
                 .fixedSize(horizontal: false, vertical: true)
             Text(t.sub).font(.caption).foregroundColor(.white.opacity(0.9))
@@ -3269,7 +3269,7 @@ struct HomeView: View {
                     .background(Color.white).foregroundColor(kTeal).cornerRadius(14)
             }
             NavigationLink(destination: CoachPickerView().environmentObject(store)) {
-                Text("66课选课 · 任意挑一课私教带练 ›")
+                Text("66课选课 · 任意挑一课一对一带练 ›")
                     .font(.caption.bold()).foregroundColor(.white)
             }
             Text("🎯65分拆解：资料80–85%第一优先·判断70–75%·言语72–75%·数量只保基础·常识55–60%。每天120分：行测70（资料25判断15言语15错题10数量/常识隔日5）+申论50（审题找点15书写20查漏重写15）。估算不保证，以模考为准。")
@@ -4747,8 +4747,8 @@ struct EssayView: View {
     var body: some View {
         NavigationStack {
             List {
-                // ① 私教轻量首屏:今日带练 / 能力诊断(一个动作) / 二稿召回;题库范文退辅助区
-                Section(header: Text("申论私教 · 今日")) {
+                // ① 一对一带练轻量首屏:今日带练 / 能力诊断(一个动作) / 二稿召回;题库范文退辅助区
+                Section(header: Text("申论一对一带练 · 今日")) {
                     if let l = todayLesson {
                         // D1 今日带练直达审题四步(segment=essay),选课仍按未过关顺序
                         NavigationLink(destination: CoachView(lesson: l, segment: "essay").environmentObject(store)) {
@@ -6527,7 +6527,7 @@ func drawLessonQuestions(_ lesson: Lesson, store: Store) async throws -> [QuizQ]
 
 
 
-// MARK: - 私教教练（GPT私教模式：8步一次一问，字段映射 intro/method/ex/ex2/quiz/traps/sum，不编造）
+// MARK: - 一对一带练（GPT一对一带练模式：8步一次一问，字段映射 intro/method/ex/ex2/quiz/traps/sum，不编造）
 // 流程:①诊断quiz[0]不计分 ②讲解sum+method首条 ③示范ex ④模仿ex2计分带提示
 // ⑤变式quiz[1]计分 ⑥独立3题(quiz[2]+题库抽2,无提示逐题批改;申论课改初写+逐采分自查+二次重写)
 // ⑦纠错traps+二次改1题 ⑧结课5计分题>=4过关,复测1/3/7/14排期。进度存UserDefaults,暂停续学。
@@ -6574,7 +6574,7 @@ struct CoachSession: Codable {
 }
 enum CoachStore {
     static let sessionKey = "native.coach.session.v1"
-    static let retestKey = "native.coach.retest.v1" // lessonId -> 私教复测日期yyyy-MM-dd
+    static let retestKey = "native.coach.retest.v1" // lessonId -> 一对一带练复测日期yyyy-MM-dd
     static func load() -> CoachSession? {
         guard let d = UserDefaults.standard.data(forKey: sessionKey) else { return nil }
         return try? JSONDecoder().decode(CoachSession.self, from: d)
@@ -6594,7 +6594,7 @@ enum CoachStore {
         return retests().filter { $0.value <= today }.sorted { $0.value < $1.value }.first?.key
     }
 }
-// 坏题隔离:题干空/选项<2/答案越界的题不进私教计分
+// 坏题隔离:题干空/选项<2/答案越界的题不进一对一带练计分
 // 公式分数被数据清洗剥离的坏题(题干/解析出现(1-)空缺等且无公式图):隔离不进计分池
 func brokenFormula(_ text: String) -> Bool {
     if text.contains("<img") { return false }
@@ -6608,7 +6608,7 @@ func coachValid(_ q: QuizQ) -> Bool {
         && !brokenFormula(q.stem) && !brokenFormula(q.explain)
         && !q.options.contains { brokenFormula($0) }
 }
-// 首页私教hero目标:复测到期 > 续学 > 新课
+// 首页一对一带练hero目标:复测到期 > 续学 > 新课
 struct CoachHeroTarget { let lesson: Lesson?; let title: String; let sub: String }
 func coachHeroTarget(_ store: Store) -> CoachHeroTarget {
     let stored = CoachStore.load()
@@ -6633,9 +6633,9 @@ func coachHeroTarget(_ store: Store) -> CoachHeroTarget {
     }
     if !store.reviewDue.isEmpty || retestId != nil {
         let l = reviewLesson ?? next
-        let title = store.reviewDue.isEmpty ? "私教复测到期" : "先清到期复测 \(store.reviewDue.count) 道"
+        let title = store.reviewDue.isEmpty ? "一对一带练复测到期" : "先清到期复测 \(store.reviewDue.count) 道"
         var sub = "复测优先，清完再上新课"
-        if let l = l { sub = "然后私教带练 \(l.id) \(l.title)" }
+        if let l = l { sub = "然后一对一带练 \(l.id) \(l.title)" }
         return CoachHeroTarget(lesson: l, title: title, sub: sub)
     }
     if let next = next {
@@ -6644,10 +6644,10 @@ func coachHeroTarget(_ store: Store) -> CoachHeroTarget {
             sub: "\(next.mod) · 约 \(next.mins) 分钟 · 诊断→讲解→示范→模仿→变式→独立→纠错→结课")
     }
     return CoachHeroTarget(lesson: nil, title: "本轮 66 课已全部过关",
-                           sub: "挑一课私教复练，或去反复学攻红标、开新一轮")
+                           sub: "挑一课一对一带练复练，或去反复学攻红标、开新一轮")
 }
 
-// 66课选课:按模块分组,任意课都能开私教(不强拦顺序)
+// 66课选课:按模块分组,任意课都能开一对一带练(不强拦顺序)
 struct CoachPickerView: View {
     @EnvironmentObject var theme: ThemeStore
     @EnvironmentObject var store: Store
@@ -6655,7 +6655,7 @@ struct CoachPickerView: View {
     var body: some View {
         List {
             Section {
-                Text("私教 8 步：诊断（不计分）→讲解→动手练→示范→模仿（带提示）→变式→独立（申论先审题四步再初写）→纠错→结课。5 道计分题对 4 道过关，错题进错题本并排 1/3/7/14 天复测。中途退出回来接着学。🎯65分：资料80–85%第一优先，每天行测70+申论50，估算不保证。")
+                Text("一对一带练 8 步：诊断（不计分）→讲解→动手练→示范→模仿（带提示）→变式→独立（申论先审题四步再初写）→纠错→结课。5 道计分题对 4 道过关，错题进错题本并排 1/3/7/14 天复测。中途退出回来接着学。🎯65分：资料80–85%第一优先，每天行测70+申论50，估算不保证。")
                     .font(.caption).foregroundColor(.secondary)
             }
             if let s = CoachStore.load(), !s.finished,
@@ -6678,7 +6678,7 @@ struct CoachPickerView: View {
             }
         }
         .tightList()
-        .navigationTitle("私教选课 · 66课")
+        .navigationTitle("一对一带练选课 · 66课")
         .navigationBarTitleDisplayMode(.inline)
     }
     func coachRow(_ l: Lesson) -> some View {
@@ -6700,7 +6700,7 @@ struct CoachPickerView: View {
     func rowSub(_ l: Lesson) -> String {
         var s = "\(l.id) · 约 \(l.mins) 分钟"
         if let d = CoachStore.retests()[l.id] {
-            s += d <= todayString() ? " · 私教复测已到期" : " · 私教复测 \(d)"
+            s += d <= todayString() ? " · 一对一带练复测已到期" : " · 一对一带练复测 \(d)"
         }
         if let p = store.lessonProg[l.id], p.attempts > 0 {
             s += " · 测过 \(p.attempts) 次"
@@ -7025,11 +7025,11 @@ struct CoachView: View {
         .scrollDismissesKeyboard(.interactively)
         .hideTabBar()
         .toolbarBackground(.visible, for: .navigationBar)
-        .navigationTitle("私教 · \(lesson.id)")
+        .navigationTitle("一对一带练 · \(lesson.id)")
         .keyboardDone()
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { loadOnce() }
-        .confirmationDialog("重开本课？当前私教进度清零", isPresented: $confirmRestart,
+        .confirmationDialog("重开本课？当前一对一带练进度清零", isPresented: $confirmRestart,
                             titleVisibility: .visible) {
             Button("重开本课", role: .destructive) { restart() }
             Button("取消", role: .cancel) {}
@@ -7067,7 +7067,7 @@ struct CoachView: View {
     private func conflictCard(_ c: CoachSession) -> some View {
         let other = kLessons.first { $0.id == c.lessonId }
         return VStack(alignment: .leading, spacing: 10) {
-            Text("你有一节没上完的私教课").font(.headline)
+            Text("你有一节没上完的一对一带练课").font(.headline)
             Text("\(c.lessonId) \(other?.title ?? "") 停在第 \(min(c.step + 1, 8))/8 步。开始本课会覆盖那节的进度；想接着上就返回，从首页「开始今天的训练」进。")
                 .font(.subheadline).foregroundColor(.secondary)
             Button("覆盖旧进度，开始本课") { overwriteOK = true; applySegment(); persist() }
@@ -7959,7 +7959,7 @@ private func sampleCardText(_ id: String) -> String? {
                 }
                 Divider()
                 Text("复测排期 1/3/7/14 天").font(.subheadline.bold())
-                Text("错题已进错题本与复测队列：\(addDaysString(1)) 空白重做，答对后依次 \(addDaysString(3))、\(addDaysString(7))、\(addDaysString(14)) 再测，四档全过才移出；私教同型复测排在 \(passed ? addDaysString(14) : addDaysString(1))\(passed ? "" : "（未过关，明天同型再带）")，到时首页私教卡会提醒。")
+                Text("错题已进错题本与复测队列：\(addDaysString(1)) 空白重做，答对后依次 \(addDaysString(3))、\(addDaysString(7))、\(addDaysString(14)) 再测，四档全过才移出；一对一带练同型复测排在 \(passed ? addDaysString(14) : addDaysString(1))\(passed ? "" : "（未过关，明天同型再带）")，到时首页一对一带练卡会提醒。")
                     .font(.caption).foregroundColor(.secondary)
             }
             card {
@@ -7984,7 +7984,7 @@ private func sampleCardText(_ id: String) -> String? {
                 .font(.headline)
             if let nxt = nextLessonInSequence {
                 NavigationLink(destination: CoachView(lesson: nxt).environmentObject(store)) {
-                    Text(passed ? "下一课私教：\(nxt.id) \(nxt.title) ›" : "先看下一课（不建议跳）›")
+                    Text(passed ? "下一课一对一带练：\(nxt.id) \(nxt.title) ›" : "先看下一课（不建议跳）›")
                         .font(.subheadline.bold()).foregroundColor(kTeal)
                         .frame(maxWidth: .infinity).padding()
                         .background(kTeal.opacity(0.12)).cornerRadius(16)
@@ -11039,10 +11039,10 @@ extension Store {
         if let cb = cloud["coachBackup"],
            (cb.obj["ts"]?.num ?? 0) >= (coachBackup?.obj["ts"]?.num ?? 0) {
             coachBackup = cb
-            restoreCoachBackup(cb) // 仅本机无私教数据时恢复会话
+            restoreCoachBackup(cb) // 仅本机无一对一带练数据时恢复会话
         }
     }
-    // v90 coachBackup恢复:本机已有私教数据绝不覆盖;无会话才恢复,错因/笔记增量回写
+    // v90 coachBackup恢复:本机已有一对一带练数据绝不覆盖;无会话才恢复,错因/笔记增量回写
     func restoreCoachBackup(_ cb: JSONValue) {
         let data = cb.obj["data"]?.obj ?? [:]
         if CoachStore.load() == nil, let sessV = data["session"],

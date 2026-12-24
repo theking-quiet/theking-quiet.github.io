@@ -1151,7 +1151,7 @@
     .t5-dot{color:var(--bad,#d92d20);font-size:12px;vertical-align:middle}
     .t5-resume{border:2px solid var(--brand)}
 
-/* ===== v96 申论私教首屏/证据账本/学习进度/二级留白 ===== */
+/* ===== v96 申论一对一带练首屏/证据账本/学习进度/二级留白 ===== */
 .essay-tutor{margin:0 0 12px}
 .tutor-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0 2px 8px}
 .tutor-head b{font-size:16px}
@@ -1229,7 +1229,7 @@
 .wb-fbtn{white-space:nowrap;flex:none}
 </style>
 
-  </head>
+  <style>/* v106 UI小步:卡片更紧凑+带练气泡行距 */.card{padding:14px 16px}.coach-bubble{line-height:1.55}</style></head>
   <body>
     <div class="wrap">
 
@@ -1260,7 +1260,7 @@
           <button class="lstab" data-act="learn-sub" data-arg="materials" role="tab" aria-selected="false">资料</button>
         </div>
         <div class="learn-panel on" id="learnPanel-today">
-          <a href="coach.html" style="display:block;text-decoration:none;color:inherit"><div class="card" style="border:2px solid var(--accent,#0284c7)"><h3>🧑‍🏫 私人教练在等你</h3><p class="duo-title">样板课：增长率 · 老师一步步带你，约12分钟</p><p class="set-note">不用自己翻知识点，点进去只点「开始」 · 可暂停续学 · 刷题在下方二级入口保留</p></div></a>
+          <a href="coach.html" style="display:block;text-decoration:none;color:inherit"><div class="card" style="border:2px solid var(--accent,#0284c7)"><h3>🧑‍🏫 一对一带练在等你</h3><p class="duo-title">样板课：增长率 · 老师一步步带你，约12分钟</p><p class="set-note">不用自己翻知识点，点进去只点「开始」 · 可暂停续学 · 刷题在下方二级入口保留</p></div></a>
           
           <details class="more-stages card" style="margin-top:12px;"><summary><span class="ms-title">🎯 65分目标拆解（裸考40多→行测65·申论60）</span><span class="ms-chev">▸</span></summary><p class="set-note">60%正确率不够（约55–60分）。65分需对约80–83/120题（估算）：资料80–85%（16–17/20，第一优先）·判断70–75%·言语72–75%·数量只保基础题约4题、难题放弃·常识55–60%。每天120分（v81四方审查改）：行测70（资料25+判断15+言语15+错题复盘10+数量/常识隔日轮换5）+申论50（审题找点15+小题书写20+逐点查漏二次重写15）。申论最卡，先练审题找点再书写；数量常识不每天硬挤。验收：基础期独立题言语/判断≥65%、资料≥70%；强化期资料≥80%、判断/言语≥70%；冲刺模考两次均分行测≥63再冲65、申论≥60。未达线只回炉错题复测，不赶新课。每周一次同结构验收（题库抽题），蒙对/提示题强制回流复测不计掌握，例题曝光多次自动换题洗牌防背。分数为估算不保证，以模考为准。</p></details>
           <div id="loopTodayCard"></div>
@@ -3562,7 +3562,7 @@ function aiGradeErrorText(err, pid) {
 }
 
 /* ===== v96 申论P0五项 + 学习进度精简（网页版） =====
-1私教轻量首屏 2审题-加工-写作带练链同屏支架 3六类辨析记录
+1一对一带练轻量首屏 2审题-加工-写作带练链同屏支架 3六类辨析记录
 4分层批改证据账本(引用逐字校验,未命中标注,不出伪精确总分)
 5二稿召回 essayDue step 1/3/7/14 推进+逐点变化+陌生复测
 经验树精简为学习进度:只读已有过关/复测/红标/错题,不删 round/expTree 数据。 */
@@ -3688,7 +3688,7 @@ action: "审题+加工带练 ›", kind: "coachseg", arg: "L13:essay"};
 if (topWeak && latestId) return { cause: "最近批改弱项是「" + topWeak + "」，回那篇改二稿最对症。",
 action: "回那篇改二稿 ›", kind: "essay", arg: latestId};
 var graded = Object.keys(S.aiGrades || {}).length;
-if (!graded &&!li.total) return { cause: "还没批改记录，先跟私教走一遍审题→加工→初写，诊断才有依据。",
+if (!graded &&!li.total) return { cause: "还没批改记录，先跟一对一带练走一遍审题→加工→初写，诊断才有依据。",
 action: "开始今日带练 ›", kind: "coachseg", arg: "L13:essay"};
 return { cause: "暂时没有集中弱项。今天带练一遍，再挑一道陌生题独立写。",
 action: "开始今日带练 ›", kind: "coachseg", arg: "L13:essay"};
@@ -3737,7 +3737,7 @@ dueHtml = '<p class="muted">暂无到期二稿（1/3/7/14 天阶梯）。下一�
 dueHtml = '<p class="muted">暂无二稿队列。写一篇并批改/自评后，会按 1→3→7→14 天自动召回。</p>' +
 '<button type="button" class="btn tint sm" data-act="essay-first-write">去写第一篇 ›</button>';
 }
-box.innerHTML = '<div class="card essay-tutor"><h3>申论私教 · 今天只做这三件</h3>' +
+box.innerHTML = '<div class="card essay-tutor"><h3>申论一对一带练 · 今天只做这三件</h3>' +
 '<div class="tutor-grid">' +
 '<div class="tutor-cell"><b>① 今日带练</b><p class="muted">审题四步→材料加工→初写→查漏→二稿，一条链走完，限定和要点全程常驻。</p>' +
 '<button type="button" class="btn accent" onclick="window.openCoach&&window.openCoach(\'L13\',\'essay\')">开始带练 ›</button></div>' +
@@ -8357,7 +8357,7 @@ closeStrangerIfDone(es.id);
 saveState(); renderStatus(); renderEssayList(); renderToday(); renderAiGradeBox(es.id);
 var rt = $("rubTotal"); if (rt) rt.textContent = sum;
 var note = $("essaySaveNote");
-if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " 分。" + (_draft1Saved ? "当前稿已存为一稿，" : "") + "已排二稿召回（1→3→7→14 天阶梯），到期会在申论私教首屏和今日任务里出现。";
+if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " 分。" + (_draft1Saved ? "当前稿已存为一稿，" : "") + "已排二稿召回（1→3→7→14 天阶梯），到期会在申论一对一带练首屏和今日任务里出现。";
 }
 
       /* ================= 完整模拟考（行测 120 题 + 申论） ================= */
@@ -9445,7 +9445,7 @@ if(window.MutationObserver)new MutationObserver(schedule).observe(document.docum
 window.__fixPercent=fixText;
 })();
 </script>
-<!-- v71 私教重构 2026-12-22 四方2轮收敛:首页私教第一屏/66课8步对话/题库39276标签抽题/申论逐采分二次重写/刷题保留二级 -->
+<!-- v71 一对一带练重构 2026-12-22 四方2轮收敛:首页一对一带练第一屏/66课8步对话/题库39276标签抽题/申论逐采分二次重写/刷题保留二级 -->
 <style id="v71coachcss">
 #coachOverlay{position:fixed;inset:0;z-index:9999;background:var(--bg,#f4f6fa);color:var(--ink,#17233b);overflow-y:auto;display:none}
 #coachOverlay.on{display:block}
@@ -9474,7 +9474,7 @@ window.__fixPercent=fixText;
 .coach-dir h4{margin:18px 0 8px}
 .coach-dir button{display:block;width:100%;text-align:left;font:inherit;padding:12px;border:1px solid var(--line,#e2e8f0);border-radius:12px;background:var(--surface,#fff);color:inherit;margin-bottom:8px;cursor:pointer}
 </style>
-<div id="coachOverlay" role="dialog" aria-label="私人教练"></div>
+<div id="coachOverlay" role="dialog" aria-label="一对一带练"></div>
 <script>
 (function(){
 "use strict";
@@ -9534,11 +9534,11 @@ function hero(){
  a.dataset.v71="1";a.removeAttribute("href");a.style.cursor="pointer";
  var due=dueReviews().length;
  a.innerHTML='<div class="card" style="border:2px solid var(--accent,#0284c7);padding:18px">'
-  +'<p class="set-note" style="margin:0">🧑‍🏫 私人教练在等你 · '+escH(t.why)+(due?' · 到期复测 '+due+' 课':'')+'</p>'
+  +'<p class="set-note" style="margin:0">🧑‍🏫 一对一带练在等你 · '+escH(t.why)+(due?' · 到期复测 '+due+' 课':'')+'</p>'
   +'<h3 style="font-size:22px;margin:8px 0">今天，我们继续进步。</h3>'
   +'<p class="duo-title">'+escH(l.id+" "+l.title)+' · 老师一步步带你，约20分钟</p>'
   +'<p class="set-note">我先诊断，再示范、带练、逐题批改。刷题在下方二级入口保留。</p>'
-  +(function(){try{var due=(typeof S!=="undefined"&&S.essayDue||[]).filter(function(e){return e&&e.due<=todayStr(0)});return due.length?'<p class="set-note"><b>申论二稿到期 '+due.length+' 篇</b>：去申论页私教首屏重写，诊断动作也在那里。</p>':""}catch(e){return""}})()
+  +(function(){try{var due=(typeof S!=="undefined"&&S.essayDue||[]).filter(function(e){return e&&e.due<=todayStr(0)});return due.length?'<p class="set-note"><b>申论二稿到期 '+due.length+' 篇</b>：去申论页一对一带练首屏重写，诊断动作也在那里。</p>':""}catch(e){return""}})()
   +'<button type="button" class="btn primary" style="width:100%;font-size:18px;padding:14px;margin-top:10px">开始今天的训练</button>'
   +'<p class="set-note" style="text-align:center;margin-top:8px">可暂停续学 · 66课可选课</p></div>';
  a.addEventListener("click",function(){openCoach(t.id)});
@@ -9795,7 +9795,7 @@ function coachSegmentIndex(steps,segment){var kind=segment==="essay"?"shenti":se
 function openCoach(id,segment){
  var l=byId(id);if(!l)return;
  var ov=document.getElementById("coachOverlay");ov.classList.add("on");
- ov.innerHTML='<div class="coach-wrap"><div class="coach-top"><span>AI 私人教练 · '+escH(l.mod)+'</span><span><button id="coachDirBtn">选课(66)</button> <button id="coachPause">暂停，回 App</button></span></div><div class="coach-bar"><i id="coachBar" style="width:0%"></i></div><div id="coachApp"><div class="coach-bubble">老师正在从题库 39,276 道里给你挑对口题…</div></div><p class="coach-small" style="margin-top:26px">题库是老师的题目池 · 刷题保留为二级入口</p></div>';
+ ov.innerHTML='<div class="coach-wrap"><div class="coach-top"><span>AI 一对一带练 · '+escH(l.mod)+'</span><span><button id="coachDirBtn">选课(66)</button> <button id="coachPause">暂停，回 App</button></span></div><div class="coach-bar"><i id="coachBar" style="width:0%"></i></div><div id="coachApp"><div class="coach-bubble">老师正在从题库 39,276 道里给你挑对口题…</div></div><p class="coach-small" style="margin-top:26px">题库是老师的题目池 · 刷题保留为二级入口</p></div>';
  document.getElementById("coachPause").onclick=closeCoach;
  document.getElementById("coachDirBtn").onclick=showDir;
  function start(bankQs){
@@ -10109,9 +10109,9 @@ setInterval(tick,1500);
 })();
 </script>
 
-<!-- v72 UI精修 2026-12-22 真机视频8项:私教选项卡片/复测小条只第一步/讲解解析分段限宽/首页减密/经验树空状态/刷题防重叠/结课分段/禁用态明显。借Motion Primitives/Cult UI克制动效与卡片层次,原生CSS不引React -->
+<!-- v72 UI精修 2026-12-22 真机视频8项:一对一带练选项卡片/复测小条只第一步/讲解解析分段限宽/首页减密/经验树空状态/刷题防重叠/结课分段/禁用态明显。借Motion Primitives/Cult UI克制动效与卡片层次,原生CSS不引React -->
 <style id="v72css">
-/* 私教:文字限宽行高分段 */
+/* 一对一带练:文字限宽行高分段 */
 .coach-wrap{max-width:600px}
 .coach-bubble{font-size:16.5px;line-height:1.78;max-width:40em}
 .coach-bubble p{margin:0 0 10px}.coach-bubble p:last-child{margin-bottom:0}
@@ -10122,7 +10122,7 @@ setInterval(tick,1500);
 .coach-material{background:var(--surface2,#f1f5f9);border:1px solid var(--line,#e2e8f0);border-radius:12px;padding:12px 14px;margin-bottom:12px;line-height:1.75}
 .coach-material p{margin:0}
 .coach-due-strip{font-size:13px;color:var(--muted,#64748b);background:var(--surface,#fff);border:1px solid var(--line,#e2e8f0);border-radius:999px;padding:7px 12px;margin-bottom:14px;text-align:center}
-/* 私教选项卡片:边框圆角间距,触控>=56px,字母徽标 */
+/* 一对一带练选项卡片:边框圆角间距,触控>=56px,字母徽标 */
 .coach-opts{gap:12px}
 .coach-opts button{display:flex;align-items:flex-start;gap:12px;min-height:56px;padding:15px 16px;border:1.5px solid var(--line,#e2e8f0);border-radius:14px;line-height:1.6;box-shadow:0 1px 2px rgba(16,24,40,.05);transition:border-color .18s ease,transform .12s ease,background .18s ease;-webkit-tap-highlight-color:transparent}
 .coach-opts button:active{transform:scale(.99);border-color:var(--accent,#0284c7)}
@@ -10148,7 +10148,7 @@ setInterval(tick,1500);
 .why p,.rev-why p,.ex-a p{margin:0 0 10px}.why p:last-child,.rev-why p:last-child,.ex-a p:last-child{margin-bottom:0}
 .t-step p,.t-step li{line-height:1.8;max-width:42em}
 .qstem,.ex-q{line-height:1.75;max-width:42em}
-/* 首页减密:私教卡突出,次要卡收紧间距不堆叠 */
+/* 首页减密:一对一带练卡突出,次要卡收紧间距不堆叠 */
 #learnPanel-today>.card,#learnPanel-today .repeat-hero{margin-top:14px}
 .repeat-hero{padding:15px 16px}.repeat-hero h3{font-size:18px}
 .repeat-stats{gap:8px;margin:10px 0}

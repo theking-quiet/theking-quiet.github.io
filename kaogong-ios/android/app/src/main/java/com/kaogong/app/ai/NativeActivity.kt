@@ -210,7 +210,7 @@ fun correctColor(): Color =
 const val FSRS_NOTE = "间隔复习（FSRS 思路）：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。当前是固定档位，不是完整 FSRS 参数模型。"
 // 复测阶梯统一 1/3/7/14：step 0..3 对应四档，step3 答对才退出；旧队列 step0..2 语义不变直接兼容
 val REVIEW_INTERVALS = listOf(1, 3, 7, 14)
-// 选项字母统一按索引生成 ABCDEFGH，私教/刷题/模考不硬编码 ABCD
+// 选项字母统一按索引生成 ABCDEFGH，一对一带练/刷题/模考不硬编码 ABCD
 fun optLetter(i: Int): String = "ABCDEFGH"[i.coerceIn(0, 7)].toString()
 // 选项>4 的紧凑标签：8 选项 46 道维持隔离、不计分
 @Composable
@@ -1073,7 +1073,7 @@ class Store(ctx: Context) {
         cur.add(qid.toString())
         prefs.edit().putStringSet("bad-questions", cur).apply()
     }
-    // 坏题隔离：标记过的题库题不再进私教抽题池
+    // 坏题隔离：标记过的题库题不再进一对一带练抽题池
     fun isBad(qid: Int): Boolean =
         qid != 0 && (prefs.getStringSet("bad-questions", emptySet())?.contains(qid.toString()) == true)
     fun doneOf(key: String): Int { doneVersion; return doneByModJson.optInt(key) }
@@ -2410,7 +2410,7 @@ class Store(ctx: Context) {
                     putEssayDue(try { JSONObject(cv.toString()) } catch (e: Exception) { cv })
             }
         }
-        // coachBackup恢复:本机私教为空才恢复,防覆盖本机新进度
+        // coachBackup恢复:本机一对一带练为空才恢复,防覆盖本机新进度
         state.optJSONObject("coachBackup")?.optJSONObject("data")?.optJSONObject("lessons")?.let { lessons ->
             val coach = teach5.optJSONObject("coach")
             if (coach == null || coach.length() == 0) {
@@ -5941,7 +5941,7 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
                 contentPadding = PaddingValues(top = 10.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
-                    // 申论私教轻量首屏:今日带练/能力诊断/二稿召回三入口,题库范文退辅助
+                    // 申论一对一带练轻量首屏:今日带练/能力诊断/二稿召回三入口,题库范文退辅助
                     val l13 = LESSONS.firstOrNull { it.id == "L13" }
                     val dueList = essayDueEntries(store)
                     val dueToday = essayDueToday(store)
@@ -5952,7 +5952,7 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
                         .border(1.dp, Teal.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("✍️ 申论私教 · 今日带练", fontWeight = FontWeight.Bold,
+                        Text("✍️ 申论一对一带练 · 今日带练", fontWeight = FontWeight.Bold,
                             fontSize = 16.sp, color = Teal)
                         Text("审题四步 → 材料加工 → 初写查漏 → 二次重写。判题型、圈限定、分段找点、定输出，限定要点写作时常驻。",
                             fontSize = 13.sp, lineHeight = 19.sp)
@@ -7248,7 +7248,7 @@ fun LessonQuizView(lesson: Lesson, store: Store, onBack: () -> Unit) {
     }
 }
 
-// ================= 私教（GPT 私教模式）：一次一问 8 步闭环 =================
+// ================= 一对一带练（GPT 一对一带练模式）：一次一问 8 步闭环 =================
 // 字段映射不编造：intro=诊断背景 / sum+method首条=讲解一句 / ex=示范 / ex2=模仿 /
 // quiz[0]=诊断(不计分) quiz[1]=变式 quiz[2]=独立首题 quiz[3]=二次改 / traps=纠错 /
 // 独立另抽题库 2 道（drawLessonQuiz 对口抽题，坏题隔离）；申论独立段改初写+逐采分
@@ -7337,7 +7337,7 @@ fun coachQFromJson(o: JSONObject): Question? {
         o.optString("w"), o.optString("d"), o.optString("mod"))
 }
 
-// 坏题隔离：题面/选项/答案不全、或已被标记坏题的，不进私教
+// 坏题隔离：题面/选项/答案不全、或已被标记坏题的，不进一对一带练
 fun brokenFormula(text: String): Boolean {
     if (text.contains("<img")) return false
     return listOf("（1-）", "(1-)", "×；", "×，", "的后，", "的后。", "卖出，则", "为：，", "=；", "=，")
@@ -7454,7 +7454,7 @@ fun essayLedger(store: Store): EssayLedger {
     return EssayLedger(hit, partial, miss, unknown, misses.take(3))
 }
 // D1:六类辨析已有记录(teach5.liulei同构字段,网页/iOS写入后同步可见;
-// 本机私教liuleiPick只记选对,作兜底计数)。返回展示文案,无记录为空串。
+// 本机一对一带练liuleiPick只记选对,作兜底计数)。返回展示文案,无记录为空串。
 fun essayLiuleiRecordText(store: Store): String {
     val li = store.teach5.optJSONObject("liulei")
     val total = li?.optInt("total") ?: 0
@@ -7468,7 +7468,7 @@ fun essayLiuleiRecordText(store: Store): String {
             if (idx in LIULEI.indices && lp.optInt(k) == LIULEI[idx].type) ok++
         }
     }
-    return if (ok > 0) "私教已选对 $ok 句" else ""
+    return if (ok > 0) "一对一带练已选对 $ok 句" else ""
 }
 // 能力诊断一句+一个对症动作(D1):kind=liulei直达六类步/essay直达审题步/due直达题目(arg=id)
 // 优先级与网页一致:六类错因 > 到期二稿 > 漏点/审题弱项 > 无数据 > 保持
@@ -7605,7 +7605,7 @@ fun LiuleiDrill(st: JSONObject, vSeed: Long, onMsg: (String) -> Unit,
     }
 }
 
-// 首页私教 hero：第一屏唯一主按钮进教练页；刷题等原入口在下方保留二级不动
+// 首页一对一带练 hero：第一屏唯一主按钮进教练页；刷题等原入口在下方保留二级不动
 @Composable
 fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
                   openCoachPick: () -> Unit, openReview: () -> Unit,
@@ -7617,7 +7617,7 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
         .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("🧑‍🏫私人教练在等你", fontWeight = FontWeight.Bold, fontSize = 17.sp,
+            Text("🧑‍🏫一对一带练在等你", fontWeight = FontWeight.Bold, fontSize = 17.sp,
                 color = Teal, modifier = Modifier.weight(1f))
             Text("选课 ›", color = Teal, fontWeight = FontWeight.Bold, fontSize = 14.sp,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp))
@@ -7641,7 +7641,7 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
             }
             Text("🎯65分拆解：资料80–85%第一优先·判断70–75%·言语72–75%·数量只保基础·常识55–60%。每天120分：行测70（资料25判断15言语15错题10数量/常识隔日5）+申论50（审题找点15书写20查漏重写15）。估算不保证，以模考为准。",
                 fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            // 申论私教轻量首屏:二稿召回+诊断一句,只读聚合不新增货架
+            // 申论一对一带练轻量首屏:二稿召回+诊断一句,只读聚合不新增货架
             val essayDueN = essayDueToday(store).size
             val diag = essayDiagnosis(store)
             Text(if (essayDueN > 0) "✍️ 申论二稿到期 $essayDueN 篇 · ${diag.action} ›"
@@ -7663,16 +7663,16 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
     }
 }
 
-// 66 课目录：按模块分组，任意课进私教
+// 66 课目录：按模块分组，任意课进一对一带练
 @Composable
 fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, onBack: () -> Unit) {
     val groups = lessonSequence().groupBy { it.mod }
     Column(Modifier.fillMaxSize()) {
-        TopBar("选课 · 66 课私教", onBack)
+        TopBar("选课 · 66 课一对一带练", onBack)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                Text("点任意一课，私教一次一问带你过：诊断→讲解→示范→模仿→变式→独立→纠错→结课。进度自动存，暂停回来续上。🎯65分：资料80–85%第一优先，每天行测70+申论50，估算不保证。",
+                Text("点任意一课，一对一带练一次一问带你过：诊断→讲解→示范→模仿→变式→独立→纠错→结课。进度自动存，暂停回来续上。🎯65分：资料80–85%第一优先，每天行测70+申论50，估算不保证。",
                     fontSize = 13.sp, lineHeight = 19.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 6.dp))
@@ -7690,8 +7690,8 @@ fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, onBack: () -> Unit)
                         o?.optBoolean("done") == true && !o.optBoolean("pass") && l.mod != "申论" -> "待再带"
                         o != null && !o.optBoolean("done") &&
                             (o.optInt("step") > 0 || (o.optJSONObject("answered")?.length() ?: 0) > 0) ->
-                            "私教进行中 · 第 ${o.optInt("step").coerceIn(0, 7) + 1} 步"
-                        o?.optBoolean("done") == true -> "私教已完成"
+                            "一对一带练进行中 · 第 ${o.optInt("step").coerceIn(0, 7) + 1} 步"
+                        o?.optBoolean("done") == true -> "一对一带练已完成"
                         else -> masteryText(store, l)
                     }
                     Row(Modifier.fillMaxWidth().cardSurface()
@@ -7743,7 +7743,7 @@ fun coachParas(text: String): List<String> {
     }
 }
 
-// 私教题目卡：一次一题，先教会再刷题。计分练习题（模仿/变式）三级提示
+// 一对一带练题目卡：一次一题，先教会再刷题。计分练习题（模仿/变式）三级提示
 // 方向→方法→步骤逐级展开、不泄露答案；独立题保持无提示验收。
 // 答错先自选错因，再展开正解高亮/解析；错因自报即显示对应训练动作并保存。
 // 把握度可填一句理由（可选、不阻断作答），随记录存 confReasons/事件账本。
@@ -8176,7 +8176,7 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
         }
         // 先落盘再记账，防进程回收后重复计分；诊断不记账，其余进错题/复测体系
         if (scored || slot == "fix") {
-            store.record(lesson.mod, q, ok, i, "私教·${lesson.title}",
+            store.record(lesson.mod, q, ok, i, "一对一带练·${lesson.title}",
                 kpId = kpIdForLesson(lesson.id),
                 confidence = when (confOf(slot)) { "蒙的" -> "guess"; "不会" -> "unknown";
                     "不确定" -> "unsure"; "确定" -> "sure"; else -> "" },
@@ -8192,7 +8192,7 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
             val am = o.optJSONObject("errActions") ?: JSONObject().also { o.put("errActions", it) }
             ERR_ACTIONS[code]?.let { am.put(slot, it.first) }
         }
-        // 诊断不计分也不进错题本，错因只记在私教进度里，不污染全局错因统计
+        // 诊断不计分也不进错题本，错因只记在一对一带练进度里，不污染全局错因统计
         if (slot != "diag") store.tagErr(qKeyOf(q), code)
     }
     fun replaceBad(bad: Question) {
@@ -8289,7 +8289,7 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
     )
 
     Column(Modifier.fillMaxSize()) {
-        TopBar("私教 · ${lesson.id} ${lesson.title}", onBack)
+        TopBar("一对一带练 · ${lesson.id} ${lesson.title}", onBack)
         Column(Modifier.weight(1f).fillMaxWidth().widthIn(max = 640.dp)
             .align(Alignment.CenterHorizontally)
             .verticalScroll(rememberScrollState())
@@ -8311,7 +8311,7 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
             }
             AppProgress((step + 1) / 8f, Modifier.fillMaxWidth())
             if (step == 0 && store.reviewDue.isNotEmpty()) {
-                Text("⏰ 到期复测 ${store.reviewDue.size} 道 · 回首页私教卡先清",
+                Text("⏰ 到期复测 ${store.reviewDue.size} 道 · 回首页一对一带练卡先清",
                     fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(99.dp))
                         .background(Teal.copy(alpha = 0.10f))
@@ -8881,7 +8881,7 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                            Text("下一课私教 · ${nextLesson.id} ${nextLesson.title}",
+                            Text("下一课一对一带练 · ${nextLesson.id} ${nextLesson.title}",
                                 fontSize = 15.sp, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis)
                         }
