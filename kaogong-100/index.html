@@ -7452,7 +7452,7 @@ function dailyEssayFullCard(card, scope) {
       '<div id="' + boxId + '"></div>';
   }
   var u = dailyEssayUrl(card);
-  var foot = '<span style="display:block;margin-top:8px;color:var(--brand);font-weight:800;font-size:16px;">去原文看全文 <span style="font-size:19px;">↗</span></span>' +
+  var foot = '<span style="display:block;margin-top:8px;color:var(--brand);font-weight:800;font-size:16px;">去官方站原文看全文（新窗口打开，部分官方站为 http） <span style="font-size:19px;">↗</span></span>' +
     '<span class="set-note" style="display:block;margin-top:4px;">官方文本 · 版权原因只做拆解＋短摘录，不转载全文</span>';
   if (!u) return '<div class="essay-full-card" style="' + style + 'cursor:default;">' + head + foot + '</div>';
   return '<a class="essay-full-card" href="' + esc(u) + '" target="_blank" rel="noopener" style="' + style + '">' + head + foot + '</a>';
@@ -9067,6 +9067,8 @@ function explainHtml(l){
  h+="<p>只记这一句：<b>"+escH(l.sum||"")+"</b></p>";
  var ms=(l.method||[]).slice(0,strong?1:3);
  if(ms.length)h+="<p>打法步骤：</p>"+ms.map(function(m,i){return "<p>"+(i+1)+". "+escH(m)+"</p>"}).join("");
+ var rest=(l.method||[]).slice(ms.length);
+ if(rest.length)h+="<details><summary>展开其余 "+rest.length+" 步（共 "+(l.method||[]).length+" 步）</summary>"+rest.map(function(m,i){return "<p>"+(ms.length+i+1)+". "+escH(m)+"</p>"}).join("")+"</details>";
  if(weak&&l.traps&&l.traps[0])h+="<p>先防一个坑："+escH(l.traps[0])+"</p>";
  return h;
 }
@@ -9160,7 +9162,7 @@ function render(){
  else if(st.kind==="demo"){
   if(cur.demoPicked===null||cur.demoPicked===undefined)h+="<p>先别看答案：你先预测选哪个？选完我再示范。</p>"+paras(st.q.s);
   else h+="<p>"+(cur.demoPicked===st.q.a?"预测对了，看我怎么走到这一步：":"预测错了，正好对照我怎么排除：")+"</p>"+paras(st.q.s)
-  +'<div class="coach-demo-opts">'+st.q.o.map(function(o,i){return '<div class="coach-demo-opt'+(i===st.q.a?" is-answer":"")+'"><span class="coach-ol">'+("ABCD"[i])+'</span><span class="coach-ot">'+escH(o)+"</span></div>"}).join("")+"</div>"
+  +'<div class="coach-demo-opts">'+st.q.o.map(function(o,i){return '<div class="coach-demo-opt'+(i===st.q.a?" is-answer":(i===cur.demoPicked?" is-picked-wrong":""))+'"><span class="coach-ol">'+("ABCD"[i])+'</span><span class="coach-ot">'+escH(o)+(i===cur.demoPicked&&i!==st.q.a?"（✗ 你选的）":"")+"</span></div>"}).join("")+"</div>"
   +'<p class="coach-answer">答案 <b>'+("ABCD"[st.q.a])+"</b></p>"+paras(st.q.w||"");
  }
  else if(st.kind==="q")h+=tagsHtml(st)+(st.material?'<div class="coach-material">'+paras(st.material)+"</div>":"")+paras(st.q.s);
@@ -9372,6 +9374,8 @@ setInterval(tick,1500);
 .coach-demo-opt{display:flex;gap:12px;align-items:flex-start;border:1.5px solid var(--line,#e2e8f0);border-radius:14px;padding:13px 14px;line-height:1.6;background:var(--surface,#fff)}
 .coach-demo-opt.is-answer{border-color:var(--ok,#1e7a46);background:var(--ok-soft,#e4f2e8)}
 .coach-demo-opt.is-answer .coach-ol{background:var(--ok,#1e7a46);border-color:var(--ok,#1e7a46);color:#fff}
+.coach-demo-opt.is-picked-wrong{border-color:#c0392b;background:rgba(192,57,43,.08)}
+.coach-demo-opt.is-picked-wrong .coach-ol{background:#c0392b;border-color:#c0392b;color:#fff}
 .coach-done-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
 .coach-done-stat{background:var(--surface,#fff);border:1px solid var(--line,#e2e8f0);border-radius:14px;padding:14px;text-align:center}
 .coach-done-stat b{display:block;font-size:19px;margin-bottom:4px}

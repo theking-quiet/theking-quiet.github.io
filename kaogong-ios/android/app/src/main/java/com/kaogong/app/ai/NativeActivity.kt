@@ -5404,7 +5404,7 @@ fun DailyOriginalCard(card: DailyCard) {
         Text("范文全文 · 官方原文", fontWeight = FontWeight.Bold, color = Teal, fontSize = 15.sp)
         Text("版权原因只做拆解＋短摘录，不整篇转载。", fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(if (url.isNotEmpty()) "点开原文看全文 ↗" else "原文链接缺失，先看下方拆解",
+        Text(if (url.isNotEmpty()) "点开在浏览器看官方原文全文 ↗（官方站，部分为 http）" else "原文链接缺失，先看下方拆解",
             fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal)
     }
 }
@@ -5774,12 +5774,23 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
             contentPadding = PaddingValues(top = 10.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                // 轮次/掌握度只在首页与反复页显示,这里不重复
-                Text("已做 ${store.doneCount} 题 · 正确率 " +
-                    (if (store.doneCount == 0) "—" else "${store.rightCount * 100 / store.doneCount}%") +
-                    " · 打卡 ${store.checkins.size} 天",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 4.dp))
+                Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("学习概览", fontWeight = FontWeight.Bold, color = Teal)
+                    Row(Modifier.fillMaxWidth()) {
+                        MineStat("${store.doneCount} 题", "累计已做", Modifier.weight(1f))
+                        MineStat(if (store.doneCount == 0) "—" else "${store.rightCount * 100 / store.doneCount}%", "正确率", Modifier.weight(1f))
+                        MineStat("${store.reviewDue.size} 道", "今天到期复测", Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        MineStat("${store.wrong.size} 道", "错题本", Modifier.weight(1f))
+                        MineStat("${store.checkins.size} 天", "累计打卡", Modifier.weight(1f))
+                        MineStat("${store.favs.size} 条", "收藏", Modifier.weight(1f))
+                    }
+                    Text(if (store.reviewDue.isEmpty()) "今天没有到期复测，继续当前微课一课即可。"
+                         else "先清到期复测，再继续当前微课。",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             item {
                 Row(Modifier.fillMaxWidth().cardSurface()
@@ -5851,6 +5862,13 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit) {
     }
 }
 
+@Composable
+fun MineStat(v: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(v, fontWeight = FontWeight.Bold, color = Teal, fontSize = 16.sp)
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 @Composable
 fun InfoRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -7266,16 +7284,18 @@ fun CoachDemo(q: Question, demoPick: Int? = null, onDemoPick: (Int) -> Unit = {}
                 RichText(q.d, 15)
             }
         }
-        if (demoPick == null) Text("先别看答案：你先预测选哪个？选完我再示范。",
+        if (demoPick == null) Text("先别看答案：点任意选项整行预测，选完锁定我再示范。",
             fontWeight = FontWeight.Bold, color = Teal, fontSize = 15.sp)
         RichText(q.s, 16)
         q.o.forEachIndexed { i, opt ->
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(if (demoPick != null && i == q.a) correctColor().copy(alpha = 0.20f)
+                            else if (demoPick == i) MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
                             else MaterialTheme.colorScheme.surfaceVariant)
                 .border(1.5.dp,
                     if (demoPick != null && i == q.a) correctColor()
+                    else if (demoPick == i) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.outlineVariant,
                     RoundedCornerShape(14.dp))
                 .clickable(enabled = demoPick == null) { onDemoPick(i) }
@@ -7284,16 +7304,19 @@ fun CoachDemo(q: Question, demoPick: Int? = null, onDemoPick: (Int) -> Unit = {}
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(30.dp).clip(CircleShape)
                     .background(if (demoPick != null && i == q.a) correctColor()
+                                else if (demoPick == i) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center) {
                     Text("ABCDEFGH"[i.coerceIn(0, 7)].toString(),
                         fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                        color = if (demoPick != null && i == q.a) MaterialTheme.colorScheme.onPrimary
+                        color = if (demoPick != null && (i == q.a || demoPick == i)) MaterialTheme.colorScheme.onPrimary
                             else MaterialTheme.colorScheme.onSurface)
                 }
                 Box(Modifier.weight(1f)) { RichText(opt, 15) }
                 if (demoPick != null && i == q.a) Text("✓", color = correctColor(),
                     fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                else if (demoPick == i) Text("✗ 你选的", color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
         }
         if (demoPick != null) {
@@ -7621,10 +7644,24 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                             else -> "半会：补齐步骤链再练。"
                         }, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Teal)
                     }
-                    lesson.method.take(if (st.optString("diagSelf") == "会") 1 else 3)
+                    val shownSteps = if (st.optString("diagSelf") == "会") 1 else 3
+                    lesson.method.take(shownSteps)
                         .forEachIndexed { i, m ->
                             Text("${i + 1}. $m", fontSize = 15.sp, lineHeight = 23.sp)
                         }
+                    if (lesson.method.size > shownSteps) {
+                        var showRest by remember(lesson.id) { mutableStateOf(false) }
+                        Text(if (showRest) "收起其余 ${lesson.method.size - shownSteps} 步 ⌃"
+                             else "展开其余 ${lesson.method.size - shownSteps} 步（共 ${lesson.method.size} 步）⌄",
+                            fontWeight = FontWeight.Bold, color = Teal, fontSize = 14.sp,
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable(role = Role.Button) { showRest = !showRest }
+                                .padding(vertical = 6.dp))
+                        if (showRest) lesson.method.drop(shownSteps)
+                            .forEachIndexed { j, m ->
+                                Text("${shownSteps + j + 1}. $m", fontSize = 15.sp, lineHeight = 23.sp)
+                            }
+                    }
                     if (lesson.sum.isEmpty() && lesson.method.isEmpty()) {
                         Text("本课讲解数据缺失，请更新到最新版。", fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.error)

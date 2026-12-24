@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 import Combine
 import Security
+import SafariServices
 
 // 考公学习·反复学 原生版:首页/反复学(轮次+今日任务+红标弱项)/66微课讲解+随堂测/刷题/模考/时政/申论全文写作+AI批改/收藏笔记/错题本
 // 教学法:轮回经验树法——66微课一轮反复学,错题写一句话经验挂知识点,1/3/7天空白复测,轮末只攻红标再开新轮
@@ -14,6 +15,17 @@ import Security
 // 主题必须可观察:旧版 kTeal 直读 UserDefaults,点选后没有任何 View 被通知重绘,
 // 看起来就是「按钮没反应」。ThemeStore 发布变化,所有用到 kTeal 的 View 都注入
 // @EnvironmentObject theme 订阅,点选即全 App 变色;didSet 落盘 uiVersion 持久化。
+// 官方原文应用内打开(录屏验收2026-12-24:裸跳Safari+http不安全提示吓人)
+struct SafariSheet: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        SFSafariViewController(url: url)
+    }
+    func updateUIViewController(_ vc: SFSafariViewController, context: Context) {}
+}
+struct IdentifiableURL: Identifiable { let url: URL; var id: String { url.absoluteString } }
+func hideKeyboard() { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+
 final class ThemeStore: ObservableObject {
     static let shared = ThemeStore()
     @Published var version: Int {
@@ -2251,6 +2263,7 @@ struct ExpTreeDetailView: View {
             }
             Section { NavigationLink(destination: LessonListView().environmentObject(store)) { Text("回炉微课") } }
         }.navigationTitle("经验树")
+        .toolbarBackground(.visible, for: .navigationBar)
     }
 }
 // 今日任务:按轮次进度/复测到期/错题/申论二稿/模考间隔生成,不是固定日历表
@@ -4352,6 +4365,7 @@ struct DailyEssayDetailView: View {
     @State var history: [(String, DailyCard)] = []
     @State var entry: EssayEntry? = nil
     @State var fullText: String? = nil
+    @State var safariURL: IdentifiableURL? = nil
     var state: DailyEssayState { store.dailyEssay[dayKey] ?? DailyEssayState(cardId: card.cardId) }
     // 旧缓存无 url 时用内嵌兜底表
     var officialURL: URL? {
@@ -4371,13 +4385,13 @@ struct DailyEssayDetailView: View {
             Section(header: Text("范文全文")) {
                 if card.kind == "official" {
                     if let url = officialURL {
-                        // 官方整卡点开原文外链:整块卡都是这一个 Link
-                        Link(destination: url) {
+                        // 官方原文应用内打开(SFSafari sheet,不裸跳系统Safari;http官方站实测https不通,保留原址并明示)
+                        Button { safariURL = IdentifiableURL(url: url) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(card.short.isEmpty ? card.title : card.short)
                                     .font(.subheadline).bold().foregroundColor(.primary)
                                 Text(card.source).font(.caption).foregroundColor(.secondary)
-                                Text("官方原文 · 点整卡打开 ↗").font(.caption).bold().foregroundColor(kTeal)
+                                Text("官方原文 · 点整卡在应用内打开（官方站原文）↗").font(.caption).bold().foregroundColor(kTeal)
                             }.padding(.vertical, 4)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
@@ -4448,6 +4462,7 @@ struct DailyEssayDetailView: View {
             }
         }.navigationTitle("每日范文")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $safariURL) { item in SafariSheet(url: item.url).ignoresSafeArea() }
         .task { await setup() }
     }
     func statusOf(_ key: String) -> String {
@@ -4553,11 +4568,28 @@ struct MineView: View {
     @State private var syncCodeInput = ""
     @State private var syncSharedInput = false
     @State private var cacheHint = ""
+    private func mineStat(_ v: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(v).font(.headline).foregroundColor(kTeal)
+            Text(label).font(.caption).foregroundColor(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+         .padding(.vertical, 6)
+    }
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Text("第\(store.lessonRound)轮 · 过关 \(store.roundPassedCount)/\(kLessons.count) · 已做 \(store.doneCount) · 打卡 \(store.checkins.count) 天")
+                Section(header: Text("学习概览")) {
+                    HStack(spacing: 10) {
+                        mineStat("第\(store.lessonRound)轮", "过关 \(store.roundPassedCount)/\(kLessons.count) 课")
+                        mineStat("\(store.reviewDue.count) 道", "今天到期复测")
+                        mineStat("\(store.wrong.count) 道", "错题本")
+                    }
+                    HStack(spacing: 10) {
+                        mineStat("\(store.doneCount) 题", "累计已做")
+                        mineStat("\(store.checkins.count) 天", "累计打卡")
+                        mineStat("\(store.fav.count) 条", "收藏与笔记")
+                    }
+                    Text(store.reviewDue.isEmpty ? "今天没有到期复测，继续当前微课一课即可。" : "先清到期复测，再继续当前微课。")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Section {
@@ -5389,6 +5421,7 @@ struct SocraticCard: View {
     @State private var done = false
     @State private var loaded = false
     @State private var msg = ""
+    @FocusState private var answerFocused: Bool
     private func m(_ i: Int) -> String {
         lesson.method.indices.contains(i) ? lesson.method[i] : (lesson.method.first ?? "回看上面方法步骤。")
     }
@@ -5426,6 +5459,9 @@ struct SocraticCard: View {
                 Text(questions[step]).font(.subheadline.bold())
                 TextField("先用自己的话答一句…", text: $answer)
                     .textFieldStyle(.roundedBorder)
+                    .focused($answerFocused)
+                    .submitLabel(.done)
+                    .onSubmit { answerFocused = false }
                 ForEach(0..<hint, id: \.self) { i in
                     HStack(alignment: .top, spacing: 6) {
                         Text(i == 2 ? "保底" : "提示\(i + 1)").font(.caption.bold()).foregroundColor(kTeal)
@@ -5715,6 +5751,9 @@ struct LessonDetailView: View {
                     .font(.caption).foregroundColor(.secondary)
             }.padding()
         }
+        .background(Color(.systemGroupedBackground))
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("完成") { hideKeyboard() } } }
         .navigationTitle("第\(lesson.id.dropFirst())课")
     }
     func stepHint(_ t: String) -> some View {
@@ -5752,9 +5791,11 @@ struct LessonDetailView: View {
                         }
                     }
                     .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .background(picked.wrappedValue != nil && i == ex.a ? Color.green.opacity(0.12)
                                 : (picked.wrappedValue == i ? Color.red.opacity(0.10) : Color.clear))
                     .cornerRadius(8)
+                    .contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
             if let pk = picked.wrappedValue {
@@ -6263,6 +6304,8 @@ struct CoachView: View {
              .frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
         .background(Color(.systemGroupedBackground))
+        .scrollDismissesKeyboard(.interactively)
+        .toolbarBackground(.visible, for: .navigationBar)
         .navigationTitle("私教 · \(lesson.id)")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { loadOnce() }
@@ -6409,9 +6452,10 @@ private func sampleCardText(_ id: String) -> String? {
                         }.padding(.vertical, 2)
                     }
                 }
-                if lesson.method.count > 3 {
-                    DisclosureGroup("展开完整方法（共 \(lesson.method.count) 步）") {
-                        ForEach(Array(lesson.method.enumerated()), id: \.offset) { i, p in
+                let shownSteps = session.diagSelf == "会" ? 1 : 3
+                if lesson.method.count > shownSteps {
+                    DisclosureGroup("展开其余 \(lesson.method.count - shownSteps) 步（共 \(lesson.method.count) 步）") {
+                        ForEach(Array(lesson.method.enumerated().dropFirst(shownSteps)), id: \.offset) { i, p in
                             HStack(alignment: .top, spacing: 8) {
                                 Text("\(i + 1).").bold().foregroundColor(kTeal)
                                 RichText(html: p)
@@ -6453,6 +6497,7 @@ private func sampleCardText(_ id: String) -> String? {
                              .background(Color(.systemBackground))
                              .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(.separator), lineWidth: 1.5))
                              .cornerRadius(14)
+                             .contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
                     if !coachWarn.isEmpty { Text(coachWarn).font(.subheadline).foregroundColor(.red) }
@@ -6464,7 +6509,7 @@ private func sampleCardText(_ id: String) -> String? {
     }
     private var stepDemo: some View {
         VStack(alignment: .leading, spacing: 12) {
-            coachLine(session.demoPick == nil ? "先别看答案：你先预测选哪个？选完我再示范。" : "对照我怎么排除，再照着做。")
+            coachLine(session.demoPick == nil ? "先别看答案：点任意选项整行预测选哪个，选完锁定，我再示范。" : "已锁定你的预测，对照我怎么排除，再照着做。")
             card {
                 Text("示范题 · 不计分").font(.caption.bold()).foregroundColor(kTeal)
                 if let data = lesson.data, !data.isEmpty { RichText(html: data, font: .subheadline) }
@@ -6474,18 +6519,23 @@ private func sampleCardText(_ id: String) -> String? {
                     HStack(alignment: .top, spacing: 12) {
                         Text(letter(i)).font(.subheadline.bold())
                             .frame(width: 30, height: 30)
-                            .background(session.demoPick != nil && i == demoQ.answer ? Color.green : Color(.tertiarySystemBackground))
-                            .foregroundColor(session.demoPick != nil && i == demoQ.answer ? .white : .primary)
+                            .background(session.demoPick != nil && i == demoQ.answer ? Color.green
+                                        : (session.demoPick == i ? Color.red : Color(.tertiarySystemBackground)))
+                            .foregroundColor(session.demoPick != nil && (i == demoQ.answer || session.demoPick == i) ? .white : .primary)
                             .clipShape(Circle())
                         RichText(html: opt)
                         Spacer()
                         if session.demoPick != nil && i == demoQ.answer { Text("✓").bold().foregroundColor(.green) }
+                        else if session.demoPick == i { Text("✗ 你选的").bold().foregroundColor(.red) }
                     }.padding(.horizontal, 14).padding(.vertical, 12)
                      .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                     .background(session.demoPick != nil && i == demoQ.answer ? Color.green.opacity(0.12) : Color(.systemBackground))
+                     .background(session.demoPick != nil && i == demoQ.answer ? Color.green.opacity(0.12)
+                                 : (session.demoPick == i ? Color.red.opacity(0.10) : Color(.systemBackground)))
                      .overlay(RoundedRectangle(cornerRadius: 14)
-                        .stroke(session.demoPick != nil && i == demoQ.answer ? Color.green : Color(.separator), lineWidth: 1.5))
+                        .stroke(session.demoPick != nil && i == demoQ.answer ? Color.green
+                                : (session.demoPick == i ? Color.red : Color(.separator)), lineWidth: 1.5))
                      .cornerRadius(14)
+                     .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
                 if session.demoPick != nil {
