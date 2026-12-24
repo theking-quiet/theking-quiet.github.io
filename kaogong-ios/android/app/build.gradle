@@ -44,6 +44,13 @@ android {
     buildFeatures {
         compose true
     }
+    sourceSets {
+        main {
+            // cap sync may regenerate a template MainActivity.kt that
+            // conflicts with the native NativeActivity entry; exclude it.
+            java.exclude '**/MainActivity.kt'
+        }
+    }
 }
 
 repositories {
