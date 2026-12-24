@@ -401,7 +401,7 @@ class Store(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("kaogong-native", Context.MODE_PRIVATE)
     fun syncCode(): String { var c=prefs.getString("syncCode","")?:""; if(c.isEmpty()){val preset="__KG_SYNC_CODE__"; c=if(preset.startsWith("__")) "KG-"+java.util.UUID.randomUUID().toString().take(6).uppercase() else preset; prefs.edit().putString("syncCode",c).apply()}; return c } // 私人包构建时注入预置同步码(CI Secret),公开源码只有占位符
     // v90同步:默认kaogong-android-隔离防分裂;填同码+勾共行才kaogong-shared-互通
-    fun syncShared(): Boolean = prefs.getBoolean("sync-shared", true) // 默认共行互通开
+    fun syncShared(): Boolean = prefs.getBoolean("sync-shared", false) // 默认每台隔离,显式勾选共行才互通
     fun syncRowId(): String = (if (syncShared()) "kaogong-shared-" else "kaogong-android-")+syncCode()
     fun setSyncCode(code: String, shared: Boolean): Boolean {
         val v = code.trim().uppercase()
@@ -10941,7 +10941,7 @@ modifier = Modifier.padding(top = 8.dp))
 Text("状态：${store.syncStatus}" +
 (if (store.syncNote.isNotEmpty()) " · ${store.syncNote}" else ""),
 fontSize = 13.sp, color = Teal)
-Text("本机同步行：${store.syncRowId()}（共行互通默认开；三端同一同步码即互通，取消勾选才隔离）", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal)
+Text("本机同步行：${store.syncRowId()}（默认每台隔离；三端填同一同步码并勾选共行才互通）", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal)
 OutlinedTextField(syncInput, { syncInput = it }, Modifier.fillMaxWidth(),
 placeholder = { Text("同步码（4-32位字母数字或连字符）") }, singleLine = true)
 Row(verticalAlignment = Alignment.CenterVertically) {
