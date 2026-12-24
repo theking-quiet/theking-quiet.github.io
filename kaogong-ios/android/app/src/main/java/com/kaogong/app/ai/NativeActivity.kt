@@ -3463,7 +3463,7 @@ fun TodayTasksCard(store: Store, openLesson: (Lesson) -> Unit,
         } else if (next != null) {
             val soc = store.teach5Obj("socratic", next.id)
             val socHint = if (soc?.optBoolean("paused") == true && soc.optBoolean("done") != true)
-                " · 苏格拉底卡暂停在第${soc.optInt("step") + 1}问，可续学" else ""
+                " · 诊断点选暂停在第${soc.optInt("step") + 1}问，可续学" else ""
             TodayRow("微课",
                 (if (fresh) "摸底定位 · " else "学下一课 · ") + "${next.id} ${next.title}",
                 "约${next.mins.coerceIn(25,40)}分钟 · 过关才进下一课$socHint",
@@ -6435,171 +6435,60 @@ fun LessonExample(q: Question, label: String) {
     }
 }
 
-// 微课苏格拉底卡：一次只问一问(概念→方法顺序→易错迁移)，提示逐级展开，
-// 第三级是保底答案；答不出可看保底过关但会留痕。状态存 teach5.socratic[课id]，可暂停续学。
-@OptIn(ExperimentalLayoutApi::class)
+// 诊断·先想一想:原苏格拉底好问题改点选(不用打字),并入微诊断;状态存 teach5.socratic 兼容旧数据
 @Composable
-fun SocraticCard(lesson: Lesson, store: Store) {
-    val intro0 = cleanHtml(lesson.intro.firstOrNull() ?: "")
-    val sum = cleanHtml(lesson.sum)
-    val methodText = lesson.method.mapIndexed { i, m -> "${i + 1}. ${cleanHtml(m)}" }
-        .joinToString("\n")
-    val trapsText = lesson.traps.map { "· ${cleanHtml(it)}" }.joinToString("\n")
-    // 每问：[问题, 提示1, 提示2, 保底答案]
+fun DiagThinkCard(lesson: Lesson, store: Store) {
+    fun short(t: String) = cleanHtml(t).let { if (it.length > 60) it.take(60) + "…" else it }
+    val m0 = short(lesson.method.getOrElse(0) { lesson.sum })
+    val m1 = short(lesson.method.getOrElse(1) { lesson.method.firstOrNull() ?: lesson.sum })
+    val tr0 = short(lesson.traps.getOrElse(0) { "看到眼熟的选项就选" })
+    val tr1 = short(lesson.traps.getOrElse(1) { lesson.traps.firstOrNull() ?: "凭感觉" })
     val qs = listOf(
-        listOf(
-            "先别看下面讲解：用自己的话说，「${lesson.title}」到底要解决什么问题？你靠什么信号认出这类题？",
-            "先抓题型信号，不要先算、先套公式。想想题干里哪句话在提醒你用本课方法。",
-            intro0.take(160).ifEmpty { "回想本课标题里的关键词，它就是这类题的识别信号。" },
-            sum.ifEmpty { intro0 }.ifEmpty { "先抓题型信号，再按本课方法步骤逐项排除。" }),
-        listOf(
-            "不看方法步骤：按顺序说，你第一步先找什么、第二步做什么、最后怎么定答案？",
-            "本课方法共 ${lesson.method.size} 步。顺序一般是：先找条件/关键词，再处理，再排除/计算。",
-            cleanHtml(lesson.method.firstOrNull() ?: "").take(160)
-                .ifEmpty { "第一步先把题干条件圈出来，别急着看选项。" },
-            methodText.ifEmpty { "先找条件，再按步骤处理，最后逐项排除。" }),
-        listOf(
-            "这类题最容易在哪一步翻车？遇到变式或陷阱选项，你先检查什么、怎么排除一个错项？",
-            "先想最容易漏的条件：限定词、范围、单位、问法（选是/选非）。",
-            cleanHtml(lesson.traps.firstOrNull() ?: "").take(160)
-                .ifEmpty { "把每个选项和题干条件对一遍，对不上的先排。" },
-            listOf(trapsText, sum).filter { it.isNotEmpty() }.joinToString("\n")
-                .ifEmpty { "逐项核对条件，漏看限定词是最常见的错因。" })
-    )
+        "先别看讲解。做「${lesson.title}」这类题，第一步先做什么？" to
+            listOf(m0 to true, tr0 to false, "先看选项，哪个顺眼、哪个最长就选哪个" to false),
+        "再想一问：这课的规则/顺序，哪个说法对？" to
+            listOf(m1 to true, tr1 to false, "凭感觉越快越好，不用按步骤来" to false))
     val saved = remember(lesson.id) { store.teach5Obj("socratic", lesson.id) }
-    var step by remember(lesson.id) { mutableIntStateOf((saved?.optInt("step") ?: 0).coerceIn(0, 2)) }
-    var hint by remember(lesson.id) { mutableIntStateOf((saved?.optInt("hint") ?: 0).coerceIn(0, 3)) }
-    var answers by remember(lesson.id) {
-        val arr = saved?.optJSONArray("answers")
-        mutableStateOf((0..2).map { arr?.optString(it) ?: "" })
-    }
-    var answer by remember(lesson.id) { mutableStateOf(answers.getOrElse(step) { "" }) }
+    var stage by remember(lesson.id) { mutableIntStateOf((saved?.optInt("step") ?: 0).coerceIn(0, 1)) }
+    var hint by remember(lesson.id) { mutableIntStateOf((saved?.optInt("hint") ?: 0).coerceIn(0, 2)) }
     var done by remember(lesson.id) { mutableStateOf(saved?.optBoolean("done") == true) }
-    var paused by remember(lesson.id) { mutableStateOf(saved?.optBoolean("paused") == true) }
-    var reviewing by remember(lesson.id) { mutableStateOf(false) }
     var msg by remember(lesson.id) { mutableStateOf<String?>(null) }
-    fun persist(aStep: Int, aHint: Int, aAnswers: List<String>, aDone: Boolean, aPaused: Boolean) {
-        store.putTeach5("socratic", lesson.id, JSONObject()
-            .put("step", aStep).put("hint", aHint).put("answers", JSONArray(aAnswers))
-            .put("done", aDone).put("paused", aPaused))
-    }
-    fun saveCurrent(): List<String> =
-        answers.toMutableList().also { while (it.size < 3) it.add(""); it[step] = answer }
-    // 离开本课自动存草稿，下次进来续上同一问
-    val latestPersist by rememberUpdatedState {
-        persist(step, hint, saveCurrent(), done, paused)
-    }
-    DisposableEffect(lesson.id) { onDispose { latestPersist() } }
-
+    fun persist() { store.putTeach5("socratic", lesson.id, JSONObject()
+        .put("step", stage).put("hint", hint).put("done", done)) }
+    val rot = (lesson.id.sumOf { it.code } + stage) % 3
+    val opts = qs[stage].second.let { it.drop(rot) + it.take(rot) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(Teal.copy(alpha = 0.08f)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("苏格拉底卡 · 一次一问", fontWeight = FontWeight.Bold, color = Teal,
-                fontSize = 15.sp, modifier = Modifier.weight(1f))
-            Text(masteryText(store, lesson), fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                color = Teal)
-        }
-        when {
-            done && !reviewing -> {
-                Text("三问已答完 ✓ 再看讲解和例题，对照自己哪里说漏了。说不全没关系，错题会挂经验树。",
-                    fontSize = 13.sp, lineHeight = 19.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("看我的回答", color = Teal, fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                        modifier = Modifier.clickable { reviewing = true }.padding(6.dp))
-                    Text("重新练一遍", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp, modifier = Modifier.clickable {
-                            step = 0; hint = 0; answers = listOf("", "", ""); answer = ""
-                            done = false; paused = false; msg = null
-                            persist(0, 0, answers, false, false)
-                        }.padding(6.dp))
-                }
+        Text(if (done) "✓ 两问想完了，带着顺序往下做微诊断"
+             else "先想一想 · 诊断点选（${stage + 1}/2 问，不用打字）",
+            fontWeight = FontWeight.Bold, color = Teal, fontSize = 15.sp)
+        if (done) {
+            Text("再想一遍", color = Teal, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                modifier = Modifier.clickable { stage = 0; hint = 0; done = false; msg = null; persist() }.padding(6.dp))
+        } else {
+            Text(qs[stage].first, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
+            opts.forEachIndexed { i, o ->
+                Text("${"ABC"[i]}. ${o.first}", fontSize = 14.sp, lineHeight = 20.sp,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .clickable {
+                            if (o.second) { stage += 1; hint = 0
+                                msg = if (stage >= 2) null else "对了，再想最后一问。"
+                                if (stage >= 2) { stage = 1; done = true } }
+                            else { hint = minOf(2, hint + 1); msg = "还不对，已给提示，再点选一次。" }
+                            persist()
+                        }.padding(10.dp))
             }
-            done && reviewing -> {
-                qs.forEachIndexed { i, q ->
-                    Text("问${i + 1}：${q[0]}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        lineHeight = 19.sp)
-                    Text("我答：${answers.getOrElse(i) { "" }.ifEmpty { "（未答）" }}",
-                        fontSize = 13.sp, lineHeight = 19.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("保底：${q[3]}", fontSize = 13.sp, lineHeight = 19.sp, color = Teal)
-                }
-                Text("收起回答", color = Teal, fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                    modifier = Modifier.clickable { reviewing = false }.padding(6.dp))
-            }
-            paused -> {
-                Text("已暂停在第 ${step + 1} 问，草稿已保存。回来点继续，还是同一问。",
-                    fontSize = 13.sp, lineHeight = 19.sp)
-                Button(onClick = {
-                    paused = false; persist(step, hint, saveCurrent(), done, false)
-                }, Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                    Text("继续第 ${step + 1} 问", fontSize = 15.sp)
-                }
-            }
-            else -> {
-                Text("第 ${step + 1}/3 问", fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                AppProgress((step + 1) / 3f, Modifier.fillMaxWidth())
-                Text(qs[step][0], fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
-                OutlinedTextField(answer, { answer = it; msg = null },
-                    Modifier.fillMaxWidth().height(96.dp),
-                    placeholder = { Text("用自己的话写一两句，不用写得漂亮…") })
-                if (hint >= 1) Text("提示1：${qs[step][1]}", fontSize = 13.sp, lineHeight = 19.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (hint >= 2) Text("提示2：${qs[step][2]}", fontSize = 13.sp, lineHeight = 19.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (hint >= 3) Text("保底答案：${qs[step][3]}", fontSize = 13.sp, lineHeight = 19.sp,
-                    color = Teal, fontWeight = FontWeight.SemiBold)
-                msg?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (step > 0) Text("上一问", fontSize = 13.sp, color = Teal,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(99.dp))
-                            .background(Teal.copy(alpha = 0.12f)).clickable {
-                                val cur = saveCurrent(); answers = cur
-                                step -= 1; hint = 0; answer = cur.getOrElse(step) { "" }
-                                persist(step, 0, cur, done, paused)
-                            }.padding(horizontal = 14.dp, vertical = 10.dp))
-                    if (hint < 2) Text("给个提示（${hint + 1}/2）", fontSize = 13.sp, color = Teal,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(99.dp))
-                            .background(Teal.copy(alpha = 0.12f)).clickable {
-                                hint += 1; persist(step, hint, saveCurrent(), done, paused)
-                            }.padding(horizontal = 14.dp, vertical = 10.dp))
-                    if (hint < 3) Text("实在不会，看保底", fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clip(RoundedCornerShape(99.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant).clickable {
-                                hint = 3; persist(step, 3, saveCurrent(), done, paused)
-                            }.padding(horizontal = 14.dp, vertical = 10.dp))
-                    Text("暂停续学", fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clip(RoundedCornerShape(99.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant).clickable {
-                                paused = true; persist(step, hint, saveCurrent(), done, true)
-                            }.padding(horizontal = 14.dp, vertical = 10.dp))
-                }
-                Button(onClick = {
-                    if (answer.isBlank() && hint < 3) {
-                        msg = "先写一句自己的想法；实在不会，点「实在不会，看保底」再过。"
-                        return@Button
-                    }
-                    val cur = saveCurrent().toMutableList()
-                    if (cur[step].isBlank()) cur[step] = "（看保底后过关）"
-                    answers = cur; msg = null
-                    if (step < 2) {
-                        step += 1; hint = 0; answer = cur.getOrElse(step) { "" }
-                        persist(step, 0, cur, false, false)
-                    } else {
-                        done = true; paused = false
-                        persist(step, hint, cur, true, false)
-                    }
-                }, Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                    Text(if (step < 2) "保存并下一问" else "完成苏格拉底卡", fontSize = 15.sp)
-                }
+            if (hint > 0) Text(if (hint == 1) "提示：先回到题干找信号词/条件，别急着看选项。" else "提示：$m0",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            msg?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (hint < 2) Text("给个提示", fontSize = 13.sp, color = Teal,
+                    modifier = Modifier.clickable { hint += 1; persist() }.padding(6.dp))
+                Text("保底：直接做微诊断", fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clickable { done = true; persist() }.padding(6.dp))
             }
         }
     }
@@ -6669,7 +6558,6 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                         fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.error)
                 }
             }
-            SocraticCard(lesson, store)
             var stepsDone by rememberSaveable(lesson.id) { mutableStateOf("") }
             val doneSet = stepsDone.split(",").mapNotNull { it.toIntOrNull() }.toSet()
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -6695,7 +6583,8 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("微诊断 · 先测后学", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
-            Text("先做 2 道（不会没关系，错了正好知道补哪）。",
+            DiagThinkCard(lesson, store)
+            Text("再做 2 道（不会没关系，错了正好知道补哪）。",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             lesson.quiz.take(2).forEachIndexed { di, dq ->
                 LessonExample(dq, "微诊断 ${di + 1}")

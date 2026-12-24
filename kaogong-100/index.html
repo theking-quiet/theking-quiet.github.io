@@ -1682,7 +1682,7 @@
         return "H3 半示范：" + t5Short(m0, 110) + " 照这个顺序想第一步，再点选。";
       }
       function socraticHtml(l) {
-        var st = socraticState(l), h = '<div class="t5-card" id="t5Soc-' + l.id + '"><h4>🤔 苏格拉底卡 · 先想再学（' + Math.min(st.stage + 1, 2) + ' / 2 问）</h4>';
+        var st = socraticState(l), h = '<div class="t5-card" id="t5Soc-' + l.id + '"><h4>🤔 先想一想 · 诊断点选（' + Math.min(st.stage + 1, 2) + ' / 2 问）</h4>';
         if (st.done) {
           h += '<p class="muted" style="margin:0;">✓ 两问想完了' + (st.day ? "（" + esc(st.day) + "）" : "") + '。带着刚才的顺序往下看讲解，再做微诊断。</p>' +
             '<div class="t5-chips"><button type="button" class="btn tint sm" data-act="t5-soc-redo" data-arg="' + l.id + '">再想一遍</button></div></div>';
@@ -2765,14 +2765,13 @@ function renderLessonView(l, idx) {
   LSTEP = { lessonId: l.id, step: 0 };
   var steps = [];
   var diagQs = (l.quiz || []).slice(0, 2);
-  var diagHtml = '<p class="set-note">先做 2 道微诊断（不会没关系，错了正好知道补哪；答错进错题本并可选错因）。</p>' +
+  var diagHtml = socraticHtml(l) + '<p class="set-note">再做 2 道微诊断（不会没关系，错了正好知道补哪；答错进错题本并可选错因）。</p>' +
     diagQs.map(function (dq, di) {
       return '<div class="qcard" style="margin-top:10px;"><div class="qstem">' + dq.s + '</div><div class="opts">' +
         dq.o.map(function (o, oi) { return '<button class="opt" data-act="teach-opt" data-arg="' + l.id + "|diag" + di + "|" + oi + '"><span class="ol">' + LETTERS[oi] + "</span><span>" + o + "</span></button>"; }).join("") +
         '</div><div class="why" id="teachFb-' + l.id + "-diag" + di + '"></div></div>';
     }).join("");
   steps.push({ title: "摸底诊断", html: teachStepHtml("摸底诊断 · 先测后学", diagHtml) });
-  steps.push({ title: "主动回忆", html: teachStepHtml("主动回忆 · 苏格拉底卡先想再学", socraticHtml(l)) });
   steps.push({ title: "认知导入", html: teachStepHtml("认知导入 · 概念与方法", introHtml + "<ol>" + mHtml + "</ol>") });
   steps.push({ title: "例题精讲", html: teachStepHtml("例题精讲",
     '<p class="ex-q">' + l.ex.s + '</p><div class="opts">' +
@@ -8607,7 +8606,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
             saveState(); socraticRefresh(sl); }
         }
         else if (act === "t5-soc-hint") { var hl = lessonById(arg); if (hl) { var hst = socraticState(hl); hst.hint = Math.min(3, hst.hint + 1); saveState(); socraticRefresh(hl); } }
-        else if (act === "t5-soc-skip") { var kl = lessonById(arg); if (kl) { var kst = socraticState(kl); kst.done = true; kst.day = todayKey(); saveState(); socraticRefresh(kl); lessonStepShow(2); } }
+        else if (act === "t5-soc-skip") { var kl = lessonById(arg); if (kl) { var kst = socraticState(kl); kst.done = true; kst.day = todayKey(); saveState(); socraticRefresh(kl); lessonStepShow(1); } }
         else if (act === "t5-soc-redo") { var rl5 = lessonById(arg); if (rl5) { ensureTeach5().socratic[rl5.id] = { stage: 0, hint: 0, picks: [], done: false, day: "" }; saveState(); socraticRefresh(rl5); } }
         else if (act === "t5-wrong-cause") { var wp = String(arg).split("|"); tagWrongErr(wp[0], wp[1]); renderWrong(); showQToast("已确认错因：" + (ERR_CN_ALL[wp[1]] || wp[1]) + "，点变式练同类题", 3000); }
         else if (act === "t5-check-start") startDailyCheck();

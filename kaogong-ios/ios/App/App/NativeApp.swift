@@ -5419,102 +5419,56 @@ struct LessonListView: View {
     }
 }
 
-// 微课苏格拉底卡:一次一问,先自己答,提示逐级(方向→方法→保底),进度落 teach5 可暂停续学
-struct SocraticCard: View {
+// 诊断·先想一想:原苏格拉底好问题改点选(不用打字),并入微诊断;进度落 teach5.socratic 兼容旧数据
+struct DiagThinkCard: View {
     @EnvironmentObject var store: Store
     let lesson: Lesson
-    @State private var step = 0
+    @State private var stage = 0
     @State private var hint = 0
-    @State private var answer = ""
     @State private var done = false
     @State private var loaded = false
     @State private var msg = ""
-    @FocusState private var answerFocused: Bool
-    private func m(_ i: Int) -> String {
-        lesson.method.indices.contains(i) ? lesson.method[i] : (lesson.method.first ?? "回看上面方法步骤。")
+    private func m(_ i: Int) -> String { lesson.method.indices.contains(i) ? lesson.method[i] : (lesson.method.first ?? "回看上面方法步骤。") }
+    private func short(_ t: String) -> String { let c = t.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression); return c.count > 60 ? String(c.prefix(60)) + "…" : c }
+    private var q: (String, [(String, Bool)]) {
+        if stage == 0 { return ("先别看讲解。做「\(lesson.title)」这类题，第一步先做什么？",
+            [(short(m(0)), true), (short(lesson.traps.first ?? "看到眼熟的选项就选"), false), ("先看选项，哪个顺眼、哪个最长就选哪个", false)]) }
+        return ("再想一问：这课的规则/顺序，哪个说法对？",
+            [(short(m(1)), true), (short(lesson.traps.count > 1 ? lesson.traps[1] : (lesson.traps.first ?? "凭感觉")), false), ("凭感觉越快越好，不用按步骤来", false)])
     }
-    private var questions: [String] {
-        ["先别看讲解:「\(lesson.title)」这类题,题干里先找什么信号?",
-         "方法一共几步?第一步做什么,为什么不能跳?",
-         "最容易错在哪?下次看到什么,就提醒自己停一下?"]
-    }
-    private var hints: [[String]] {
-        [["想想例题题干第一句给了什么条件,问的又是什么。",
-          m(0),
-          "保底:" + (lesson.sum ?? m(0))],
-         ["把方法步骤在心里默念一遍,数一数有几步。",
-          m(1),
-          "保底:方法共\(lesson.method.count)步,第一步是「\(m(0))」"],
-         ["想想自己刚才微诊断/例题卡在哪一步。",
-          lesson.traps.first ?? "回看上面易错点第一条。",
-          "保底:" + (lesson.traps.first ?? (lesson.sum ?? m(0)))]]
-    }
+    private var opts: [(String, Bool)] { let r = (lesson.id.unicodeScalars.reduce(0) { $0 + Int($1.value) } + stage) % 3; let o = q.1; return Array(o[r...] + o[..<r]) }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(done ? "✓ 三问答完" : "第 \(step + 1)/3 问 · 一次一问")
-                    .font(.subheadline.bold()).foregroundColor(kTeal)
-                Spacer()
-                Text("提示 \(hint)/3").font(.caption).foregroundColor(.secondary)
-            }
+            Text(done ? "✓ 两问想完了，带着顺序往下做微诊断" : "先想一想 · 诊断点选（\(stage + 1)/2 问，不用打字）")
+                .font(.subheadline.bold()).foregroundColor(kTeal)
             if done {
-                Text("能自己说清信号、步骤和易错点,再进随堂测。答不上来就重来一遍,不丢人。")
-                    .font(.subheadline).foregroundColor(.secondary)
-                Button("重来三问") {
-                    step = 0; hint = 0; answer = ""; done = false; msg = ""; persist()
-                }.foregroundColor(kTeal)
+                Button("再想一遍") { stage = 0; hint = 0; done = false; msg = ""; persist() }.foregroundColor(kTeal)
             } else {
-                Text(questions[step]).font(.subheadline.bold())
-                TextField("先用自己的话答一句…", text: $answer)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($answerFocused)
-                    .submitLabel(.done)
-                    .onSubmit { answerFocused = false }
-                ForEach(0..<hint, id: \.self) { i in
-                    HStack(alignment: .top, spacing: 6) {
-                        Text(i == 2 ? "保底" : "提示\(i + 1)").font(.caption.bold()).foregroundColor(kTeal)
-                        RichText(html: hints[step][i], font: .subheadline)
-                    }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                     .background(kTeal.opacity(0.10)).cornerRadius(10)
+                Text(q.0).font(.subheadline.bold())
+                ForEach(Array(opts.enumerated()), id: \.offset) { i, o in
+                    Button(action: { pick(o.1) }) {
+                        HStack { Text(["A", "B", "C"][i] + ".").bold(); Text(o.0).multilineTextAlignment(.leading); Spacer() }
+                            .padding(10).background(kTeal.opacity(0.08)).cornerRadius(10)
+                    }.buttonStyle(.plain)
                 }
+                if hint > 0 { Text(hint == 1 ? "提示：先回到题干找信号词/条件，别急着看选项。" : "提示：\(short(m(0)))").font(.caption).foregroundColor(.secondary) }
                 if !msg.isEmpty { Text(msg).font(.caption).foregroundColor(.red) }
                 HStack(spacing: 14) {
-                    Button("提示") { if hint < 2 { hint += 1; persist() } }
-                        .disabled(hint >= 2).foregroundColor(kTeal)
-                    Button("保底看答案") { hint = 3; persist() }
-                        .disabled(hint >= 3).foregroundColor(.secondary)
-                    Spacer()
-                    if step > 0 {
-                        Button("上一问") { step -= 1; hint = 0; msg = ""; persist() }
-                            .foregroundColor(.secondary)
-                    }
-                    Button(step >= 2 ? "答完三问" : "下一问") { next() }
-                        .font(.subheadline.bold()).foregroundColor(kTeal)
+                    if hint < 2 { Button("给个提示") { hint += 1; persist() }.foregroundColor(kTeal) }
+                    Button("保底：直接做微诊断") { done = true; persist() }.foregroundColor(.secondary)
                 }
-                Text("中途退出没关系,回来接着这一问(暂停续学)。")
-                    .font(.caption).foregroundColor(.secondary)
             }
         }.onAppear {
-            if !loaded {
-                loaded = true
-                if let p = store.teach5.socratic?[lesson.id] {
-                    step = min(max(p.step ?? 0, 0), 2); hint = min(max(p.hint ?? 0, 0), 3)
-                    answer = p.answer ?? ""; done = p.done ?? false
-                }
-            }
+            if !loaded { loaded = true
+                if let p = store.teach5.socratic?[lesson.id] { stage = min(max(p.step ?? 0, 0), 1); hint = min(max(p.hint ?? 0, 0), 2); done = p.done ?? false } }
         }
     }
-    func persist() {
-        store.setSocratic(lessonId: lesson.id, step: step, hint: hint, done: done, answer: answer)
-    }
-    func next() {
-        if answer.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 && hint < 3 {
-            msg = "先自己答一句(哪怕不完整),实在不会点「保底看答案」再过。"; return
-        }
-        msg = ""
-        if step >= 2 { done = true } else { step += 1; hint = 0; answer = "" }
+    func pick(_ ok: Bool) {
+        if ok { stage += 1; hint = 0; msg = stage >= 2 ? "" : "对了，再想最后一问。"; if stage >= 2 { done = true } }
+        else { hint = min(2, hint + 1); msg = "还不对，已给提示，再点选一次。" }
         persist()
     }
+    func persist() { store.setSocratic(lessonId: lesson.id, step: stage, hint: hint, done: done, answer: "") }
 }
 // 错题变式入口:同知识点对口题3道(排除原题),可暂停续学,结果落 teach5.variant
 struct VariantButton: View {
@@ -5609,9 +5563,6 @@ struct LessonDetailView: View {
                     }
                 }
                 LoopStepsBar()
-                section("苏格拉底追问 · 一次一问") {
-                    SocraticCard(lesson: lesson)
-                }
                 Text("知识点 \(kpIdForLesson(lesson.id)) · 本课错题 \(store.wrong.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道 · 待复测 \(store.reviewQueue.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道")
                     .font(.caption).foregroundColor(.secondary)
                 section("这节课学完能做到") {
@@ -5641,7 +5592,8 @@ struct LessonDetailView: View {
                         .font(.caption).foregroundColor(.secondary)
                 }
                 section("微诊断 · 先测后学") {
-                    Text("先做 2 道（不会没关系，错了正好知道补哪）。").font(.caption).foregroundColor(.secondary)
+                    DiagThinkCard(lesson: lesson)
+                    Text("再做 2 道（不会没关系，错了正好知道补哪）。").font(.caption).foregroundColor(.secondary)
                     ForEach(Array(lesson.quiz.prefix(2).enumerated()), id: \.offset) { di, dq in
                         exampleView(LessonExample(s: dq.s, o: dq.o, a: dq.a, w: dq.w),
                                     picked: di == 0 ? $diag1Picked : $diag2Picked)
