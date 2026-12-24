@@ -25,6 +25,7 @@ struct SafariSheet: UIViewControllerRepresentable {
 }
 struct IdentifiableURL: Identifiable { let url: URL; var id: String { url.absoluteString } }
 func hideKeyboard() { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+extension View { func keyboardDone() -> some View { self.scrollDismissesKeyboard(.interactively).toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("完成") { hideKeyboard() } } } } }
 
 final class ThemeStore: ObservableObject {
     static let shared = ThemeStore()
@@ -4068,6 +4069,7 @@ struct CiyuView: View {
                 Color.clear.frame(height: 8).listRowBackground(Color.clear)
             }
         }.navigationTitle("成语词语手册")
+        .keyboardDone()
         .task { if words.isEmpty { await load() } }
     }
     func load() async {
@@ -4132,6 +4134,7 @@ struct SiyiluView: View {
                 }
             }
         }.navigationTitle("解题思路库")
+        .keyboardDone()
         .task { if entries.isEmpty { await load() } }
     }
     func load() async {
@@ -4293,6 +4296,7 @@ struct EssayView: View {
                     }
                 }
             }.navigationTitle("申论")
+        .keyboardDone()
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.visible, for: .navigationBar)
             .task { await load() }
@@ -4461,6 +4465,7 @@ struct DailyEssayDetailView: View {
                 }
             }
         }.navigationTitle("每日范文")
+        .keyboardDone()
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $safariURL) { item in SafariSheet(url: item.url).ignoresSafeArea() }
         .task { await setup() }
@@ -4725,6 +4730,7 @@ struct MineView: View {
                     }
                 }
             }.navigationTitle("我的")
+        .keyboardDone()
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { syncSharedInput = store.syncShared }
             .toolbarBackground(.visible, for: .navigationBar)
@@ -4864,6 +4870,7 @@ struct WrongDetailView: View {
                 }
             }.padding()
         }.navigationTitle("错题")
+        .keyboardDone()
         .onAppear { store.markSeenAnswer(qid: item.qid) } // v90 看过解析标记
     }
     @ViewBuilder func errActionLink(_ code: String) -> some View {
@@ -5000,6 +5007,7 @@ struct NoteEditorView: View {
             }
             .padding()
             .navigationTitle("我的笔记")
+        .keyboardDone()
             .navigationBarItems(
                 leading: Button("取消") { presentationMode.wrappedValue.dismiss() },
                 trailing: Button("保存") {
@@ -6307,6 +6315,7 @@ struct CoachView: View {
         .scrollDismissesKeyboard(.interactively)
         .toolbarBackground(.visible, for: .navigationBar)
         .navigationTitle("私教 · \(lesson.id)")
+        .keyboardDone()
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { loadOnce() }
         .confirmationDialog("重开本课？当前私教进度清零", isPresented: $confirmRestart,
@@ -7529,6 +7538,7 @@ struct ShizhengView: View {
             }
         }
         .navigationTitle("每月时政")
+        .keyboardDone()
         .navigationBarBackButtonHidden(true)
         .toolbar { ToolbarItem(placement: .navigationBarLeading) {
             Button { dismissSZ() } label: { Label("返回", systemImage: "chevron.left") }
@@ -8426,7 +8436,7 @@ struct EssayDetailView: View {
         }
             .navigationTitle("申论写作")
             .scrollDismissesKeyboard(.interactively)
-        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("完成") { draftFocused = false } } }
+        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("完成") { hideKeyboard() } } }
         .task { if detail == nil { await load()}}
             .onAppear {
                 draft = store.localEssayDrafts[entry.id] ?? ""
