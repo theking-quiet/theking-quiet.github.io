@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -7649,7 +7650,7 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
         }
         RichText(q.s, 16)
         if (scored && picked == null) {
-            Text("先标把握，再选：蒙对不算掌握。", fontSize = 13.sp,
+            Text("👆 先点把握度，选项才能点（蒙对不算掌握）", fontSize = 13.sp,
                 fontWeight = FontWeight.Bold, color = Teal)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf("确定", "不确定", "蒙的", "不会").forEach { v ->
@@ -7679,6 +7680,7 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .clip(RoundedCornerShape(14.dp)).background(bg)
                 .border(1.5.dp, bd, RoundedCornerShape(14.dp))
+                .alpha(if (picked == null && scored && confidence == null) 0.45f else 1f)
                 .clickable(enabled = picked == null && (!scored || confidence != null)) { onPick(i) }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.Top,

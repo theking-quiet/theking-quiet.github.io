@@ -7914,7 +7914,7 @@ private func sampleCardText(_ id: String) -> String? {
                 if let m = q.material, !m.isEmpty { RichText(html: m, font: .subheadline) }
                 RichText(html: q.stem)
                 if picked == nil && scored {
-                    Text("先标把握，再选：蒙对不算掌握。").font(.caption.bold()).foregroundColor(kTeal)
+                    Text("👆 先点把握度，选项才能点（蒙对不算掌握）").font(.caption.bold()).foregroundColor(kTeal)
                     HStack(spacing: 10) {
                         ForEach(["确定", "不确定", "蒙的", "不会"], id: \.self) { v in
                             Button(v) {
@@ -7957,6 +7957,7 @@ private func sampleCardText(_ id: String) -> String? {
                          .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                      .disabled(picked == nil && scored && session.confidence?[key] == nil)
+                     .opacity(picked == nil && scored && session.confidence?[key] == nil ? 0.45 : 1)
                 }
                 if let pk = picked {
                     Text(pk == q.answer ? ((session.confidence?[key] == "蒙的" || session.confidence?[key] == "不会") ? "蒙对了，不算掌握" : "选对了 ✓") : "选错了 ✗ 看解析错在哪一步")
