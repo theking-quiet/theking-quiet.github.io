@@ -11253,10 +11253,12 @@ else -> { store.saveSupabaseKey(v); sbHint = "已保存，正在同步…"; stor
 }
 }, shape = RoundedCornerShape(10.dp),
 colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("保存并同步")}
-OutlinedButton(onClick = { store.syncNow()}, shape = RoundedCornerShape(10.dp)) {
-Text("立即同步", color = Teal)
+OutlinedButton(onClick = { sbHint = "正在同步…"; store.syncNow() },
+enabled = store.syncStatus != "同步中…", shape = RoundedCornerShape(10.dp)) {
+Text(if (store.syncStatus == "同步中…") "同步中…" else "立即同步", color = Teal)
 }
 }
 sbHint?.let { Text(it, fontSize = 12.sp, color = Teal)}
+Text(store.syncStatus + if (store.syncNote.isNotEmpty()) " · " + store.syncNote else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 }

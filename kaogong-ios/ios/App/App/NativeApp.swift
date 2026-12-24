@@ -778,7 +778,7 @@ final class Store: ObservableObject {
     var dirtyGen = 0 // v45 本机变更代次:同步期间又有变更则同步完再跑一轮,防旧覆新/丢脏
     var latestMockProgress: MockProgress? = nil // 磁盘模考进度最新值(非@Published),云合并用它而非可能过期的mockProgress
     var hasLatestMockProgress = false
-    var syncBusy = false
+    @Published var syncBusy = false
     var syncPending = false
     var applyingCloud = false
     private var syncTask: Task<Void, Never>? = nil
@@ -3264,7 +3264,7 @@ struct HomeView: View {
             Text(t.sub).font(.caption).foregroundColor(.white.opacity(0.9))
                 .fixedSize(horizontal: false, vertical: true)
             NavigationLink(destination: coachDestination(t.lesson)) {
-                Text("开始今天的训练").font(.headline)
+                Text(t.title.hasPrefix("▶ 继续上次") ? "继续上次，接着学" : "开始今天的训练").font(.headline)
                     .frame(maxWidth: .infinity).padding()
                     .background(Color.white).foregroundColor(kTeal).cornerRadius(14)
             }
@@ -5392,8 +5392,9 @@ struct MineView: View {
                             ? "已恢复最新同步前快照（恢复前状态已另存，可回滚）。"
                             : "暂无可用快照，或正在同步中。"
                     }.foregroundColor(kTeal)
-                    if let lastConflict = store.syncConflicts.last {
-                        Text("最近同步冲突/中止：\(lastConflict.note)")
+                    if let lastConflict = store.syncConflicts.last,
+                       lastConflict.ts > UserDefaults.standard.double(forKey: "native.lastSyncSuccessAt") {
+                        Text("上次同步没完成：\(lastConflict.note)。本机进度安全，没覆盖云端；联网后点「立即同步」，会自动重试。")
                             .font(.caption).foregroundColor(.orange)
                     }
                     if !cacheHint.isEmpty {
@@ -5405,13 +5406,30 @@ struct MineView: View {
                     SecureField(store.syncKey.isEmpty ? "云同步已内置（一般不用填）" : "云同步已内置",
                                 text: $sbKeyInput)
                         .autocapitalization(.none).disableAutocorrection(true)
-                    HStack(spacing: 16) {
-                        Button("保存 key（本机）") {
+                    HStack(spacing: 10) {
+                        Button {
                             store.setSyncKey(sbKeyInput); sbKeyInput = ""
-                            keyHint = store.syncKey.isEmpty ? "key 为空，未保存。" : "云同步已就绪。"
-                        }
-                        Button("立即同步") { Task { await store.syncNow() } }
-                    }.foregroundColor(kTeal)
+                            keyHint = store.syncKey.isEmpty ? "key 为空，未保存（云同步已内置，一般不用填）。" : "key 已保存到本机。"
+                        } label: {
+                            Text("保存 key（本机）").font(.subheadline.bold())
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(Color(.systemBackground)).foregroundColor(kTeal)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(kTeal, lineWidth: 1.5))
+                                .cornerRadius(12).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Button {
+                            keyHint = "正在同步…"
+                            Task { await store.syncNow(); keyHint = store.syncStatus }
+                        } label: {
+                            Text(store.syncBusy ? "同步中…" : "立即同步").font(.subheadline.bold())
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(store.syncBusy ? Color.gray.opacity(0.4) : kTeal)
+                                .foregroundColor(.white).cornerRadius(12).contentShape(Rectangle())
+                        }.buttonStyle(.plain).disabled(store.syncBusy)
+                    }
+                    if !store.syncStatus.isEmpty {
+                        Text(store.syncStatus).font(.caption).foregroundColor(.secondary)
+                    }
                     Text("AI 批改（DeepSeek）").font(.subheadline).bold()
                     HStack { Text("状态"); Spacer()
                         Text(store.deepseekSaved ? "已保存 Key（本机）" : "未填写").foregroundColor(.secondary) }
@@ -6607,17 +6625,18 @@ func coachHeroTarget(_ store: Store) -> CoachHeroTarget {
         }
     }
     let next = store.nextRoundLesson
+    if let resume = resume, let s = stored {
+        let extra = store.reviewDue.isEmpty ? "" : "（另有到期复测 \(store.reviewDue.count) 道，续学后清）"
+        return CoachHeroTarget(lesson: resume,
+            title: "▶ 继续上次 \(resume.id) \(resume.title)",
+            sub: "上次停在第 \(min(s.step + 1, 8))/8 步，点下面接着学，不重头来\(extra)")
+    }
     if !store.reviewDue.isEmpty || retestId != nil {
-        let l = resume ?? reviewLesson ?? next
+        let l = reviewLesson ?? next
         let title = store.reviewDue.isEmpty ? "私教复测到期" : "先清到期复测 \(store.reviewDue.count) 道"
         var sub = "复测优先，清完再上新课"
         if let l = l { sub = "然后私教带练 \(l.id) \(l.title)" }
         return CoachHeroTarget(lesson: l, title: title, sub: sub)
-    }
-    if let resume = resume, let s = stored {
-        return CoachHeroTarget(lesson: resume,
-            title: "续学 \(resume.id) \(resume.title)",
-            sub: "上次停在第 \(min(s.step + 1, 8))/8 步，接着来，不重头学")
     }
     if let next = next {
         return CoachHeroTarget(lesson: next,
@@ -6846,6 +6865,8 @@ struct CoachView: View {
     @State private var overwriteOK = false
     @State private var confirmRestart = false
     @State private var coachWarn = "" // v82 动手练/审题点错纠偏(不落盘)
+    @State private var demoReveal = 0 // 分步示范逐级揭示(样板课)
+    @State private var mimicFillDone = false // 模仿填空半成品补全(样板课)
     @State private var coachNoteText = ""
     @State private var taskBarOpen = true // 限定/要点常驻任务单(可折叠)
     init(lesson: Lesson, segment: String? = nil) {
@@ -7241,17 +7262,53 @@ private func sampleCardText(_ id: String) -> String? {
                 if session.demoPick != nil {
                     Text(session.demoPick == demoQ.answer ? "预测对了，看我怎么走到这一步：" : "预测错了，正好对照我怎么排除：")
                         .font(.subheadline.bold()).foregroundColor(kTeal)
-                    Text("解析").font(.caption.bold()).foregroundColor(kTeal)
-                    explainParas(demoQ.explain)
+                    // 分步示范:一步一问先想再揭示,每步说为什么(样板:数量课+申论L13,余课同模板)
+                    let demoSteps = lesson.method.isEmpty ? hintTexts : lesson.method
+                    ForEach(Array(demoSteps.prefix(demoReveal).enumerated()), id: \.offset) { i, m in
+                        RichText(html: "第\(i + 1)步：\(m)", font: .subheadline)
+                    }
+                    if demoReveal < demoSteps.count {
+                        Button {
+                            demoReveal += 1
+                        } label: {
+                            Text(demoReveal == 0 ? "先想：第一步该看什么？想好点我揭示" : "想好下一步了吗？点我揭示第\(demoReveal + 1)步")
+                                .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 48)
+                                .background(kTeal.opacity(0.12)).foregroundColor(kTeal)
+                                .cornerRadius(12).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    } else {
+                        Text("解析").font(.caption.bold()).foregroundColor(kTeal)
+                        teachExplain(demoQ)
+                    }
                 }
             }
-            nextButton("轮到我模仿", enabled: session.demoPick != nil) { goStep(3) }
+            nextButton("轮到我模仿", enabled: session.demoPick != nil && demoReveal >= (lesson.method.isEmpty ? hintTexts.count : lesson.method.count)) { goStep(3) }
         }
     }
     private var stepMimic: some View {
         VStack(alignment: .leading, spacing: 12) {
             coachLine("照刚才的路子做这题。计分题 1/5，可逐级点三级提示（方向→方法→步骤），用了提示答对不计独立掌握。")
-            questionCard(key: "mimic", q: mimicQ, scored: true, tag: "模仿 · 计分 1/5")
+            if !mimicFillDone && lesson.method.count >= 2 {
+                card {
+                    Text("模仿填空：先补全半成品步骤，再做题").font(.subheadline.bold()).foregroundColor(kTeal)
+                    RichText(html: "已给第一步：\(lesson.method[0])", font: .subheadline)
+                    Text("下一步该做什么？点对才进题。").font(.caption).foregroundColor(.secondary)
+                    ForEach(Array([lesson.method[1], lesson.traps.first ?? "凭眼熟直接选", "跳过条件直接算"].enumerated()), id: \.offset) { i, opt in
+                        Button {
+                            if i == 0 { mimicFillDone = true } else { coachWarn = "不对，这一步要接上一步的方法，再想想。" }
+                        } label: {
+                            Text(opt).font(.subheadline).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                                .padding(.horizontal, 12)
+                                .background(Color(.systemBackground))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator), lineWidth: 1.5))
+                                .cornerRadius(12).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    if !coachWarn.isEmpty { Text(coachWarn).font(.caption).foregroundColor(.red) }
+                }
+            } else {
+                questionCard(key: "mimic", q: mimicQ, scored: true, tag: "模仿 · 计分 1/5")
+            }
             nextButton("下一题：变式", enabled: session.answers["mimic"] != nil || !coachValid(mimicQ)) { goStep(4) }
         }
     }
@@ -10514,7 +10571,7 @@ extension Store {
         func makeReq(_ url: URL, method: String, prefer: String,
                      body: [String: JSONValue]) throws -> URLRequest {
             var r = URLRequest(url: url)
-            r.httpMethod = method; r.timeoutInterval = 15
+            r.httpMethod = method; r.timeoutInterval = 25
             r.setValue(key, forHTTPHeaderField: "apikey")
             r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -10579,12 +10636,22 @@ extension Store {
             do {
                 fetched = try await fetchCloudRow(key: key) // GET 失败熔断:不进 push
             } catch let e as SyncFetchError {
+                if attempt < 3 { // 超时/断网退避重试(幂等拉取),成功自动清黄字
+                    syncStatus = "网络不稳，正在自动重试（\(attempt)/3）…"
+                    try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_500_000_000)
+                    continue
+                }
                 recordSyncConflict(note: e.conflictNote)
-                syncStatus = e.statusText
+                syncStatus = "这次没同步上，本机进度安全，联网后点「立即同步」"
                 return
             } catch {
+                if attempt < 3 {
+                    syncStatus = "网络不稳，正在自动重试（\(attempt)/3）…"
+                    try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_500_000_000)
+                    continue
+                }
                 recordSyncConflict(note: "拉取云端异常，已中止推送，未覆盖云端")
-                syncStatus = "同步已中止（未推送，本机进度不受影响）"
+                syncStatus = "这次没同步上，本机进度安全，联网后点「立即同步」"
                 return
             }
             let cloud = fetched.cloud
@@ -10609,6 +10676,7 @@ extension Store {
                         UserDefaults.standard.set(u, forKey: "native.lastSyncUpdatedAt")
                     }
                     gcTombstones() // 已确认的过期墓碑回收
+                    UserDefaults.standard.set(Date().timeIntervalSince1970 * 1000, forKey: "native.lastSyncSuccessAt")
                     syncStatus = "已同步 · " + f.string(from: Date())
                     applyingCloud = true; saveAll(); applyingCloud = false
                     return
