@@ -3046,14 +3046,16 @@ struct ErrTagRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("这题错在哪？").font(.subheadline).bold()
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 ForEach(kErrDef, id: \.0) { code, name in
-                    Button(name) { selected = code }
-                        .font(.caption).padding(.horizontal, 10).padding(.vertical, 8)
-                        .frame(maxWidth: .infinity, minHeight: 40)
-                        .background(selected == code ? kTeal : Color(.secondarySystemBackground))
-                        .foregroundColor(selected == code ? .white : .primary)
-                        .cornerRadius(99)
+                    Button { selected = code } label: {
+                        Text(name).font(.subheadline.bold())
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(selected == code ? kTeal : Color(.systemBackground))
+                            .foregroundColor(selected == code ? .white : .primary)
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected == code ? kTeal : Color(.separator), lineWidth: 1.5))
+                            .cornerRadius(14).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                 }
             }
         }
@@ -7959,6 +7961,30 @@ private func sampleCardText(_ id: String) -> String? {
             }
         }
     }
+    // 答后解疑:原解析完整显示;过短/只有结论时分步讲解兜底,先教会再下一题
+    private func teachExplain(_ q: QuizQ) -> some View {
+        let plain = q.explain.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("分步讲解").font(.subheadline.bold()).foregroundColor(kTeal)
+            if plain.count >= 90 {
+                explainParas(q.explain)
+            } else {
+                ForEach(Array(hintTexts.enumerated()), id: \.offset) { i, t in
+                    RichText(html: "第\(i + 1)步：\(t)", font: .subheadline)
+                }
+                if q.options.indices.contains(q.answer) {
+                    RichText(html: "为什么选 \(letter(q.answer))：\(q.options[q.answer]) 与题干限定和本课方法对应，逐项对条件时只有它全对上。", font: .subheadline)
+                    ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
+                        if i != q.answer {
+                            RichText(html: "\(letter(i)) 不选：\(opt) 与题干某一限定或本课方法对不上，先排除再回看正确项差别。", font: .subheadline)
+                        }
+                    }
+                }
+                if !plain.isEmpty { explainParas(q.explain) }
+            }
+        }
+    }
     private func coachLine(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Text("🧑‍🏫").font(.title3)
@@ -7995,16 +8021,19 @@ private func sampleCardText(_ id: String) -> String? {
                 RichText(html: q.stem)
                 if picked == nil && scored {
                     Text("👆 先点把握度，选项才能点（蒙对不算掌握）").font(.caption.bold()).foregroundColor(kTeal)
-                    HStack(spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                         ForEach(["确定", "不确定", "蒙的", "不会"], id: \.self) { v in
-                            Button(v) {
+                            Button {
                                 var m = session.confidence ?? [:]; m[key] = v
                                 session.confidence = m; persist()
-                            }
-                            .font(.caption.bold()).padding(.horizontal, 14).padding(.vertical, 9)
-                            .background(session.confidence?[key] == v ? kTeal : Color(.secondarySystemBackground))
-                            .foregroundColor(session.confidence?[key] == v ? .white : .primary)
-                            .cornerRadius(99)
+                            } label: {
+                                Text(v).font(.headline)
+                                    .frame(maxWidth: .infinity, minHeight: 52)
+                                    .background(session.confidence?[key] == v ? kTeal : Color(.systemBackground))
+                                    .foregroundColor(session.confidence?[key] == v ? .white : .primary)
+                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(session.confidence?[key] == v ? kTeal : kTeal.opacity(0.55), lineWidth: 1.5))
+                                    .cornerRadius(14).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
                         }
                     }
                     if session.confidence?[key] != nil {
@@ -8076,8 +8105,8 @@ private func sampleCardText(_ id: String) -> String? {
                         if let code = session.errTags[key] { ErrActionText(code: code) }
                         else { Text("先选错因，解析随后展开。").font(.caption).foregroundColor(.secondary) }
                     }
-                    if (!needErr || session.errTags[key] != nil) && !q.explain.isEmpty {
-                        explainParas(q.explain)
+                    if !needErr || session.errTags[key] != nil {
+                        teachExplain(q)
                     }
                 }
             }

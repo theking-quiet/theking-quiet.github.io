@@ -3758,16 +3758,22 @@ fun RoundHeaderCard(store: Store, openLesson: (Lesson) -> Unit) {
 fun ErrTagRow(selected: String?, onPick: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("这题错在哪？", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ERR_DEF.forEach { (code, name) ->
-                Text(name, fontSize = 13.sp,
-                    color = if (selected == code) Color.White else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.clip(RoundedCornerShape(99.dp))
-                        .background(if (selected == code) Teal
-                                    else MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable { onPick(code) }
-                        .padding(horizontal = 14.dp, vertical = 10.dp))
+        ERR_DEF.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { (code, name) ->
+                    Box(Modifier.weight(1f).heightIn(min = 52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected == code) Teal else MaterialTheme.colorScheme.surface)
+                        .border(1.5.dp, if (selected == code) Teal else MaterialTheme.colorScheme.outline,
+                            RoundedCornerShape(14.dp))
+                        .clickable(role = Role.Button) { onPick(code) }
+                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center) {
+                        Text(name, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            color = if (selected == code) Color.White else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -7759,16 +7765,22 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
         if (scored && picked == null) {
             Text("👆 先点把握度，选项才能点（蒙对不算掌握）", fontSize = 13.sp,
                 fontWeight = FontWeight.Bold, color = Teal)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("确定", "不确定", "蒙的", "不会").forEach { v ->
-                    Text(v, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                        color = if (confidence == v) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.clip(RoundedCornerShape(99.dp))
-                            .background(if (confidence == v) Teal
-                                        else MaterialTheme.colorScheme.surfaceVariant)
+            listOf("确定", "不确定", "蒙的", "不会").chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { v ->
+                        Box(Modifier.weight(1f).heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (confidence == v) Teal else MaterialTheme.colorScheme.surface)
+                            .border(1.5.dp, Teal.copy(alpha = if (confidence == v) 1f else 0.55f),
+                                RoundedCornerShape(14.dp))
                             .clickable(role = Role.Button) { onConfidence(v) }
-                            .padding(horizontal = 16.dp, vertical = 10.dp))
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text(v, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                                color = if (confidence == v) MaterialTheme.colorScheme.onPrimary
+                                        else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
                 }
             }
             if (confidence != null) {
@@ -7871,12 +7883,25 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
             if (!ok && errSelected == null) {
                 ErrTagRow(errSelected) { code -> onErr(code) }
             } else {
-                if (q.w.isNotEmpty()) {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("分步讲解", fontWeight = FontWeight.Bold, color = Teal, fontSize = 14.sp)
+                    val plainW = q.w.replace(Regex("<[^>]+>"), " ").trim()
+                    if (plainW.length >= 90) {
                         coachParas(q.w).forEach { RichText(it, 14) }
+                    } else {
+                        RichText("第1步：先圈题干限定与问法，说清到底问什么。", 14)
+                        RichText("第2步：" + (hintText?.takeIf { it.isNotBlank() } ?: "回到本课方法，按方法找对应条件。"), 14)
+                        RichText("第3步：逐项对条件排除，说不出对上哪条就先排。", 14)
+                        if (q.a in q.o.indices) {
+                            RichText("为什么选 ${optLetter(q.a)}：${q.o[q.a]} 与题干限定和本课方法对应。", 14)
+                            q.o.forEachIndexed { i, opt ->
+                                if (i != q.a) RichText("${optLetter(i)} 不选：$opt 与题干某一限定或方法对不上。", 14)
+                            }
+                        }
+                        if (plainW.isNotEmpty()) coachParas(q.w).forEach { RichText(it, 14) }
                     }
                 }
                 if (!ok || confidence == "蒙的" || confidence == "不会")

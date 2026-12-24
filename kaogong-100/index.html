@@ -9468,9 +9468,9 @@ window.__fixPercent=fixText;
 .coach-feed img{max-width:100%}
 .coach-small{color:var(--muted,#64748b);font-size:13px;line-height:1.6}
 .coach-wrap textarea{width:100%;min-height:130px;font:inherit;font-size:16px;padding:12px;border-radius:12px;border:1px solid var(--line,#e2e8f0);background:var(--surface,#fff);color:inherit;box-sizing:border-box;margin-top:14px}
-.coach-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.coach-chips button{font:inherit;font-size:14px;padding:8px 12px;border-radius:99px;border:1px solid var(--line,#e2e8f0);background:var(--surface,#fff);color:inherit;cursor:pointer}
-.coach-chips button.sel{border-color:var(--accent,#0284c7);color:var(--accent,#0284c7);font-weight:700}
+.coach-chips{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.coach-chips button{font:inherit;font-size:16px;font-weight:700;min-height:52px;padding:12px;border-radius:14px;border:1.5px solid var(--accent,#0284c7);background:var(--surface,#fff);color:inherit;cursor:pointer}
+.coach-chips button.sel{background:var(--accent,#0284c7);border-color:var(--accent,#0284c7);color:#fff;font-weight:700}
 .coach-dir h4{margin:18px 0 8px}
 .coach-dir button{display:block;width:100%;text-align:left;font:inherit;padding:12px;border:1px solid var(--line,#e2e8f0);border-radius:12px;background:var(--surface,#fff);color:inherit;margin-bottom:8px;cursor:pointer}
 </style>
@@ -9909,7 +9909,7 @@ function render(){
  if(st.kind==="q"){
   if(st.score&&(cur.hintLevel||0)>0){var _hs=hintLevels(st);h+='<div class="coach-feed"><p class="feed-head">三级提示（已展开 '+cur.hintLevel+'/3 · 有提示通过不计独立掌握）</p>'+_hs.slice(0,cur.hintLevel).map(function(x,hi){return "<p>"+(hi+1)+". "+escH(x)+"</p>"}).join("")+"</div>";}
   else if(cur.hintText)h+='<div class="coach-feed"><p class="feed-head">提示一句</p>'+paras(cur.hintText)+"<p>想好了再选，提示后答对不算独立掌握。</p></div>";
-  if(st.score)h+='<p class="coach-small">👆 先点把握度，选项才能点（蒙对不算掌握）</p><div class="coach-chips">'+["确定","不确定","蒙的"].map(function(c){return '<button data-conf="'+c+'" class="'+(cur.confidence===c?"sel":"")+'">'+c+"</button>"}).join("")+"</div>"
+  if(st.score)h+='<p class="coach-small">👆 先点把握度，选项才能点（蒙对不算掌握）</p><div class="coach-chips">'+["确定","不确定","蒙的","不会"].map(function(c){return '<button data-conf="'+c+'" class="'+(cur.confidence===c?"sel":"")+'">'+c+"</button>"}).join("")+"</div>"
    +(cur.confidence?'<p class="coach-small">把握理由（可选，不阻断答题）：</p><div class="coach-chips">'+CONF_REASONS.map(function(r){return '<button data-conf-reason="'+r+'" class="'+(cur.confidenceReason===r?"sel":"")+'">'+r+"</button>"}).join("")+"</div>":"");
   var confBlock=st.score&&!cur.confidence;
   var _hl=cur.hintLevel||0;
@@ -10085,7 +10085,11 @@ function pick(j){
  var head=st.diag?(ok?"诊断：这题对了":"诊断：起点在这，讲解我会拆细"):(ok?(conf==="蒙的"?"蒙对了，不算掌握":"✅ 对"):"❌ 这题栽在这");
  var pace=st.score&&secs>180?"<p>这题用了约"+secs+"秒，偏慢：先练识别题型和第一步，别硬算。</p>":"";
  var hintNote=wasHinted?"<p>用了提示（"+hintLevelUsed+"/3 级），有提示通过不计独立掌握。</p>":"";
- cur.feed='<p class="feed-head">'+head+" · 正确答案 <b>"+optLetterC(st.q.a)+"</b></p>"+pace+hintNote+(_w.length>240?paras(_w.slice(0,180)+"…")+'<details class="coach-more"><summary>展开完整解析</summary>'+paras(_w)+"</details>":paras(_w));
+ var _plain=_w.replace(/<[^>]+>/g," ").trim();
+ var _teach="";
+ if(_plain.length<90){var _hs=hintLevels(st);_teach='<p class="feed-head">分步讲解</p>'+_hs.map(function(x,hi){return "<p>第"+(hi+1)+"步："+escH(x)+"</p>"}).join("")
+  +(st.q.o[st.q.a]?"<p>为什么选 "+optLetterC(st.q.a)+"："+escH(st.q.o[st.q.a])+" 与题干限定和本课方法对应。</p>"+st.q.o.map(function(o,i){return i===st.q.a?"":"<p>"+optLetterC(i)+" 不选："+escH(o)+" 与题干某一限定或方法对不上。</p>"}).join(""):"");}
+ cur.feed='<p class="feed-head">'+head+" · 正确答案 <b>"+optLetterC(st.q.a)+"</b></p>"+pace+hintNote+_teach+paras(_w);
  render();
 }
 window.openCoach=openCoach;
