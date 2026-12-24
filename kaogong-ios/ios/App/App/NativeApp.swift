@@ -4634,12 +4634,12 @@ struct EssayView: View {
     @State var search = ""
     var cats: [(String, Int)] {
         var m: [String: Int] = [:]
-        for e in entries { m[e.cat?? "其他", default: 0] += 1}
+        for e in entries { m[e.cat ?? "其他", default: 0] += 1}
         return m.sorted { $0.value > $1.value}.map { ($0.key, $0.value)}
     }
     // 今日带练:顺序第一个未过关申论课,没有则 L13 归纳概括(审题四步+加工+六类辨析都在带练链里)
     private var todayLesson: Lesson? {
-        lessonSequence().first { $0.mod == "申论" &&!store.isRoundPassed($0.id)}
+        lessonSequence().first { $0.mod == "申论" && !store.isRoundPassed($0.id)}
         ?? kLessons.first { $0.id == "L13"}
     }
     private func entryFor(_ due: EssayDue) -> EssayEntry {
@@ -4647,7 +4647,7 @@ struct EssayView: View {
         ?? EssayEntry(id: due.id, title: due.title, type: nil, cat: nil, mins: nil, max: nil)
     }
     private func recallLabel(_ due: EssayDue) -> String {
-        let st = store.essayDraftRecs[due.id]?.state?? due.draftState?? "todo"
+        let st = store.essayDraftRecs[due.id]?.state ?? due.draftState ?? "todo"
         if st == "written" { return "二稿待批改"}
         if st == "graded" || due.draftState == "stranger" { return "陌生复测"}
         return "写二稿"
@@ -4673,7 +4673,7 @@ struct EssayView: View {
                     if store.essayDueToday.isEmpty {
                         Text(store.essayDueSorted.first.map {
                             "今天无到期二稿。下一篇 \($0.due) 到期:\($0.title)"
-                        }?? "暂无二稿队列:写一道真题并 AI 批改后,明天自动召回改二稿。")
+                        } ?? "暂无二稿队列:写一道真题并 AI 批改后,明天自动召回改二稿。")
                         .font(.subheadline).foregroundColor(.secondary)
                     }
                     ForEach(store.essayDueToday) { due in
@@ -4685,7 +4685,7 @@ struct EssayView: View {
                                     Text(due.title).font(.subheadline.bold())
                                     .foregroundColor(.primary).lineLimit(1)
                                 }
-                                Text("到期 \(due.due) · 第\(due.step + 1)档\((due.weakTags ?? []).isEmpty ? "" : " · 弱项:" + (due.weakTags?? []).joined(separator: "、"))")
+                                Text("到期 \(due.due) · 第\(due.step + 1)档\((due.weakTags ?? []).isEmpty ? "" : " · 弱项:" + (due.weakTags ?? []).joined(separator: "、"))")
                                 .font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }.padding(.vertical, 2).contentShape(Rectangle())
                         }
@@ -4712,9 +4712,9 @@ struct EssayView: View {
                     TextField("筛选：年份 / 地区 / 关键词，如 2025 河南", text: $search)
                     .textFieldStyle(.roundedBorder)
                     .padding(.vertical, 2)
-                    if!search.isEmpty {
+                    if !search.isEmpty {
                         let toks = search.split(whereSeparator: { $0.isWhitespace}).map(String.init)
-                        let hits = entries.filter { e in toks.allSatisfy { (e.title + (e.type?? "") + (e.cat?? "")).contains($0)}}
+                        let hits = entries.filter { e in toks.allSatisfy { (e.title + (e.type ?? "") + (e.cat ?? "")).contains($0)}}
                         Text("筛选结果 \(hits.count) 道").font(.caption).foregroundColor(.secondary)
                         ForEach(Array(hits.prefix(30))) { e in
                             NavigationLink(destination: EssayDetailView(entry: e)) {
@@ -4729,9 +4729,9 @@ struct EssayView: View {
                     ("文章写作","立意分论点，材料论证",["大作文","短评评论","评论短文"])], id: \.0) { g in
                         DisclosureGroup("\(g.0) · \(g.1)") {
                         ForEach(g.2, id: \.self) { cat in
-                            let n = entries.filter { ($0.cat?? "") == cat}.count
+                            let n = entries.filter { ($0.cat ?? "") == cat}.count
                             if n > 0 {
-                                NavigationLink(destination: EssayListView(cat: cat, entries: entries.filter { ($0.cat?? "其他") == cat})) {
+                                NavigationLink(destination: EssayListView(cat: cat, entries: entries.filter { ($0.cat ?? "其他") == cat})) {
                                     HStack { Text(cat); Spacer(); Text("\(n)道").foregroundColor(.secondary)}
                                     }
                                 }
@@ -4778,8 +4778,8 @@ struct EssayView: View {
     } else {
         NavigationLink(destination: EssayListView(
         cat: "概括问题",
-        entries: entries.filter { ($0.cat?? "") == "概括问题"}.isEmpty
-        ? entries: entries.filter { ($0.cat?? "") == "概括问题"})) {
+        entries: entries.filter { ($0.cat ?? "") == "概括问题"}.isEmpty
+        ? entries: entries.filter { ($0.cat ?? "") == "概括问题"})) {
             Text(d.action + " ›").font(.subheadline.bold()).foregroundColor(kTeal)
         }
     }
@@ -4822,7 +4822,7 @@ struct EssayView: View {
         VStack(alignment:.leading, spacing: 3) {
             Text(e.title).font(.subheadline).lineLimit(2)
             HStack(spacing: 6) {
-                Text("\(e.type?? "") · \(e.mins?? 0) 分钟 · \(e.max?? 0) 分")
+                Text("\(e.type ?? "") · \(e.mins ?? 0) 分钟 · \(e.max ?? 0) 分")
                 .font(.caption).foregroundColor(.secondary)
                 if let due = store.essayDue.first(where: { $0.id == e.id}) {
                     StatusBadge(text: "\(recallLabel(due)) · \(due.due)",
@@ -4866,25 +4866,25 @@ func evidenceVerified(_ evidence: String, in text: String) -> Bool {
 }
 func essayEvidenceLedger(_ store: Store) -> EssayLedger {
     var out = EssayLedger()
-    let sorted = store.essayGrades.sorted { ($0.value.updatedAt?? 0) > ($1.value.updatedAt?? 0)}
+    let sorted = store.essayGrades.sorted { ($0.value.updatedAt ?? 0) > ($1.value.updatedAt ?? 0)}
     for (eid, g) in sorted {
         let rec = store.essayDraftRecs[eid]
         let answer = (rec?.state == "graded" ? rec?.draft2 : rec?.draft1)
-        ?? store.localEssayDrafts[eid]?? ""
-        for pc in g.pointsCheck?? [] {
+        ?? store.localEssayDrafts[eid] ?? ""
+        for pc in g.pointsCheck ?? [] {
             switch pc.status {
                 case "hit":
                 if evidenceVerified(pc.evidence, in: answer) { out.hit += 1}
                 else { out.lowConfidence += 1; out.partial += 1}
                 case "partial":
                 out.partial += 1
-                if!evidenceVerified(pc.evidence, in: answer) { out.lowConfidence += 1}
+                if !evidenceVerified(pc.evidence, in: answer) { out.lowConfidence += 1}
                 case "miss":
                 out.miss += 1
                 if out.recentMiss.count < 8 {
                     out.recentMiss.append(EssayLedgerMiss(
                     essayId: eid,
-                    title: store.essayDue.first { $0.id == eid}?.title?? eid,
+                    title: store.essayDue.first { $0.id == eid}?.title ?? eid,
                     point: pc.point, fix: pc.fix))
                 }
                 default:
