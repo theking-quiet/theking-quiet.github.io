@@ -6,7 +6,7 @@ import Security
 import SafariServices
 
 // 考公学习·反复学 原生版:首页/反复学(轮次+今日任务+红标弱项)/66微课讲解+随堂测/刷题/模考/时政/申论全文写作+AI批改/收藏笔记/错题本
-// 教学法:轮回经验树法——66微课一轮反复学,错题写一句话经验挂知识点,1/3/7天空白复测,轮末只攻红标再开新轮
+// 教学法:轮回经验树法——66微课一轮反复学,错题写一句话经验挂知识点,1/3/7/14天空白复测,轮末只攻红标再开新轮
 // 数据:题库分片从用户自己的 GitHub Pages 按需下载,缓存本地,之后离线可用。
 // 进度:本地 JSON + Supabase 云同步(与网页版同一张表 kaogong_progress,合并保留未知字段)。
 
@@ -114,8 +114,25 @@ struct SafeProgressBar: View {
         }
     }
 }
-// 间隔复习说明：借 FSRS 的到期复测思路，当前是 1/3/7 固定档位，不冒充完整 FSRS 参数模型
-let kFsrsNote = "间隔复习（FSRS 思路）：错题与收藏按 1/3/7 天到期复测，答对且不超时才拉长间隔，再错回到 1 天。当前是固定档位，不是完整 FSRS 参数模型。"
+// 间隔复习说明：借 FSRS 的到期复测思路，当前是 1/3/7/14 固定档位，不冒充完整 FSRS 参数模型
+let kFsrsNote = "间隔复习（FSRS 思路）：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出，答对且不超时才拉长间隔，再错回退一档、明天再测。当前是固定档位，不是完整 FSRS 参数模型。"
+// 选项字母统一按索引生成 A-H(私教/刷题/模考不硬编码 ABCD);超出 8 项用序号兜底不崩
+func optionLetter(_ i: Int) -> String {
+    let letters = Array("ABCDEFGH")
+    return i >= 0 && i < letters.count ? String(letters[i]) : "\(i + 1)"
+}
+// >4 选项紧凑标签:8 选项题维持隔离不计分(隔离判定仍走 isIsolatedQ 名单,不改题库)
+struct MultiOptionTag: View {
+    let count: Int
+    var body: some View {
+        if count > 4 {
+            Text("8选项题 · 非河南4选项格式 · 隔离题不计分")
+                .font(.caption2.bold()).foregroundColor(.orange)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(Color.orange.opacity(0.12)).cornerRadius(99)
+        }
+    }
+}
 let kFilterNote = "多维筛选：申论列表可按年份 / 地区 / 关键词多词搜索（如「2025 河南」），行测先按模块树选题。河南标注59道，覆盖有限已标注；申论索引3562条＋内置原创4道＝3566道。题库暂无难度标注，难度筛选无数据、暂不提供。"
 struct UiVersionPicker: View {
     @EnvironmentObject var theme: ThemeStore
@@ -326,7 +343,7 @@ func timeLimitSecs(_ mod: String) -> Int {
     return ["言语理解":50,"言语理解与表达":50,"判断推理":60,"数量关系":90,"资料分析":90,
             "常识判断":30,"政治理论":30,"图形推理":60][head] ?? 60
 }
-// v91 FSRS影子状态:只记录不改到期日(到期仍1/3/7固定档)
+// v91 FSRS影子状态:只记录不改到期日(到期仍1/3/7/14固定档,影子不影响到期)
 struct FsrsShadow: Codable { var s: Double = 1; var d: Double = 5; var last: String = ""; var due: String? = nil; var reps: Int = 0; var lapses: Int = 0; var state: String = "shadow" }
 struct ReviewItem: Codable, Identifiable {
     var id: String { key }
@@ -380,6 +397,7 @@ struct QuizQ: Codable, Identifiable {
     var fallback: Bool? = nil   // v90 复测回退原题:答对不推进不算独立掌握
     var subcat: String? = nil   // v90 粉笔子类键
     var reviewKey: String? = nil // v90 复测原队列key(未见新题推进原档用)
+    var reviewErrTag: String? = nil // 上次错因:答前不预告,答后才回显(可选,旧数据 nil)
     init(key: Int, stem: String, options: [String], answer: Int, explain: String, material: String?, module: String, qid: Int?) {
         self.key = key; self.stem = stem; self.options = options; self.answer = answer
         self.explain = explain; self.material = material; self.module = module; self.qid = qid
@@ -478,6 +496,7 @@ struct MockProgress: Codable {
     var marked: [Bool]
     var confidence: [String]? = nil // v90 把握度 sure/unsure/guess/unknown,空串未标(旧进度 nil)
     var qTimes: [Int]? = nil        // v90 逐题秒数(旧进度 nil)
+    var confidenceReasons: [String]? = nil // 把握度一句理由(可选,旧进度 nil,不阻断)
 }
 // v90 模考诊断:弱项聚合(去补这课/练同类题直达)+未归类计数
 struct MockDiagWeak: Codable, Identifiable {
@@ -509,6 +528,8 @@ struct AttemptEvent: Codable, Identifiable {
     var fallback: Bool = false; var timeout: Bool = false
     var gated: Bool = false; var mastery: Bool = false
     var secs: Int? = nil; var errTag: String? = nil; var legacy: Bool = false
+    var confidenceReason: String? = nil // 把握度一句理由(可选,旧数据 nil;不阻断答题)
+    var hintLevel: Int? = nil // 私教三级提示已用到第几级(可选,旧数据 nil;有提示≠独立掌握)
 }
 // v91 kpState聚合(独立题口径)
 struct KpState: Codable {
@@ -1106,7 +1127,8 @@ final class Store: ObservableObject {
     @discardableResult
     func appendAttemptEvent(q: QuizQ, correct: Bool, secs: Int?, errTag: String?,
                             confidence: String?, seenAnswer: Bool, fallback: Bool,
-                            hint: Bool, stage: String, picked: Int?) -> AttemptEvent {
+                            hint: Bool, stage: String, picked: Int?,
+                            confidenceReason: String? = nil, hintLevel: Int? = nil) -> AttemptEvent {
         let gated = isIsolatedQ(q.qid ?? q.key)
         let timeout = correct && secs != nil && secs! > timeLimitSecs(q.module)
         let conf = confCode(confidence)
@@ -1124,7 +1146,8 @@ final class Store: ObservableObject {
                              correct: correct, confidence: conf, hint: hint,
                              seenAnswer: seenAnswer, unseen: unseen, fallback: fallback,
                              timeout: timeout, gated: gated, mastery: eligible,
-                             secs: secs, errTag: errTag, legacy: false)
+                             secs: secs, errTag: errTag, legacy: false,
+                             confidenceReason: confidenceReason, hintLevel: hintLevel)
         attemptEvents.append(e)
         if attemptEvents.count > 2000 { attemptEvents = Array(attemptEvents.suffix(2000)) }
         updateKpState(event: e)
@@ -1139,7 +1162,8 @@ final class Store: ObservableObject {
     }
     func recordQuizQ(_ q: QuizQ, correct: Bool, countStats: Bool = true, secs: Int? = nil, errTag: String? = nil,
                      confidence: String? = nil, seenAnswer: Bool? = nil, seenAfter: Bool = false,
-                     fallback: Bool? = nil, hint: Bool = false, stage: String = "quiz", picked: Int? = nil) {
+                     fallback: Bool? = nil, hint: Bool = false, stage: String = "quiz", picked: Int? = nil,
+                     confidenceReason: String? = nil, hintLevel: Int? = nil) {
         let gated = isIsolatedQ(q.qid ?? q.key)
         let seenPre = seenAnswer ?? q.seenAnswer ?? false
         let fb = fallback ?? q.fallback ?? false
@@ -1147,7 +1171,8 @@ final class Store: ObservableObject {
         let guessy = conf == "guess" || conf == "unknown"
         _ = appendAttemptEvent(q: q, correct: correct, secs: secs, errTag: errTag,
                                confidence: conf, seenAnswer: seenPre, fallback: fb,
-                               hint: hint, stage: stage, picked: picked)
+                               hint: hint, stage: stage, picked: picked,
+                               confidenceReason: confidenceReason, hintLevel: hintLevel)
         if gated { saveAll(); return } // v91 隔离题只记账本,不计统计/错题/复测/掌握
         if countStats {
             doneCount += 1
@@ -1171,18 +1196,20 @@ final class Store: ObservableObject {
                         wrong[wi].errTag = code
                     }
                 }
-                reviewQueue[ri].step = 0; reviewQueue[ri].next = addDaysString(1)
+                // 复测(陌生同类题)失败回退一档不清零:已过档位保留,明天再测
+                reviewQueue[ri].step = max(0, reviewQueue[ri].step - 1); reviewQueue[ri].next = addDaysString(1)
             } else if fb || guessy || seenPre || hint || fake {
                 reviewQueue[ri].next = addDaysString(1) // 不算独立掌握,不推进
             } else {
+                // 1/3/7/14 四档:step0过->1(+3) step1过->2(+7) step2过->3(+14,不直接退出) step3过->移出
                 let ns = reviewQueue[ri].step + 1
-                if ns >= 3 {
+                if ns >= 4 {
                     reviewQueue.remove(at: ri)
                     markDeleted(kind: "review", key: rkey)
                     saveAll(); return
                 }
                 reviewQueue[ri].step = ns
-                reviewQueue[ri].next = addDaysString(ns == 1 ? 3 : 7)
+                reviewQueue[ri].next = addDaysString(ns == 1 ? 3 : (ns == 2 ? 7 : 14))
             }
             if reviewQueue.indices.contains(ri) {
                 reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
@@ -1235,11 +1262,11 @@ final class Store: ObservableObject {
                     reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
                 } else {
                     let ns = reviewQueue[ri].step + 1
-                    if ns >= 3 {
+                    if ns >= 4 { // 四档全过才移出;step=3 先排 14 天
                         reviewQueue.remove(at: ri)
                         markDeleted(kind: "review", key: key)
                     } else {
-                        reviewQueue[ri].step = ns; reviewQueue[ri].next = addDaysString(ns == 1 ? 3 : 7)
+                        reviewQueue[ri].step = ns; reviewQueue[ri].next = addDaysString(ns == 1 ? 3 : (ns == 2 ? 7 : 14))
                         reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
                     }
                 }
@@ -1304,7 +1331,7 @@ final class Store: ObservableObject {
             var q = QuizQ(key: r.qid, stem: r.stem, options: r.options, answer: r.answer,
                           explain: r.explain, material: r.material, module: r.module, qid: r.qid)
             q.kpId = r.kpId; q.seenAnswer = r.seenAnswer; q.subcat = r.subcat
-            q.fallback = true; q.reviewKey = r.key
+            q.fallback = true; q.reviewKey = r.key; q.reviewErrTag = r.errTag
             return q
         }
         if reviewDrawing { return due.map(fallbackQ) }
@@ -1338,7 +1365,7 @@ final class Store: ObservableObject {
                     else { continue }
                     var q = QuizQ(question: cand, module: r.module)
                     q.kpId = r.kpId ?? kpForSubcat(subcat); q.subcat = subcat
-                    q.reviewKey = r.key; q.fallback = false; q.seenAnswer = false
+                    q.reviewKey = r.key; q.fallback = false; q.seenAnswer = false; q.reviewErrTag = r.errTag
                     placed = q; seen.insert(cid); break
                 }
                 log.append(r.key + ":" + (placed == nil ? "fallback-pool-empty" : "unseen"))
@@ -2725,7 +2752,7 @@ struct TodayTasksView: View {
         guard due > 0 else { return nil }
         let mins: Int = min(30, max(5, due * 2))
         return TodayTaskItem(id: "review", label: "间隔复测", title: "到期复测 \(due) 道",
-            detail: "1/3/7天空白重做,不看答案",
+            detail: "1/3/7/14天空白重做,不看答案",
             minutes: mins, kind: "review", ref: "")
     }
     private func roundEndTasks() -> [TodayTaskItem] {
@@ -2983,7 +3010,7 @@ struct TodayTaskRowView: View {
             return AnyView(Button(action: {
                 Task { // v90 复测优先同子类未见新题,池不足回退原题标注
                     let qs = await store.drawReviewQuestions()
-                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7天", questions: qs)
+                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7/14天", questions: qs)
                 }
             }) { label }.buttonStyle(.plain))
         case "lesson":
@@ -3032,11 +3059,24 @@ struct ErrTagRow: View {
         }
     }
 }
+// 错因自报后触发的对应训练动作(保存结果走既有 errTags/tagErr,不另建存储)
+struct ErrActionText: View {
+    let code: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(errAdvice(code)).font(.caption).foregroundColor(.secondary)
+            if let act = kErrActions[code] {
+                Text("下一步训练：\(act.0) — \(act.1)")
+                    .font(.caption.bold()).foregroundColor(kTeal)
+            }
+        }
+    }
+}
 struct LoopStepsBar: View {
     @EnvironmentObject var theme: ThemeStore
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], alignment: .leading, spacing: 6) {
-            ForEach(["微诊断摸底","认知导入","例题带做","易错点","随堂测试","错因复盘","1/3/7天复测"], id: \.self) { s in
+            ForEach(["微诊断摸底","认知导入","例题带做","易错点","随堂测试","错因复盘","1/3/7/14天复测"], id: \.self) { s in
                 Text(s).font(.caption2).padding(.horizontal, 8).padding(.vertical, 5)
                     .frame(maxWidth: .infinity)
                     .background(kTeal.opacity(0.12)).foregroundColor(kTeal).cornerRadius(99)
@@ -3265,7 +3305,7 @@ struct RepeatView: View {
     // CI#137:reviewCard 拆状态行/复测按钮/错题链接,文案先算成显式String
     private var reviewEmptyText: String {
         if store.reviewQueue.isEmpty {
-            return "✓ 复测队列为空:错题改对或假会后会自动排进 1/3/7 天复测。"
+            return "✓ 复测队列为空:错题改对或假会后会自动排进 1/3/7/14 天复测。"
         }
         let nextDay: String = store.reviewQueue.map { $0.next }.min() ?? ""
         return "✓ 今天没有到期复测,下一批 \(nextDay) 到期(共\(store.reviewQueue.count)道)。"
@@ -3301,7 +3341,7 @@ struct RepeatView: View {
             Button("开始到期复测(\(store.reviewDue.count) 道)") {
                 Task {
                     let qs = await store.drawReviewQuestions()
-                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7天", questions: qs)
+                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7/14天", questions: qs)
                 }
             }.font(.subheadline.bold()).foregroundColor(kTeal)
         }
@@ -3596,10 +3636,11 @@ struct QuizView: View {
                     else if isDisputedQ(q.id) { Text("⚠️ 争议题：解析与答案不一致，待人工看图定版。本题只供刷题参考，不计过关/掌握。").font(.caption).foregroundColor(.orange) }
                     RichText(html: q.s)
                     if picked != nil { FavNoteBar(q: QuizQ(question: q, module: catKey == "__daily__" ? "每日一练" : catKey)) }
+                    MultiOptionTag(count: q.o.count)
                     ForEach(Array(q.o.enumerated()), id: \.offset) { i, opt in
                         Button(action: { pick(i) }) {
                             HStack(alignment: .top) {
-                                Text(["A","B","C","D","E","F","G","H"][min(i,7)]).bold()
+                                Text(optionLetter(i)).bold()
                                 RichText(html: opt)
                                 Spacer()
                                 if let p = picked {
@@ -3617,15 +3658,19 @@ struct QuizView: View {
                             .font(.caption).foregroundColor(.secondary)
                     }
                     if picked != nil {
-                        if let w = q.w, !w.isEmpty {
+                        // 答错先自选错因,再展开解析/纠错(先教会自查,再看答案)
+                        if picked != q.a {
+                            ErrTagRow(selected: $pickedErr)
+                            if let code = pickedErr { ErrActionText(code: code) }
+                            else { Text("先选错因，解析随后展开。").font(.caption).foregroundColor(.secondary) }
+                        }
+                        if picked == q.a || pickedErr != nil, let w = q.w, !w.isEmpty {
                             DisclosureGroup("解析（点开看）", isExpanded: $explainOpen) {
                                 RichText(html: w, font: .subheadline).padding(.top, 6)
                             }.font(.subheadline).padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                         }
-                        if picked != q.a {
-                            ErrTagRow(selected: $pickedErr)
-                        } else if let t = times.last, t > timeLimitSecs(catKey) {
-                            Text("⚠️ 答对但超时（\(t)秒），算「假会」：已排进 1/3/7 天复测。")
+                        if picked == q.a, let t = times.last, t > timeLimitSecs(catKey) {
+                            Text("⚠️ 答对但超时（\(t)秒），算「假会」：已排进 1/3/7/14 天复测。")
                                 .font(.subheadline).foregroundColor(kTeal)
                                 .padding().background(kTeal.opacity(0.12)).cornerRadius(16)
                         }
@@ -3805,7 +3850,7 @@ struct ToolsView: View {
                             }
                         }, sessionKind: "record") // 与直接record等价,杀进程可回放
                 }) {
-                    Label("间隔复习 · 错题重练（FSRS思路 1/3/7，\(store.wrong.count) 道，答对移出）", systemImage: "arrow.counterclockwise")
+                    Label("间隔复习 · 错题重练（FSRS思路 1/3/7/14，\(store.wrong.count) 道，答对移出）", systemImage: "arrow.counterclockwise")
                 }
                 NavigationLink(destination: ReciteView().environmentObject(store)) {
                     Label("闪卡小抄 · 背题模式（错题+收藏，先想后翻）", systemImage: "eye")
@@ -3814,7 +3859,7 @@ struct ToolsView: View {
                     store.quizCover = QuizCover(title: "收藏重练",
                         questions: store.fav.filter { !isIsolatedQ($0.qid) }.shuffled().prefix(20).map { QuizQ(fav: $0) })
                 }) {
-                    Label("收藏重练（\(store.fav.count) 道 · 同按 1/3/7 到期复测）", systemImage: "star")
+                    Label("收藏重练（\(store.fav.count) 道 · 同按 1/3/7/14 到期复测）", systemImage: "star")
                 }
             }
             Section { Text(kFsrsNote).font(.caption).foregroundColor(.secondary) }
@@ -3958,9 +4003,10 @@ struct ReciteView: View {
                         .font(.caption).foregroundColor(.secondary)
                     if let mat = q.material, !mat.isEmpty { RichText(html: mat, font: .subheadline) }
                     RichText(html: q.stem)
+                    MultiOptionTag(count: q.options.count)
                     ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
                         HStack(alignment: .top) {
-                            Text(["A","B","C","D","E","F","G","H"][min(i, 7)]).bold()
+                            Text(optionLetter(i)).bold()
                             RichText(html: opt)
                             Spacer()
                             if revealed && i == q.answer {
@@ -3981,7 +4027,7 @@ struct ReciteView: View {
                         else { revealed = true }
                     }.frame(maxWidth: .infinity).padding()
                      .background(kTeal).foregroundColor(.white).cornerRadius(16)
-                    Text("闪卡小抄：先想答案再翻卡看解析，不计成绩、不进错题本；到期复测仍按 1/3/7 天走。")
+                    Text("闪卡小抄：先想答案再翻卡看解析，不计成绩、不进错题本；到期复测仍按 1/3/7/14 天走。")
                         .font(.caption).foregroundColor(.secondary)
                 }
             }.padding()
@@ -5480,9 +5526,10 @@ struct WrongDetailView: View {
                 }
                 RichText(html: item.stem)
                 FavNoteBar(q: QuizQ(wrong: item))
+                MultiOptionTag(count: item.options.count)
                 ForEach(Array(item.options.enumerated()), id: \.offset) { i, opt in
                     HStack(alignment: .top) {
-                        Text(["A","B","C","D","E","F","G","H"][min(i,7)]).bold()
+                        Text(optionLetter(i)).bold()
                         RichText(html: opt)
                         Spacer()
                         if i == item.answer { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
@@ -5490,7 +5537,10 @@ struct WrongDetailView: View {
                      .background(i == item.answer ? Color.green.opacity(0.18) : Color(.secondarySystemBackground))
                      .cornerRadius(16)
                 }
-                if !item.explain.isEmpty {
+                // 还没自报错因时先选错因,再展开解析;已选过直接看
+                if let cur = store.wrong.first(where: { $0.qid == item.qid }), cur.errTag == nil {
+                    Text("先选这题错在哪，再看解析。").font(.caption.bold()).foregroundColor(kTeal)
+                } else if !item.explain.isEmpty {
                     Text("解析").font(.headline).foregroundColor(kTeal)
                     RichText(html: item.explain, font: .subheadline)
                 }
@@ -5772,10 +5822,11 @@ struct InstantQuizView: View {
                     }
                     RichText(html: q.stem)
                     FavNoteBar(q: q)
+                    MultiOptionTag(count: q.options.count)
                     ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
                         Button(action: { pick(i) }) {
                             HStack(alignment: .top) {
-                                Text(["A","B","C","D","E","F","G","H"][min(i, 7)]).bold()
+                                Text(optionLetter(i)).bold()
                                 RichText(html: opt)
                                 Spacer()
                                 if let p = picked, !hideExplain {
@@ -5786,20 +5837,29 @@ struct InstantQuizView: View {
                         }.disabled(picked != nil)
                     }
                     if picked != nil {
+                        // 答错先自选错因,再展开解析/纠错;复测上次错因答前不预告,答后(错题自报后)才回显
+                        if !hideExplain && picked != q.answer {
+                            ErrTagRow(selected: $pickedErr)
+                            if let code = pickedErr { ErrActionText(code: code) }
+                            else { Text("先选错因，解析随后展开。").font(.caption).foregroundColor(.secondary) }
+                        }
+                        if !hideExplain, q.reviewKey != nil, let prev = q.reviewErrTag,
+                           picked == q.answer || pickedErr != nil {
+                            Text("上次错因：\(errName(prev)) · 对照这次是否还栽同一处")
+                                .font(.caption.bold()).foregroundColor(kTeal)
+                        }
                         if hideExplain {
                             Text("已选,交卷后统一看对错与解析。")
                                 .font(.caption).foregroundColor(.secondary)
-                        } else if !q.explain.isEmpty {
+                        } else if (picked == q.answer || pickedErr != nil) && !q.explain.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(picked == q.answer ? "答对了 · 解析" : "答错了 · 解析")
                                     .font(.headline).foregroundColor(picked == q.answer ? .green : .red)
                                 RichText(html: q.explain, font: .subheadline)
                             }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                         }
-                        if !hideExplain && picked != q.answer {
-                            ErrTagRow(selected: $pickedErr)
-                        } else if !hideExplain && lastSecs > timeLimitSecs(q.module) {
-                            Text("⚠️ 答对但超时（\(lastSecs)秒），算「假会」：已排进 1/3/7 天复测。")
+                        if !hideExplain && picked == q.answer && lastSecs > timeLimitSecs(q.module) {
+                            Text("⚠️ 答对但超时（\(lastSecs)秒），算「假会」：已排进 1/3/7/14 天复测。")
                                 .font(.subheadline).foregroundColor(kTeal)
                                 .padding().background(kTeal.opacity(0.12)).cornerRadius(16)
                         }
@@ -6043,7 +6103,7 @@ struct DiagThinkCard: View {
                 Text(q.0).font(.subheadline.bold())
                 ForEach(Array(opts.enumerated()), id: \.offset) { i, o in
                     Button(action: { pick(o.1) }) {
-                        HStack { Text(["A", "B", "C"][i] + ".").bold(); Text(o.0).multilineTextAlignment(.leading); Spacer() }
+                        HStack { Text(optionLetter(i) + ".").bold(); Text(o.0).multilineTextAlignment(.leading); Spacer() }
                             .padding(10).background(kTeal.opacity(0.08)).cornerRadius(10)
                     }.buttonStyle(.plain)
                 }
@@ -6162,7 +6222,7 @@ struct LessonDetailView: View {
                 Text("知识点 \(kpIdForLesson(lesson.id)) · 本课错题 \(store.wrong.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道 · 待复测 \(store.reviewQueue.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道")
                     .font(.caption).foregroundColor(.secondary)
                 section("这节课学完能做到") {
-                    Text("单课25-40分钟：讲解10分钟→例题带做10分钟→出口检测随堂测\(lessonPassLine(lesson))/\(lessonQuizTotal(lesson))过关。出口检测四关：理解（能复述方法）→独立（不看解析做对）→变式（换数换问法）→同类错（错因清零）；未过不标掌握。答题前解析遮住，答对超时算假会进复测；错题必选错因并绑定1/3/7复测（FSRS思路）。")
+                    Text("单课25-40分钟：讲解10分钟→例题带做10分钟→出口检测随堂测\(lessonPassLine(lesson))/\(lessonQuizTotal(lesson))过关。出口检测四关：理解（能复述方法）→独立（不看解析做对）→变式（换数换问法）→同类错（错因清零）；未过不标掌握。答题前解析遮住，答对超时算假会进复测；错题必选错因并绑定1/3/7/14复测（FSRS思路）。")
                         .font(.subheadline)
                     if let prev = prevLessonInSequence(lesson),
                        !store.isRoundPassed(prev.id) {
@@ -6233,7 +6293,7 @@ struct LessonDetailView: View {
                     }
                 } else if store.isRoundPassed(lesson.id) {
                     section("本轮已过关 · 下一步") {
-                        Text("先直达刷题巩固10道，错题写一句话经验并等1/3/7天复测，再进下一课。下一轮回来还要再过关一次,掌握轮数+1才算真掌握。")
+                        Text("先直达刷题巩固10道，错题写一句话经验并等1/3/7/14天复测，再进下一课。下一轮回来还要再过关一次,掌握轮数+1才算真掌握。")
                             .font(.subheadline)
                     }
                 } else if store.lessonProg[lesson.id]?.passed == true {
@@ -6333,10 +6393,11 @@ struct LessonDetailView: View {
             if picked.wrappedValue == nil {
                 Text("先自己选一个，再看解析 👇").font(.caption.bold()).foregroundColor(kTeal)
             }
+            MultiOptionTag(count: ex.o.count)
             ForEach(Array(ex.o.enumerated()), id: \.offset) { i, opt in
                 Button(action: { if picked.wrappedValue == nil { picked.wrappedValue = i } }) {
                     HStack(alignment: .top, spacing: 8) {
-                        Text(["A","B","C","D","E","F"][min(i, 5)] + ".").bold()
+                        Text(optionLetter(i) + ".").bold()
                             .foregroundColor(picked.wrappedValue != nil && i == ex.a ? .green
                                              : (picked.wrappedValue == i ? .red : .primary))
                         RichText(html: opt)
@@ -6356,7 +6417,7 @@ struct LessonDetailView: View {
                 }.buttonStyle(.plain)
             }
             if let pk = picked.wrappedValue {
-                Text(pk < 0 ? "答案：\(["A","B","C","D","E","F"][min(ex.a, 5)])"
+                Text(pk < 0 ? "答案：\(optionLetter(ex.a))"
                      : (pk == ex.a ? "选对了 ✓ 方法对上了" : "选错了 ✗ 看解析错在哪一步"))
                     .bold().foregroundColor(pk == ex.a ? .green : .red)
                 RichText(html: ex.w, font: .subheadline)
@@ -6466,6 +6527,8 @@ struct CoachSession: Codable {
     var essayChecks: [String: Bool] = [:] // 自查项下标 -> true做到/false漏了
     var diagSelf: String? = nil       // v76 诊断自评 会/半会/不会,决定讲解深度
     var confidence: [String: String]? = nil // v76 计分题把握度,蒙对不计掌握
+    var confidenceReasons: [String: String]? = nil // 把握度一句理由(可选新字段,旧会话 nil,不阻断)
+    var hintLevels: [String: Int]? = nil // 计分题三级提示级数 key->1方向/2方法/3步骤(可选新字段,旧会话 nil)
     var demoPick: Int? = nil          // v76 示范先预测再揭晓
     var variantSeed: Int? = nil       // v77 防背答案:本轮选项洗牌种子,续学锁定,重开换新
     var drillDone: Bool? = nil        // v82 动手练点对才走(同步网页v81)
@@ -6802,7 +6865,7 @@ struct CoachView: View {
             q.options = idx.map { q0.options[$0] }
             q.answer = idx.firstIndex(of: q0.answer) ?? q0.answer
         }
-        for L in ["A", "B", "C", "D"] {
+        for L in ["A", "B", "C", "D", "E", "F", "G", "H"] {
             q.explain = q.explain.replacingOccurrences(of: "选" + L, with: "选这一项")
             q.explain = q.explain.replacingOccurrences(of: "选 " + L, with: "选这一项")
         }
@@ -6870,7 +6933,7 @@ struct CoachView: View {
     private var score: Int {
         var s = validScoredKeys.filter { k in
             isCorrect(k) && session.confidence?[k] != "蒙的" && session.confidence?[k] != "不会"
-                && !(k == "mimic" && session.hintUsed)
+                && hintLevel(k) == 0 // 有提示通过≠独立掌握
         }.count
         if isShenlun {
             if session.essayPhase >= 1 { s += 1 } // 初写完成
@@ -6889,7 +6952,7 @@ struct CoachView: View {
         if isShenlun { return min(session.essayPhase, 3) }
         return indepKeys.filter {
             isCorrect($0) && session.confidence?[$0] != "蒙的"
-                && session.confidence?[$0] != "不会"
+                && session.confidence?[$0] != "不会" && hintLevel($0) == 0
         }.count
     }
     private var coachPass: Bool {
@@ -6985,7 +7048,7 @@ struct CoachView: View {
             Button("开始复测") {
                 Task {
                     let qs = await store.drawReviewQuestions()
-                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7天", questions: qs)
+                    store.quizCover = QuizCover(title: "到期复测 · 1/3/7/14天", questions: qs)
                 }
             }.font(.caption.bold()).foregroundColor(kTeal)
             Button("稍后") { reviewSkipped = true }
@@ -7134,6 +7197,7 @@ private func sampleCardText(_ id: String) -> String? {
                 Text("示范题 · 不计分").font(.caption.bold()).foregroundColor(kTeal)
                 if let data = lesson.data, !data.isEmpty { RichText(html: data, font: .subheadline) }
                 RichText(html: demoQ.stem)
+                MultiOptionTag(count: demoQ.options.count)
                 ForEach(Array(demoQ.options.enumerated()), id: \.offset) { i, opt in
                     Button(action: { if session.demoPick == nil { session.demoPick = i; persist() } }) {
                     HStack(alignment: .top, spacing: 12) {
@@ -7170,27 +7234,26 @@ private func sampleCardText(_ id: String) -> String? {
     }
     private var stepMimic: some View {
         VStack(alignment: .leading, spacing: 12) {
-            coachLine("照刚才的路子做这题。计分题 1/5，可以点提示，但提示后答对不计掌握。")
-            if session.hintUsed {
-                card {
-                    Text("提示").font(.caption.bold()).foregroundColor(kTeal)
-                    RichText(html: hintText, font: .subheadline)
-                }
-            } else {
-                Button("给个提示") { session.hintUsed = true; persist() }
-                    .font(.subheadline.bold()).foregroundColor(kTeal)
-            }
+            coachLine("照刚才的路子做这题。计分题 1/5，可逐级点三级提示（方向→方法→步骤），用了提示答对不计独立掌握。")
             questionCard(key: "mimic", q: mimicQ, scored: true, tag: "模仿 · 计分 1/5")
             nextButton("下一题：变式", enabled: session.answers["mimic"] != nil || !coachValid(mimicQ)) { goStep(4) }
         }
     }
-    private var hintText: String {
-        if lesson.method.indices.contains(1) { return lesson.method[1] }
-        return lesson.sum ?? lesson.method.first ?? "回看讲解里的方法第一步。"
+    // 三级提示:方向→方法→步骤,逐级展开,不泄露答案(只用本课方法,不用本题解析)
+    private func hintLevel(_ key: String) -> Int {
+        max(session.hintLevels?[key] ?? 0, key == "mimic" && session.hintUsed ? 1 : 0)
+    }
+    private var hintTexts: [String] {
+        let m0 = lesson.method.indices.contains(0) ? lesson.method[0] : "先圈题干限定与问法。"
+        let m1 = lesson.method.indices.contains(1) ? lesson.method[1] : (lesson.sum ?? m0)
+        let m2 = lesson.method.indices.contains(2) ? lesson.method[2] : "逐项回题干对条件排除，剩两项回文找照应再定。"
+        return ["方向：先别急着看选项，圈题干限定与问法，回到本课第一步——\(m0)",
+                "方法：\(m1)",
+                "步骤：\(m2) 逐项排除时说不出对上哪条条件就先排，不凭眼熟选。"]
     }
     private var stepVariant: some View {
         VStack(alignment: .leading, spacing: 12) {
-            coachLine("换个样子再来：方法不变，题面变了。计分题 2/5，这次没提示。")
+            coachLine("换个样子再来：方法不变，题面变了。计分题 2/5，可逐级点三级提示，用了提示答对不计独立掌握。")
             if let q = variantQ {
                 questionCard(key: "variant", q: q, scored: true, tag: "变式 · 计分 2/5")
             } else {
@@ -7204,7 +7267,7 @@ private func sampleCardText(_ id: String) -> String? {
     }
     private var stepIndependent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            coachLine("独立做 3 题：无提示，逐题当场批改。计分题 3-5/5。")
+            coachLine("独立做 3 题：先自己做，卡住可逐级点三级提示（用了提示答对不计独立掌握），逐题当场批改。计分题 3-5/5。")
             if loadingBank {
                 HStack(spacing: 10) {
                     ProgressView()
@@ -7356,6 +7419,7 @@ private func sampleCardText(_ id: String) -> String? {
                 card {
                     Text(jiagong.q1.title).font(.caption.bold()).foregroundColor(kTeal)
                     Text(jiagong.q1.q).font(.subheadline.bold())
+                    MultiOptionTag(count: jiagong.q1.o.count)
                     ForEach(Array(jiagong.q1.o.enumerated()), id: \.offset) { i, opt in
                         shentiOption("\(letter(i))  \(opt)") {
                             session.jiagongPick = i
@@ -7658,6 +7722,7 @@ private func sampleCardText(_ id: String) -> String? {
                             RichText(html: "• " + item, font: .subheadline)
                         }
                     }
+                    shentiEcho
                     DisclosureGroup("对照初写") {
                         Text(session.essayDraft).font(.subheadline).padding(.vertical, 2)
                     }.font(.subheadline)
@@ -7717,6 +7782,20 @@ private func sampleCardText(_ id: String) -> String? {
             .foregroundColor(selected ? .white : .primary)
             .cornerRadius(99)
     }
+    // 二稿/重写回显审题四步勾选状态(复用 shentiType/Limits/Find/Output,不新增存储)
+    private var shentiEcho: some View {
+        let done = [session.shentiType != nil, (session.shentiLimits ?? []).count >= 3,
+                    session.shentiFind != nil, session.shentiOutput != nil]
+        let labels = ["判题型", "圈限定", "分段找点", "定输出"]
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("审题四步回显：" + zip(labels, done).map { ($1 ? "☑ " : "☐ ") + $0 }.joined(separator: " · "))
+                .font(.caption.bold()).foregroundColor(kTeal)
+            if done.contains(false) {
+                Text("未勾项改二稿时补上：先对审题卡，再改句子。")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+        }
+    }
     private var wrongScoredKeys: [String] {
         validScoredKeys.filter { session.answers[$0] != nil && !isCorrect($0) }
     }
@@ -7736,6 +7815,7 @@ private func sampleCardText(_ id: String) -> String? {
             if isShenlun {
                 card {
                     Text("初写 vs 二次重写").font(.caption.bold()).foregroundColor(kTeal)
+                    shentiEcho
                     DisclosureGroup("看初写") {
                         Text(session.essayDraft).font(.subheadline).padding(.vertical, 2)
                     }.font(.subheadline)
@@ -7800,13 +7880,13 @@ private func sampleCardText(_ id: String) -> String? {
                     Text("申论计分：模仿 1 + 变式 1 + 初写 1 + 逐采分自查 1 + 二次重写 1。自查漏 \(session.essayChecks.values.filter { !$0 }.count) 项，去申论页 AI 逐采分批改查漏（不判分）。")
                         .font(.caption).foregroundColor(.secondary)
                 }
-                if session.hintUsed {
-                    Text("模仿步用了提示：该题不计掌握分；独立段无提示做对才算真会。")
+                if session.hintUsed || (session.hintLevels?.values.contains { $0 > 0 } ?? false) {
+                    Text("有计分题用了提示：已记录提示级数，该题不计独立掌握；无提示做对才算真会。")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Divider()
                 Text("复测排期 1/3/7/14 天").font(.subheadline.bold())
-                Text("错题已进错题本与复测队列：\(addDaysString(1)) 空白重做，答对后依次 \(addDaysString(3))、\(addDaysString(7)) 再测；私教同型复测排在 \(passed ? addDaysString(14) : addDaysString(1))\(passed ? "" : "（未过关，明天同型再带）")，到时首页私教卡会提醒。")
+                Text("错题已进错题本与复测队列：\(addDaysString(1)) 空白重做，答对后依次 \(addDaysString(3))、\(addDaysString(7))、\(addDaysString(14)) 再测，四档全过才移出；私教同型复测排在 \(passed ? addDaysString(14) : addDaysString(1))\(passed ? "" : "（未过关，明天同型再带）")，到时首页私教卡会提醒。")
                     .font(.caption).foregroundColor(.secondary)
             }
             card {
@@ -7852,7 +7932,7 @@ private func sampleCardText(_ id: String) -> String? {
         return seq[i + 1]
     }
     // MARK: 通用件
-    private func letter(_ i: Int) -> String { ["A", "B", "C", "D", "E", "F"][min(max(i, 0), 5)] }
+    private func letter(_ i: Int) -> String { optionLetter(i) }
     // 解析分段(同步网页v72 paras):按句切,约两句一段,不再一堵墙
     private func coachParas(_ text: String) -> [String] {
         let plain = text.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
@@ -7927,9 +8007,32 @@ private func sampleCardText(_ id: String) -> String? {
                             .cornerRadius(99)
                         }
                     }
+                    if session.confidence?[key] != nil {
+                        TextField("一句理由（可选，不填也能答）", text: Binding(
+                            get: { session.confidenceReasons?[key] ?? "" },
+                            set: { var m = session.confidenceReasons ?? [:]; m[key] = $0
+                                   session.confidenceReasons = m; persist() }))
+                            .font(.caption).textFieldStyle(.roundedBorder)
+                    }
+                    // 三级提示逐级展开(方向→方法→步骤),不给答案;用了提示答对不计独立掌握
+                    let hl = hintLevel(key)
+                    if hl > 0 {
+                        ForEach(Array(hintTexts.prefix(hl).enumerated()), id: \.offset) { _, t in
+                            RichText(html: "提示：\(t)", font: .subheadline)
+                        }
+                    }
+                    if hl < 3 {
+                        Button("提示 \(hl)/3 · 下一级（\(["方向", "方法", "步骤"][hl])）") {
+                            var m = session.hintLevels ?? [:]; m[key] = hl + 1
+                            session.hintLevels = m
+                            if key == "mimic" { session.hintUsed = true }
+                            persist()
+                        }.font(.subheadline.bold()).foregroundColor(kTeal)
+                    }
                 } else if picked == nil {
                     Text("先自己选一个，选完当场批改 👇").font(.caption.bold()).foregroundColor(kTeal)
                 }
+                MultiOptionTag(count: q.options.count)
                 ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
                     Button(action: { pick(key: key, q: q, idx: i, scored: scored) }) {
                         HStack(alignment: .top, spacing: 12) {
@@ -7960,14 +8063,21 @@ private func sampleCardText(_ id: String) -> String? {
                      .opacity(picked == nil && scored && session.confidence?[key] == nil ? 0.45 : 1)
                 }
                 if let pk = picked {
-                    Text(pk == q.answer ? ((session.confidence?[key] == "蒙的" || session.confidence?[key] == "不会") ? "蒙对了，不算掌握" : "选对了 ✓") : "选错了 ✗ 看解析错在哪一步")
+                    Text(pk == q.answer ? ((session.confidence?[key] == "蒙的" || session.confidence?[key] == "不会") ? "蒙对了，不算掌握" : "选对了 ✓") : "选错了 ✗ 先选错因，再看解析错在哪一步")
                         .bold().foregroundColor(pk == q.answer ? .green : .red)
-                    if !q.explain.isEmpty { explainParas(q.explain) }
-                    if scored && (pk != q.answer || session.confidence?[key] == "蒙的" || session.confidence?[key] == "不会") {
+                    if scored && hintLevel(key) > 0 {
+                        Text("用了 \(hintLevel(key)) 级提示：已记录，不计独立掌握。")
+                            .font(.caption.bold()).foregroundColor(.orange)
+                    }
+                    // 答错(或蒙对)先自选错因,再展开解析/纠错;错因触发对应训练动作并保存
+                    let needErr = scored && (pk != q.answer || session.confidence?[key] == "蒙的" || session.confidence?[key] == "不会")
+                    if needErr {
                         ErrTagRow(selected: errBinding(key: key, q: q))
-                        if let code = session.errTags[key] {
-                            Text(errAdvice(code)).font(.caption).foregroundColor(.secondary)
-                        }
+                        if let code = session.errTags[key] { ErrActionText(code: code) }
+                        else { Text("先选错因，解析随后展开。").font(.caption).foregroundColor(.secondary) }
+                    }
+                    if (!needErr || session.errTags[key] != nil) && !q.explain.isEmpty {
+                        explainParas(q.explain)
                     }
                 }
             }
@@ -8036,9 +8146,11 @@ private func sampleCardText(_ id: String) -> String? {
             store.recordQuizQ(qq, correct: idx == q.answer,
                               confidence: session.confidence?[key],
                               seenAfter: true,
-                              hint: key == "mimic" && session.hintUsed,
+                              hint: hintLevel(key) > 0,
                               stage: key.hasPrefix("ind") ? "coach-ind" : "coach",
-                              picked: idx)
+                              picked: idx,
+                              confidenceReason: session.confidenceReasons?[key],
+                              hintLevel: hintLevel(key) > 0 ? hintLevel(key) : nil)
         }
         persist()
     }
@@ -8604,6 +8716,9 @@ struct MockExamView: View {
         var qt = p.qTimes ?? []
         if qt.count < p.items.count { qt += Array(repeating: 0, count: p.items.count - qt.count) }
         p.qTimes = qt
+        var cr = p.confidenceReasons ?? []
+        if cr.count < p.items.count { cr += Array(repeating: "", count: p.items.count - cr.count) }
+        p.confidenceReasons = cr
         p.idx = min(max(p.idx, 0), max(p.items.count - 1, 0))
         _prog = State(initialValue: p)
     }
@@ -8678,10 +8793,11 @@ struct MockExamView: View {
                         }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                     }
                     RichText(html: q.s)
+                    MultiOptionTag(count: q.o.count)
                     ForEach(Array(q.o.enumerated()), id: \.offset) { i, opt in
                         Button(action: { pick(i) }) {
                             HStack(alignment: .top) {
-                                Text(["A","B","C","D","E","F"][min(i, 5)]).bold()
+                                Text(optionLetter(i)).bold()
                                 RichText(html: opt)
                                 Spacer()
                                 if prog.picked[prog.idx] == i {
@@ -8706,6 +8822,14 @@ struct MockExamView: View {
                              .cornerRadius(99)
                         }
                         Spacer()
+                    }
+                    if !(prog.confidence?[prog.idx] ?? "").isEmpty {
+                        TextField("把握度一句理由（可选，不填也能答）", text: Binding(
+                            get: { prog.confidenceReasons?[prog.idx] ?? "" },
+                            set: { var cr = prog.confidenceReasons ?? Array(repeating: "", count: prog.items.count)
+                                   if cr.count <= prog.idx { cr += Array(repeating: "", count: prog.idx - cr.count + 1) }
+                                   cr[prog.idx] = $0; prog.confidenceReasons = cr; autosave() }))
+                            .font(.caption).textFieldStyle(.roundedBorder)
                     }
                     HStack(spacing: 12) {
                         Button(action: toggleMark) {
@@ -8801,9 +8925,10 @@ struct MockExamView: View {
                             if let mat = q.d, !mat.isEmpty { RichText(html: mat, font: .subheadline) }
                             RichText(html: q.s)
                             FavNoteBar(q: QuizQ(bank: q, module: q.mod ?? "综合"))
+                            MultiOptionTag(count: q.o.count)
                             ForEach(Array(q.o.enumerated()), id: \.offset) { oi, opt in
                                 HStack(alignment: .top) {
-                                    Text(["A","B","C","D","E","F"][min(oi, 5)]).bold()
+                                    Text(optionLetter(oi)).bold()
                                     RichText(html: opt)
                                     Spacer()
                                     if oi == q.a { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
@@ -8982,7 +9107,9 @@ struct MockExamView: View {
                 picked: unans ? nil : p, correct: ok && !unans, confidence: c,
                 hint: false, seenAnswer: false, unseen: unseen, fallback: false,
                 timeout: timeout, gated: gated, mastery: eligible, secs: secs,
-                errTag: (c == "guess" && !ok && !unans) ? "ERR_GUESS" : nil, legacy: false))
+                errTag: (c == "guess" && !ok && !unans) ? "ERR_GUESS" : nil, legacy: false,
+                confidenceReason: (prog.confidenceReasons?.indices.contains(i) == true
+                    && !(prog.confidenceReasons?[i] ?? "").isEmpty) ? prog.confidenceReasons?[i] : nil))
             if gated { continue } // 隔离题不进错题/复测/弱项
             let bad = !ok || c == "guess" || c == "unknown" || timeout
             if bad && !unclassified {
@@ -9502,6 +9629,12 @@ struct EssayDetailView: View {
                 Text(draft2Hint).font(.caption).foregroundColor(.secondary)
             }
             if !rec.draft2.isEmpty {
+                // diff 回显审题四步勾选(复用 teach5.shentiChecks,不新增存储)
+                let checks = store.teach5.shentiChecks?[entry.id] ?? []
+                Text("审题四步回显：" + ["判题型", "圈限定", "分段找点", "定输出"].enumerated()
+                        .map { (i, label) in ((i < checks.count && checks[i]) ? "☑ " : "☐ ") + label }
+                        .joined(separator: " · "))
+                    .font(.caption.bold()).foregroundColor(kTeal)
                 Text("一稿 → 二稿（红删绿加）").font(.caption.bold()).foregroundColor(kTeal)
                 diffText(rec.draft1, rec.draft2)
                 pointsChangeView(rec)
@@ -10114,9 +10247,10 @@ struct FavDetailView: View {
                         Text(note).font(.subheadline)
                     }.padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
                 }
+                MultiOptionTag(count: q.options.count)
                 ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
                     HStack(alignment:.top) {
-                        Text(["A","B","C","D","E","F"][min(i, 5)]).bold()
+                        Text(optionLetter(i)).bold()
                         RichText(html: opt)
                         Spacer()
                         if i == q.answer { Image(systemName: "checkmark.circle.fill").foregroundColor(.green)}
