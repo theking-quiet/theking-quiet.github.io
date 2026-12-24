@@ -1181,6 +1181,12 @@
 .essay-precheck{display:flex;flex-wrap:wrap;gap:8px 14px;margin:10px 0 0;padding:10px 12px;border:1px dashed var(--line);border-radius:12px;font-size:13px}
 .essay-precheck label{display:flex;align-items:center;gap:6px;min-height:32px}
 .essay-precheck input{width:18px;height:18px}
+.liulei-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.liulei-strip b{font-size:14px}.liulei-strip .muted{font-size:12.5px}
+.essay-shenti-strip{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 10px;padding:8px 12px;border:1px dashed var(--accent);border-radius:12px;font-size:13px}
+.essay-shenti-strip label{display:flex;align-items:center;gap:5px;min-height:28px;cursor:pointer}
+.essay-shenti-strip input{width:17px;height:17px}
+.essay-scaffold-steps{margin:6px 0 0;font-size:12.5px;color:var(--muted);line-height:1.5}
 .essay-aux{margin-top:12px;border:1px solid var(--line);border-radius:16px;background:var(--surface);padding:6px 14px 12px}
 .essay-aux>summary{cursor:pointer;font-weight:600;font-size:15px;padding:10px 0;min-height:28px}
 .grade-layer{margin:10px 0;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
@@ -2096,8 +2102,14 @@ function renderPractice() {
   for (var dk in S.doneByMod) totalDone += S.doneByMod[dk];
   var rs = 0, rt = 0;
   for (var k in S.results) { rs += S.results[k].score; rt += S.results[k].total; }
+  /* v98 D1顺手修：中途退出结算只记已做/账本/错题、不写整组成绩，顶部不能再说「还没有答题记录」与已做数并存 */
+  var ledgerN = (S.attemptEvents || []).length, wrongN = (S.wrong || []).length, overallTxt;
+  if (rt) overallTxt = "总体正确率 " + Math.round(rs / rt * 100) + "% · 已做 " + totalDone + " 道";
+  else if (totalDone || ledgerN || wrongN) overallTxt = (totalDone ? "已做 " + totalDone + " 道" : "已有答题记录 " + ledgerN + " 条") +
+    (wrongN ? " · 错题本 " + wrongN + " 道" : "") + "（整组交卷后这里显示总体正确率）";
+  else overallTxt = "还没有答题记录，先学一课再来检验";
   var head = '<div class="card prac-head"><div><b>题库 39,276 道 · 按知识点练</b><span class="muted">先学课，再练 10 道检验学会了没有。点开大类看小类，点开小类看学什么、去上课；答错自动进错题本。</span></div>' +
-    '<div class="prac-overall">' + (rt ? "总体正确率 " + Math.round(rs / rt * 100) + "% · 已做 " + totalDone + " 道" : "还没有答题记录，先学一课再来检验") + "</div></div>";
+    '<div class="prac-overall">' + overallTxt + "</div></div>";
   box.innerHTML = head + '<div class="card"><p class="muted">正在加载题库清单……</p></div>' + customPickerHtml();
   bankManifest(function (m) {
     loadSubcatIndex(function (sidx) {
@@ -2989,6 +3001,10 @@ document.addEventListener("click", function (e) {
   else if (act === "ai-grade") aiGradeEssay();
   else if (act === "essay-draft2-start") { var _ta = $("essayText"); var _r = essayDraftRec(t.getAttribute("data-arg")); if (_ta) { _ta.value = (_r && _r.draft2) || ""; var _c = $("essayCount"); if (_c) _c.textContent = _ta.value.length; _ta.scrollIntoView({ block: "center" }); _ta.focus(); } var _h = $("aiGradeHint"); if (_h) _h.textContent = "一稿已保存并隐藏。凭记忆重写二稿，写完点「保存二稿看diff」。"; }
   else if (act === "essay-draft2-save") { var _id = t.getAttribute("data-arg"), _ta2 = $("essayText"), _r2 = essayDraftRec(_id); if (_r2 && _ta2 && _ta2.value.trim().length >= 10) { _r2.draft2 = _ta2.value; if (_r2.state !== "graded") _r2.state = "written"; _r2.updatedAt = Date.now(); var _st = essayState(_id); _st.text = _ta2.value; saveState(); renderAiGradeBox(_id); } else { var _h2 = $("aiGradeHint"); if (_h2) _h2.textContent = "先写二稿（至少10字）再保存看diff。"; } }
+  else if (act === "essay-draft1-save") { var _id1 = t.getAttribute("data-arg"), _ta1 = $("essayText"), _h1 = $("aiGradeHint");
+    if (essayDraftRec(_id1) && essayDraftRec(_id1).draft1) { if (_h1) _h1.textContent = "一稿已经保存过了，不会覆盖。"; }
+    else if (_ta1 && essaySaveDraft1Snapshot(_id1, _ta1.value)) { var _st1 = essayState(_id1); _st1.text = _ta1.value; saveState(); renderAiGradeBox(_id1); if (_h1) _h1.textContent = "已保存当前稿为一稿。写二稿时点「保存二稿看diff」对照。"; }
+    else if (_h1) _h1.textContent = "作答太短（不足10字），先写成段再存一稿。"; }
   else if (act === "ai-key-guide") {
     showView("settings");
     setTimeout(function () {
@@ -3642,7 +3658,7 @@ var b = li.byType[k] || {}, wrongN = (b.n || 0) - (b.ok || 0);
 if (wrongN > worstN) { worstN = wrongN; worstType = k;}
 }
 if (worstN >= 2) return { cause: "六类辨析里「" + worstType + "」错了 " + worstN + " 次，先把这一类分清再写。",
-action: "去带练辨析「" + worstType + "」", kind: "coach", arg: "L13"};
+action: "去带练辨析「" + worstType + "」", kind: "coachseg", arg: "L13:liulei"};
 var weakCount = {}, latestId = "", latestTs = 0;
 for (var id in (S.essayWeak || {})) {
 var w = S.essayWeak[id] || {};
@@ -3654,14 +3670,14 @@ for (var wk in weakCount) if (weakCount[wk] > topN) { topN = weakCount[wk]; topW
 if (due.length) return { cause: "有 " + due.length + " 篇二稿到期" + (topWeak? "，最近弱项是「" + topWeak + "」": "") + "。先重写到期篇，不开新题。",
 action: "重写到期二稿 ›", kind: due[0].kind === "stranger"? "stranger": "essay", arg: due[0].id};
 if (topWeak && /审题|要点|材料|内容/.test(topWeak)) return { cause: "最近批改弱项集中在「" + topWeak + "」，问题在审题找点，不在文笔。",
-action: "审题+加工带练 ›", kind: "coach", arg: "L13"};
+action: "审题+加工带练 ›", kind: "coachseg", arg: "L13:essay"};
 if (topWeak && latestId) return { cause: "最近批改弱项是「" + topWeak + "」，回那篇改二稿最对症。",
 action: "回那篇改二稿 ›", kind: "essay", arg: latestId};
 var graded = Object.keys(S.aiGrades || {}).length;
 if (!graded &&!li.total) return { cause: "还没批改记录，先跟私教走一遍审题→加工→初写，诊断才有依据。",
-action: "开始今日带练 ›", kind: "coach", arg: "L13"};
+action: "开始今日带练 ›", kind: "coachseg", arg: "L13:essay"};
 return { cause: "暂时没有集中弱项。今天带练一遍，再挑一道陌生题独立写。",
-action: "开始今日带练 ›", kind: "coach", arg: "L13"};
+action: "开始今日带练 ›", kind: "coachseg", arg: "L13:essay"};
 }
 function essayLedgerHtml() {
 var counts = { hit: 0, partial: 0, miss: 0, unknown: 0, unverified: 0, total: 0}, recent = [];
@@ -3699,25 +3715,33 @@ return '<button type="button" class="ledger-row" data-act="' + (isStranger? "ess
 '</span><span class="muted">第 ' + ((e.step || 0) + 1) + " 档 ›</span></button>";
 }).join("") + (due.length > 3? '<p class="muted">还有 ' + (due.length - 3) + " 篇到期，先写上面第一篇。</p>": "");
 } else if (allDue.length) {
-dueHtml = '<p class="muted">暂无到期二稿。下一篇「' + esc(allDue[0].title || allDue[0].id) + "」" +
-esc(String(allDue[0].due || "")) + " 到期（1/3/7/14 天阶梯）。</p>";
+dueHtml = '<p class="muted">暂无到期二稿（1/3/7/14 天阶梯）。下一篇可先点进去看：</p>' +
+'<button type="button" class="ledger-row" data-act="' + (allDue[0].kind === "stranger"? "essay-stranger": "open-essay") +
+'" data-arg="' + esc(allDue[0].id) + '"><span>' + esc(allDue[0].title || allDue[0].id) +
+'</span><span class="muted">' + esc(String(allDue[0].due || "")) + " 到期 ›</span></button>";
 } else {
-dueHtml = '<p class="muted">暂无二稿队列。写一篇并批改/自评后，会按 1→3→7→14 天自动召回。</p>';
+dueHtml = '<p class="muted">暂无二稿队列。写一篇并批改/自评后，会按 1→3→7→14 天自动召回。</p>' +
+'<button type="button" class="btn tint sm" data-act="essay-first-write">去写第一篇 ›</button>';
 }
 box.innerHTML = '<div class="card essay-tutor"><h3>申论私教 · 今天只做这三件</h3>' +
 '<div class="tutor-grid">' +
 '<div class="tutor-cell"><b>① 今日带练</b><p class="muted">审题四步→材料加工→初写→查漏→二稿，一条链走完，限定和要点全程常驻。</p>' +
-'<button type="button" class="btn accent" onclick="window.openCoach&&window.openCoach(\'L13\')">开始带练 ›</button></div>' +
+'<button type="button" class="btn accent" onclick="window.openCoach&&window.openCoach(\'L13\',\'essay\')">开始带练 ›</button></div>' +
 '<div class="tutor-cell"><b>② 能力诊断</b><p class="muted">' + esc(diag.cause) + "</p>" +
 '<button type="button" class="btn tint" data-act="essay-diag-action" data-arg="' + esc(diag.kind + ":" + diag.arg) + '">' + esc(diag.action) + "</button></div>" +
 '<div class="tutor-cell"><b>③ 二稿召回</b>' + dueHtml + "</div>" +
 "</div>" +
+(function () { var li = essayLiuleiState();
+return '<div class="liulei-strip"><span><b>六类辨析短训</b> <span class="muted">问题·原因·对策·影响·做法·成效，分不清就练它' +
+(li.total? " · 已练 " + li.total + " 句，对 " + (li.correct || 0) + " 句": " · 还没练过") + '</span></span>' +
+'<button type="button" class="btn tint sm" onclick="window.openCoach&&window.openCoach(\'L13\',\'liulei\')">去练六类 ›</button></div>'; })() +
 '<p class="set-note">批改边界：机器层只核字数/限定/采分点覆盖；AI 深评只评逻辑结构，引用逐字校验，找不到标未命中，不出伪精确总分。题库与素材在下方辅助区，每日范文保留。</p></div>' +
 essayLedgerHtml();
 }
 function essayScaffoldHtml(es, st) {
 var sc = (st && st.scaffold) || {};
 return '<div class="essay-scaffold"><b>加工支架：材料原句 → 要点句 → 成段</b>' +
+'<p class="essay-scaffold-steps">材料加工五步：定位原文→提取意思→转化规范概括→合并同类→总括成句（照着走，别照抄整句）</p>' +
 '<label>① 材料原句（定位摘抄）<textarea class="essay-scaffold-in" data-field="orig" placeholder="从材料里摘一句原话…">' + esc(sc.orig || "") + "</textarea></label>" +
 '<label>② 要点句（总括词+材料原词）<textarea class="essay-scaffold-in" data-field="point" placeholder="压缩成一条采分点…">' + esc(sc.point || "") + "</textarea></label>" +
 '<label>③ 成段（要点句展开成答案段）<textarea class="essay-scaffold-in" data-field="para" placeholder="把要点句写成一段…">' + esc(sc.para || "") + "</textarea></label>" +
@@ -3871,12 +3895,14 @@ return h;
 function splitSentences(t){var a=String(t||"").replace(/\r/g,"").split(/(?<=[。！？；\n])/).map(function(x){return x.trim()}).filter(Boolean);if(a.length<2&&String(t||"").length>40){a=[];var v=String(t);for(var i=0;i<v.length;i+=24)a.push(v.slice(i,i+24));}return a.slice(0,200);}
 function diffDraftHtml(a,b){var A=splitSentences(a),B=splitSentences(b),n=A.length,m=B.length,dp=[];for(var i=0;i<=n;i++){dp.push(new Array(m+1).fill(0));}for(i=n-1;i>=0;i--)for(var j=m-1;j>=0;j--)dp[i][j]=A[i]===B[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);var out=[],x=0,y=0;while(x<n&&y<m){if(A[x]===B[y]){out.push(esc(A[x]));x++;y++;}else if(dp[x+1][y]>=dp[x][y+1]){out.push('<span style="background:rgba(220,60,60,.18);text-decoration:line-through;">'+esc(A[x])+'</span>');x++;}else{out.push('<span style="background:rgba(40,180,90,.22);font-weight:600;">'+esc(B[y])+'</span>');y++;}}while(x<n){out.push('<span style="background:rgba(220,60,60,.18);text-decoration:line-through;">'+esc(A[x++])+'</span>');}while(y<m){out.push('<span style="background:rgba(40,180,90,.22);font-weight:600;">'+esc(B[y++])+'</span>');}return out.join(" ");}
 function essayDraftRec(id){if(!S.essayDrafts)S.essayDrafts={};return S.essayDrafts[id]||null;}
+/* v98 D1：自评/手动存一稿快照，与 AI 批改路径同状态机（state:"todo"=待写二稿）；已有 draft1 不覆盖，不改字段语义 */
+function essaySaveDraft1Snapshot(id,text){if(!id||String(text||"").trim().length<10)return false;if(!S.essayDrafts)S.essayDrafts={};var r=S.essayDrafts[id];if(r&&r.draft1)return false;if(!r){S.essayDrafts[id]={draft1:text,grade1:null,draft2:"",grade2:null,state:"todo",updatedAt:Date.now()};}else{r.draft1=text;if(!r.state)r.state="todo";r.updatedAt=Date.now();}return true;}
 function pointsChangeHtml(g1,g2){if(!g1||!g2||!g1.pointsCheck||!g2.pointsCheck)return "";var added=0,still=0,back=0,keep=0;var rows=g2.pointsCheck.map(function(pc,i){var before=(g1.pointsCheck[i]||{}).status||((g1.pointsCheck[i]||{}).hit?"hit":"miss");var now=pc.status||(pc.hit?"hit":"miss");var tag;if(now==="hit"&&before!=="hit"){added++;tag='<span style="color:#1a9e54;font-weight:700;">＋新增命中</span>'}else if(now!=="hit"&&before==="hit"){back++;tag='<span style="color:#d97706;font-weight:700;">－退步</span>'}else if(now==="hit"){keep++;tag='<span style="color:#1a9e54;">✓保持命中</span>'}else{still++;tag='<span style="color:#dc2626;">✗仍缺</span>'}return '<div>'+tag+' '+esc(pc.point||"")+'</div>'}).join("");return '<div class="ai-sec"><b>采分点逐点变化（一稿→二稿）</b><div>新增 '+added+' · 仍缺 '+still+' · 退步 '+back+' · 保持 '+keep+'</div>'+rows+'</div>';}
-function essayDraftHtml(id,g){if(!id)return "";var r=essayDraftRec(id);var state=r?r.state:"todo";var stateCn={todo:"待写二稿",written:"二稿已写·待批改",graded:"二稿已批改"}[state]||state;var due=essayDueFor(id);var h='<div class="ai-box" style="margin-top:10px;"><h4>申论二稿闭环 · '+stateCn+(due?' · '+esc(String(due.due))+' 到期（第'+((due.step||0)+1)+'档）':'')+'</h4>';if(!r||!r.draft1){h+='<p class="muted">批改后一稿会自动保存，在这里写二稿并对照diff。</p></div>';return h;}function hitTxt(gr){if(!gr||!gr.pointsCheck)return "";var c=essayLedgerCounts(gr,"",null);return '采分点命中 '+c.hit+'/'+c.total}h+='<p class="muted">一稿已保存（'+r.draft1.length+'字）'+(r.grade1?' · 一稿'+hitTxt(r.grade1):'')+(r.draft2?' · 二稿 '+r.draft2.length+'字':'')+(r.grade2?' · 二稿'+hitTxt(r.grade2):'')+'</p>';h+='<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn accent sm" data-act="essay-draft2-start" data-arg="'+id+'">写二稿（隐藏一稿重写）</button><button type="button" class="btn tint sm" data-act="essay-draft2-save" data-arg="'+id+'">保存二稿看diff</button>'+(state==="written"?'<button type="button" class="btn accent sm" data-act="ai-grade">批改二稿</button>':'')+(due&&due.kind==="stranger"?'<button type="button" class="btn tint sm" data-act="essay-stranger" data-arg="'+id+'">陌生复测（同类新题）›</button>':'')+'</div>';if(r.draft2){h+='<div class="ai-sec"><b>一稿→二稿 diff</b>（<span style="background:rgba(220,60,60,.18);">红删</span> <span style="background:rgba(40,180,90,.22);">绿增</span>）<div style="line-height:1.9;margin-top:6px;">'+diffDraftHtml(r.draft1,r.draft2)+'</div></div>';h+=pointsChangeHtml(r.grade1,r.grade2);if(state==="written")h+='<p class="muted">采分点增删要批改二稿后才判定，不凭字面猜。</p>';}return h+'</div>';}
+function essayDraftHtml(id,g){if(!id)return "";var r=essayDraftRec(id);var state=r?r.state:"todo";var stateCn={todo:"待写二稿",written:"二稿已写·待批改",graded:"二稿已批改"}[state]||state;var due=essayDueFor(id);var h='<div class="ai-box" style="margin-top:10px;"><h4>申论二稿闭环 · '+stateCn+(due?' · '+esc(String(due.due))+' 到期（第'+((due.step||0)+1)+'档）':'')+'</h4>';if(!r||!r.draft1){h+='<p class="muted">还没有一稿快照。不用等 AI 批改：写完先把当前稿存为一稿（保存自评也会自动存），到期写二稿就能对照 diff。</p><button type="button" class="btn tint sm" data-act="essay-draft1-save" data-arg="'+id+'">保存当前稿为一稿</button></div>';return h;}function hitTxt(gr){if(!gr||!gr.pointsCheck)return "";var c=essayLedgerCounts(gr,"",null);return '采分点命中 '+c.hit+'/'+c.total}h+='<p class="muted">一稿已保存（'+r.draft1.length+'字）'+(r.grade1?' · 一稿'+hitTxt(r.grade1):'')+(r.draft2?' · 二稿 '+r.draft2.length+'字':'')+(r.grade2?' · 二稿'+hitTxt(r.grade2):'')+'</p>';h+='<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn accent sm" data-act="essay-draft2-start" data-arg="'+id+'">写二稿（隐藏一稿重写）</button><button type="button" class="btn tint sm" data-act="essay-draft2-save" data-arg="'+id+'">保存二稿看diff</button>'+(state==="written"?'<button type="button" class="btn accent sm" data-act="ai-grade">批改二稿</button>':'')+(due&&due.kind==="stranger"?'<button type="button" class="btn tint sm" data-act="essay-stranger" data-arg="'+id+'">陌生复测（同类新题）›</button>':'')+'</div>';if(r.draft2){h+='<div class="ai-sec"><b>一稿→二稿 diff</b>（<span style="background:rgba(220,60,60,.18);">红删</span> <span style="background:rgba(40,180,90,.22);">绿增</span>）<div style="line-height:1.9;margin-top:6px;">'+diffDraftHtml(r.draft1,r.draft2)+'</div></div>';h+=pointsChangeHtml(r.grade1,r.grade2);if(state==="written")h+='<p class="muted">采分点增删要批改二稿后才判定，不凭字面猜。</p>';}return h+'</div>';}
 var ERR_ACTIONS={ERR_CONCEPT:{label:"去补这课/同类题",desc:"概念没懂先补课再做同类题"},ERR_READ:{label:"审题练同类题",desc:"先圈限定词再做同类题"},ERR_STEP:{label:"步骤练同类题",desc:"按步骤链慢做同类题"},ERR_CALC:{label:"限时计算练",desc:"同类题限时练速度"},ERR_TRAP:{label:"防陷阱同类题",desc:"逐项排除练同类题"},ERR_TIME:{label:"限时练",desc:"去练习页限时做一组"},ERR_GUESS:{label:"补课+复测",desc:"没思路先补课，蒙对排复测"}};
 function errActionHtml(code,topic,kpId){var a=ERR_ACTIONS[code];if(!a)return "";var btn;if((code==="ERR_CONCEPT"||code==="ERR_STEP"||code==="ERR_GUESS")&&kpId&&kpId.indexOf("kp-l")===0)btn='<button type="button" class="btn accent sm" data-act="open-lesson" data-arg="'+kpId.slice(3).toUpperCase()+'">'+a.label+' ›</button>';else if(code==="ERR_TIME")btn='<button type="button" class="btn accent sm" data-act="tab" data-arg="practice">'+a.label+' ›</button>';else btn='<button type="button" class="btn accent sm" data-act="wrong-similar" data-arg="'+esc(topic||"")+'">'+a.label+' ›</button>';return '<div style="margin-top:8px;"><span class="muted">下一步训练：'+a.desc+'。</span> '+btn+'</div>';}
 var ESSAY_LOSS_ACTIONS=[["审题","openCoach('L13')","审题四步带练"],["要点","openCoach('L13')","材料加工找点带练"],["结构","tab-essay","回申论页重写结构"],["语言","tab-essay","对照规范词改二稿"]];
-function essayLossHtml(g){if(!g||!g.scores)return "";var weak=g.scores.filter(function(x){return x.score!=null&&x.max>0&&x.score/x.max<0.7;});if(!weak.length)return "";var h='<div class="ai-sec"><b>失分→训练动作</b>';weak.slice(0,3).forEach(function(x){var cat=/审题|题意|任务/.test(x.name)?ESSAY_LOSS_ACTIONS[0]:/要点|内容|材料/.test(x.name)?ESSAY_LOSS_ACTIONS[1]:/结构|逻辑|条理/.test(x.name)?ESSAY_LOSS_ACTIONS[2]:ESSAY_LOSS_ACTIONS[3];var btn=cat[1].indexOf("openCoach")===0?'<button type="button" class="btn tint sm" onclick="window.openCoach&&window.openCoach(\'L13\')">'+cat[2]+' ›</button>':'<button type="button" class="btn tint sm" data-act="essay-draft2-start" data-arg="'+(typeof currentEssay!=="undefined"?currentEssay:"")+'">'+cat[2]+' ›</button>';h+='<div>'+esc(x.name)+'（'+cat[0]+'类失分） '+btn+'</div>';});return h+'</div>';}
+function essayLossHtml(g){if(!g||!g.scores)return "";var weak=g.scores.filter(function(x){return x.score!=null&&x.max>0&&x.score/x.max<0.7;});if(!weak.length)return "";var h='<div class="ai-sec"><b>失分→训练动作</b>';weak.slice(0,3).forEach(function(x){var cat=/审题|题意|任务/.test(x.name)?ESSAY_LOSS_ACTIONS[0]:/要点|内容|材料/.test(x.name)?ESSAY_LOSS_ACTIONS[1]:/结构|逻辑|条理/.test(x.name)?ESSAY_LOSS_ACTIONS[2]:ESSAY_LOSS_ACTIONS[3];var btn=cat[1].indexOf("openCoach")===0?'<button type="button" class="btn tint sm" onclick="window.openCoach&&window.openCoach(\'L13\',\'essay\')">'+cat[2]+' ›</button>':'<button type="button" class="btn tint sm" data-act="essay-draft2-start" data-arg="'+(typeof currentEssay!=="undefined"?currentEssay:"")+'">'+cat[2]+' ›</button>';h+='<div>'+esc(x.name)+'（'+cat[0]+'类失分） '+btn+'</div>';});return h+'</div>';}
 function parseAiGrade(content, es, answerText) {
   var txt = String(content || "").replace(/```json|```/g, "").trim();
   var issues = [];
@@ -3980,7 +4006,8 @@ function renderAiGradeBox(id) {
   }
   if (!box) return;
   var g = S.aiGrades && S.aiGrades[id];
-  box.innerHTML = g ? aiGradeHtml(g, id) : "";
+  /* v98 D1：二稿卡常驻，不再绑 AI 批改——无批改记录也渲染空态卡（含存一稿动作） */
+  box.innerHTML = g ? aiGradeHtml(g, id) : essayDraftHtml(id, null);
 }
 function aiGradeEssay() {
   var es = essayById(currentEssay);
@@ -4081,7 +4108,7 @@ function aiGradeEssay() {
   }).catch(function (err) {
     clearTimeout(timer);
     if (hint) hint.textContent = aiGradeErrorText(err, pid);
-    if (box) box.innerHTML = "";
+    renderAiGradeBox(currentEssay); /* v98 D1：批改失败也保留常驻二稿卡 */
     done();
   });
 }
@@ -8232,6 +8259,11 @@ var dueNow = essayDueFor(id);
 var limitBar = '<div class="essay-limitbar"><b>限定常驻</b> ' + esc(limInfo.parts.join(" · ") || es.type) +
   ' · <span id="essayMyPoint">' + esc((st.scaffold && st.scaffold.point) || "要点待标：先在支架里写要点句") + "</span>" +
   (dueNow ? ' · <b>' + (dueNow.kind === "stranger" ? "陌生复测" : "二稿") + " " + esc(String(dueNow.due)) + " 到期</b>" : "") + "</div>";
+var shentiLabels = ["①判题型", "②圈限定", "③分段找点", "④定输出"];
+var shentiHtml = '<div class="essay-shenti-strip"><b>审题四步</b>' + shentiLabels.map(function (lb, si) {
+  return '<label><input type="checkbox" class="essay-shenti-in" data-i="' + si + '"' +
+    ((st.shentiChecks && st.shentiChecks[si]) ? " checked" : "") + "> " + lb + "</label>";
+}).join("") + "</div>";
 var preChecks = ["题型没答偏、限定没丢", "只写题干要的要素，没混栏", "每点有材料依据", "字数合规、先删重复"];
 var preHtml = '<div class="essay-precheck"><b>提交前检查单</b>' + preChecks.map(function (c, ci) {
   return '<label><input type="checkbox" class="essay-precheck-in" data-i="' + ci + '"' +
@@ -8242,7 +8274,7 @@ $("playerBody").innerHTML =
 '<div class="teach"><h2>' + es.title + '</h2><div class="t-meta">写完对照参考要点自评 · 草稿自动保存</div>' +
 '<div class="t-block"><h3><span class="dot"></span>给定材料（按题给）</h3><div class="essay-mat">' + esc(filterEssayMaterials(es.prompt, es.materials)).replace(/\n/g,'<br>') + "</div>" +
 '<h3 style="margin-top:16px;"><span class="dot"></span>作答要求</h3><div class="essay-prompt">' + es.prompt + "</div></div>" +
-'<div class="t-block"><h3><span class="dot"></span>我的作答</h3>' + limitBar + essayScaffoldHtml(es, st) +
+'<div class="t-block"><h3><span class="dot"></span>我的作答</h3>' + limitBar + shentiHtml + essayScaffoldHtml(es, st) +
 '<textarea class="essay-area" id="essayText" placeholder="在这里写你的答案……">' + (st.text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</textarea>" +
 '<div class="essay-count"><span id="essayCount">' + (st.text? st.text.length: 0) + "</span> 字 · 草稿已自动保存</div>" +
 '<p class="essay-write-hint" id="essayWriteHint">' + esc(essayWriteHint(es, st.text || "")) + '</p>' + preHtml +
@@ -8282,6 +8314,7 @@ scores.push(v); sum += v; filled++;
 if (!filled) { var n0 = $("essaySaveNote"); if (n0) n0.textContent = "先按打分表逐项填上分数，再保存。"; return;}
 st.scores = scores; st.total = sum; st.max = rubricTotal(es); st.day = todayKey();
 var ta = $("essayText"); if (ta) st.text = ta.value;
+var _draft1Saved = essaySaveDraft1Snapshot(es.id, ta ? ta.value : st.text); /* v98 D1：自评也存一稿，二稿 diff 不再绑 AI 批改 */
 S.results["ESSAY-" + es.id] = { score: sum, total: st.max, mod: "申论", name: es.title};
 S.log.unshift({ name: es.title + " · 自评", score: sum, total: st.max, day: todayKey()});
 S.flags.quizzed = true;
@@ -8291,10 +8324,10 @@ scheduleEssayDue(es.id, es.title, { step: _prevDue2 ? (_prevDue2.step || 0) : 0,
   draftState: (S.essayDrafts && S.essayDrafts[es.id] && S.essayDrafts[es.id].state) || "todo",
   kind: (_prevDue2 && _prevDue2.kind) || "draft" });
 closeStrangerIfDone(es.id);
-saveState(); renderStatus(); renderEssayList(); renderToday();
+saveState(); renderStatus(); renderEssayList(); renderToday(); renderAiGradeBox(es.id);
 var rt = $("rubTotal"); if (rt) rt.textContent = sum;
 var note = $("essaySaveNote");
-if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " 分。已排二稿召回（1→3→7→14 天阶梯），到期会在申论私教首屏和今日任务里出现。";
+if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " 分。" + (_draft1Saved ? "当前稿已存为一稿，" : "") + "已排二稿召回（1→3→7→14 天阶梯），到期会在申论私教首屏和今日任务里出现。";
 }
 
       /* ================= 完整模拟考（行测 120 题 + 申论） ================= */
@@ -8863,10 +8896,13 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "essay-diag-action") {
           var dp = String(arg).split(":"), dk = dp[0], dv = dp.slice(1).join(":");
           if (dk === "coach") { if (window.openCoach) window.openCoach(dv || "L13"); }
+          else if (dk === "coachseg") { var cp = dv.split(":"); if (window.openCoach) window.openCoach(cp[0] || "L13", cp[1] || "essay"); }
           else if (dk === "stranger") openEssayStranger(dv);
           else openEssay(dv);
         }
         else if (act === "essay-stranger") openEssayStranger(arg);
+        else if (act === "essay-first-write") { var aux = $("essayAux"); if (aux) aux.open = true;
+          var eb2 = $("essayBody"); if (eb2) eb2.scrollIntoView({ block: "start" }); }
         else if (act === "essay-scaffold-apply") {
           var sta = $("essayText"), scPara = document.querySelector('.essay-scaffold-in[data-field="para"]');
           if (sta && scPara && scPara.value.trim()) {
@@ -9138,6 +9174,11 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           st2.scaffold.updatedAt = Date.now();
           var mp = $("essayMyPoint");
           if (mp && tg.getAttribute("data-field") === "point") mp.textContent = tg.value || "要点待标：先在支架里写要点句";
+          saveState();
+        } else if (tg.classList && tg.classList.contains("essay-shenti-in") && currentEssay) {
+          var st4 = essayState(currentEssay);
+          if (!st4.shentiChecks) st4.shentiChecks = [];
+          st4.shentiChecks[parseInt(tg.getAttribute("data-i"), 10)] = !!tg.checked;
           saveState();
         } else if (tg.classList && tg.classList.contains("essay-precheck-in") && currentEssay) {
           var st3 = essayState(currentEssay);
@@ -9657,7 +9698,10 @@ function coachPass(){ /* v91 GPT:无独立题不自动放行,正式课至少2道
  return cur.score>=need&&cur.indepScore>=Math.min(2,cur.indepAnswered);
 }
 function finalPass(){return coachPass()&&cur&&cur.answered>0}
-function openCoach(id){
+/* v98 D1：segment 直达申论段（essay=第一个审题步，liulei=第一个六类步）；续学步已 beyond 目标步则保留续学步。
+   只定位步序，不标记前置步过关、不改过关/复测门槛；步进仍由 persist 写回课程记录。旧调用 openCoach(id) 不变。 */
+function coachSegmentIndex(steps,segment){var kind=segment==="essay"?"shenti":segment==="liulei"?"liulei":"";if(!kind||!steps)return -1;for(var i=0;i<steps.length;i++)if(steps[i]&&steps[i].kind===kind)return i;return -1;}
+function openCoach(id,segment){
  var l=byId(id);if(!l)return;
  var ov=document.getElementById("coachOverlay");ov.classList.add("on");
  ov.innerHTML='<div class="coach-wrap"><div class="coach-top"><span>AI 私人教练 · '+escH(l.mod)+'</span><span><button id="coachDirBtn">选课(66)</button> <button id="coachPause">暂停，回 App</button></span></div><div class="coach-bar"><i id="coachBar" style="width:0%"></i></div><div id="coachApp"><div class="coach-bubble">老师正在从题库 39,276 道里给你挑对口题…</div></div><p class="coach-small" style="margin-top:26px">题库是老师的题目池 · 刷题保留为二级入口</p></div>';
@@ -9672,6 +9716,8 @@ function openCoach(id){
   DB.lessons[l.id]=rec;save();
   cur={lesson:l,seed:rec.seed,attempts:rec.attempts||1,steps:buildSteps(l,bankQs,rec.seed),i:Math.min(rec.step||0,99),score:rec.score||0,answered:rec.answered||0,indepScore:rec.indepScore||0,indepAnswered:rec.indepAnswered||0,guessRight:rec.guessRight||0,hintedCount:rec.hintedCount||0,diag:rec.diag||null,checkSel:rec.checkSel||{},shenti:rec.shenti||{},scaffold:rec.scaffold||{},feed:null,causeSel:null,confidence:null,demoPicked:null,stepSeen:-1,stepAt:Date.now()};
   if(cur.i>=cur.steps.length)cur.i=0;
+  var _segIdx=coachSegmentIndex(cur.steps,segment);
+  if(_segIdx>=0&&cur.i<_segIdx)cur.i=_segIdx;
   render();
  }
  var savedBank=((DB.lessons[l.id]||{}).bankQs||[]).filter(function(q){return !isDisputedQ(q)});

@@ -569,6 +569,9 @@ struct Teach5State: Codable {
     var resume: Teach5Resume? = nil               // 暂停续学:未做完的验收/变式/随堂测原题+进度
     var essay: [String: Teach5Essay]? = nil       // 申论追问查漏(≤2轮)
     var liulei: Teach5Liulei? = nil               // 六类信息辨析短训(问题/原因/对策/成效/影响/做法)
+    // D1 写作页审题四步勾选:essayId -> [判题型,圈限定,分段找点,定输出];可选新字段,
+    // 旧数据 nil 不丢进度;随 teach5 整行透传(旧端未知字段忽略,不改同步/CAS 语义)
+    var shentiChecks: [String: [Bool]]? = nil
     var updatedAt: Double? = nil
 }
 
@@ -1612,6 +1615,15 @@ final class Store: ObservableObject {
         var m = teach5.essay ?? [:]; m.removeValue(forKey: id)
         teach5.essay = m; touchTeach5(); saveAll()
     }
+    // D1 审题四步勾选(写作页同屏条):只存勾选状态,不判对错、不影响批改/过关
+    func toggleShentiCheck(id: String, idx: Int) {
+        guard idx >= 0 && idx < 4 else { return }
+        var m = teach5.shentiChecks ?? [:]
+        var arr = m[id] ?? []
+        while arr.count <= idx { arr.append(false) }
+        arr[idx] = !arr[idx]
+        m[id] = arr; teach5.shentiChecks = m; touchTeach5(); saveAll()
+    }
     // 经验树掌握度 L0未学 L1学过 L2过关 L3变式稳 L4掌握(由过关轮数+知识点正确率+错题/复测清零推导,不另存)
     func masteryLevel(lesson l: Lesson) -> Int {
         let kp = kpIdForLesson(l.id)
@@ -1908,6 +1920,31 @@ final class Store: ObservableObject {
         writeEssayDraftDisk(id: id, text: text)
         saveAll()
     }
+    // D1 自评/手动存一稿:无一稿时把当前作答存为一稿快照,state 与 AI 批改一稿路径一致(todo 待写二稿),
+    // 不伪造 grade1;已有队列不覆盖排期,无队列时按一稿路径排 +1 天召回(essayDue 字段语义不变)。
+    // iOS 无真题自评保存路径,写作页二稿空态卡「保存当前稿为一稿」承接;自评路径将来复用此法。
+    @discardableResult
+    func saveEssayDraft1Snapshot(id: String, title: String = "", text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count >= 10 else { return false }
+        if let rec = essayDraftRecs[id],
+           !rec.draft1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
+        var rec = essayDraftRecs[id] ?? EssayDraftRec()
+        rec.draft1 = text
+        // 已有二稿内容时只补一稿不回退状态;其余与 AI 一稿一致进 todo
+        if rec.draft2.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            rec.state = "todo"
+        }
+        rec.updatedAt = Date().timeIntervalSince1970 * 1000
+        essayDraftRecs[id] = rec
+        if !essayDue.contains(where: { $0.id == id }) {
+            essayDue.append(EssayDue(id: id, title: title.isEmpty ? id : title, step: 0,
+                                     due: addDaysString(1), weak: nil, weakTags: [],
+                                     draftState: "todo"))
+        }
+        saveAll()
+        return true
+    }
     // MARK: 申论 P0 只读聚合(私教首屏/诊断/证据账本共用,不新增状态)
     var essayDueSorted: [EssayDue] {
         essayDue.sorted { ($0.due, $0.title) < ($1.due, $1.title) }
@@ -1916,6 +1953,7 @@ final class Store: ObservableObject {
         essayDueSorted.filter { nativeDayString($0.due) <= todayString() }
     }
     // 能力诊断:从最近批改/辨析/二稿归一个错因,只给一个可练动作(不做数据看板)
+    // D1 kind 编码:essay:<id> 直达题目 / coach:<课id>:<segment> 直达私教段(essay 审题/liulei 六类) / essayList 题单
     func essayDiagnosis() -> (cause: String, action: String, kind: String) {
         if let due = essayDueToday.first {
             let st = essayDraftRecs[due.id]?.state ?? due.draftState ?? "todo"
@@ -1936,7 +1974,7 @@ final class Store: ObservableObject {
                 let topPair = (ll.weak ?? [:]).max { $0.value < $1.value }?.key ?? ""
                 let pairText = topPair.isEmpty ? "" : "最常混:\(topPair.replacingOccurrences(of: "->", with: "误作"))。"
                 return ("六类要素分辨不稳(辨析正确率约\(acc)%):\(pairText)问题/原因/对策分不清,找点就串栏。",
-                        "去 L13 六类辨析短训", "coach:L13")
+                        "去 L13 六类辨析短训", "coach:L13:liulei")
             }
         }
         // 最近批改弱项频次(只看 weakTags,不看伪精确总分)
@@ -1946,18 +1984,18 @@ final class Store: ObservableObject {
             let k = top.key
             if k.contains("审题") || k.contains("题意") || k.contains("任务") {
                 return ("最近批改最常栽在「\(k)」:先判题型圈限定,再找点。",
-                        "去 L13 审题四步带练", "coach:L13")
+                        "去 L13 审题四步带练", "coach:L13:essay")
             }
             if k.contains("要点") || k.contains("内容") || k.contains("材料") {
                 return ("最近批改最常栽在「\(k)」:材料原句到要点句的加工没走完。",
-                        "去 L13 材料加工带练", "coach:L13")
+                        "去 L13 材料加工带练", "coach:L13:essay")
             }
             return ("最近批改最常栽在「\(k)」:写完对照逐采分点改二稿,别急着换新题。",
                     "去申论真题改二稿", "essayList")
         }
         if essayGrades.isEmpty {
             return ("还没批改记录:先带练一遍审题找点,再写一道小题批改定位。",
-                    "去 L13 审题四步带练", "coach:L13")
+                    "去 L13 审题四步带练", "coach:L13:essay")
         }
         return ("暂无到期二稿、弱项不集中:保持小题踩点,写完必改二稿。",
                 "去申论真题练一道小题", "essayList")
@@ -4642,6 +4680,12 @@ struct EssayView: View {
         lessonSequence().first { $0.mod == "申论" && !store.isRoundPassed($0.id)}
         ?? kLessons.first { $0.id == "L13"}
     }
+    private var liuleiRecordText: String {
+        if let ll = store.teach5.liulei, ll.attempts > 0 {
+            return "已练 \(ll.attempts) 次 · 对 \(ll.correct) 次"
+        }
+        return "问题/原因/对策/成效/影响/做法,先分清再找点"
+    }
     private func entryFor(_ due: EssayDue) -> EssayEntry {
         entries.first { $0.id == due.id}
         ?? EssayEntry(id: due.id, title: due.title, type: nil, cat: nil, mins: nil, max: nil)
@@ -4658,7 +4702,8 @@ struct EssayView: View {
                 // ① 私教轻量首屏:今日带练 / 能力诊断(一个动作) / 二稿召回;题库范文退辅助区
                 Section(header: Text("申论私教 · 今日")) {
                     if let l = todayLesson {
-                        NavigationLink(destination: CoachView(lesson: l).environmentObject(store)) {
+                        // D1 今日带练直达审题四步(segment=essay),选课仍按未过关顺序
+                        NavigationLink(destination: CoachView(lesson: l, segment: "essay").environmentObject(store)) {
                             VStack(alignment:.leading, spacing: 4) {
                                 Text("▶ 今日带练:\(l.id) \(l.title)")
                                 .font(.subheadline.bold()).foregroundColor(kTeal)
@@ -4668,13 +4713,45 @@ struct EssayView: View {
                         }
                     }
                     diagnosisRow
+                    if let l = todayLesson {
+                        // D1 六类辨析首屏直达(segment=liulei),紧凑一行带已有记录数
+                        NavigationLink(destination: CoachView(lesson: l, segment: "liulei").environmentObject(store)) {
+                            HStack(spacing: 8) {
+                                Text("六类辨析短训").font(.subheadline.bold()).foregroundColor(kTeal)
+                                Text(liuleiRecordText).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                                Spacer()
+                            }.padding(.vertical, 2).contentShape(Rectangle())
+                        }
+                    }
                 }
                 Section(header: Text("二稿召回")) {
                     if store.essayDueToday.isEmpty {
-                        Text(store.essayDueSorted.first.map {
-                            "今天无到期二稿。下一篇 \($0.due) 到期:\($0.title)"
-                        } ?? "暂无二稿队列:写一道真题并 AI 批改后,明天自动召回改二稿。")
-                        .font(.subheadline).foregroundColor(.secondary)
+                        // D1 空态可点:未到期点进下一篇;无队列去写第一篇(题单第一题)
+                        if let next = store.essayDueSorted.first {
+                            NavigationLink(destination: EssayDetailView(entry: entryFor(next))) {
+                                VStack(alignment:.leading, spacing: 3) {
+                                    Text("今天无到期二稿。下一篇 \(next.due) 到期 ›")
+                                    .font(.subheadline).foregroundColor(.secondary)
+                                    Text(next.title).font(.caption).foregroundColor(kTeal).lineLimit(1)
+                                }.padding(.vertical, 2).contentShape(Rectangle())
+                            }
+                        } else if let first = entries.first {
+                            NavigationLink(destination: EssayDetailView(entry: first)) {
+                                VStack(alignment:.leading, spacing: 3) {
+                                    Text("暂无二稿队列:写一篇并批改/存一稿后,明天自动召回改二稿。")
+                                    .font(.subheadline).foregroundColor(.secondary)
+                                    Text("去写第一篇 ›").font(.subheadline.bold()).foregroundColor(kTeal)
+                                }.padding(.vertical, 2).contentShape(Rectangle())
+                            }
+                        } else {
+                            NavigationLink(destination: EssayListView(cat: "概括问题", entries: entries)) {
+                                VStack(alignment:.leading, spacing: 3) {
+                                    Text("暂无二稿队列:写一篇并批改/存一稿后,明天自动召回改二稿。")
+                                    .font(.subheadline).foregroundColor(.secondary)
+                                    Text("去写第一篇 ›").font(.subheadline.bold()).foregroundColor(kTeal)
+                                }.padding(.vertical, 2).contentShape(Rectangle())
+                            }
+                        }
                     }
                     ForEach(store.essayDueToday) { due in
                         NavigationLink(destination: EssayDetailView(entry: entryFor(due))) {
@@ -4769,9 +4846,12 @@ struct EssayView: View {
             Text(d.action + " ›").font(.subheadline.bold()).foregroundColor(kTeal)
         }
     } else if d.kind.hasPrefix("coach:") {
-        let lid = String(d.kind.dropFirst("coach:".count))
+        // D1 coach:<课id>:<segment>,segment 缺省时旧行为(从头/续学)
+        let parts = d.kind.split(separator: ":").map(String.init)
+        let lid = parts.count > 1 ? parts[1] : ""
+        let segment = parts.count > 2 ? parts[2] : nil
         if let l = kLessons.first(where: { $0.id == lid}) {
-            NavigationLink(destination: CoachView(lesson: l).environmentObject(store)) {
+            NavigationLink(destination: CoachView(lesson: l, segment: segment).environmentObject(store)) {
                 Text(d.action + " ›").font(.subheadline.bold()).foregroundColor(kTeal)
             }
         }
@@ -6682,7 +6762,10 @@ struct CoachView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     let lesson: Lesson
+    // D1 直达段:nil 旧入口(课程目录等)行为不变;"essay" 定位审题四步;"liulei" 定位六类辨析
+    let segment: String?
     @State private var session: CoachSession
+    @State private var segmentLiuleiActive = false // liulei 直达时越过未完审题展示(不标记审题过关,不落盘)
     @State private var loaded = false
     @State private var loadingBank = false
     @State private var bankError = ""
@@ -6692,8 +6775,9 @@ struct CoachView: View {
     @State private var coachWarn = "" // v82 动手练/审题点错纠偏(不落盘)
     @State private var coachNoteText = ""
     @State private var taskBarOpen = true // 限定/要点常驻任务单(可折叠)
-    init(lesson: Lesson) {
+    init(lesson: Lesson, segment: String? = nil) {
         self.lesson = lesson
+        self.segment = segment
         _session = State(initialValue: CoachSession(lessonId: lesson.id))
     }
     private var isShenlun: Bool { lesson.mod == "申论" }
@@ -6886,7 +6970,7 @@ struct CoachView: View {
             Text("你有一节没上完的私教课").font(.headline)
             Text("\(c.lessonId) \(other?.title ?? "") 停在第 \(min(c.step + 1, 8))/8 步。开始本课会覆盖那节的进度；想接着上就返回，从首页「开始今天的训练」进。")
                 .font(.subheadline).foregroundColor(.secondary)
-            Button("覆盖旧进度，开始本课") { overwriteOK = true; persist() }
+            Button("覆盖旧进度，开始本课") { overwriteOK = true; applySegment(); persist() }
                 .frame(maxWidth: .infinity).padding()
                 .background(kTeal).foregroundColor(.white).cornerRadius(16)
             Button("返回") { dismiss() }.frame(maxWidth: .infinity).foregroundColor(.secondary)
@@ -7413,7 +7497,8 @@ private func sampleCardText(_ id: String) -> String? {
                         }
                     }
                 }
-                nextButton(idx + 1 < items.count ? "下一题" : "辨析完成,去材料加工",
+                nextButton(idx + 1 < items.count ? "下一题"
+                           : (segmentLiuleiActive && shentiPhaseEff < 5 ? "辨析完成,去审题四步" : "辨析完成,去材料加工"),
                            enabled: session.liuleiPick.map {
                                kLiuleiTypes.indices.contains($0)
                                    ? kLiuleiTypes[$0] == item.answer : false
@@ -7426,7 +7511,7 @@ private func sampleCardText(_ id: String) -> String? {
                     coachWarn = ""; persist()
                 }
             } else {
-                nextButton("去材料加工", enabled: true) {
+                nextButton(segmentLiuleiActive && shentiPhaseEff < 5 ? "去审题四步" : "去材料加工", enabled: true) {
                     session.liuleiDone = true; persist()
                 }
             }
@@ -7465,7 +7550,10 @@ private func sampleCardText(_ id: String) -> String? {
     private var stepEssay: some View {
         VStack(alignment: .leading, spacing: 10) {
             essayTaskBar
-            if shentiPhaseEff < 5 {
+            // D1 liulei 直达:先练六类,完成(liuleiDoneEff)后回审题链,不标记审题过关
+            if segmentLiuleiActive && !liuleiDoneEff {
+                stepLiulei
+            } else if shentiPhaseEff < 5 {
                 stepShenti
             } else if !liuleiDoneEff {
                 stepLiulei
@@ -7885,6 +7973,28 @@ private func sampleCardText(_ id: String) -> String? {
         }
     }
     // MARK: 状态流转
+    // D1 segment 定位:申论链在 step5 内依次 审题(shentiPhase<5)->六类(!liuleiDoneEff)->加工->写作。
+    // 存档位置已到/已过目标段则保留续学;未到则跳 step5(essay 自然落审题,liulei 用临时开关越过未完审题展示)。
+    // 不写 answers/不标记前置步过关,不改过关/复测门槛;旧入口 segment=nil 不进此函数逻辑。
+    private func applySegment() {
+        guard isShenlun, let segment = segment, !session.finished else { return }
+        // 位置序:0 通用前段(step<5) 1 审题 2 六类 3 加工/写作 4 纠错/结课(step>5)
+        let rank: Int
+        if session.step < 5 { rank = 0 }
+        else if session.step > 5 { rank = 4 }
+        else if shentiPhaseEff < 5 { rank = 1 }
+        else if !liuleiDoneEff { rank = 2 }
+        else { rank = 3 }
+        if segment == "essay" {
+            if rank < 1 { session.step = 5; persist() }
+        } else if segment == "liulei" {
+            if rank < 2 {
+                session.step = 5
+                segmentLiuleiActive = true
+                persist()
+            }
+        }
+    }
     private func loadOnce() {
         if loaded { return }
         loaded = true
@@ -7904,6 +8014,8 @@ private func sampleCardText(_ id: String) -> String? {
             for u in (lesson.id + session.day).unicodeScalars { h = h &* 31 &+ Int(u.value) }
             session.variantSeed = abs(h % 999999) + 1
         }
+        // D1 直达定位:有其他课未完进度(conflictCard)时先不跳不落盘,用户确认覆盖后在按钮里定位
+        if conflictSession == nil { applySegment() }
         if session.step == 5 && !isShenlun && session.bankQs.count < 2 {
             Task { await drawBank() }
         }
@@ -7966,6 +8078,7 @@ private func sampleCardText(_ id: String) -> String? {
     private func restart() {
         session = CoachSession(lessonId: lesson.id)
         session.variantSeed = Int.random(in: 1...999999) // v77 重开换洗牌种子
+        segmentLiuleiActive = false // D1 重开恢复旧步序,不再越过审题
         overwriteOK = true
         persist()
     }
@@ -9052,6 +9165,7 @@ struct EssayDetailView: View {
                     }
                     section("作答要求") { Text(noBreakPercent(d.prompt)).lineSpacing(4)}
                     taskBarView(d)
+                    shentiCheckBar
                     section("我的作答") {
                         TextEditor(text: $draft)
                             .focused($draftFocused)
@@ -9075,8 +9189,11 @@ struct EssayDetailView: View {
                         Text("格子估算：按每行 25 格、标点也占 1 格，已写约 \(wordCount) 格 ≈ \((wordCount + 24) / 25) 行；段首空 2 格、标题居中另占行，字数上限以题干要求为准。")
                             .font(.caption).foregroundColor(kTeal)
                     }
+                    // D1 二稿卡解绑 AI 批改:无一稿也渲染空态卡,可手动存一稿进 diff/召回
                     if let rec = store.essayDraftRecs[entry.id], !rec.draft1.isEmpty {
                         section("二稿对照") { draftRecView(rec) }
+                    } else {
+                        section("二稿对照") { draftEmptyView }
                     }
                     section("追问查漏 · 先追问再批改（最多2轮，只查漏不判分）") {
                         followView
@@ -9301,6 +9418,52 @@ struct EssayDetailView: View {
         }
         .tightCardPadding()
         .background(kTeal.opacity(0.08)).cornerRadius(14)
+    }
+    // D1 审题四步同屏紧凑条(任务单卡下,常显可勾选)+材料加工五步小字条;勾选存 teach5.shentiChecks[题目id]
+    @ViewBuilder private var shentiCheckBar: some View {
+        let checks = store.teach5.shentiChecks?[entry.id] ?? []
+        VStack(alignment: .leading, spacing: 6) {
+            Text("审题四步 · 写前勾一遍").font(.caption.bold()).foregroundColor(kTeal)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)],
+                      alignment: .leading, spacing: 6) {
+                ForEach(Array(["判题型", "圈限定", "分段找点", "定输出"].enumerated()), id: \.offset) { i, label in
+                    let on = i < checks.count && checks[i]
+                    Button(action: { store.toggleShentiCheck(id: entry.id, idx: i) }) {
+                        Text((on ? "☑ " : "☐ ") + label)
+                            .font(.caption.bold())
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                            .background(on ? kTeal.opacity(0.14) : Color(.systemBackground))
+                            .foregroundColor(on ? kTeal : .primary)
+                            .overlay(RoundedRectangle(cornerRadius: 10)
+                                .stroke(on ? kTeal : Color(.separator), lineWidth: 1))
+                            .cornerRadius(10)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+            Text("材料加工五步:定位原文 → 提取意思 → 转化规范概括 → 合并同类 → 总括成句")
+                .font(.caption).foregroundColor(.secondary)
+        }
+        .tightCardPadding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(kTeal.opacity(0.08)).cornerRadius(14)
+    }
+    // D1 二稿空态卡:无一稿时也可存当前稿为一稿,不必先 AI 批改
+    @ViewBuilder private var draftEmptyView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("还没有一稿快照:写完当前稿存为一稿,明天召回改二稿,这里看一稿→二稿对照。")
+                .font(.subheadline).foregroundColor(.secondary)
+            Button("保存当前稿为一稿") {
+                if store.saveEssayDraft1Snapshot(id: entry.id, title: entry.title, text: draft) {
+                    draft2Hint = "一稿已保存:明天申论首屏召回改二稿,也可现在隐藏一稿重写。"
+                } else {
+                    draft2Hint = "作答不足10字，先写成段再保存一稿。"
+                }
+            }.font(.subheadline.bold()).foregroundColor(kTeal)
+            if !draft2Hint.isEmpty {
+                Text(draft2Hint).font(.caption).foregroundColor(.secondary)
+            }
+        }
     }
     func draftStateText(_ rec: EssayDraftRec) -> String {
         switch rec.state {

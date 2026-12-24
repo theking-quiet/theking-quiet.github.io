@@ -1352,6 +1352,36 @@ class Store(ctx: Context) {
         }
         saveGov(); markDirty()
     }
+    // D1:自评/手动存一稿快照(解绑AI批改):无draft1才存,不覆盖已有快照;
+    // state与AI路径一致(todo待写二稿),并按1/3/7/14排二稿召回(已有排期保留到期日)。
+    // 返回true=本次新存一稿;false=已有快照未覆盖(或作答为空)。
+    fun saveEssayDraft1(id: String, title: String, text: String): Boolean {
+        if (text.trim().length < 10) return false
+        val rec = essayDraftRecs.optJSONObject(id) ?: JSONObject()
+        val created = rec.optString("draft1").isEmpty()
+        if (created) {
+            rec.put("draft1", text)
+            if (!rec.has("grade1")) rec.put("grade1", JSONObject.NULL)
+            if (!rec.has("draft2")) rec.put("draft2", "")
+            if (!rec.has("grade2")) rec.put("grade2", JSONObject.NULL)
+            if (rec.optString("state").isEmpty() || rec.optString("state") == "graded")
+                rec.put("state", "todo")
+            rec.put("updatedAt", System.currentTimeMillis())
+            essayDraftRecs.put(id, rec)
+            essayDraftRecs = try { JSONObject(essayDraftRecs.toString()) }
+                catch (e: Exception) { essayDraftRecs }
+        }
+        val state = essayDraftRecs.optJSONObject(id)?.optString("state")
+            ?.ifEmpty { "todo" } ?: "todo"
+        if (state != "graded") {
+            val weak = essayDueEntry(id)?.optJSONArray("weakTags")?.let { a ->
+                (0 until a.length()).map { a.optString(it) }
+            } ?: emptyList()
+            scheduleEssayDue(id, title, state, -1.0, weak)
+        }
+        saveGov(); markDirty()
+        return created
+    }
     fun saveAiGrade(id: String, gradeJson: String, answer: String = "", title: String = "") {
         var stored = gradeJson
         var gradeRatio = -1.0
@@ -3112,7 +3142,7 @@ sealed class Screen {
     object Lessons : Screen()
     data class LessonDetail(val lesson: Lesson) : Screen()
     data class LessonQuiz(val lesson: Lesson) : Screen()
-    data class Coach(val lesson: Lesson) : Screen()
+    data class Coach(val lesson: Lesson, val segment: String? = null) : Screen() // D1:segment=essay/liulei直达申论段
     object CoachPick : Screen()
     object FavList : Screen()
     data class FavDetail(val item: FavItem) : Screen()
@@ -3144,7 +3174,7 @@ fun encodeScreen(sc: Screen): String? {
         is Screen.Lessons -> "Lessons"
         is Screen.LessonDetail -> listOf("LessonDetail", sc.lesson.id).joinToString(sep)
         is Screen.LessonQuiz -> listOf("LessonQuiz", sc.lesson.id).joinToString(sep)
-        is Screen.Coach -> listOf("Coach", sc.lesson.id).joinToString(sep)
+        is Screen.Coach -> listOf("Coach", sc.lesson.id, sc.segment ?: "").joinToString(sep)
         is Screen.CoachPick -> "CoachPick"
         is Screen.FavList -> "FavList"
         is Screen.FavDetail -> listOf("FavDetail", sc.item.key).joinToString(sep)
@@ -3180,7 +3210,7 @@ fun decodeScreen(route: String, store: Store): Screen? {
         "LessonQuiz" -> LESSONS.firstOrNull { it.id == a.getOrNull(1) }
             ?.let { Screen.LessonQuiz(it) }
         "Coach" -> LESSONS.firstOrNull { it.id == a.getOrNull(1) }
-            ?.let { Screen.Coach(it) }
+            ?.let { Screen.Coach(it, a.getOrNull(2)?.ifEmpty { null }) }
         "CoachPick" -> Screen.CoachPick
         "FavList" -> Screen.FavList
         "FavDetail" -> store.favs.firstOrNull { it.key == a.getOrNull(1) }
@@ -3384,7 +3414,7 @@ fun RootView() {
                     { push(Screen.LessonQuiz(current.lesson)) },
                     { k, t, n -> push(Screen.Quiz(k, t, n)) }) { pop() }
                 is Screen.LessonQuiz -> LessonQuizView(current.lesson, store) { pop() }
-                is Screen.Coach -> CoachView(current.lesson, store,
+                is Screen.Coach -> CoachView(current.lesson, store, current.segment,
                     openCoachPick = { push(Screen.CoachPick) },
                     openNextCoach = { stack = stack.dropLast(1) + Screen.Coach(it) },
                     openEssay = { stack = emptyList(); tab = 3 },
@@ -3443,7 +3473,7 @@ fun RootView() {
                         { push(Screen.Lessons) }, { push(Screen.MockList) },
                         { push(Screen.Shizheng) }, { push(Screen.Tools) },
                         { push(Screen.Cats) })
-                    3 -> EssayView(store, { cat, entries -> push(Screen.EssayList(cat, entries)) }, { push(Screen.EssayDetail(it)) }, { push(Screen.Coach(it)) })
+                    3 -> EssayView(store, { cat, entries -> push(Screen.EssayList(cat, entries)) }, { push(Screen.EssayDetail(it)) }, { l, seg -> push(Screen.Coach(l, seg)) })
                     else -> MineView(store, { push(Screen.WrongCats) },
                         { push(Screen.FavList) }, { push(Screen.LessonDetail(it)) })
                 }
@@ -5795,7 +5825,7 @@ fun DailyEssayFullCard(store: Store, entries: List<EssayEntry>, openEntry: (Essa
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEntry: (EssayEntry) -> Unit = {}, openCoach: (Lesson) -> Unit = {}) {
+fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEntry: (EssayEntry) -> Unit = {}, openCoach: (Lesson, String?) -> Unit = { _, _ -> }) {
     var entries by remember { mutableStateOf<List<EssayEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
@@ -5847,7 +5877,7 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
                     val l13 = LESSONS.firstOrNull { it.id == "L13" }
                     val dueList = essayDueEntries(store)
                     val dueToday = essayDueToday(store)
-                    val (diagText, diagAction) = essayDiagnosis(store)
+                    val diag = essayDiagnosis(store)
                     val led = essayLedger(store)
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(Teal.copy(alpha = 0.10f))
@@ -5858,25 +5888,68 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
                             fontSize = 16.sp, color = Teal)
                         Text("审题四步 → 材料加工 → 初写查漏 → 二次重写。判题型、圈限定、分段找点、定输出，限定要点写作时常驻。",
                             fontSize = 13.sp, lineHeight = 19.sp)
-                        if (l13 != null) Button(onClick = { openCoach(l13) },
+                        if (l13 != null) Button(onClick = { openCoach(l13, "essay") },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                            Text("开始今日带练（L13 归纳概括）", fontSize = 15.sp,
+                            Text("开始今日带练（L13 归纳概括 · 直达审题四步）", fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold)
                         }
-                        Text("能力诊断：$diagText", fontSize = 13.sp, lineHeight = 19.sp,
+                        // D1:六类辨析首屏直达(紧凑入口+已有记录数)
+                        if (l13 != null) OutlinedButton(
+                            onClick = { openCoach(l13, "liulei") },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                            shape = RoundedCornerShape(12.dp)) {
+                            Text("六类辨析短训 · 问题/原因/对策/成效/影响/做法" +
+                                essayLiuleiRecordText(store).let {
+                                    if (it.isEmpty()) " ›" else "（$it）›" },
+                                color = Teal, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text("能力诊断：${diag.text}", fontSize = 13.sp, lineHeight = 19.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // D1:诊断动作真按钮,按错因对症直达
+                        OutlinedButton(onClick = {
+                            when (diag.kind) {
+                                "liulei" -> l13?.let { openCoach(it, "liulei") }
+                                "due" -> {
+                                    val e = entries.firstOrNull { it.id == diag.arg }
+                                        ?: dueList.firstOrNull {
+                                            it.optString("id") == diag.arg
+                                        }?.let { EssayEntry(diag.arg,
+                                            it.optString("title"), "", "", 0, 0) }
+                                    if (e != null) openEntry(e)
+                                    else l13?.let { openCoach(it, "essay") }
+                                }
+                                else -> l13?.let { openCoach(it, "essay") }
+                            }
+                        }, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                            shape = RoundedCornerShape(12.dp)) {
+                            Text("${diag.action} ›", color = Teal, fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold)
+                        }
                         if (dueList.isEmpty()) {
-                            Text("二稿召回：暂无到期。批改一题后按 1/3/7/14 天自动召回重写。",
+                            Text("二稿召回：暂无队列。写一篇并批改/自评后，按 1/3/7/14 天自动召回重写。",
                                 fontSize = 13.sp, lineHeight = 19.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // D1:空态可点,直达第一题开写
+                            if (entries.isNotEmpty()) OutlinedButton(
+                                onClick = { openEntry(entries.first()) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                                shape = RoundedCornerShape(12.dp)) {
+                                Text("去写第一篇 ›", color = Teal, fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold)
+                            }
                         } else {
-                            Text("二稿召回（到期 ${dueToday.size} · 全部 ${dueList.size}，点行直达该题写二稿）",
+                            Text(if (dueToday.isEmpty())
+                                "二稿召回：暂无到期，下一篇 ${dueList.first().optString("due")} 到期（点行进该题）"
+                                else "二稿召回（到期 ${dueToday.size} · 全部 ${dueList.size}，点行直达该题写二稿）",
                                 fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Teal)
                             dueList.take(5).forEach { d ->
                                 val eid = d.optString("id")
+                                // D1:索引里找不到该题也按id构造入口(全文按id加载),行恒可点
                                 val entry = entries.firstOrNull { it.id == eid }
+                                    ?: if (eid.isNotEmpty()) EssayEntry(eid,
+                                        d.optString("title"), "", "", 0, 0) else null
                                 val weak = d.optJSONArray("weakTags")?.let { a ->
                                     (0 until a.length()).map { a.optString(it) }
                                 } ?: emptyList()
@@ -5902,7 +5975,12 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
-                                    Text(if (entry != null) "写二稿 ›" else "题未加载",
+                                    Text(when {
+                                        entry == null -> "题未加载"
+                                        essayDayKey(d.optString("due")) <=
+                                            essayDayKey(webDay()) -> "写二稿 ›"
+                                        else -> "查看 ›"
+                                    },
                                         color = Teal, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 }
                             }
@@ -7266,18 +7344,61 @@ fun essayLedger(store: Store): EssayLedger {
     }
     return EssayLedger(hit, partial, miss, unknown, misses.take(3))
 }
-// 能力诊断一句+一个动作:到期二稿 > 漏点 > 弱项 > 未批改 > 保持
-fun essayDiagnosis(store: Store): Pair<String, String> {
+// D1:六类辨析已有记录(teach5.liulei同构字段,网页/iOS写入后同步可见;
+// 本机私教liuleiPick只记选对,作兜底计数)。返回展示文案,无记录为空串。
+fun essayLiuleiRecordText(store: Store): String {
+    val li = store.teach5.optJSONObject("liulei")
+    val total = li?.optInt("total") ?: 0
+    if (total > 0) return "已记录 $total 句 · 对 ${li?.optInt("correct") ?: 0}"
+    var ok = 0
+    val coach = store.teach5.optJSONObject("coach")
+    coach?.keys()?.forEach { lid ->
+        val lp = coach.optJSONObject(lid)?.optJSONObject("liuleiPick") ?: return@forEach
+        lp.keys().forEach { k ->
+            val idx = k.toIntOrNull() ?: -1
+            if (idx in LIULEI.indices && lp.optInt(k) == LIULEI[idx].type) ok++
+        }
+    }
+    return if (ok > 0) "私教已选对 $ok 句" else ""
+}
+// 能力诊断一句+一个对症动作(D1):kind=liulei直达六类步/essay直达审题步/due直达题目(arg=id)
+// 优先级与网页一致:六类错因 > 到期二稿 > 漏点/审题弱项 > 无数据 > 保持
+data class EssayDiag(val text: String, val action: String, val kind: String,
+                     val arg: String = "")
+fun essayDiagnosis(store: Store): EssayDiag {
+    val li = store.teach5.optJSONObject("liulei")
+    val byType = li?.optJSONObject("byType")
+    var worstType = ""; var worstN = 0
+    byType?.keys()?.forEach { k ->
+        val b = byType.optJSONObject(k) ?: return@forEach
+        val wrongN = b.optInt("n") - b.optInt("ok")
+        if (wrongN > worstN) { worstN = wrongN; worstType = k }
+    }
+    if (worstN >= 2) {
+        val name = worstType.toIntOrNull()?.let {
+            LIULEI_TYPES.getOrNull(it) } ?: worstType
+        return EssayDiag("六类辨析里「$name」错了 $worstN 次，先把这一类分清再写。",
+            "去六类辨析短训「$name」", "liulei")
+    }
     val due = essayDueToday(store)
-    if (due.isNotEmpty()) return "二稿到期 ${due.size} 篇，先重写到期题再学新题。" to "写到期二稿"
+    if (due.isNotEmpty()) return EssayDiag(
+        "二稿到期 ${due.size} 篇，先重写到期题再学新题。", "写到期二稿", "due",
+        due.first().optString("id"))
     val led = essayLedger(store)
     if (led.miss + led.partial > 0)
-        return "批改账本漏/半漏 ${led.miss + led.partial} 个采分点，先回材料找点。" to "去 L13 找点带练"
-    if (store.essayWeak.isNotEmpty())
-        return "有 ${store.essayWeak.size} 篇弱项未清，按弱项重写同类题。" to "去 L13 带练"
-    if (store.aiGrades.isEmpty())
-        return "还没批改记录：先审题带练，再写一题批改看漏点。" to "开始今日带练"
-    return "暂无到期二稿和漏点，保持每日一题+查漏重写。" to "开始今日带练"
+        return EssayDiag("批改账本漏/半漏 ${led.miss + led.partial} 个采分点，先回材料找点。",
+            "去审题找点带练", "essay")
+    if (store.essayWeak.isNotEmpty()) {
+        val shentiWeak = store.essayWeak.values.any { w ->
+            listOf("审题", "要点", "材料", "内容").any { w.contains(it) } }
+        return EssayDiag("有 ${store.essayWeak.size} 篇弱项未清，按弱项重写同类题。",
+            if (shentiWeak) "审题+加工带练" else "去 L13 带练", "essay")
+    }
+    if (store.aiGrades.isEmpty() && (li?.optInt("total") ?: 0) == 0)
+        return EssayDiag("还没批改记录：先审题带练，再写一题批改看漏点。",
+            "开始今日带练", "essay")
+    return EssayDiag("暂无到期二稿和漏点，保持每日一题+查漏重写。",
+        "开始今日带练", "essay")
 }
 // 写时即时纠偏:要素写错栏当场轻提示(只提示不拦截)
 fun essayElementHint(text: String, ty: Int): String {
@@ -7323,6 +7444,58 @@ val LIULEI = listOf(
         "主体+动作=做法。", "派专家是动作，效果要另找句。")
 )
 
+// 六类信息辨析短训块(D1抽取复用):2题,选类别,错当场纠偏;判定/记录口径不变
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LiuleiDrill(st: JSONObject, vSeed: Long, onMsg: (String) -> Unit,
+                save: ((JSONObject) -> Unit) -> Unit) {
+    // 六类信息辨析短训:2题,选类别+材料依据,错当场纠偏
+    Text("六类辨析 · 问题/原因/对策/成效/影响/做法（选对2题）",
+        fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+    Text("判法：负面现状=问题，因为=原因，应/建议=对策，做完数字变=成效，连带变化=影响，谁做了什么=做法。只练题干问的那类，别凑齐六类。",
+        fontSize = 13.sp, lineHeight = 19.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val liuleiBase = (((vSeed % 6) + 6) % 6).toInt()
+    listOf(liuleiBase, (liuleiBase + 3) % LIULEI.size).forEach { li ->
+        val item = LIULEI[li]
+        val picked = st.optJSONObject("liuleiPick")
+            ?.let { if (it.has(li.toString())) it.optInt(li.toString()) else null }
+        Text("材料句：「${item.mat}」这句是哪一类？",
+            fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LIULEI_TYPES.forEachIndexed { ti, tn ->
+                val sel = picked == ti
+                val right = picked != null && ti == item.type
+                Text(tn, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    color = when {
+                        right -> MaterialTheme.colorScheme.onPrimary
+                        sel -> MaterialTheme.colorScheme.error
+                        else -> Teal
+                    },
+                    modifier = Modifier.clip(RoundedCornerShape(99.dp))
+                        .background(when {
+                            right -> Teal
+                            sel -> MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+                            else -> Teal.copy(alpha = 0.10f)
+                        })
+                        .clickable(role = Role.Button) {
+                            if (ti == item.type) {
+                                onMsg("✅ ${LIULEI_TYPES[ti]}：${item.why}")
+                                save { o ->
+                                    val m = o.optJSONObject("liuleiPick")
+                                        ?: JSONObject().also { o.put("liuleiPick", it) }
+                                    m.put(li.toString(), ti)
+                                }
+                            } else onMsg("不对，这是「${LIULEI_TYPES[item.type]}」：${item.why}${item.confuse}再选一次。")
+                        }.padding(horizontal = 14.dp, vertical = 9.dp))
+            }
+        }
+        if (picked == item.type)
+            Text("✓ ${item.why}", fontSize = 13.sp, color = Teal)
+    }
+}
+
 // 首页私教 hero：第一屏唯一主按钮进教练页；刷题等原入口在下方保留二级不动
 @Composable
 fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
@@ -7361,9 +7534,9 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
                 fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // 申论私教轻量首屏:二稿召回+诊断一句,只读聚合不新增货架
             val essayDueN = essayDueToday(store).size
-            val (diagText, diagAction) = essayDiagnosis(store)
-            Text(if (essayDueN > 0) "✍️ 申论二稿到期 $essayDueN 篇 · $diagAction ›"
-                 else "✍️ 申论诊断：$diagText $diagAction ›",
+            val diag = essayDiagnosis(store)
+            Text(if (essayDueN > 0) "✍️ 申论二稿到期 $essayDueN 篇 · ${diag.action} ›"
+                 else "✍️ 申论诊断：${diag.text} ${diag.action} ›",
                 color = Teal, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                 lineHeight = 19.sp,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
@@ -7654,15 +7827,21 @@ fun EssayTaskBar(ty: Int, lims: List<String>, output: Int, compact: Boolean = fa
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
+fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
+              openCoachPick: () -> Unit,
               openNextCoach: (Lesson) -> Unit, openEssay: () -> Unit,
               openLessonQuiz: (Lesson) -> Unit, onBack: () -> Unit) {
     val isEssay = lesson.mod == "申论"
     val checklist = ESSAY_CHECK8 // v88查漏8项(要素错配/字数合规在内)
-    val stState = remember(lesson.id) {
-        mutableStateOf(coachObj(store, lesson.id)?.let {
+    // D1:segment直达申论段(step5含审题四步+六类);存档已beyond(step>=5)保留,
+    // 不标记前置步过关、不改过关/复测门槛,上一步仍可回通用前段。
+    val segTarget = if (isEssay && (segment == "essay" || segment == "liulei")) 5 else null
+    val stState = remember(lesson.id, segment) {
+        val o = coachObj(store, lesson.id)?.let {
             try { JSONObject(it.toString()) } catch (e: Exception) { JSONObject() }
-        } ?: JSONObject())
+        } ?: JSONObject()
+        if (segTarget != null && o.optInt("step") < segTarget) o.put("step", segTarget)
+        mutableStateOf(o)
     }
     val st by stState
     val vSeed = remember(lesson.id) { lesson.id.hashCode().toLong() * 31 + System.currentTimeMillis() / 86400000L } // v77 洗牌种子
@@ -7681,6 +7860,12 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
         val o = try { JSONObject(stState.value.toString()) } catch (e: Exception) { JSONObject() }
         mut(o); stState.value = o
         store.putTeach5("coach", lesson.id, o)
+    }
+    // D1:直达定位落盘(仅step前移;score/answered/过关标记不动)
+    LaunchedEffect(lesson.id, segment) {
+        if (segTarget != null &&
+            (coachObj(store, lesson.id)?.optInt("step") ?: 0) < segTarget)
+            save { o -> o.put("step", segTarget) }
     }
     var drawTick by remember(lesson.id) { mutableIntStateOf(0) }
     var drawing by remember(lesson.id) { mutableStateOf(false) }
@@ -8071,6 +8256,16 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                     if (isEssay) {
                       val shentiPhase = if (st.has("shentiPhase")) st.optInt("shentiPhase")
                           else if (essayFirst.isNotBlank()) 4 else 0 // 旧进度不打回重审
+                      if (segment == "liulei" && shentiPhase < 5) {
+                        Text("六类辨析短训（直达）：先练这 2 句分清要素，下面审题四步照常走，不跳过关门槛。",
+                            fontSize = 13.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold,
+                            color = Teal)
+                        LiuleiDrill(st, vSeed, { jgMsg = it }) { mut -> save(mut) }
+                        if (jgMsg.isNotEmpty()) Text(jgMsg, fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            color = if (jgMsg.startsWith("✅")) Teal
+                                else MaterialTheme.colorScheme.error)
+                      }
                       if (shentiPhase < 5) {
                         // v82 申论审题四步交互(同步网页v81):一次一问,选错拦截
                         when (shentiPhase) {
@@ -8176,6 +8371,16 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                         val essayLims = st.optJSONArray("shentiLimits")?.let { arr ->
                             (0 until arr.length()).map { arr.optString(it) }
                         } ?: emptyList()
+                        if (segment == "liulei") {
+                            Text("六类辨析短训（直达）：先练这 2 句，后面加工/初写照常。",
+                                fontSize = 13.sp, lineHeight = 19.sp,
+                                fontWeight = FontWeight.Bold, color = Teal)
+                            LiuleiDrill(st, vSeed, { jgMsg = it }) { mut -> save(mut) }
+                            if (jgMsg.isNotEmpty()) Text(jgMsg, fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                color = if (jgMsg.startsWith("✅")) Teal
+                                    else MaterialTheme.colorScheme.error)
+                        }
                         if (st.has("shentiType")) EssayTaskBar(essayTy, essayLims,
                             st.optInt("shentiOutput", essayTy))
                         // v88材料加工五步示范+3加工练(定位判要素/提取转化/合并成句)
@@ -8202,51 +8407,8 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                                 if (done && i == jg.a) Text("✓", fontWeight = FontWeight.Bold, color = Teal)
                             }
                         }
-                        // 六类信息辨析短训:2题,选类别+材料依据,错当场纠偏
-                        Text("六类辨析 · 问题/原因/对策/成效/影响/做法（选对2题）",
-                            fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
-                        Text("判法：负面现状=问题，因为=原因，应/建议=对策，做完数字变=成效，连带变化=影响，谁做了什么=做法。只练题干问的那类，别凑齐六类。",
-                            fontSize = 13.sp, lineHeight = 19.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        val liuleiBase = (((vSeed % 6) + 6) % 6).toInt()
-                        listOf(liuleiBase, (liuleiBase + 3) % LIULEI.size).forEach { li ->
-                            val item = LIULEI[li]
-                            val picked = st.optJSONObject("liuleiPick")
-                                ?.let { if (it.has(li.toString())) it.optInt(li.toString()) else null }
-                            Text("材料句：「${item.mat}」这句是哪一类？",
-                                fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                LIULEI_TYPES.forEachIndexed { ti, tn ->
-                                    val sel = picked == ti
-                                    val right = picked != null && ti == item.type
-                                    Text(tn, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                        color = when {
-                                            right -> MaterialTheme.colorScheme.onPrimary
-                                            sel -> MaterialTheme.colorScheme.error
-                                            else -> Teal
-                                        },
-                                        modifier = Modifier.clip(RoundedCornerShape(99.dp))
-                                            .background(when {
-                                                right -> Teal
-                                                sel -> MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
-                                                else -> Teal.copy(alpha = 0.10f)
-                                            })
-                                            .clickable(role = Role.Button) {
-                                                if (ti == item.type) {
-                                                    jgMsg = "✅ ${LIULEI_TYPES[ti]}：${item.why}"
-                                                    save { o ->
-                                                        val m = o.optJSONObject("liuleiPick")
-                                                            ?: JSONObject().also { o.put("liuleiPick", it) }
-                                                        m.put(li.toString(), ti)
-                                                    }
-                                                } else jgMsg = "不对，这是「${LIULEI_TYPES[item.type]}」：${item.why}${item.confuse}再选一次。"
-                                            }.padding(horizontal = 14.dp, vertical = 9.dp))
-                                }
-                            }
-                            if (picked == item.type)
-                                Text("✓ ${item.why}", fontSize = 13.sp, color = Teal)
-                        }
+                        if (segment != "liulei")
+                            LiuleiDrill(st, vSeed, { jgMsg = it }) { mut -> save(mut) }
                         Text("加工练2 · 提取转化短写", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Text(jg.p1.ask, fontSize = 13.sp, lineHeight = 19.sp)
                         OutlinedTextField(jgP1, { jgP1 = it }, Modifier.fillMaxWidth(),
@@ -9893,6 +10055,7 @@ return listOf(q1, q2).filter { it.isNotEmpty()}.joinToString("\n\n")
 fun essayWordCount(text: String): Int =
 text.count { it in '\u4e00'..'\u9fa5' || it.isLetterOrDigit() && it.code < 128}
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EssayDetailView(entry: EssayEntry, store: Store, onBack: () -> Unit,
                     openCoach: (Lesson) -> Unit = {}) {
@@ -9906,6 +10069,20 @@ var showModel by remember { mutableStateOf(false)}
 var grading by remember { mutableStateOf(false)}
 var gradeSkipWarned by remember(entry.id) { mutableStateOf(false) }
 var gradeHint by remember { mutableStateOf<String?>(null)}
+// D1:写作页审题四步勾选,存题目记录未知字段shentiChecks(teach5.essayShenti[题id],同步透传)
+var shentiChecks by remember(entry.id) {
+val a = store.teach5Obj("essayShenti", entry.id)?.optJSONArray("shentiChecks")
+mutableStateOf(List(4) { i -> a?.optBoolean(i) ?: false })
+}
+fun toggleShenti(i: Int) {
+val next = shentiChecks.mapIndexed { j, v -> if (j == i) !v else v }
+shentiChecks = next
+val o = store.teach5Obj("essayShenti", entry.id)?.let {
+try { JSONObject(it.toString()) } catch (e: Exception) { JSONObject() }
+} ?: JSONObject()
+o.put("shentiChecks", JSONArray(next))
+store.putTeach5("essayShenti", entry.id, o)
+}
 val scope = rememberCoroutineScope()
 
 fun load() {
@@ -9978,6 +10155,31 @@ fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Teal)
 Text("评分项：${f.rubric.joinToString("、") { it.name }}。只写题干要的要素，每点回材料原词；问题/原因/对策分栏，别混交。",
 fontSize = 13.sp, lineHeight = 19.sp)
 }
+Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+.background(MaterialTheme.colorScheme.surfaceVariant)
+.padding(horizontal = 14.dp, vertical = 10.dp),
+verticalArrangement = Arrangement.spacedBy(6.dp)) {
+Text("审题四步（写作同屏，逐项勾）", fontSize = 14.sp,
+fontWeight = FontWeight.Bold, color = Teal)
+FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+verticalArrangement = Arrangement.spacedBy(6.dp)) {
+listOf("判题型", "圈限定", "分段找点", "定输出").forEachIndexed { i, label ->
+val on = shentiChecks.getOrElse(i) { false }
+Text((if (on) "☑ " else "☐ ") + label, fontSize = 13.sp,
+fontWeight = FontWeight.Bold,
+color = if (on) MaterialTheme.colorScheme.onPrimary else Teal,
+modifier = Modifier.clip(RoundedCornerShape(99.dp))
+.background(if (on) Teal else Teal.copy(alpha = 0.10f))
+.clickable(role = Role.Button) { toggleShenti(i) }
+.padding(horizontal = 12.dp, vertical = 8.dp))
+if (i < 3) Text("→", fontSize = 13.sp,
+color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+}
+Text("材料加工五步：定位原文 → 提取意思 → 转化规范概括 → 合并同类 → 总括成句",
+fontSize = 12.sp, lineHeight = 18.sp,
+color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
 Row(verticalAlignment = Alignment.CenterVertically) {
 Text("我的作答", fontWeight = FontWeight.Bold, color = Teal,
 fontSize = 16.sp, modifier = Modifier.weight(1f))
@@ -10045,6 +10247,20 @@ Text(if (grading) "批改中…请稍等" else "AI 批改（DeepSeek）", fontSi
 gradeHint?.let {
 Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
+// D1:自评保存存一稿快照+排召回,不依赖AI批改(不造自评分)
+OutlinedButton(onClick = {
+if (draft.isBlank()) gradeHint = "先写一点作答再自评保存。"
+else {
+store.saveEssayDraft(entry.id, draft)
+val created = store.saveEssayDraft1(entry.id, entry.title, draft)
+gradeHint = if (created)
+"已自评保存：一稿快照已存，二稿按 1/3/7/14 天召回；也可现在点二稿卡写二稿看 diff。"
+else "已自评保存：一稿已有快照，未覆盖；召回排期已确认。"
+}
+}, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+shape = RoundedCornerShape(12.dp)) {
+Text("自评保存 · 存一稿排二稿召回", color = Teal, fontWeight = FontWeight.Bold)
+}
 store.aiGrades[entry.id]?.let { g -> AiGradeBox(g, openCoach,
     answer = draft.ifBlank { store.essayDraftRecs.optJSONObject(entry.id)?.optString("draft1") ?: "" },
     onDraft2 = {
@@ -10059,6 +10275,14 @@ EssayDraftCard(entry, store, draft,
     onSaveDraft2 = {
         if (draft.isBlank()) gradeHint = "二稿还是空的，先写再保存。"
         else { store.saveEssayDraft2(entry.id, draft); gradeHint = "二稿已保存，看下面diff；再点 AI 批改批改二稿。" }
+    },
+    onSaveDraft1 = {
+        if (draft.isBlank()) gradeHint = "当前稿还是空的，先写再存一稿。"
+        else {
+            store.saveEssayDraft(entry.id, draft)
+            store.saveEssayDraft1(entry.id, entry.title, draft)
+            gradeHint = "已保存当前稿为一稿并排二稿召回；点「写二稿」隐藏一稿重写，看 diff。"
+        }
     })
 store.essayWeak[entry.id]?.let { w ->
 Text("📌 $w", fontSize = 14.sp, color = MaterialTheme.colorScheme.error,
@@ -10476,7 +10700,8 @@ fun AiGradeBox(gradeJson: String, openCoach: (Lesson) -> Unit = {},
 // v92二稿闭环卡:待写/已写待批改/已批改 + diff + 采分点增删
 @Composable
 fun EssayDraftCard(entry: EssayEntry, store: Store, draft: String,
-                   onWriteDraft2: () -> Unit, onSaveDraft2: () -> Unit) {
+                   onWriteDraft2: () -> Unit, onSaveDraft2: () -> Unit,
+                   onSaveDraft1: () -> Unit = {}) {
     val rec = store.essayDraftRecs.optJSONObject(entry.id)
     val state = rec?.optString("state")?.ifEmpty { "todo" } ?: "todo"
     val stateCn = when (state) {
@@ -10487,7 +10712,17 @@ fun EssayDraftCard(entry: EssayEntry, store: Store, draft: String,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("申论二稿闭环 · $stateCn", fontWeight = FontWeight.Bold, color = Teal)
         if (rec == null || rec.optString("draft1").isEmpty()) {
-            Text("批改后一稿会自动保存，在这里写二稿并对照diff。", fontSize = 13.sp,
+            Text("还没有一稿快照。AI 批改/自评保存后会自动存一稿；也可以现在手动存，之后写二稿对照 diff，不依赖 AI 批改。",
+                fontSize = 13.sp, lineHeight = 19.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onSaveDraft1, enabled = draft.isNotBlank(),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Teal,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                Text("保存当前稿为一稿")
+            }
+            if (draft.isBlank()) Text("先在作答框写一点，再存一稿。", fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@Column
         }
