@@ -380,104 +380,306 @@ func addDaysString(_ n: Int) -> String {
     return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0) // 与 todayString 同格式,字符串比较才成立
 }
 
-// MARK: P0申论写作门禁(分层:硬门禁拦灌水/抄材料,结构审题只提示不拦)
-// 硬门禁:有效汉字下限 / 去重占比(单字+二元组) / 非纯标点(标点占比上限) / 材料重合上限 / 要点命中下限。
-// 提示层:分条成句、审题任务单,只提示不拦。门禁是结构验收,不是 AI 评分,不代表得分。
-let kEssayGateDisclaimer = "写作门禁只查有效汉字/重复/标点/材料重合/要点命中,是结构验收,不是AI评分、不代表得分;真批改去申论页AI逐采分查漏。"
+// MARK: 申论门禁统一 v2(2026-12-24 老板批准;三端同算法同阈值,essayGateVersion=2)
+// 材料只传按题过滤正文(不含题干/选项/要点/范文/表头/待核占位)。4-gram 只在连续汉字片段内取,
+// 分母=作答有效4-gram按次计;han<4 overlap未查,4-19只记录,20-34辅助,35+正式。
+// overlap>0.65强提示;硬拦=maxRun>=45,或短答(<150)overlap>=0.85且maxRun>=15 / >0.65且maxRun>=20,
+// 或长文overlap>=0.85且maxRun>=30。maxRun另算去标点连续命中防插标点绕过。
+// 2-gram去重退出独立硬门禁只记录提示;改查连续重复短语/整句/段落,主题词重复不处罚。
+// 要点:有效=去停用字实词>=3(或数字英文token/同义词组);命中=覆盖>=45%且共享>=1内容2-gram,
+// 同义词组以|分隔按组计一次;硬判>=1,覆盖率只提示;无有效要点跳过提示未查。
+// 场景minHan:初写35/二稿45/随堂20/陌生45/仿写60/加工10。purpose=pass硬拦过关销项;
+// grade仅han<10拦送批改其余带警告;draft永不拦。关键词堆砌只提示。规则检查非AI评分。
+let kEssayGateVersion = 2
+let kEssayGateDisclaimer = "写作门禁只查有效汉字/重复/标点符号/材料重合与长连续命中/要点命中,是结构验收,不是AI评分、不代表得分;真批改去申论页AI逐采分查漏。"
+func essayGateMinHan(_ scene: String) -> Int {
+    switch scene {
+    case "first": return 35
+    case "rewrite", "stranger": return 45
+    case "class": return 20
+    case "imitation": return 60
+    case "produce": return 10
+    default: return 35
+    }
+}
 struct EssayGateResult {
     var hardFailures: [String] = []
     var hints: [String] = []
+    var warnings: [String] = []
     var hanCount: Int = 0
     var uniqueRatio: Double = 0
     var punctRatio: Double = 0
     var materialOverlap: Double = 0
+    var overlapChecked: Bool = false
+    var maxRun: Int = 0
+    var bigramDedup: Double? = nil
     var pointHits: Int = 0
     var pointTotal: Int = 0
-    var passed: Bool { hardFailures.isEmpty }
-}
-func essayHanChars(_ s: String) -> [Character] {
-    s.filter { ch in
-        ch.unicodeScalars.contains {
-            (0x4E00...0x9FFF).contains(Int($0.value)) || (0x3400...0x4DBF).contains(Int($0.value))
-        }
+    var purpose: String = "pass"
+    var essayGateVersion: Int = kEssayGateVersion
+    var gatePassed: Bool { hardFailures.isEmpty }
+    var canGrade: Bool { hanCount >= 10 }
+    var passed: Bool {
+        if purpose == "draft" { return true }
+        if purpose == "grade" { return canGrade }
+        return gatePassed
     }
+}
+func essayIsHan(_ ch: Character) -> Bool {
+    ch.unicodeScalars.contains {
+        (0x4E00...0x9FFF).contains(Int($0.value)) || (0x3400...0x4DBF).contains(Int($0.value))
+    }
+}
+func essayHanChars(_ s: String) -> [Character] { s.filter { essayIsHan($0) } }
+func essayHanSegments(_ s: String) -> [String] {
+    var out: [String] = []; var cur = ""
+    for ch in s {
+        if essayIsHan(ch) { cur.append(ch) }
+        else if !cur.isEmpty { out.append(cur); cur = "" }
+    }
+    if !cur.isEmpty { out.append(cur) }
+    return out
+}
+func essayAlnumTokens(_ s: String) -> [String] {
+    var out: [String] = []; var cur = ""
+    for scalar in s.unicodeScalars {
+        var v = Int(scalar.value)
+        if (0xFF10...0xFF19).contains(v) || (0xFF21...0xFF3A).contains(v) || (0xFF41...0xFF5A).contains(v) { v -= 0xFEE0 }
+        let isAlnum = (48...57).contains(v) || (65...90).contains(v) || (97...122).contains(v)
+        if isAlnum {
+            if (65...90).contains(v) { v += 32 }
+            if let u = UnicodeScalar(v) { cur.append(Character(u)) }
+        } else if !cur.isEmpty { out.append(cur); cur = "" }
+    }
+    if !cur.isEmpty { out.append(cur) }
+    return out
 }
 func essayWritingGate(text: String, material: String = "", points: [String] = [],
-                      minHan: Int) -> EssayGateResult {
+                      minHan: Int, purpose: String = "pass",
+                      compareText: String = "", prompt: String = "",
+                      wordLimit: Int? = nil) -> EssayGateResult {
     var r = EssayGateResult()
-    let han = essayHanChars(text)
-    r.hanCount = han.count
+    r.purpose = purpose
+    let segs = essayHanSegments(text)
+    let ansHan = segs.joined()
+    let hanChars = Array(ansHan)
+    r.hanCount = hanChars.count
     let nonSpace = text.filter { !$0.isWhitespace }
-    let punct = nonSpace.filter { ch in
-        ch.unicodeScalars.allSatisfy {
-            CharacterSet.punctuationCharacters.contains($0) || CharacterSet.symbols.contains($0)
+    let alnumN = essayAlnumTokens(text).joined().count
+    let punctN = max(0, nonSpace.count - r.hanCount - alnumN)
+    r.punctRatio = nonSpace.isEmpty ? 1 : Double(punctN) / Double(nonSpace.count)
+    let uniqSet = Set(hanChars)
+    r.uniqueRatio = hanChars.isEmpty ? 0 : Double(uniqSet.count) / Double(hanChars.count)
+    let dedupNeed: Double = r.hanCount <= 200 ? 0.40
+        : (r.hanCount <= 400 ? 0.40 - Double(r.hanCount - 200) / 200 * 0.12
+        : (r.hanCount <= 1000 ? 0.28 - Double(r.hanCount - 400) / 600 * 0.06 : 0.20))
+    var freq: [Character: Int] = [:]; var topN = 0
+    for c in hanChars { freq[c] = (freq[c] ?? 0) + 1; topN = max(topN, freq[c] ?? 0) }
+    let topRatio = hanChars.isEmpty ? 0 : Double(topN) / Double(hanChars.count)
+    func ngramsOf(_ s: String, _ n: Int) -> [String] {
+        let a = Array(s)
+        guard a.count >= n else { return [] }
+        return (0...(a.count - n)).map { String(a[$0..<($0 + n)]) }
+    }
+    var biSet = Set<String>(); var biN = 0
+    for s in segs { for g in ngramsOf(s, 2) { biN += 1; biSet.insert(g) } }
+    r.bigramDedup = biN > 0 ? Double(biSet.count) / Double(biN) : nil
+    // 材料4-gram重合+maxRun
+    let matSegs = essayHanSegments(material)
+    let matHan = matSegs.joined()
+    var matGrams = Set<String>(); var matJoinedGrams = Set<String>()
+    for s in matSegs { for g in ngramsOf(s, 4) { matGrams.insert(g) } }
+    for g in ngramsOf(matHan, 4) { matJoinedGrams.insert(g) }
+    var grams = 0; var matched = 0; var maxRun = 0
+    for s in segs {
+        if s.count < 4 {
+            if s.count >= 2 && matHan.contains(s) { maxRun = max(maxRun, s.count) }
+            continue
+        }
+        var streak = 0
+        for g in ngramsOf(s, 4) {
+            grams += 1
+            if matGrams.contains(g) { matched += 1; streak += 1; maxRun = max(maxRun, streak + 3) }
+            else { streak = 0 }
         }
     }
-    r.punctRatio = nonSpace.isEmpty ? 1 : Double(punct.count) / Double(nonSpace.count)
-    r.uniqueRatio = han.isEmpty ? 0 : Double(Set(han).count) / Double(han.count)
-    func ngrams(_ chars: [Character], _ n: Int) -> [String] {
-        guard chars.count >= n else { return [] }
-        return (0...(chars.count - n)).map { String(chars[$0..<($0 + n)]) }
+    var jStreak = 0
+    for g in ngramsOf(ansHan, 4) {
+        if matJoinedGrams.contains(g) { jStreak += 1; maxRun = max(maxRun, jStreak + 3) }
+        else { jStreak = 0 }
     }
-    let bigrams = ngrams(han, 2)
-    let bigramUnique = bigrams.isEmpty ? 0
-        : Double(Set(bigrams).count) / Double(bigrams.count)
-    let matHan = essayHanChars(material)
-    if matHan.count >= 4 && han.count >= 4 {
-        let matGrams = Set(ngrams(matHan, 4))
-        let ansGrams = ngrams(han, 4)
-        r.materialOverlap = ansGrams.isEmpty ? 0
-            : Double(ansGrams.filter { matGrams.contains($0) }.count) / Double(ansGrams.count)
+    r.maxRun = maxRun
+    let overlap: Double? = (r.hanCount < 4 || grams == 0 || matGrams.isEmpty)
+        ? nil : Double(matched) / Double(grams)
+    if let ov = overlap { r.materialOverlap = ov; r.overlapChecked = true }
+    let overlapHard = r.hanCount >= 20 && overlap != nil && (maxRun >= 45
+        || (r.hanCount < 150 && ((overlap ?? 0) >= 0.85 && maxRun >= 15
+            || (overlap ?? 0) > 0.65 && maxRun >= 20))
+        || (r.hanCount >= 150 && (overlap ?? 0) >= 0.85 && maxRun >= 30))
+    // 连续重复短语/整句/段落
+    func repeatInfo(_ len: Int) -> Int {
+        guard hanChars.count >= len else { return 0 }
+        var seen: [String: [Int]] = [:]; var best = 0
+        for i in 0...(hanChars.count - len) {
+            let k = String(hanChars[i..<(i + len)])
+            if var arr = seen[k] {
+                if i >= (arr.last ?? 0) + len { arr.append(i); seen[k] = arr }
+            } else { seen[k] = [i] }
+        }
+        for (_, v) in seen { best = max(best, v.count) }
+        return best
     }
-    let stopChars = Set("的了是和与及在为对把被从到有也都就而或之其这那一个不没要会能可应以于中上下里后前时")
-    for point in points {
-        let content = Set(essayHanChars(point)).subtracting(stopChars)
-        guard content.count >= 3 else { continue }
+    let repeat20 = r.hanCount >= 40 ? repeatInfo(20) : 0
+    let repeat12 = r.hanCount >= 36 ? repeatInfo(12) : 0
+    let repeat10 = r.hanCount >= 30 ? repeatInfo(10) : 0
+    var sentenceSeen: [String: Int] = [:]; var sentenceRepeat = 0
+    for part in text.split(whereSeparator: { "。；;！？!?\n".contains($0) }) {
+        let h = essayHanSegments(String(part)).joined()
+        if h.count >= 20 {
+            sentenceSeen[h] = (sentenceSeen[h] ?? 0) + 1
+            sentenceRepeat = max(sentenceRepeat, sentenceSeen[h] ?? 0)
+        }
+    }
+    let repeatHard = repeat20 >= 3 || sentenceRepeat >= 3
+        || (r.hanCount < 600 && (repeat20 >= 2 || sentenceRepeat >= 2))
+        || (r.hanCount < 150 && repeat10 >= 3) || (r.hanCount < 300 && repeat12 >= 4)
+    // 要点覆盖
+    let stopChars = Set("的了是和与及在为对把被从到有也都就而之其这那一个不没要会能可应以于中上下里后前时")
+    let ansTokens = Set(essayAlnumTokens(text))
+    for pt in points {
+        let alts = pt.split(separator: "|", omittingEmptySubsequences: false).map { String($0) }
+        let isSynGroup = alts.count > 1
+        var effective = false; var hit = false
+        for altRaw in alts {
+            let alt = altRaw.trimmingCharacters(in: .whitespaces)
+            if alt.isEmpty { continue }
+            let altSegs = essayHanSegments(alt)
+            var content = Set<Character>(); var contentBi = Set<String>()
+            for s in altSegs {
+                for c in s where !stopChars.contains(c) { content.insert(c) }
+                let a = Array(s)
+                if a.count >= 2 {
+                    for i in 0...(a.count - 2) where !stopChars.contains(a[i]) && !stopChars.contains(a[i + 1]) {
+                        contentBi.insert(String([a[i], a[i + 1]]))
+                    }
+                }
+            }
+            let tokens = essayAlnumTokens(alt)
+            let altHanN = altSegs.joined().count
+            if !(content.count >= 3 || (content.count >= 1 && !tokens.isEmpty)
+                || tokens.count >= 2 || (isSynGroup && altHanN >= 2)) { continue }
+            effective = true
+            let covered = content.intersection(uniqSet).count
+            let coverage = content.isEmpty ? 0 : Double(covered) / Double(content.count)
+            let sharedBi = !contentBi.intersection(biSet).isEmpty
+            let tokenHit = tokens.contains { ansTokens.contains($0) }
+            let exact = altHanN >= 2 && text.contains(alt)
+            if exact || (coverage >= 0.45 && (sharedBi || tokenHit)) { hit = true }
+        }
+        if !effective { continue }
         r.pointTotal += 1
-        let covered = content.intersection(Set(han)).count
-        if Double(covered) / Double(content.count) >= 0.45 { r.pointHits += 1 }
+        if hit { r.pointHits += 1 }
     }
+    func normCmp(_ t: String) -> String {
+        essayHanSegments(t).joined() + essayAlnumTokens(t).joined()
+    }
+    let sameAsCompare = !compareText.isEmpty && !normCmp(text).isEmpty
+        && normCmp(text) == normCmp(compareText)
+    func pct(_ x: Double) -> Int { Int((x * 100).rounded()) }
     if r.hanCount < minHan {
         r.hardFailures.append("有效汉字 \(r.hanCount)/\(minHan),先按任务单把采分点写全")
     }
+    if r.hanCount >= 20 && r.uniqueRatio < dedupNeed {
+        r.hardFailures.append("去重占比 \(pct(r.uniqueRatio))% 太低(须≥\(pct(dedupNeed))%),重复灌水不算写作;主题词重复不处罚")
+    }
+    if r.hanCount >= 10 && topRatio > 0.5 {
+        r.hardFailures.append("单字最高频 \(pct(topRatio))% 过高,单字灌水不算写作")
+    }
     if r.hanCount == 0 || r.punctRatio > 0.35 {
-        r.hardFailures.append("标点占比 \(Int(r.punctRatio * 100))% 过高,不能用纯标点凑字数")
+        r.hardFailures.append(r.hanCount == 0 ? "无有效汉字,纯标点/符号不算作答"
+            : "标点符号占比 \(pct(r.punctRatio))% 过高(须≤35%)")
     }
-    let uniqueNeed = r.hanCount < 100 ? 0.50 : (r.hanCount < 300 ? 0.40 : 0.28)
-    if r.hanCount >= 10 && r.uniqueRatio < uniqueNeed {
-        r.hardFailures.append("去重占比 \(Int(r.uniqueRatio * 100))% 太低,重复字灌水不算写作")
+    if overlapHard, let ov = overlap {
+        r.hardFailures.append("材料重合 \(pct(ov))%、最长连续命中 \(maxRun) 汉字,强疑似整抄/夹抄,先提炼概括再重写")
     }
-    let bigramNeed = r.hanCount < 100 ? 0.55 : 0.45
-    if r.hanCount >= 20 && bigramUnique < bigramNeed {
-        r.hardFailures.append("重复句式太多(二元组去重 \(Int(bigramUnique * 100))%),同义重复只留一条")
+    if repeatHard {
+        r.hardFailures.append("整句/长短语重复出现,删重复只留一条")
     }
-    if r.materialOverlap > 0.65 {
-        r.hardFailures.append("材料重合 \(Int(r.materialOverlap * 100))% 超上限,抄材料不算作答,先提炼再概括")
+    if r.pointTotal > 0 && r.pointHits == 0 {
+        r.hardFailures.append("要点命中 0/\(r.pointTotal),先分段找点再写(不显示具体要点)")
     }
-    if r.pointTotal > 0 && (r.pointHits == 0 || r.pointHits * 4 < r.pointTotal) {
-        r.hardFailures.append("要点命中 \(r.pointHits)/\(r.pointTotal) 不足,先分段找点再写")
+    if sameAsCompare {
+        r.hardFailures.append("二稿与初写完全相同,须查漏后重写")
     }
-    // 提示层(不拦):结构与审题
+    // 提示层(不拦)
+    if overlap == nil {
+        r.hints.append("材料重合未查:汉字不足或无材料正文,本项只记录")
+    } else if r.hanCount < 20 {
+        r.hints.append("短文本(4-19汉字)材料重合只记录不硬拦,重合 \(pct(overlap ?? 0))%")
+    } else if (overlap ?? 0) > 0.65 && !overlapHard {
+        r.hints.append("材料重合 \(pct(overlap ?? 0))% 超65%提示线:疑似照抄偏多,改概括转述(提示不硬拦)")
+    }
+    if maxRun >= 25 && maxRun < 45 && !overlapHard {
+        r.hints.append("最长连续命中材料 \(maxRun) 汉字(25-44提示):长引用改转述")
+    }
+    if matched >= 60 && maxRun >= 25 && !overlapHard {
+        r.hints.append("累计命中材料片段偏多(提示):多段摘原词改概括转述,AI批改会核")
+    }
+    if r.pointTotal == 0 {
+        r.hints.append("要点未查:无有效要点数据,本项跳过不算已过")
+    } else if r.pointTotal >= 2 && Double(r.pointHits) / Double(r.pointTotal) < 0.5 {
+        r.hints.append("要点覆盖 \(r.pointHits)/\(r.pointTotal) 偏低(提示):逐段找点补漏")
+    }
+    if let bi = r.bigramDedup, r.hanCount >= 35, bi < 0.45 {
+        r.hints.append("句式重复偏多(二元组去重 \(pct(bi))%,提示):同义重复只留一条")
+    }
+    let frags = text.split(whereSeparator: { "，,、；;。\n".contains($0) })
+        .map { essayHanSegments(String($0)).joined().count }.filter { $0 > 0 }
+    if frags.count >= 6 && frags.filter({ $0 <= 5 }).count * 10 >= frags.count * 7
+        && (frags.max() ?? 0) < 12 {
+        r.hints.append("疑似关键词堆砌(提示不硬拦):把要点词连成总括词+具体内容的句子,AI批改会判逻辑")
+    }
     let delimiters = text.filter { "。；;\n".contains($0) }.count
-    if delimiters < 2 { r.hints.append("结构提示:分条成句(至少两句/两条),总括词+具体内容") }
-    if !["一是", "二是", "首先", "其次", "一、", "二、", "1.", "（一）"].contains(where: { text.contains($0) }) {
-        r.hints.append("结构提示:可分条标序,每条帽下有动词")
+    if r.hanCount >= 60 && delimiters < 2 {
+        r.hints.append("结构提示:分段/分条偏少,总括词+分条展开")
     }
-    r.hints.append("审题提示:对照任务单查题型/限定/材料范围/身份字数,别答偏")
+    if r.hanCount >= 300 && text.filter({ $0 == "\n" }).count < 2 {
+        r.hints.append("长文结构提示:分段展开,每段一个分论点(不覆盖场景门槛)")
+    }
+    if prompt.contains("假如你是") || prompt.contains("你是") {
+        if !["我", "本", "社区", "单位", "部门"].contains(where: { text.contains($0) }) {
+            r.hints.append("审题提示:题干有身份限定,口吻要对身份")
+        }
+    }
+    if (prompt.contains("分条") || prompt.contains("条理"))
+        && !["一是", "二是", "首先", "其次", "第一", "第二", "①", "1."].contains(where: { text.contains($0) }) {
+        r.hints.append("审题提示:题干要求分条/条理清晰,建议序号分条")
+    }
+    if let wl = wordLimit, r.hanCount > wl {
+        r.hints.append("超字提示:有效汉字 \(r.hanCount) 超题干上限约 \(wl),先删重复")
+    }
+    r.warnings = r.hardFailures
+    if purpose != "pass" {
+        for w in r.warnings {
+            r.hints.append((purpose == "grade" ? "批改警告(带警告送批改,不拦): " : "草稿提示(不拦保存): ") + w)
+        }
+    }
     return r
 }
-// 与网页 essayWritePass 一致的独立写作验收:初写有效汉字>=35、二稿>=45、二稿成段分条、查漏全标、两稿不同;
-// 在此之上叠加硬门禁(去重/标点/材料重合),防 35/45 字灌水绕过。
+// 教练加工要点:同义词组以|分隔,按组计一次(与网页/Android一致)
+func essayCoachPoints(seed: Int) -> [String] {
+    let jg = jiagongSet(seed)
+    return (jg.p1.need + jg.p2.need).map { $0.joined(separator: "|") }
+}
+// 独立写作验收:初写35/二稿45/二稿成段分条/查漏全标/两稿不同,叠加门禁v2
 func lessonWritingGate(draft1: String, draft2: String, checks: Int,
-                       material: String = "") -> (Bool, [String]) {
+                       material: String = "", points: [String] = []) -> (Bool, [String]) {
     var failures: [String] = []
-    let g1 = essayWritingGate(text: draft1, material: material, minHan: 35)
-    let g2 = essayWritingGate(text: draft2, material: material, minHan: 45)
+    let g1 = essayWritingGate(text: draft1, material: material, points: points, minHan: 35)
+    let g2 = essayWritingGate(text: draft2, material: material, points: points, minHan: 45,
+                              compareText: draft1)
     failures += g1.hardFailures.map { "初写:" + $0 }
     failures += g2.hardFailures.map { "二稿:" + $0 }
-    let d1 = draft1.filter { !$0.isWhitespace }
-    let d2 = draft2.filter { !$0.isWhitespace }
-    if !d1.isEmpty && d1 == d2 { failures.append("二稿与初写完全相同,须查漏后重写") }
     if draft2.filter({ "。；;\n".contains($0) }).count < 2 {
         failures.append("二稿未成段分条(至少两句/两条)")
     }
@@ -595,6 +797,8 @@ struct LessonResult: Codable {
 struct LessonWritingEvidence: Codable {
     var round: Int; var draft1: String; var draft2: String
     var checks: Int; var day: String; var updatedAt: Double
+    var essayGateVersion: Int? = nil // 门禁统一v2记录,旧数据nil
+    var jiagongSeed: Int? = nil      // 复算材料/要点用,旧数据nil走课程材料
 }
 // 红标弱项(轮回经验树):level 2=红标 1=黄标;kind: lesson/kp/wrong/err/exp
 struct WeakSpot: Identifiable {
@@ -669,6 +873,7 @@ struct EssayGradeSummary: Codable {
     var pointsCheck: [PointCheck]? = nil
 }
 struct EssayDraftRec: Codable {
+    var essayGateVersion: Int? = nil // 门禁统一v2记录,旧数据nil
     var draft1: String = ""; var grade1: EssayGradeSummary? = nil
     var draft2: String = ""; var grade2: EssayGradeSummary? = nil
     var state: String = "todo" // todo待写二稿/written二稿已写待批改/graded二稿已批改
@@ -688,6 +893,7 @@ struct EssayGrade: Codable {
     var missingScore: Int? = nil
     var technique: String? = nil; var missing: [String]? = nil; var followUps: [String]? = nil
     var weakTags: [String]? = nil
+    var essayGateVersion: Int? = nil // 门禁统一v2记录,旧数据nil
 }
 struct LogEntry: Codable { var name: String; var score: Int; var total: Int; var day: String }
 // GPT教学五项状态:全部可选字段,旧 state.json 无 teach5 解码为 nil,不丢旧进度
@@ -1889,28 +2095,34 @@ final class Store: ObservableObject {
         kLessons.first { $0.id == id }?.mod == "申论"
     }
     func lessonWritingMaterial(_ l: Lesson) -> String {
-        (l.data ?? "") + (l.quiz.indices.contains(2)
-            ? (l.quiz[2].d ?? "") + l.quiz[2].s : "")
+        l.data ?? "" // 门禁v2:材料只正文,不含题干/选项
     }
     // 独立写作证据有效性:本轮证据 + 按当前门禁复算通过(存量证据被改/门禁升级后不冒充)
     func writingEvidenceValid(_ id: String, round: Int) -> Bool {
         guard let ev = lessonWriting[id], ev.round == round,
               let l = kLessons.first(where: { $0.id == id }) else { return false }
+        if let seed = ev.jiagongSeed {
+            return lessonWritingGate(draft1: ev.draft1, draft2: ev.draft2, checks: ev.checks,
+                                     material: jiagongSet(seed).mat,
+                                     points: essayCoachPoints(seed: seed)).0
+        }
         return lessonWritingGate(draft1: ev.draft1, draft2: ev.draft2, checks: ev.checks,
                                  material: lessonWritingMaterial(l)).0
     }
     @discardableResult
     func stampLessonWriting(lesson l: Lesson, draft1: String, draft2: String,
-                            checks: Int) -> Bool {
+                            checks: Int, seed: Int = 1) -> Bool {
         guard lessonWritingGate(draft1: draft1, draft2: draft2, checks: checks,
-                                material: lessonWritingMaterial(l)).0 else { return false }
+                                material: jiagongSet(seed).mat,
+                                points: essayCoachPoints(seed: seed)).0 else { return false }
         let old = lessonWriting[l.id]
         if old?.round == lessonRound && old?.draft1 == draft1 && old?.draft2 == draft2 {
             return true
         }
         lessonWriting[l.id] = LessonWritingEvidence(
             round: lessonRound, draft1: draft1, draft2: draft2, checks: checks,
-            day: todayString(), updatedAt: Date().timeIntervalSince1970 * 1000)
+            day: todayString(), updatedAt: Date().timeIntervalSince1970 * 1000,
+            essayGateVersion: kEssayGateVersion, jiagongSeed: seed)
         saveAll()
         return true
     }
@@ -1921,7 +2133,8 @@ final class Store: ObservableObject {
               sess.day == todayString(), sess.essayPhase >= 3,
               let l = kLessons.first(where: { $0.id == id }) else { return }
         stampLessonWriting(lesson: l, draft1: sess.essayDraft,
-                           draft2: sess.essayRewrite, checks: sess.essayChecks.count)
+                           draft2: sess.essayRewrite, checks: sess.essayChecks.count,
+                           seed: sess.variantSeed ?? 1)
     }
     func recordLesson(id: String, title: String, score: Int, total: Int, passLine: Int) {
         let old = lessonProg[id]
@@ -2207,8 +2420,8 @@ final class Store: ObservableObject {
     // 批改回流:弱项标签 + 二稿召回阶梯(essayDue step 真推进,不再恒0) + 知识点统计。
     // 阶梯:一稿批改 step0 +1天写二稿 → 二稿批改 step1 +3天陌生复测 → 陌生过 step2 +7天 → 再过 step3 +14天 → 销项。
     // 错因关闭不看同题重写:必须陌生题同能力验证(见 evaluateStranger),同题改对只进陌生复测档。
-    func saveEssayGrade(id: String, grade: EssayGrade, title: String = "", type: String = "", answer: String = "") {
-        var g = grade; g.updatedAt = Date().timeIntervalSince1970 * 1000
+    func saveEssayGrade(id: String, grade: EssayGrade, title: String = "", type: String = "", answer: String = "", strangerGatePass: Bool? = nil) {
+        var g = grade; g.updatedAt = Date().timeIntervalSince1970 * 1000; g.essayGateVersion = kEssayGateVersion
         // v91/v92 申论弱项阈值统一70%,score=null不计弱项也不默认零
         let weak = (g.scores ?? []).filter { $0.max > 0 && ($0.score ?? 1e9) / $0.max < 0.7 }
             .sorted { (($0.score ?? 0) / $0.max) < (($1.score ?? 0) / $1.max) }
@@ -2260,7 +2473,7 @@ final class Store: ObservableObject {
                                      seq: rejoinSeq["essayDue|\(id)"]))
         }
         // 本题若是某道题的陌生复测题:用这次批改判定原题错因是否关闭
-        evaluateStranger(gradedId: id, ratio: ratio, missN: missN)
+        evaluateStranger(gradedId: id, ratio: ratio, missN: missN, gatePass: strangerGatePass)
         let kp = "kp-essay-" + (type.isEmpty ? "申论" : type)
         var st = kpStats[kp] ?? KpStat(title: "申论·" + (type.isEmpty ? "综合" : type))
         st.attempts += 1; if ratio >= 0.7 { st.correct += 1 }; st.lastDay = todayString() // 70%统一阈值
@@ -2269,11 +2482,11 @@ final class Store: ObservableObject {
     }
     // 陌生复测判定:陌生题得分率>=70%且漏点<=1 才算错因关闭,原题阶梯推进(+7/+14/销项);
     // 未过则原题明天召回重写二稿再验,不自动关闭。只改内存,由 saveEssayGrade 末尾 saveAll 落盘。
-    func evaluateStranger(gradedId: String, ratio: Double, missN: Int) {
+    func evaluateStranger(gradedId: String, ratio: Double, missN: Int, gatePass: Bool? = nil) {
         for oid in Array(essayDraftRecs.keys) where oid != gradedId {
             guard var rec = essayDraftRecs[oid], rec.strangerId == gradedId,
                   rec.strangerState == "pending" else { continue }
-            let passed = ratio >= 0.7 && missN <= 1
+            let passed = ratio >= 0.7 && missN <= 1 && gatePass != false // 陌生销项另须门禁45过(调用方算)
             rec.strangerState = passed ? "passed" : "failed"
             rec.updatedAt = Date().timeIntervalSince1970 * 1000
             essayDraftRecs[oid] = rec
@@ -2313,7 +2526,7 @@ final class Store: ObservableObject {
         guard var rec = essayDraftRecs[id], rec.state == "graded" else { return }
         if rec.strangerId == strangerId && rec.strangerState == "pending" { return }
         rec.strangerId = strangerId; rec.strangerState = "pending"
-        rec.updatedAt = Date().timeIntervalSince1970 * 1000
+        rec.updatedAt = Date().timeIntervalSince1970 * 1000; rec.essayGateVersion = kEssayGateVersion
         essayDraftRecs[id] = rec; saveAll()
     }
     func resetEssayStranger(id: String) { // 陌生未过换一题再验
@@ -7072,10 +7285,14 @@ let kJiagongCauses: [(String, String)] = [
     ("答非所问", "回任务单：只写题干要的部分，多写的整段删。"),
 ]
 func jiagongSet(_ seed: Int) -> JiagongSet { kJiagong[abs(seed) % kJiagong.count] }
-func judgeProduce(_ txt0: String, _ prod: JiagongProduce) -> (Bool, String) {
+func judgeProduce(_ txt0: String, _ prod: JiagongProduce, material: String = "") -> (Bool, String) {
     let txt = txt0.trimmingCharacters(in: .whitespacesAndNewlines)
     if txt.count < 12 { return (false, "太短：写成总括词+具体内容，至少12字。") }
     if txt.count > 80 { return (false, "太长：压缩到80字内，删口语和重复。") }
+    let pg = essayWritingGate(text: txt, material: material,
+                              points: prod.need.map { $0.joined(separator: "|") },
+                              minHan: essayGateMinHan("produce"))
+    if !pg.passed { return (false, "未过本地硬门禁(门禁v2):" + pg.hardFailures.joined(separator: ";")) }
     let forb = prod.forbid.filter { txt.contains($0) }
     if !forb.isEmpty { return (false, "要素错配：把成效「" + forb.joined(separator: "、") + "」写进做法了，删掉只写做法。") }
     var miss: [String] = []
@@ -7277,7 +7494,7 @@ struct CoachView: View {
             let ok = lessonWritingGate(draft1: session.essayDraft,
                                        draft2: session.essayRewrite,
                                        checks: session.essayChecks.count,
-                                       material: store.lessonWritingMaterial(lesson)).0
+                                       material: jiagong.mat, points: essayCoachPoints(seed: session.variantSeed ?? 1)).0
             if !ok { return false }
         }
         if answeredScored <= 0 { return false }
@@ -7623,12 +7840,13 @@ private func sampleCardText(_ id: String) -> String? {
     }
     // 申论独立段:初写 -> 逐采分自查(方法=采分点,traps=避坑项) -> 二次重写
     private var draftGate: EssayGateResult {
-        essayWritingGate(text: session.essayDraft,
-                         material: store.lessonWritingMaterial(lesson), minHan: 35)
+        essayWritingGate(text: session.essayDraft, material: jiagong.mat,
+                         points: essayCoachPoints(seed: session.variantSeed ?? 1), minHan: 35)
     }
     private var rewriteGate: EssayGateResult {
-        essayWritingGate(text: session.essayRewrite,
-                         material: store.lessonWritingMaterial(lesson), minHan: 45)
+        essayWritingGate(text: session.essayRewrite, material: jiagong.mat,
+                         points: essayCoachPoints(seed: session.variantSeed ?? 1), minHan: 45,
+                         compareText: session.essayDraft)
     }
     @ViewBuilder private func gateLines(_ g: EssayGateResult) -> some View {
         ForEach(g.hardFailures, id: \.self) { f in
@@ -7792,7 +8010,7 @@ private func sampleCardText(_ id: String) -> String? {
                 }
                 nextButton("判定这条采分点", enabled: true) {
                     let txt = (jiagongPhaseEff == 2 ? session.jiagongText1 : session.jiagongText2) ?? ""
-                    let (ok, msg) = judgeProduce(txt, prod)
+                    let (ok, msg) = judgeProduce(txt, prod, material: jiagong.mat)
                     session.jiagongMsg = msg
                     if ok {
                         session.jiagongPhase = jiagongPhaseEff + 1
@@ -8084,11 +8302,12 @@ private func sampleCardText(_ id: String) -> String? {
                            enabled: lessonWritingGate(draft1: session.essayDraft,
                                                       draft2: session.essayRewrite,
                                                       checks: session.essayChecks.count,
-                                                      material: store.lessonWritingMaterial(lesson)).0) {
+                                                      material: jiagong.mat, points: essayCoachPoints(seed: session.variantSeed ?? 1)).0) {
                     session.essayPhase = 3
                     store.stampLessonWriting(lesson: lesson, draft1: session.essayDraft,
                                              draft2: session.essayRewrite,
-                                             checks: session.essayChecks.count)
+                                             checks: session.essayChecks.count,
+                                             seed: session.variantSeed ?? 1)
                     goStep(6)
                 }
             }
@@ -8449,7 +8668,8 @@ private func sampleCardText(_ id: String) -> String? {
         if isShenlun && session.essayPhase >= 3 {
             store.stampLessonWriting(lesson: lesson, draft1: session.essayDraft,
                                      draft2: session.essayRewrite,
-                                     checks: session.essayChecks.count)
+                                     checks: session.essayChecks.count,
+                                     seed: session.variantSeed ?? 1)
         }
         store.recordCoachLesson(id: lesson.id, title: lesson.title,
                                 score: score, total: max(validTotal, 1), passLine: passLine,
@@ -9539,7 +9759,8 @@ struct EssayDetailView: View {
     }
     var draftGate: EssayGateResult {
         essayWritingGate(text: draft, material: gateMaterial,
-                         points: detail?.points ?? [], minHan: 45)
+                         points: detail?.points ?? [], minHan: 35,
+                         prompt: detail?.prompt ?? "")
     }
     var body: some View {
         ScrollView {
@@ -9576,7 +9797,7 @@ struct EssayDetailView: View {
                         }
                         Text(wordLimitText(d)).font(.caption)
                             .foregroundColor(wordLimitExceeded(d) ? .red : .secondary)
-                        Text("写作门禁:有效汉字 \(draftGate.hanCount)/45 · 去重 \(Int(draftGate.uniqueRatio * 100))% · 材料重合 \(Int(draftGate.materialOverlap * 100))%(上限65%)")
+                        Text("写作门禁v2:有效汉字 \(draftGate.hanCount)/35 · 去重 \(Int(draftGate.uniqueRatio * 100))% · 材料重合 \(draftGate.overlapChecked ? String(Int(draftGate.materialOverlap * 100)) + "%" : "未查") · 最长连续命中 \(draftGate.maxRun) 汉字(超65%提示,强疑似硬拦)")
                             .font(.caption).foregroundColor(.secondary)
                         ForEach(draftGate.hardFailures.filter { !$0.hasPrefix("要点命中") }, id: \.self) { f in
                             Text("✗ " + f).font(.caption).foregroundColor(.red)
@@ -9719,9 +9940,10 @@ struct EssayDetailView: View {
     func askFollow(round: Int) async {
         guard let d = detail else { return }
         let answer = draft.trimmingCharacters(in:.whitespacesAndNewlines)
-        let gate = essayWritingGate(text: answer, material: gateMaterial, minHan: 35)
+        let gate = essayWritingGate(text: answer, material: gateMaterial,
+                                    points: d.points, minHan: 35, purpose: "grade")
         if !gate.passed {
-            followHint = "写作门禁未过:" + gate.hardFailures.joined(separator:";") + "。" + kEssayGateDisclaimer
+            followHint = "有效汉字不足10或纯标点,先写一点再追问(草稿已保存)。" + kEssayGateDisclaimer
             return
         }
         if round == 2 && followAnswer.trimmingCharacters(in:.whitespacesAndNewlines).count < 2 {
@@ -9844,15 +10066,14 @@ struct EssayDetailView: View {
                     draft2Hint = "一稿已保存并隐藏：凭记忆重写，写完点「保存二稿看diff」。"
                 }.font(.subheadline.bold()).foregroundColor(kTeal)
                 Button("保存二稿看diff") {
-                    let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let gate = essayWritingGate(text: t, material: gateMaterial, minHan: 45)
-                    if !gate.passed {
-                        draft2Hint = "二稿写作门禁未过:" + gate.hardFailures.joined(separator:";")
-                    }
-                    else {
-                        store.saveEssayDraft2(id: entry.id, text: draft)
-                        draft2Hint = "二稿已保存，下面看一稿二稿对照。"
-                    }
+                    let t = draft.trimmingCharacters(in:.whitespacesAndNewlines)
+                    if t.isEmpty { draft2Hint = "先写二稿再保存。"; return }
+                    store.saveEssayDraft2(id: entry.id, text: draft) // 草稿永不拦
+                    let gate = essayWritingGate(text: t, material: gateMaterial,
+                                                points: detail?.points ?? [], minHan: 45,
+                                                compareText: rec.draft1)
+                    draft2Hint = gate.passed ? "二稿已保存，下面看一稿二稿对照。"
+                        : "二稿已保存(草稿不拦);过关门禁未过:" + gate.hardFailures.joined(separator: ";")
                 }.font(.subheadline.bold()).foregroundColor(kTeal)
                 if rec.state == "written" {
                     Button("批改二稿") { Task { await grade() } }
@@ -10194,23 +10415,25 @@ struct EssayDetailView: View {
     }
     func grade() async {
         guard let d = detail else { return}
-        let answer = draft.trimmingCharacters(in:.whitespacesAndNewlines)
-        // P0硬门禁:有效汉字/去重/标点/材料重合/要点命中全过才送 AI 批改,灌水抄材料当场拦
+        let answer = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.saveEssayDraft(id: entry.id, text: draft) // 先保存,AI失败不影响作答保存
+        // 门禁v2分层:仅han<10拦送批改,其余带警告送;销项另按陌生45硬判
         let gate = essayWritingGate(text: answer, material: gateMaterial,
-                                    points: d.points, minHan: 45)
+                                    points: d.points, minHan: 35, purpose: "grade")
         if !gate.passed {
-            gradeHint = "写作门禁未过:" + gate.hardFailures.joined(separator:";")
-                + "。" + gate.hints.joined(separator:";") + "。" + kEssayGateDisclaimer
+            gradeHint = "有效汉字不足10或纯标点,先写一点再批改(草稿已保存)。" + kEssayGateDisclaimer
             return
         }
+        let strangerGate = essayWritingGate(text: answer, material: gateMaterial,
+                                            points: d.points, minHan: 45)
         let key = store.deepseekKey
         if key.isEmpty { gradeHint = "还没填 DeepSeek Key：去底部「我的」→ 设置（AI 批改）里填一次再回来批改。"; return}
-        store.saveEssayDraft(id: entry.id, text: draft)
         grading = true; gradeHint = ""
         do {
             let g = try await deepseekGrade(detail: d, materials: materials, answer: answer, key: key)
             store.saveEssayGrade(id: entry.id, grade: g, title: entry.title,
-                                 type: entry.type ?? "", answer: answer)
+                                 type: entry.type ?? "", answer: answer,
+                                 strangerGatePass: strangerGate.passed)
             gradeHint = g.scores != nil ? "批改完成，结果已保存。二稿批改后去陌生复测验证错因关闭。" : "批改完成，但 AI 返回格式不标准，已显示原文。"
             await loadStranger()
         } catch {

@@ -2989,7 +2989,7 @@ document.addEventListener("click", function (e) {
   else if (act === "weak-practice") startWeakPractice();
   else if (act === "ai-grade") aiGradeEssay();
   else if (act === "essay-draft2-start") { var _ta = $("essayText"); var _r = essayDraftRec(t.getAttribute("data-arg")); if (_ta) { _ta.value = (_r && _r.draft2) || ""; var _c = $("essayCount"); if (_c) _c.textContent = _ta.value.length; _ta.scrollIntoView({ block: "center" }); _ta.focus(); } var _h = $("aiGradeHint"); if (_h) _h.textContent = "一稿已保存并隐藏。凭记忆重写二稿，写完点「保存二稿看diff」。"; }
-  else if (act === "essay-draft2-save") { var _id = t.getAttribute("data-arg"), _ta2 = $("essayText"), _r2 = essayDraftRec(_id); if (_r2 && _ta2 && _ta2.value.trim().length >= 10) { _r2.draft2 = _ta2.value; if (_r2.state !== "graded") _r2.state = "written"; _r2.updatedAt = Date.now(); var _st = essayState(_id); _st.text = _ta2.value; saveState(); renderAiGradeBox(_id); } else { var _h2 = $("aiGradeHint"); if (_h2) _h2.textContent = "先写二稿（至少10字）再保存看diff。"; } }
+  else if (act === "essay-draft2-save") { var _id = t.getAttribute("data-arg"), _ta2 = $("essayText"), _r2 = essayDraftRec(_id); if (_r2 && _ta2 && _ta2.value.trim()) { _r2.draft2 = _ta2.value; if (_r2.state !== "graded") _r2.state = "written"; _r2.updatedAt = Date.now(); _r2.essayGateVersion = ESSAY_GATE_VERSION; var _st = essayState(_id); _st.text = _ta2.value; saveState(); renderAiGradeBox(_id); var _g2 = essayGateFor(essayById(_id), _ta2.value, 45, { compareText: _r2.draft1 || "" }); var _h2 = $("aiGradeHint"); if (_h2 && !_g2.pass) _h2.textContent = "二稿已保存（草稿不拦）；过关门禁未过：" + _g2.hard.filter(function (h) { return !h.ok; }).map(function (h) { return h.msg; }).join("；"); } else { var _h3 = $("aiGradeHint"); if (_h3) _h3.textContent = "先写二稿再保存看diff。"; } }
   else if (act === "ai-key-guide") {
     showView("settings");
     setTimeout(function () {
@@ -3567,56 +3567,197 @@ function aiGradeErrorText(err, pid) {
 var KP_UNCLASSIFIED = "unclassified";
 function isTempKp(kp) { return !kp || kp === KP_UNCLASSIFIED || kp === "kp-general" || String(kp).indexOf("kp-mod-") === 0; }
 function normalizeKp(kp) { return isTempKp(kp) ? KP_UNCLASSIFIED : kp; }
-function essayHanList(t) { return String(t || "").match(/[㐀-鿿]/g) || []; }
-function essayKeywordsFromPoints(points) {
-  var out = [], seen = {};
-  (points || []).forEach(function (pt) {
-    String(pt || "").split(/[：:；;，。、（）()]/).forEach(function (seg) {
-      seg = seg.replace(/[^㐀-鿿]/g, "");
-      if (seg.length >= 2 && seg.length <= 8 && !seen[seg]) { seen[seg] = 1; out.push(seg); }
-      else if (seg.length > 8) { var h = seg.slice(0, 6); if (!seen[h]) { seen[h] = 1; out.push(h); } }
-    });
-  });
-  return out.slice(0, 40);
+function essayHanList(t) { return String(t || "").match(/[㐀-䶿一-鿿]/g) || []; }
+/* ===== 申论门禁统一 v2（2026-12-24 老板批准；三端同算法同阈值，essayGateVersion=2）=====
+   材料只传按题过滤的正文（不含题干/选项/要点/范文/表头/待核占位）。
+   4-gram：只在连续汉字片段内取 gram，不拼接数字/英文/标点两侧汉字；分母=作答有效 4-gram 按次计，
+     材料侧集合去重。短文本分档：han<4 overlap=null 未查；4-19 只记录；20-34 辅助（极端组合才硬拦）；
+     35+ 正式。overlap>0.65 强提示；硬拦=maxRun>=45，或 overlap>=0.85 且 maxRun>=20，
+     或 overlap>0.65 且 maxRun>=20（强疑似整抄/改字抄）。maxRun 另算去标点连续命中，防插标点绕过。
+   2-gram 去重退出独立硬门禁，只记录+提示；改查连续重复短语/整句/段落（>=20 汉字重复硬拦，
+      >=10 汉字短语重复>=3 次硬拦），主题词（2-4 字）重复不处罚。
+   要点：有效要点=去停用字实词>=3（或含数字/英文 token）；单点命中=实词覆盖>=45% 且共享>=1 个
+     内容 2-gram（同义词组以 | 分隔、按组计一次、每点计一次）；硬判命中>=1，覆盖率只提示；
+     无有效要点跳过并提示未查，不得显示已过。
+   场景 minHan：初写35/二稿45/随堂20/陌生45/仿写60/加工10；长文只加分段与长片段检测，不覆盖场景门槛。
+   分层：purpose=pass 硬门禁拦过关销项；purpose=grade 仅空答/纯标点/han<10 拦送批改，其余带警告送；
+     purpose=draft 草稿永不拦。关键词堆砌只提示，AI 批改失败不影响作答保存（调用方先保存）。
+   规则检查（非 AI 评分）。 */
+var ESSAY_GATE_VERSION = 2;
+var ESSAY_GATE_STOP = "的了是和与及在为对把被从到有也都就而之其这那一个不没要会能可应以于中上下里后前时";
+function essayGateMinHan(scene) {
+  return { first: 35, rewrite: 45, "class": 20, stranger: 45, imitation: 60, produce: 10 }[scene] || 35;
+}
+function essayHanSegments(t) { return String(t || "").match(/[㐀-䶿一-鿿]+/g) || []; }
+function essayAlnumTokens(t) {
+  var s = String(t || "").replace(/[０-９Ａ-Ｚａ-ｚ]/g, function (c) {
+    return String.fromCharCode(c.charCodeAt(0) - 0xFEE0);
+  }).toLowerCase();
+  return s.match(/[a-z0-9]+/g) || [];
+}
+function essayKeywordsFromPoints(points) { /* 兼容旧导出：不再截残片，原样返回要点（同义词组以 | 分隔） */
+  return (points || []).map(function (p) { return Array.isArray(p) ? p.join("|") : String(p || ""); })
+    .filter(function (p) { return p.trim(); });
 }
 function essayGateCheck(text, opts) {
   opts = opts || {};
-  var minHan = opts.minHan != null ? opts.minHan : 35;
+  var minHan = opts.minHan != null ? opts.minHan : essayGateMinHan(opts.scene);
+  var purpose = opts.purpose || "pass";
   var raw = String(text || ""), nonSpace = raw.replace(/\s/g, "");
-  var han = essayHanList(raw), hanN = han.length;
-  var uniq = {}; han.forEach(function (c) { uniq[c] = 1; });
+  var segs = essayHanSegments(raw), ansHan = segs.join(""), hanN = ansHan.length;
+  var uniq = {}; ansHan.split("").forEach(function (c) { uniq[c] = 1; });
   var uniqN = Object.keys(uniq).length;
   var dedupRatio = hanN ? uniqN / hanN : 0;
-  var punctN = (nonSpace.match(/[，。；：、,.!?！？;:""''「」『』（）()\[\]·…—-]/g) || []).length;
+  var dedupNeed = hanN <= 200 ? 0.40 : (hanN <= 400 ? 0.40 - (hanN - 200) / 200 * 0.12
+    : (hanN <= 1000 ? 0.28 - (hanN - 400) / 600 * 0.06 : 0.20)); /* 长文去重自然下降,1000+字下限0.20防误杀大作文 */
+  var freq = {}, topN = 0;
+  ansHan.split("").forEach(function (c) { freq[c] = (freq[c] || 0) + 1; if (freq[c] > topN) topN = freq[c]; });
+  var topRatio = hanN ? topN / hanN : 0;
+  var alnumN = essayAlnumTokens(raw).join("").length;
+  var punctN = Math.max(0, nonSpace.length - hanN - alnumN);
   var punctRatio = nonSpace.length ? punctN / nonSpace.length : 1;
-  /* 材料重合：作答汉字 4-gram 被材料包含的占比；整段照抄≈1，概括用原词远低于上限 */
-  var matHan = essayHanList(opts.material || "").join(""), ansHan = han.join("");
-  var overlap = 0, grams = 0;
-  if (matHan && ansHan.length >= 4) {
-    var matGrams = {};
-    for (var i = 0; i + 4 <= matHan.length; i++) matGrams[matHan.slice(i, i + 4)] = 1;
-    for (var j = 0; j + 4 <= ansHan.length; j++) { grams++; if (matGrams[ansHan.slice(j, j + 4)]) overlap++; }
-    overlap = grams ? overlap / grams : 0;
+  /* 2-gram 去重：只记录+提示，不作独立硬门禁 */
+  var biSet = {}, biN = 0;
+  segs.forEach(function (s) { for (var i = 0; i + 2 <= s.length; i++) { biN++; biSet[s.slice(i, i + 2)] = 1; } });
+  var bigramDedup = biN ? Object.keys(biSet).length / biN : null;
+  /* 材料 4-gram 重合 + maxRun */
+  var matSegs = essayHanSegments(opts.material || ""), matHan = matSegs.join("");
+  var matGrams = {}, matJoinedGrams = {};
+  matSegs.forEach(function (s) { for (var i = 0; i + 4 <= s.length; i++) matGrams[s.slice(i, i + 4)] = 1; });
+  for (var mi = 0; mi + 4 <= matHan.length; mi++) matJoinedGrams[matHan.slice(mi, mi + 4)] = 1;
+  var grams = 0, matched = 0, maxRun = 0;
+  segs.forEach(function (s) {
+    if (s.length < 4) { if (s.length >= 2 && matHan.indexOf(s) >= 0) maxRun = Math.max(maxRun, s.length); return; }
+    var streak = 0;
+    for (var i = 0; i + 4 <= s.length; i++) {
+      grams++;
+      if (matGrams[s.slice(i, i + 4)]) { matched++; streak++; maxRun = Math.max(maxRun, streak + 3); }
+      else streak = 0;
+    }
+  });
+  var jStreak = 0; /* 去标点连续命中：防整抄插标点/数字绕过 maxRun */
+  for (var ji = 0; ji + 4 <= ansHan.length; ji++) {
+    if (matJoinedGrams[ansHan.slice(ji, ji + 4)]) { jStreak++; maxRun = Math.max(maxRun, jStreak + 3); }
+    else jStreak = 0;
   }
-  var keywords = (opts.keywords && opts.keywords.length) ? opts.keywords : essayKeywordsFromPoints(opts.points);
-  var hitKw = keywords.filter(function (k) { return k && raw.indexOf(k) >= 0; });
+  var overlap = (hanN < 4 || !grams || !Object.keys(matGrams).length) ? null : matched / grams;
+  var tier = hanN < 4 ? "unchecked" : (hanN < 20 ? "record" : (hanN < 35 ? "auxiliary" : "formal"));
+  var overlapHard = hanN >= 20 && overlap != null && (maxRun >= 45 ||
+    (hanN < 150 && ((overlap >= 0.85 && maxRun >= 15) || (overlap > 0.65 && maxRun >= 20))) ||
+    (hanN >= 150 && overlap >= 0.85 && maxRun >= 30)); /* 长归纳摘原词重合高只提示,maxRun防夹抄 */
+  /* 连续重复短语/整句/段落 */
+  function repeatInfo(len) {
+    var seen = {}, best = 0;
+    for (var i = 0; i + len <= ansHan.length; i++) {
+      var k = ansHan.slice(i, i + len);
+      if (seen[k] == null) seen[k] = [i];
+      else if (i >= seen[k][seen[k].length - 1] + len) seen[k].push(i);
+    }
+    Object.keys(seen).forEach(function (k) { best = Math.max(best, seen[k].length); });
+    return best;
+  }
+  var repeat20 = hanN >= 40 ? repeatInfo(20) : 0;
+  var repeat12 = hanN >= 36 ? repeatInfo(12) : 0;
+  var repeat10 = hanN >= 30 ? repeatInfo(10) : 0;
+  var sentenceSeen = {}, sentenceRepeat = 0;
+  raw.split(/[。；;！？!?\n]+/).forEach(function (s) {
+    var h = essayHanSegments(s).join("");
+    if (h.length >= 20) { sentenceSeen[h] = (sentenceSeen[h] || 0) + 1; sentenceRepeat = Math.max(sentenceRepeat, sentenceSeen[h]); }
+  });
+  var repeatHard = repeat20 >= 3 || sentenceRepeat >= 3 ||
+    (hanN < 600 && (repeat20 >= 2 || sentenceRepeat >= 2)) ||
+    (hanN < 150 && repeat10 >= 3) || (hanN < 300 && repeat12 >= 4); /* 长文首尾呼应/排比不误杀 */
+  /* 要点覆盖 */
+  var pointsIn = opts.points || (opts.keywords ? opts.keywords.map(function (k) { return String(k); }) : []);
+  var ansTokens = {}; essayAlnumTokens(raw).forEach(function (t) { ansTokens[t] = 1; });
+  var pointTotal = 0, pointHits = 0, hitPoints = [];
+  pointsIn.forEach(function (pt) {
+    var alts = Array.isArray(pt) ? pt : String(pt || "").split("|");
+    var isSynGroup = alts.length > 1;
+    var effective = false, hit = false;
+    alts.forEach(function (alt) {
+      alt = String(alt || "").trim(); if (!alt) return;
+      var altSegs = essayHanSegments(alt), content = {}, contentBi = {};
+      altSegs.forEach(function (s) {
+        s.split("").forEach(function (c) { if (ESSAY_GATE_STOP.indexOf(c) < 0) content[c] = 1; });
+        for (var i = 0; i + 2 <= s.length; i++) {
+          var a = s[i], b = s[i + 1];
+          if (ESSAY_GATE_STOP.indexOf(a) < 0 && ESSAY_GATE_STOP.indexOf(b) < 0) contentBi[a + b] = 1;
+        }
+      });
+      var contentN = Object.keys(content).length, tokens = essayAlnumTokens(alt);
+      if (!(contentN >= 3 || (contentN >= 1 && tokens.length >= 1) || tokens.length >= 2 || (isSynGroup && altSegs.join("").length >= 2))) return;
+      effective = true;
+      var covered = Object.keys(content).filter(function (c) { return uniq[c]; }).length;
+      var coverage = contentN ? covered / contentN : 0;
+      var sharedBi = Object.keys(contentBi).some(function (g) { return biSet[g]; });
+      var tokenHit = tokens.length > 0 && tokens.some(function (t) { return ansTokens[t]; });
+      var exact = altSegs.join("").length >= 2 && raw.indexOf(alt) >= 0;
+      if (exact || (coverage >= 0.45 && (sharedBi || tokenHit))) hit = true;
+    });
+    if (!effective) return;
+    pointTotal++;
+    if (hit) { pointHits++; hitPoints.push(String(Array.isArray(pt) ? pt.join("|") : pt)); }
+  });
+  var normCmp = function (t) { return essayHanSegments(t).join("") + essayAlnumTokens(t).join(""); };
+  var sameAsCompare = !!(opts.compareText && normCmp(raw) && normCmp(raw) === normCmp(opts.compareText));
+  var pct = function (x) { return Math.round(x * 100) + "%"; };
   var hard = [
     { key: "han", ok: hanN >= minHan, msg: "有效汉字 " + hanN + " / 下限 " + minHan },
-    { key: "dedup", ok: hanN > 0 && dedupRatio >= 0.35, msg: "去重后有效字占比 " + Math.round(dedupRatio * 100) + "%（须≥35%，防重复字灌水）" },
-    { key: "punct", ok: hanN > 0 && punctRatio <= 0.4, msg: hanN === 0 ? "无有效汉字（纯标点/空白不算作答）" : "标点占比 " + Math.round(punctRatio * 100) + "%（须≤40%）" },
-    { key: "overlap", ok: !matHan || overlap <= 0.65, msg: matHan ? "与材料重合率 " + Math.round(overlap * 100) + "%（须≤65%，防整段抄材料）" : "无材料，不查重合率" },
-    { key: "keyword", ok: !keywords.length || hitKw.length >= 1, msg: keywords.length ? ("要点关键词命中 " + hitKw.length + " 项" + (hitKw.length ? "（" + hitKw.slice(0, 3).join("、") + "）" : "（至少命中一项）")) : "无要点关键词可查" }
+    { key: "dedup", ok: hanN < 20 || dedupRatio >= dedupNeed,
+      msg: "去重占比 " + pct(dedupRatio) + "（须≥" + pct(dedupNeed) + "，防重复灌水；主题词重复不处罚）" },
+    { key: "topchar", ok: !(hanN >= 10 && topRatio > 0.5),
+      msg: "单字最高频 " + pct(topRatio) + "（须≤50%，防单字灌水）" },
+    { key: "punct", ok: hanN > 0 && punctRatio <= 0.35,
+      msg: hanN === 0 ? "无有效汉字（纯标点/符号不算作答）" : "标点符号占比 " + pct(punctRatio) + "（须≤35%）" },
+    { key: "overlap", ok: !overlapHard,
+      msg: overlap == null ? "材料重合未查（汉字<4 或无材料正文，只记录不判定）"
+        : "与材料重合 " + pct(overlap) + "、最长连续命中 " + maxRun + " 汉字" +
+          (overlapHard ? "（强疑似整抄/夹抄，须提炼概括后重写）"
+            : overlap > 0.65 ? "（重合偏高提示：多用自己的话概括）" : "（未达强疑似硬拦线）") },
+    { key: "repeat", ok: !repeatHard,
+      msg: repeatHard ? "整句/长短语重复出现，删重复只留一条" : "无整句/长短语重复" },
+    { key: "keyword", ok: pointTotal === 0 || pointHits >= 1,
+      msg: pointTotal === 0 ? "要点未查（无有效要点，不显示已过）"
+        : "要点命中 " + pointHits + "/" + pointTotal + "（硬判至少命中 1 点，覆盖率只提示）" },
+    { key: "rewrite", ok: !sameAsCompare, msg: sameAsCompare ? "二稿与初写完全相同，须查漏后重写" : "二稿与初写不同（或未比对）" }
   ];
   var hints = [];
+  if (overlap == null) hints.push("材料重合未查：汉字不足或无材料正文，本项只记录。");
+  else if (tier === "record") hints.push("短文本（4-19 汉字）材料重合只记录不硬拦，重合 " + pct(overlap) + "。");
+  else if (overlap > 0.65 && !overlapHard) hints.push("材料重合 " + pct(overlap) + " 超过 65% 提示线：疑似照抄偏多，改概括转述（提示，不硬拦）。");
+  if (maxRun >= 25 && maxRun < 45 && !overlapHard) hints.push("最长连续命中材料 " + maxRun + " 汉字（25-44 提示）：长引用改转述。");
+  if (matched >= 60 && maxRun >= 25 && !overlapHard) hints.push("累计命中材料片段偏多（提示）：多段摘原词改概括转述，AI 批改会核。");
+  if (pointTotal === 0) hints.push("要点未查：无有效要点数据，本项跳过不算已过。");
+  else if (pointTotal >= 2 && pointHits / pointTotal < 0.5) hints.push("要点覆盖 " + pointHits + "/" + pointTotal + " 偏低（提示）：逐段找点补漏。");
+  if (bigramDedup != null && hanN >= 35 && bigramDedup < 0.45) hints.push("句式重复偏多（二元组去重 " + pct(bigramDedup) + "，提示）：同义重复只留一条。");
+  var frags = raw.split(/[，,、；;。\n]+/).map(function (s) { return essayHanSegments(s).join("").length; })
+    .filter(function (n) { return n > 0; });
+  if (frags.length >= 6 && frags.filter(function (n) { return n <= 5; }).length >= frags.length * 0.7 &&
+      Math.max.apply(null, frags) < 12) hints.push("疑似关键词堆砌（提示，不硬拦）：把要点词连成总括词+具体内容的句子，AI 批改会判逻辑。");
   var segN = (raw.match(/[。；;\n]/g) || []).length;
-  if (segN < 2) hints.push("结构提示：分段/分条偏少，建议总括词+分条展开（提示，不拦过关）。");
+  if (hanN >= 60 && segN < 2) hints.push("结构提示：分段/分条偏少，建议总括词+分条展开（提示，不拦过关）。");
+  if (hanN >= 300 && (raw.match(/\n/g) || []).length < 2) hints.push("长文结构提示：分段展开，每段一个分论点（提示，不覆盖场景门槛）。");
   var prompt = String(opts.prompt || "");
   if (/假如你是|你是/.test(prompt) && !/(我|本|社区|单位|部门)/.test(raw)) hints.push("审题提示：题干有身份限定，口吻要对身份（提示，不拦过关）。");
   if (/分条|条理/.test(prompt) && !/(一是|二是|首先|其次|第一|第二|①|1[.、])/.test(raw)) hints.push("审题提示：题干要求分条/条理清晰，建议序号分条（提示，不拦过关）。");
+  if (opts.wordLimit && hanN > opts.wordLimit) hints.push("超字提示：有效汉字 " + hanN + " 超题干上限约 " + opts.wordLimit + "，先删重复（提示）。");
   if (opts.hintText) hints.push(opts.hintText);
-  return { pass: hard.every(function (h) { return h.ok; }), hard: hard, hints: hints,
-    metrics: { han: hanN, uniqHan: uniqN, dedupRatio: dedupRatio, punctRatio: punctRatio, overlap: overlap, keywordHits: hitKw },
-    disclaimer: "规则检查（非AI评分）：只查有效汉字/去重占比/标点/材料重合/要点词命中，不判内容质量与分数。" };
+  var gatePass = hard.every(function (h) { return h.ok; });
+  var canGrade = hanN >= 10;
+  var warnings = hard.filter(function (h) { return !h.ok; }).map(function (h) { return h.msg; });
+  var pass = purpose === "draft" ? true : (purpose === "grade" ? canGrade : gatePass);
+  if (purpose !== "pass") warnings.forEach(function (w) {
+    hints.push((purpose === "grade" ? "批改警告（带警告送批改，不拦）： " : "草稿提示（不拦保存）： ") + w);
+  });
+  return { pass: pass, gatePass: gatePass, canGrade: canGrade, hard: hard, hints: hints, warnings: warnings,
+    essayGateVersion: ESSAY_GATE_VERSION,
+    metrics: { han: hanN, uniqHan: uniqN, dedupRatio: dedupRatio, dedupNeed: dedupNeed,
+      topRatio: topRatio, punctRatio: punctRatio, overlap: overlap, overlapMatched: matched,
+      overlapGrams: grams, maxRun: maxRun, bigramDedup: bigramDedup, tier: tier,
+      pointHits: pointHits, pointTotal: pointTotal, keywordHits: hitPoints,
+      repeat20: repeat20, repeat12: repeat12, repeat10: repeat10, sentenceRepeat: sentenceRepeat },
+    disclaimer: "规则检查（非AI评分）：只查有效汉字/去重/标点符号/材料重合与长连续命中/重复/要点命中，不判内容质量与分数。" };
 }
 function lessonDoublePass(kpPass, writePass) { return !!kpPass && !!writePass; }
 function canClearEssayDue(fromId, doneId, gatePass) { return !!fromId && !!doneId && doneId !== fromId && !!gatePass; }
@@ -3750,7 +3891,7 @@ function migrateTempKp(state, resolver) {
   });
   return { moved: moved, stillUnclassified: still };
 }
-try { window.__kaogongProtocol = { KP_UNCLASSIFIED: KP_UNCLASSIFIED, isTempKp: isTempKp, normalizeKp: normalizeKp, essayGateCheck: essayGateCheck, essayKeywordsFromPoints: essayKeywordsFromPoints, lessonDoublePass: lessonDoublePass, canClearEssayDue: canClearEssayDue, mergeEssayDue: mergeEssayDue, migrateTempKp: migrateTempKp }; } catch (e) {}
+try { window.__kaogongProtocol = { KP_UNCLASSIFIED: KP_UNCLASSIFIED, isTempKp: isTempKp, normalizeKp: normalizeKp, essayGateCheck: essayGateCheck, essayKeywordsFromPoints: essayKeywordsFromPoints, ESSAY_GATE_VERSION: ESSAY_GATE_VERSION, essayGateMinHan: essayGateMinHan, lessonDoublePass: lessonDoublePass, canClearEssayDue: canClearEssayDue, mergeEssayDue: mergeEssayDue, migrateTempKp: migrateTempKp }; } catch (e) {}
 /*protocol-end*/
 
 /* ===== v96 申论P0五项 + 学习进度精简（网页版） =====
@@ -3804,10 +3945,12 @@ S.essayDueDeleted[id] = { ts: tomb.deletedAt, seq: tomb.seq, rev: S.revision || 
 if (S.essayDue) S.essayDue = S.essayDue.filter(function (e) { return e.id!== id;});
 return true;
 }
-function essayGateFor(es, text, minHan) { /* 申论页/销项共用硬门禁;材料+要点关键词来自本题 */
-if (!es) return essayGateCheck(text, { minHan: minHan || 35 });
-return essayGateCheck(text, { minHan: minHan || 35, material: (es.materials || "") + "\n" + (es.prompt || ""),
-keywords: essayKeywordsFromPoints(es.points || []), prompt: es.prompt || "", hintText: essayWriteHint(es, text) });
+function essayGateFor(es, text, minHan, extra) { /* 门禁统一v2:材料只按题过滤正文,不含题干;要点用覆盖规范 */
+if (!es) return essayGateCheck(text, Object.assign({ minHan: minHan || 35 }, extra || {}));
+var _mat = (typeof filterEssayMaterials === "function") ? filterEssayMaterials(es.prompt, es.materials) : (es.materials || "");
+if (_mat.indexOf("材料范围待核") >= 0) _mat = ""; /* 待核占位不当材料,重合未查 */
+return essayGateCheck(text, Object.assign({ minHan: minHan || 35, material: _mat,
+points: es.points || [], prompt: es.prompt || "", hintText: essayWriteHint(es, text) }, extra || {}));
 }
 function essayIndependentEvidence() { /* 独立写作证据:教练申论课初写/二稿硬门禁,或申论页二稿硬门禁;选择题不能代替 */
 try {
@@ -3830,7 +3973,7 @@ return false;
 }
 function essayGateSummary(es, text) {
 var g = essayGateFor(es, text, 35);
-if (!String(text || "").trim()) return "独立写作硬门禁（规则检查，非AI评分）：有效汉字≥35、去重占比≥35%、非纯标点、材料重合≤65%、要点词至少命中一项；结构分段/审题要素只提示。";
+if (!String(text || "").trim()) return "独立写作硬门禁（规则检查，非AI评分，门禁v2）：有效汉字≥35、去重达标、非纯标点、材料重合超65%提示/强疑似硬拦、要点至少命中一项；结构分段/审题要素只提示。";
 return "规则检查（非AI评分）：" + (g.pass ? "硬门禁通过。" : "未过——" + g.hard.filter(function (h) { return !h.ok; }).map(function (h) { return h.msg; }).join("；") + "。") + (g.hints.length ? " " + g.hints.join(" ") : "");
 }
 function essayNormQuote(t) { return String(t || "").replace(/[\s　，。；：、,.!?！？;:""''「」『』（）()\[\]·…—-]/g, "");}
@@ -4251,6 +4394,9 @@ function aiGradeEssay() {
   function done() {
     if (btn) { btn.disabled = !navigator.onLine; btn.textContent = "AI 批改"; }
   }
+  var _st0 = essayState(currentEssay); _st0.text = answer; saveState(); /* 先保存作答,AI失败不影响保存 */
+  var _gg = essayGateFor(es, answer, 35, { purpose: "grade" });
+  if (!_gg.pass) { if (hint) hint.textContent = "有效汉字不足10或纯标点，先写一点答案再批改（草稿已保存）。"; return; }
   var pid = aiProvider(), cfg = aiProviderCfg(pid);
   var key = aiKey(pid);
   if (!key) {
@@ -4258,7 +4404,7 @@ function aiGradeEssay() {
     if (hint) hint.innerHTML = '还没填 DeepSeek Key，填好就能批改（草稿已自动保存，不会丢）。<button type="button" class="btn tint sm" data-act="ai-key-guide" style="margin-left:8px;">去「我的」填 Key</button>';
     return;
   }
-  if (!answer || answer.trim().length < 10) { if (hint) hint.textContent = "先写一点答案再批改（至少 10 个字）。"; return; }
+  if (_gg.warnings.length && hint) hint.textContent = "带警告送批改（门禁v2，不拦批改）：" + _gg.warnings.join("；");
   if (!navigator.onLine) { if (hint) hint.textContent = "现在离线，AI 批改需要联网。"; return; }
   var st = essayState(currentEssay);
   st.text = answer;
@@ -4290,7 +4436,7 @@ function aiGradeEssay() {
     clearTimeout(timer);
     var content = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || "";
     var g = parseAiGrade(content, es, answer); g.answerChars = answer.replace(/\s/g, "").length;
-    g.day = todayKey(); g.ts = Date.now();
+    g.day = todayKey(); g.ts = Date.now(); g.essayGateVersion = ESSAY_GATE_VERSION; g.gateMetrics = _gg.metrics;
     g.provider = pid;
     g.providerName = cfg.name + " · " + cfg.model;
     /* v45 批改回流最小版：弱项标签（得分率<70% 的评分项，最多 2 个）+ 二稿复测排期。
@@ -4308,7 +4454,7 @@ function aiGradeEssay() {
     var _dr = S.essayDrafts[currentEssay];
     var _gsum = { total: g.total, max: g.max, day: g.day, pointsCheck: g.pointsCheck || [] };
     if (_dr && _dr.draft1 && _dr.state === "written" && answer.trim() !== _dr.draft1.trim()) { _dr.draft2 = answer; _dr.grade2 = _gsum; _dr.state = "graded"; _dr.updatedAt = Date.now(); }
-    else if (!_dr || !_dr.draft1 || _dr.state === "graded") { S.essayDrafts[currentEssay] = { draft1: answer, grade1: _gsum, draft2: "", grade2: null, state: "todo", updatedAt: Date.now() }; }
+    else if (!_dr || !_dr.draft1 || _dr.state === "graded") { S.essayDrafts[currentEssay] = { draft1: answer, grade1: _gsum, draft2: "", grade2: null, state: "todo", updatedAt: Date.now(), essayGateVersion: ESSAY_GATE_VERSION }; }
     else { _dr.grade1 = _gsum; _dr.updatedAt = Date.now(); }
     ensureTeach5().essayAsk[currentEssay] = { round: 0, answers: [], done: false, day: todayKey() }; /* v66 新批改重置追问 */
     if (!S.essayWeak) S.essayWeak = {};
@@ -4331,7 +4477,7 @@ function aiGradeEssay() {
     } else {
       scheduleEssayDue(currentEssay, es.title, { step: 0, weakTags: g.weakTags, draftState: _draftState, kind: "draft" });
     }
-    var _gate = essayGateFor(es, answer, 35);
+    var _gate = essayGateFor(es, answer, 45); /* 陌生销项门槛45 */
     var _closedStranger = closeStrangerIfDone(currentEssay, _gate.pass);
     saveState();
     renderAiGradeBox(currentEssay);
@@ -8506,7 +8652,7 @@ var _prevDue2 = essayDueFor(es.id);
 scheduleEssayDue(es.id, es.title, { step: _prevDue2 ? (_prevDue2.step || 0) : 0,
   draftState: (S.essayDrafts && S.essayDrafts[es.id] && S.essayDrafts[es.id].state) || "todo",
   kind: (_prevDue2 && _prevDue2.kind) || "draft" });
-var _sgate = essayGateFor(es, st.text || "", 35);
+var _sgate = essayGateFor(es, st.text || "", 45); /* 陌生销项门槛45 */
 var _sclosed = closeStrangerIfDone(es.id, _sgate.pass);
 saveState(); renderStatus(); renderEssayList(); renderToday();
 var rt = $("rubTotal"); if (rt) rt.textContent = sum;
@@ -9814,6 +9960,8 @@ function judgeProduce(txt,p){
  txt=String(txt||"").trim();
  if(txt.length<12)return{ok:false,msg:"太短：写成总括词+具体内容，至少12字。"};
  if(txt.length>80)return{ok:false,msg:"太长：压缩到80字内，删口语和重复。"};
+ var _pg=essayGateCheck(txt,{scene:"produce",material:(typeof jiagongSet==="function"&&typeof cur!=="undefined"&&cur)?jiagongSet(cur.seed).mat:"",points:(p.need||[]).map(function(g){return g.join("|")})});
+ if(!_pg.pass)return{ok:false,msg:"未过本地硬门禁（门禁v2）："+_pg.hard.filter(function(h){return !h.ok}).map(function(h){return h.msg}).join("；")};
  var forb=(p.forbid||[]).filter(function(w){return txt.indexOf(w)>=0});
  if(forb.length)return{ok:false,msg:"要素错配：把成效「"+forb.join("、")+"」写进做法了，删掉只写做法。"};
  if(p.forbid&&/(满意度|准确率|增长|提升|下降)/.test(txt)&&!forb.length)return{ok:false,msg:"写时纠偏：这句混了成效（结果变化），本题只写做法，删成效词。"};
@@ -9885,17 +10033,17 @@ function explainHtml(l){
  if(weak&&l.traps&&l.traps[0])h+="<p>先防一个坑："+escH(l.traps[0])+"</p>";
  return h;
 }
-function essayGateCoach(text,minHan){ /* 硬门禁:有效汉字/去重/标点/材料重合/要点词;结构与审题只提示。规则检查（非AI评分） */
+function essayGateCoach(text,minHan,compareText){ /* 门禁统一v2:材料只加工材料正文,要点同义词组按组计一次 */
  var P=window.__kaogongProtocol; if(!P||!P.essayGateCheck)return{pass:String(text||"").replace(/\s/g,"").length>=minHan,hard:[],hints:[]};
  var jg=jiagongSet(cur?cur.seed:0);
- var kw=[]; [jg.p1,jg.p2].forEach(function(x){(x.need||[]).forEach(function(g){g.forEach(function(w){kw.push(w)})})});
- return P.essayGateCheck(text,{minHan:minHan,material:jg.mat,keywords:kw});
+ var pts=[]; [jg.p1,jg.p2].forEach(function(x){(x.need||[]).forEach(function(g){pts.push(g.join("|"))})});
+ return P.essayGateCheck(text,{minHan:minHan,material:jg.mat,points:pts,compareText:compareText||""});
 }
 function essayWritePass(){ /* 统一协议:独立写作证据=初写/二稿双硬门禁;查漏/结构/审题为提示不拦;真批改去申论页 */
  if(!cur||!cur.lesson||cur.lesson.mod!=="申论")return true;
  var r=(typeof DB!=="undefined"&&DB.lessons&&DB.lessons[cur.lesson.id])||{};
  if(!r.draft1||!r.draft2||String(r.draft1).trim()===String(r.draft2).trim())return false;
- return essayGateCoach(r.draft1,35).pass&&essayGateCoach(r.draft2,45).pass;
+ return essayGateCoach(r.draft1,35).pass&&essayGateCoach(r.draft2,45,r.draft1).pass;
 }
 function coachKpPass(){ /* 知识点验收:选择题(模仿/变式/独立) */
  if(!cur||cur.answered===0)return false;
@@ -10121,7 +10269,7 @@ function render(){
   ta.oninput=function(){var rr=DB.lessons[cur.lesson.id]=DB.lessons[cur.lesson.id]||{};rr[st.field]=ta.value;save();var wh=document.getElementById("coachWriteHint");if(wh)wh.textContent=coachWriteHint(ta.value)};
   document.getElementById("coachNext").onclick=function(){
    var _minW=st.field==="draft2"?45:35; /* 硬门禁当场判:有效汉字/去重/标点/材料重合/要点词 */
-   var _gate=essayGateCoach(ta.value,_minW);
+   var _gate=essayGateCoach(ta.value,_minW,st.field==="draft2"?(r.draft1||""):"");
    if(!_gate.pass){cur.warn="独立写作硬门禁未过（规则检查，非AI评分）："+_gate.hard.filter(function(h){return !h.ok}).map(function(h){return h.msg}).join("；")+"。知识点对了也不能代替写作。"+(_gate.hints.length?" "+_gate.hints.join(" "):"");render();return}
    if(st.field==="draft2"&&ta.value.trim()===String(r.draft1||"").trim()){cur.warn="二次重写不能和初稿一字不改：补未写项、删重复、换材料原词。";render();return}
    cur.warn=null;cur.i++;persist();render()};

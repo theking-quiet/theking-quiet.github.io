@@ -282,55 +282,237 @@ fun isUnclassifiedKp(kp: String): Boolean =
     kp.isEmpty() || kp == UNCLASSIFIED_KP || kp == "kp-general" || kp.startsWith("kp-mod-")
 fun normalizeKp(kp: String): String = if (isUnclassifiedKp(kp)) UNCLASSIFIED_KP else kp
 
-// P0申论分层硬门禁(本地证据校验,非AI评分、不判采分质量):
-// 有效汉字/去重占比/非纯标点/材料重合上限/要点命中,任一不过即拦;结构审题只提示不拦。
+// 申论门禁统一v2(2026-12-24老板批准;三端同算法同阈值,essayGateVersion=2):
+// 材料只传按题过滤正文(不含题干/选项/要点/范文/表头/待核占位)。4-gram只在连续汉字片段内取,
+// 分母=作答有效4-gram按次计;han<4 overlap未查(null),4-19只记录,20-34辅助,35+正式。
+// overlap>0.65强提示;硬拦=maxRun>=45,或短答(<150)overlap>=0.85且maxRun>=15/>0.65且maxRun>=20,
+// 或长文overlap>=0.85且maxRun>=30。maxRun另算去标点连续命中防插标点绕过。
+// 2-gram去重退出独立硬门禁只记录提示;改查连续重复短语/整句/段落,主题词重复不处罚。
+// 要点:有效=去停用字实词>=3(或数字英文token/同义词组);命中=覆盖>=45%且共享>=1内容2-gram,
+// 同义词组以|分隔按组计一次;硬判>=1,覆盖率只提示;无有效要点跳过提示未查。
+// 场景minHan:初写35/二稿45/随堂20/陌生45/仿写60/加工10。purpose=pass硬拦过关销项;
+// grade仅han<10拦送批改其余带警告;draft永不拦。关键词堆砌只提示。规则检查非AI评分。
+const val ESSAY_GATE_VERSION = 2
+fun essayGateMinHan(scene: String): Int = when (scene) {
+    "first" -> 35; "rewrite", "stranger" -> 45; "class" -> 20
+    "imitation" -> 60; "produce" -> 10; else -> 35
+}
 data class EssayGateResult(val pass: Boolean, val reasons: List<String>,
     val hints: List<String>, val han: Int, val distinctRatio: Double,
-    val punctRatio: Double, val materialOverlap: Double,
-    val pointHits: Int, val pointTotal: Int)
-fun hanChars(text: String): String = text.filter { it in '\u3400'..'\u9fff' }
-fun hanBigrams(text: String): Set<String> {
-    val h = hanChars(text)
-    return if (h.length < 2) emptySet() else (0 until h.length - 1).map { h.substring(it, it + 2) }.toSet()
-}
-fun essayGate(text: String, material: String = "", points: List<String> = emptyList(),
-              minHan: Int = 20, minPointHits: Int = -1): EssayGateResult {
-    val han = hanChars(text)
-    val nonSpace = text.count { !it.isWhitespace() }
-    val punct = text.count { !it.isWhitespace() && !it.isLetterOrDigit() && it !in '\u3400'..'\u9fff' }
-    val punctRatio = if (nonSpace > 0) punct.toDouble() / nonSpace else 1.0
-    val distinctRatio = if (han.isNotEmpty()) han.toSet().size.toDouble() / han.length else 0.0
-    val topRatio = if (han.isNotEmpty())
-        (han.groupingBy { it }.eachCount().values.maxOrNull() ?: 0).toDouble() / han.length else 1.0
-    val ansBi = hanBigrams(text)
-    val materialOverlap = if (material.isNotEmpty() && ansBi.isNotEmpty())
-        ansBi.intersect(hanBigrams(material)).size.toDouble() / ansBi.size else 0.0
-    val pointHits = points.count { pt ->
-        val pb = hanBigrams(pt)
-        pb.isNotEmpty() && ansBi.intersect(pb).size >=
-            maxOf(1, minOf(2, kotlin.math.ceil(pb.size * 0.3).toInt()))
+    val punctRatio: Double, val materialOverlap: Double?,
+    val pointHits: Int, val pointTotal: Int,
+    val gatePass: Boolean = pass, val warnings: List<String> = reasons,
+    val maxRun: Int = 0, val bigramDedup: Double? = null,
+    val essayGateVersion: Int = ESSAY_GATE_VERSION)
+fun essayIsHan(c: Char): Boolean = c in '㐀'..'䶿' || c in '一'..'鿿'
+fun hanChars(text: String): String = text.filter { essayIsHan(it) }
+fun essayHanSegments(text: String): List<String> {
+    val out = mutableListOf<String>(); val cur = StringBuilder()
+    for (c in text) {
+        if (essayIsHan(c)) cur.append(c)
+        else if (cur.isNotEmpty()) { out += cur.toString(); cur.setLength(0) }
     }
-    val needHits = if (minPointHits >= 0) minPointHits else if (points.isEmpty()) 0 else 1
+    if (cur.isNotEmpty()) out += cur.toString()
+    return out
+}
+fun essayAlnumTokens(text: String): List<String> {
+    val out = mutableListOf<String>(); val cur = StringBuilder()
+    for (ch in text) {
+        var v = ch.code
+        if (v in 0xFF10..0xFF19 || v in 0xFF21..0xFF3A || v in 0xFF41..0xFF5A) v -= 0xFEE0
+        val alnum = v in 48..57 || v in 65..90 || v in 97..122
+        if (alnum) {
+            if (v in 65..90) v += 32
+            cur.append(v.toChar())
+        } else if (cur.isNotEmpty()) { out += cur.toString(); cur.setLength(0) }
+    }
+    if (cur.isNotEmpty()) out += cur.toString()
+    return out
+}
+fun hanBigrams(text: String): Set<String> =
+    essayHanSegments(text).flatMap { s ->
+        if (s.length < 2) emptyList() else (0 until s.length - 1).map { s.substring(it, it + 2) }
+    }.toSet()
+fun essayGate(text: String, material: String = "", points: List<String> = emptyList(),
+              minHan: Int = 35, purpose: String = "pass",
+              compareText: String = "", prompt: String = "",
+              wordLimit: Int? = null): EssayGateResult {
+    val segs = essayHanSegments(text)
+    val ansHan = segs.joinToString("")
+    val hanN = ansHan.length
+    val nonSpace = text.count { !it.isWhitespace() }
+    val alnumN = essayAlnumTokens(text).joinToString("").length
+    val punctN = maxOf(0, nonSpace - hanN - alnumN)
+    val punctRatio = if (nonSpace > 0) punctN.toDouble() / nonSpace else 1.0
+    val uniqSet = ansHan.toSet()
+    val distinctRatio = if (hanN > 0) uniqSet.size.toDouble() / hanN else 0.0
+    val dedupNeed = when {
+        hanN <= 200 -> 0.40
+        hanN <= 400 -> 0.40 - (hanN - 200) / 200.0 * 0.12
+        hanN <= 1000 -> 0.28 - (hanN - 400) / 600.0 * 0.06
+        else -> 0.20
+    }
+    val topRatio = if (hanN > 0)
+        (ansHan.groupingBy { it }.eachCount().values.maxOrNull() ?: 0).toDouble() / hanN else 0.0
+    fun ngramsOf(s: String, n: Int): List<String> =
+        if (s.length < n) emptyList() else (0..s.length - n).map { s.substring(it, it + n) }
+    val biSet = mutableSetOf<String>(); var biN = 0
+    for (s in segs) for (g in ngramsOf(s, 2)) { biN++; biSet += g }
+    val bigramDedup = if (biN > 0) biSet.size.toDouble() / biN else null
+    val matSegs = essayHanSegments(material)
+    val matHan = matSegs.joinToString("")
+    val matGrams = matSegs.flatMap { ngramsOf(it, 4) }.toSet()
+    val matJoinedGrams = ngramsOf(matHan, 4).toSet()
+    var grams = 0; var matched = 0; var maxRun = 0
+    for (s in segs) {
+        if (s.length < 4) {
+            if (s.length >= 2 && matHan.contains(s)) maxRun = maxOf(maxRun, s.length)
+            continue
+        }
+        var streak = 0
+        for (g in ngramsOf(s, 4)) {
+            grams++
+            if (g in matGrams) { matched++; streak++; maxRun = maxOf(maxRun, streak + 3) }
+            else streak = 0
+        }
+    }
+    var jStreak = 0
+    for (g in ngramsOf(ansHan, 4)) {
+        if (g in matJoinedGrams) { jStreak++; maxRun = maxOf(maxRun, jStreak + 3) }
+        else jStreak = 0
+    }
+    val overlap: Double? = if (hanN < 4 || grams == 0 || matGrams.isEmpty()) null
+        else matched.toDouble() / grams
+    val ov = overlap ?: 0.0
+    val overlapHard = hanN >= 20 && overlap != null && (maxRun >= 45
+        || (hanN < 150 && ((ov >= 0.85 && maxRun >= 15) || (ov > 0.65 && maxRun >= 20)))
+        || (hanN >= 150 && ov >= 0.85 && maxRun >= 30))
+    fun repeatInfo(len: Int): Int {
+        if (hanN < len) return 0
+        val seen = mutableMapOf<String, MutableList<Int>>()
+        for (i in 0..hanN - len) {
+            val k = ansHan.substring(i, i + len)
+            val arr = seen.getOrPut(k) { mutableListOf() }
+            if (arr.isEmpty() || i >= arr.last() + len) arr += i
+        }
+        return seen.values.maxOfOrNull { it.size } ?: 0
+    }
+    val repeat20 = if (hanN >= 40) repeatInfo(20) else 0
+    val repeat12 = if (hanN >= 36) repeatInfo(12) else 0
+    val repeat10 = if (hanN >= 30) repeatInfo(10) else 0
+    val sentenceSeen = mutableMapOf<String, Int>(); var sentenceRepeat = 0
+    for (part in text.split(Regex("[。；;！？!?\\n]+"))) {
+        val h = essayHanSegments(part).joinToString("")
+        if (h.length >= 20) {
+            sentenceSeen[h] = (sentenceSeen[h] ?: 0) + 1
+            sentenceRepeat = maxOf(sentenceRepeat, sentenceSeen[h] ?: 0)
+        }
+    }
+    val repeatHard = repeat20 >= 3 || sentenceRepeat >= 3
+        || (hanN < 600 && (repeat20 >= 2 || sentenceRepeat >= 2))
+        || (hanN < 150 && repeat10 >= 3) || (hanN < 300 && repeat12 >= 4)
+    val stopChars = "的了是和与及在为对把被从到有也都就而之其这那一个不没要会能可应以于中上下里后前时".toSet()
+    val ansTokens = essayAlnumTokens(text).toSet()
+    var pointTotal = 0; var pointHits = 0
+    for (pt in points) {
+        val alts = pt.split("|")
+        val isSynGroup = alts.size > 1
+        var effective = false; var hit = false
+        for (altRaw in alts) {
+            val alt = altRaw.trim()
+            if (alt.isEmpty()) continue
+            val altSegs = essayHanSegments(alt)
+            val content = mutableSetOf<Char>(); val contentBi = mutableSetOf<String>()
+            for (s in altSegs) {
+                for (c in s) if (c !in stopChars) content += c
+                if (s.length >= 2) for (i in 0 until s.length - 1) {
+                    if (s[i] !in stopChars && s[i + 1] !in stopChars)
+                        contentBi += s.substring(i, i + 2)
+                }
+            }
+            val tokens = essayAlnumTokens(alt)
+            val altHanN = altSegs.joinToString("").length
+            if (!(content.size >= 3 || (content.isNotEmpty() && tokens.isNotEmpty())
+                || tokens.size >= 2 || (isSynGroup && altHanN >= 2))) continue
+            effective = true
+            val coverage = if (content.isEmpty()) 0.0
+                else content.intersect(uniqSet).size.toDouble() / content.size
+            val sharedBi = contentBi.intersect(biSet).isNotEmpty()
+            val tokenHit = tokens.any { it in ansTokens }
+            val exact = altHanN >= 2 && text.contains(alt)
+            if (exact || (coverage >= 0.45 && (sharedBi || tokenHit))) hit = true
+        }
+        if (!effective) continue
+        pointTotal++
+        if (hit) pointHits++
+    }
+    fun normCmp(t: String): String =
+        essayHanSegments(t).joinToString("") + essayAlnumTokens(t).joinToString("")
+    val sameAsCompare = compareText.isNotEmpty() && normCmp(text).isNotEmpty()
+        && normCmp(text) == normCmp(compareText)
+    fun pct(x: Double): Int = kotlin.math.round(x * 100).toInt()
     val reasons = mutableListOf<String>()
-    if (han.length < minHan) reasons += "有效汉字 ${han.length}，至少 $minHan"
-    if (han.isEmpty() || punctRatio > 0.35)
-        reasons += "标点占比 ${(punctRatio * 100).toInt()}%，不能纯标点/符号凑字"
-    if (han.length >= minHan && (distinctRatio < 0.35 || topRatio > 0.30))
-        reasons += "重复灌水：去重占比 ${(distinctRatio * 100).toInt()}%，换真实内容重写"
-    if (material.isNotEmpty() && han.length >= minHan && materialOverlap > 0.85)
-        reasons += "与材料重合 ${(materialOverlap * 100).toInt()}%，疑似整段复制材料，摘原词成句别整抄"
-    if (points.isNotEmpty() && pointHits < needHits)
-        reasons += "要点命中 $pointHits/${points.size}，至少命中 $needHits 个要点（回材料找原词）"
+    if (hanN < minHan) reasons += "有效汉字 $hanN，至少 $minHan"
+    if (hanN >= 20 && distinctRatio < dedupNeed)
+        reasons += "去重占比 ${pct(distinctRatio)}% 太低（须≥${pct(dedupNeed)}%），重复灌水不算写作；主题词重复不处罚"
+    if (hanN >= 10 && topRatio > 0.5)
+        reasons += "单字最高频 ${pct(topRatio)}% 过高，单字灌水不算写作"
+    if (hanN == 0 || punctRatio > 0.35)
+        reasons += if (hanN == 0) "无有效汉字，纯标点/符号不算作答"
+            else "标点符号占比 ${pct(punctRatio)}% 过高（须≤35%）"
+    if (overlapHard)
+        reasons += "材料重合 ${pct(ov)}%、最长连续命中 $maxRun 汉字，强疑似整抄/夹抄，先提炼概括再重写"
+    if (repeatHard) reasons += "整句/长短语重复出现，删重复只留一条"
+    if (pointTotal > 0 && pointHits == 0)
+        reasons += "要点命中 0/$pointTotal，先分段找点再写（不显示具体要点）"
+    if (sameAsCompare) reasons += "二稿与初写完全相同，须查漏后重写"
     val hints = mutableListOf<String>()
-    val sentences = text.count { it == '。' || it == '；' || it == ';' || it == '\n' }
-    if (han.length >= 40 && sentences < 2) hints += "结构提示：分条/分句写，总括词在前、每点一句"
-    if (han.length >= 60 && listOf("一是", "首先", "第一", "①", "1.", "1、").none { text.contains(it) })
-        hints += "审题提示：对照任务单核题型/限定/要素，只写题干要的部分"
-    return EssayGateResult(reasons.isEmpty(), reasons, hints, han.length,
-        distinctRatio, punctRatio, materialOverlap, pointHits, points.size)
+    if (overlap == null) hints += "材料重合未查：汉字不足或无材料正文，本项只记录"
+    else if (hanN < 20) hints += "短文本（4-19汉字）材料重合只记录不硬拦，重合 ${pct(ov)}%"
+    else if (ov > 0.65 && !overlapHard)
+        hints += "材料重合 ${pct(ov)}% 超65%提示线：疑似照抄偏多，改概括转述（提示不硬拦）"
+    if (maxRun in 25..44 && !overlapHard)
+        hints += "最长连续命中材料 $maxRun 汉字（25-44提示）：长引用改转述"
+    if (matched >= 60 && maxRun >= 25 && !overlapHard)
+        hints += "累计命中材料片段偏多（提示）：多段摘原词改概括转述，AI批改会核"
+    if (pointTotal == 0) hints += "要点未查：无有效要点数据，本项跳过不算已过"
+    else if (pointTotal >= 2 && pointHits.toDouble() / pointTotal < 0.5)
+        hints += "要点覆盖 $pointHits/$pointTotal 偏低（提示）：逐段找点补漏"
+    if (bigramDedup != null && hanN >= 35 && bigramDedup < 0.45)
+        hints += "句式重复偏多（二元组去重 ${pct(bigramDedup)}%，提示）：同义重复只留一条"
+    val frags = text.split(Regex("[，,、；;。\\n]+"))
+        .map { essayHanSegments(it).joinToString("").length }.filter { it > 0 }
+    if (frags.size >= 6 && frags.count { it <= 5 } * 10 >= frags.size * 7
+        && (frags.maxOrNull() ?: 0) < 12)
+        hints += "疑似关键词堆砌（提示不硬拦）：把要点词连成总括词+具体内容的句子，AI批改会判逻辑"
+    val delimiters = text.count { it == '。' || it == '；' || it == ';' || it == '\n' }
+    if (hanN >= 60 && delimiters < 2) hints += "结构提示：分段/分条偏少，总括词+分条展开"
+    if (hanN >= 300 && text.count { it == '\n' } < 2)
+        hints += "长文结构提示：分段展开，每段一个分论点（不覆盖场景门槛）"
+    if ((prompt.contains("假如你是") || prompt.contains("你是"))
+        && listOf("我", "本", "社区", "单位", "部门").none { text.contains(it) })
+        hints += "审题提示：题干有身份限定，口吻要对身份"
+    if ((prompt.contains("分条") || prompt.contains("条理"))
+        && listOf("一是", "二是", "首先", "其次", "第一", "第二", "①", "1.").none { text.contains(it) })
+        hints += "审题提示：题干要求分条/条理清晰，建议序号分条"
+    if (wordLimit != null && hanN > wordLimit)
+        hints += "超字提示：有效汉字 $hanN 超题干上限约 $wordLimit，先删重复"
+    if (purpose != "pass") for (w in reasons)
+        hints += (if (purpose == "grade") "批改警告（带警告送批改，不拦）：" else "草稿提示（不拦保存）：") + w
+    val gatePass = reasons.isEmpty()
+    val pass = when (purpose) {
+        "draft" -> true
+        "grade" -> hanN >= 10
+        else -> gatePass
+    }
+    return EssayGateResult(pass, reasons, hints, hanN, distinctRatio, punctRatio,
+        overlap, pointHits, pointTotal, gatePass, reasons, maxRun, bigramDedup)
 }
 fun essayGateText(r: EssayGateResult): String =
-    (r.reasons + r.hints).joinToString("；") + "（本地硬门禁只查有效写作证据，非AI评分）"
+    (r.reasons + r.hints).joinToString("；") + "（本地硬门禁v2只查有效写作证据，非AI评分）"
+// 教练加工要点:同义词组以|分隔,按组计一次(与网页/iOS一致)
+fun essayCoachPoints(jg: JiagongSet): List<String> =
+    (jg.p1.need + jg.p2.need).map { it.joinToString("|") }
 // 陌生题验证判定:独立写作过硬门禁 + 批改达标 + 要点命中达标,三者齐才销项
 fun strangerVerifyPass(ratio: Double, hit: Int, partial: Int, miss: Int,
                        gatePass: Boolean, pointsKnown: Boolean): Boolean {
@@ -1479,7 +1661,9 @@ class Store(ctx: Context) {
             val co = teach5Obj("coach", lesson.id)
             val f = co?.optString("essayFirst")?.trim() ?: ""
             val r = co?.optString("essayRewrite")?.trim() ?: ""
-            essayGate(f).pass && essayGate(r).pass && r != f
+            val jg = JIAGONG[((co?.optInt("jgIndex", 0) ?: 0) % JIAGONG.size + JIAGONG.size) % JIAGONG.size]
+            essayGate(f, jg.mat, essayCoachPoints(jg), minHan = 35).pass &&
+                essayGate(r, jg.mat, essayCoachPoints(jg), minHan = 45, compareText = f).pass && r != f
         }
         val passNow = score >= passLine && essayWritingDone
         val best = lessonBest[lesson.id]
@@ -1634,7 +1818,7 @@ class Store(ctx: Context) {
             .put("draft1", essayDrafts[id] ?: "").put("state", "todo")
         rec.put("draft2", text)
         rec.put("state", if (text.isBlank()) "todo" else "written")
-        rec.put("updatedAt", System.currentTimeMillis())
+        rec.put("updatedAt", System.currentTimeMillis()); rec.put("essayGateVersion", ESSAY_GATE_VERSION)
         essayDraftRecs.put(id, rec)
         essayDraftRecs = try { JSONObject(essayDraftRecs.toString()) } catch (e: Exception) { essayDraftRecs }
         // 二稿已写待批改:召回条目 draftState 同步,到期日不晚于今天(进今日召回)
@@ -1663,7 +1847,7 @@ class Store(ctx: Context) {
         val strangerOrigin = if (answer.isNotBlank()) strangerOriginFor(id) else null
         try {
             val g = JSONObject(gradeJson)
-            g.put("updatedAt", System.currentTimeMillis())
+            g.put("updatedAt", System.currentTimeMillis()); g.put("essayGateVersion", ESSAY_GATE_VERSION)
             stored = g.toString()
             // 批改回流最小版:最弱评分项(<60%)记弱项+3天后重写提醒
             val scores = g.optJSONArray("scores")
@@ -1727,7 +1911,7 @@ class Store(ctx: Context) {
             // 清已选目标待重选同类陌生题,到期顺延3天。同题重写不走这里,不销项。
             if (strangerOrigin != null) {
                 val originId = strangerOrigin.optString("id")
-                val gate = essayGate(answer, material, points, minHan = 35)
+                val gate = essayGate(answer, material, points, minHan = 45) // 陌生销项门槛45
                 if (strangerVerifyPass(gradeRatio, pcHit, pcPartial, pcMiss,
                         gate.pass, points.isNotEmpty())) {
                     removeEssayDue(originId)
@@ -7802,7 +7986,7 @@ fun judgeProduce(txt: String, p: JiagongProduce, material: String = ""): Pair<Bo
  val t = txt.trim()
  if (t.length < 12) return false to "太短：写成总括词+具体内容，至少12字。"
  if (t.length > 80) return false to "太长：压缩到80字内，删口语和重复。"
- val gate = essayGate(t, material, minHan = 10)
+ val gate = essayGate(t, material, p.need.map { it.joinToString("|") }, minHan = essayGateMinHan("produce"))
  if (!gate.pass) return false to "未过本地硬门禁：" + essayGateText(gate)
  val forb = p.forbid.filter { t.contains(it) }
  if (forb.isNotEmpty()) return false to "要素错配：把成效「${forb.joinToString("、")}」写进做法了，删掉只写做法。"
@@ -8287,6 +8471,8 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
         save { o ->
             o.put("essayFirst", essayFirst); o.put("essayRewrite", essayRewrite)
             o.put("essayChecks", JSONArray(essayChecks))
+                o.put("essayGateVersion", ESSAY_GATE_VERSION)
+                o.put("jgIndex", ((vSeed % 3) + 3).toInt() % 3)
         }
     }
     val latestEssay by rememberUpdatedState(Triple(essayFirst, essayRewrite, essayChecks))
@@ -8418,8 +8604,9 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
             // 双过:知识点客观题至少对1道 + 独立写作初写/重写各过硬门禁(材料重合对照加工材料,
             // 要点命中由加工练判定承接) + 加工/六类/错因齐;最终过关还须随堂测达线(recordLesson)
             return scoredTotal >= 1 && score >= 1 &&
-                essayGate(essayFirst, jgSet.mat).pass &&
-                essayGate(essayRewrite, jgSet.mat).pass &&
+                essayGate(essayFirst, jgSet.mat, essayCoachPoints(jgSet), minHan = 35).pass &&
+                essayGate(essayRewrite, jgSet.mat, essayCoachPoints(jgSet), minHan = 45,
+                    compareText = essayFirst).pass &&
                 essayRewrite.trim() != essayFirst.trim() &&
                 st.optBoolean("jgQDone") && st.optBoolean("jgP1Ok") && st.optBoolean("jgP2Ok") &&
                 liuleiOk >= 2 && st.optString("jCause").isNotEmpty()
@@ -8880,8 +9067,8 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                             Text(it, fontSize = 13.sp, lineHeight = 19.sp,
                                 color = MaterialTheme.colorScheme.error)
                         }
-                        if (essayFirst.isNotBlank() && !essayGate(essayFirst, jgSet.mat).pass)
-                            Text("初写未过硬门禁：" + essayGateText(essayGate(essayFirst, jgSet.mat)),
+                        if (essayFirst.isNotBlank() && !essayGate(essayFirst, jgSet.mat, essayCoachPoints(jgSet), minHan = 35).pass)
+                            Text("初写未过硬门禁：" + essayGateText(essayGate(essayFirst, jgSet.mat, essayCoachPoints(jgSet), minHan = 35)),
                                 fontSize = 13.sp, lineHeight = 19.sp,
                                 color = MaterialTheme.colorScheme.error)
                         Text("逐采分点查漏8项（已写/未写逐项勾，查漏不判分；未写二次重写必须补）",
@@ -8937,8 +9124,8 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                             Text(it, fontSize = 13.sp, lineHeight = 19.sp,
                                 color = MaterialTheme.colorScheme.error)
                         }
-                        if (essayRewrite.isNotBlank() && !essayGate(essayRewrite, jgSet.mat).pass)
-                            Text("重写未过硬门禁：" + essayGateText(essayGate(essayRewrite, jgSet.mat)),
+                        if (essayRewrite.isNotBlank() && !essayGate(essayRewrite, jgSet.mat, essayCoachPoints(jgSet), minHan = 45, compareText = essayFirst).pass)
+                            Text("重写未过硬门禁：" + essayGateText(essayGate(essayRewrite, jgSet.mat, essayCoachPoints(jgSet), minHan = 45, compareText = essayFirst)),
                                 fontSize = 13.sp, lineHeight = 19.sp,
                                 color = MaterialTheme.colorScheme.error)
                         Text("提交前检查：查漏已勾 ${essayChecks.count { it }}/${essayChecks.size} · " +
@@ -9118,8 +9305,8 @@ fun CoachView(lesson: Lesson, store: Store, openCoachPick: () -> Unit,
                             }
                         } ?: 0) >= 2 &&
                         st.optString("jCause").isNotEmpty() &&
-                        essayGate(essayFirst, jgSet.mat).pass &&
-                        essayGate(essayRewrite, jgSet.mat).pass &&
+                        essayGate(essayFirst, jgSet.mat, essayCoachPoints(jgSet), minHan = 35).pass &&
+                        essayGate(essayRewrite, jgSet.mat, essayCoachPoints(jgSet), minHan = 45, compareText = essayFirst).pass &&
                         essayRewrite.trim() != essayFirst.trim()
                          else (sub >= indQs.size || answered("ind$sub") != null) &&
                              !(drawing && indQs.size < 3 && sub >= indQs.size - 1)
@@ -10560,7 +10747,7 @@ Text("${f.type} · 建议 ${f.mins} 分钟 · 满分 ${f.rubric.sumOf { it.max}}
 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 if (f.materials.isNotEmpty()) {
 Text("给定材料（按题给）", fontWeight = FontWeight.Bold, color = Teal, fontSize = 16.sp)
-Text(noBreakPercent(filterEssayMaterials(f.prompt, f.materials)), style = TextStyle(fontSize = 15.sp, lineHeight = 24.sp, lineBreak = StrictLineBreak))
+Text(noBreakPercent(filterEssayMaterials(f.prompt, f.materials).let { if (it.contains("材料范围待核")) "" else it }), style = TextStyle(fontSize = 15.sp, lineHeight = 24.sp, lineBreak = StrictLineBreak))
 }
 Text("作答要求", fontWeight = FontWeight.Bold, color = Teal, fontSize = 16.sp)
 Text(noBreakPercent(f.prompt), style = TextStyle(fontSize = 15.sp, lineHeight = 24.sp, lineBreak = StrictLineBreak))
@@ -10628,15 +10815,17 @@ Modifier.fillMaxWidth().height(220.dp),
 placeholder = { Text("在这里写作…")})
 Text("格子估算：按每行 25 格、标点也占 1 格，已写约 ${draft.length} 格 ≈ ${(draft.length + 24) / 25} 行；段首空 2 格、标题居中另占行，字数上限以题干要求为准。",
 fontSize = 12.sp, color = Teal)
-Text("提交前检查（本地硬门禁，非AI评分）：${if (essayGate(draft, filterEssayMaterials(f.prompt, f.materials), f.points, minHan = 35).pass) "✓ 已过" else "○ 未过：" + essayGate(draft, filterEssayMaterials(f.prompt, f.materials), f.points, minHan = 35).reasons.joinToString("；")} · 已写 ${essayWordCount(draft)} 字 · 要素没错配/每点有材料依据自己再核",
+Text("提交前检查（本地硬门禁，非AI评分）：${if (essayGate(draft, filterEssayMaterials(f.prompt, f.materials).let { if (it.contains("材料范围待核")) "" else it }, f.points, minHan = 35).pass) "✓ 已过" else "○ 未过：" + essayGate(draft, filterEssayMaterials(f.prompt, f.materials).let { if (it.contains("材料范围待核")) "" else it }, f.points, minHan = 35).reasons.joinToString("；")} · 已写 ${essayWordCount(draft)} 字 · 要素没错配/每点有材料依据自己再核",
 fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 EssayFollowCard(entry, f, store, draft)
 Button(onClick = {
-val gate = essayGate(draft, filterEssayMaterials(f.prompt, f.materials), f.points, minHan = 35)
+store.saveEssayDraft(entry.id, draft) // 先保存,AI失败不影响作答保存
+val gate = essayGate(draft, filterEssayMaterials(f.prompt, f.materials).let { if (it.contains("材料范围待核")) "" else it }, f.points, minHan = 35, purpose = "grade", prompt = f.prompt)
 if (!gate.pass) {
-gradeHint = "未过本地硬门禁，先改再批改：" + essayGateText(gate)
+gradeHint = "有效汉字不足10或纯标点，先写一点再批改（草稿已保存）"
 return@Button
 }
+if (gate.warnings.isNotEmpty()) gradeHint = "带警告送批改（门禁v2，不拦批改）：" + gate.warnings.joinToString("；")
 if (store.deepseekKey.isEmpty()) {
 gradeHint = "还没填 DeepSeek Key：去「我的」→「AI 批改」里粘贴你的 Key"
 return@Button
@@ -10652,7 +10841,7 @@ store.saveEssayDraft(entry.id, draft)
 scope.launch {
 try {
 val grade = aiGradeEssay(store, f, draft, essayFollowSummary(store, entry.id))
-store.saveAiGrade(entry.id, grade, draft, f.title, filterEssayMaterials(f.prompt, f.materials), f.points)
+store.saveAiGrade(entry.id, grade, draft, f.title, filterEssayMaterials(f.prompt, f.materials).let { if (it.contains("材料范围待核")) "" else it }, f.points)
 gradeHint = "批改完成，结果已保存"
 } catch (e: Store.HttpError) {
 gradeHint = when (e.code) {
@@ -10689,9 +10878,14 @@ EssayDraftCard(entry, store, draft,
         gradeHint = "已隐藏一稿，在作答框重写二稿，写完点「保存二稿看diff」。"
     },
     onSaveDraft2 = {
-        val gate2 = essayGate(draft, filterEssayMaterials(f.prompt, f.materials), f.points, minHan = 35)
-        if (!gate2.pass) gradeHint = "二稿未过本地硬门禁，未保存为二稿：" + essayGateText(gate2)
-        else { store.saveEssayDraft2(entry.id, draft); gradeHint = "二稿已保存，看下面diff；再点 AI 批改批改二稿。" }
+        if (draft.isBlank()) gradeHint = "先写二稿再保存。"
+        else {
+        store.saveEssayDraft2(entry.id, draft) // 草稿永不拦
+        val gate2 = essayGate(draft, filterEssayMaterials(f.prompt, f.materials).let { if (it.contains("材料范围待核")) "" else it }, f.points, minHan = 45,
+            compareText = store.essayDraftRecs.optJSONObject(entry.id)?.optString("draft1") ?: "")
+        gradeHint = if (gate2.pass) "二稿已保存，看下面diff；再点 AI 批改批改二稿。"
+            else "二稿已保存（草稿不拦）；过关门禁未过：" + gate2.reasons.joinToString("；")
+        }
     })
 store.essayWeak[entry.id]?.let { w ->
 Text("📌 $w", fontSize = 14.sp, color = MaterialTheme.colorScheme.error,
@@ -10889,9 +11083,9 @@ fun EssayFollowCard(entry: EssayEntry, f: EssayFull, store: Store, draft: String
                     fontSize = 13.sp, lineHeight = 19.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = {
-                    val gate = essayGate(draft, filterEssayMaterials(f.prompt, f.materials), f.points, minHan = 35)
+                    val gate = essayGate(draft, filterEssayMaterials(f.prompt, f.materials).let { if (it.contains("材料范围待核")) "" else it }, f.points, minHan = 35, purpose = "grade", prompt = f.prompt)
                     if (!gate.pass) {
-                        hint = "未过本地硬门禁，先改再追问：" + essayGateText(gate); return@Button
+                        hint = "有效汉字不足10或纯标点，先写一点再追问（草稿已保存）"; return@Button
                     }
                     if (store.deepseekKey.isEmpty()) {
                         hint = "还没填 DeepSeek Key：去「我的」→「AI 批改」里粘贴你的 Key"
