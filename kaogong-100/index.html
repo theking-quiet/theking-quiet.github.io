@@ -9897,7 +9897,7 @@ else h+="<p>"+(cur.demoPicked===st.q.a?"预测对了。看我怎么走到这一�
  if(cur.feed){
   var causeGate=cur.needCause&&!cur.causeSel;
   if(causeGate)h+='<div class="coach-feed"><p class="feed-head">'+escH(cur.causeGateHead||"先自报错因")+'</p><p>先点你觉得栽在哪（7 类选 1），选完才展开解析和纠错。</p></div>';
-  else h+='<div class="coach-feed">'+(cur.needCause&&cur.causeSel?'<p><b>换个讲法（'+escH(cur.causeSel)+'）：</b>'+escH(CAUSE_TEACH[cur.causeSel]||"")+'</p>':"")+cur.feed+(cur.needCause&&cur.causeSel?'<p>已记错因：<b>'+escH(cur.causeSel)+'</b> · 下一步训练：'+escH(CAUSE_ACTIONS[cur.causeSel]||"做同类题")+'</p>':"")+"</div>";
+  else h+='<div class="coach-feed">'+(st.score?'<p class="coach-small">把握度：'+escH(cur.confidence||"不确定")+'（已锁定）</p><div class="coach-chips">'+["确定","不确定","蒙的","不会"].map(function(c){return '<button disabled class="'+(cur.confidence===c?"sel":"")+'">'+c+"</button>"}).join("")+"</div>":"")+(cur.needCause&&cur.causeSel?'<p><b>换个讲法（'+escH(cur.causeSel)+'）：</b>'+escH(CAUSE_TEACH[cur.causeSel]||"")+'</p>':"")+cur.feed+(cur.needCause&&cur.causeSel?'<p>已记错因：<b>'+escH(cur.causeSel)+'</b> · 下一步训练：'+escH(CAUSE_ACTIONS[cur.causeSel]||"做同类题")+'</p>':"")+"</div>";
   if(cur.needCause){
    h+='<p class="coach-small">这题栽在哪？点一个，我记下专门练：</p><div class="coach-chips">'
      +CAUSES.map(function(c){return '<button data-cause="'+escH(c)+'" class="'+(cur.causeSel===c?"sel":"")+'">'+escH(c)+"</button>"}).join("")+"</div>";
@@ -10228,7 +10228,7 @@ details.more-stages.card{padding:12px 14px}
 /* v111 无闪:去tap高亮/按压变暗,选项只变边框底色不重排 */
 *{-webkit-tap-highlight-color:transparent}
 .coach-opts button,.coach-chips button,.sample-opt,.sample-btn,.opt,.coach-bar i{transition:none!important;animation:none!important}
-.coach-opts button:active,.coach-chips button:active,.sample-opt:active,.sample-btn:active{opacity:1!important;transform:none!important}
+.coach-opts button:active,.coach-chips button:active,.sample-opt:active,.sample-btn:active,.opt:active{opacity:1!important;transform:none!important}
 .coach-opts button:focus-visible,.sample-opt:focus-visible{outline:3px solid var(--accent,#0284c7);outline-offset:2px}
 .coach-card{background:var(--surface,#fff);border:1px solid var(--line,#e2e8f0);border-radius:14px;padding:12px 14px;margin:10px 0;line-height:1.65}
 .coach-card p{margin:4px 0}

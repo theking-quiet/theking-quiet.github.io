@@ -3061,7 +3061,7 @@ struct ErrTagRow: View {
                             .foregroundColor(selected == code ? .white : .primary)
                             .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected == code ? kTeal : Color(.separator), lineWidth: 1.5))
                             .cornerRadius(14).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(NoFlashButtonStyle()) // v112 主刷题错因选项无闪
                 }
             }
         }
@@ -3658,7 +3658,9 @@ struct QuizView: View {
                              .background(bg(i, q))
                              .cornerRadius(16)
                              .foregroundColor(.primary)
-                        }.disabled(picked != nil)
+                             .contentShape(Rectangle())
+                        }.buttonStyle(NoFlashButtonStyle()) // v112 主刷题选项无闪(原默认样式按压变暗)
+                         .disabled(picked != nil)
                     }
                     if picked == nil {
                         Button("题目有误，标记并跳过") { reportBad(q) }
@@ -5859,7 +5861,9 @@ struct InstantQuizView: View {
                                     else if i == p { Image(systemName: "xmark.circle.fill").foregroundColor(.red) }
                                 }
                             }.padding().frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).background(bg(i, q)).cornerRadius(14).foregroundColor(.primary)
-                        }.disabled(picked != nil)
+                             .contentShape(Rectangle())
+                        }.buttonStyle(NoFlashButtonStyle()) // v112 主刷题选项无闪
+                         .disabled(picked != nil)
                     }
                     if picked != nil {
                         // 答错先自选错因,再展开解析/纠错;复测上次错因答前不预告,答后(错题自报后)才回显
@@ -6702,6 +6706,7 @@ Button("想好了，看完整示范（共\(g.steps.count)条）") { reveal = g.s
                     Button { pick = i } label: {
                         Text("\(["A","B","C"][i]). \(o)").frame(maxWidth: .infinity, minHeight: 52, alignment: .leading).padding(.horizontal, 14)
                     }.background(pick == nil ? Color(.secondarySystemBackground) : (i == g.ans ? Color.green.opacity(0.18) : (i == pick ? Color.red.opacity(0.15) : Color(.secondarySystemBackground)))).cornerRadius(14)
+                     .buttonStyle(NoFlashButtonStyle())
                 }
                 if let pk = pick {
 Text((pk == g.ans ? "✓ 对了。": "先问：你选的和题干哪条对不上？换个讲法——") + g.why).padding(12)
@@ -7208,7 +7213,8 @@ struct CoachView: View {
                             .font(.subheadline.bold()).padding(.horizontal, 16).padding(.vertical, 10)
                             .background(session.diagSelf == v ? kTeal : Color(.secondarySystemBackground))
                             .foregroundColor(session.diagSelf == v ? .white : .primary)
-                            .cornerRadius(99)
+                            .cornerRadius(99).contentShape(Rectangle())
+                        .buttonStyle(NoFlashButtonStyle())
                     }
                 }
             }
@@ -8193,8 +8199,8 @@ RichText(html: t, font: .subheadline)
         Button(action: action) {
             Text(title).font(.headline).frame(maxWidth: .infinity).padding()
                 .background(enabled ? kTeal : Color.gray.opacity(0.35))
-                .foregroundColor(.white).cornerRadius(16)
-        }.disabled(!enabled)
+                .foregroundColor(.white).cornerRadius(16).contentShape(Rectangle())
+        }.buttonStyle(NoFlashButtonStyle()).disabled(!enabled)
     }
     private func errBinding(key: String, q: QuizQ) -> Binding<String?> {
         Binding(get: { session.errTags[key] },
@@ -8209,8 +8215,8 @@ RichText(html: t, font: .subheadline)
             } else {
                 if let m = q.material, !m.isEmpty { RichText(html: m, font: .subheadline) }
                 RichText(html: q.stem)
-                if picked == nil && scored {
-                    Text("把握度可选，不点默认「不确定」，直接选选项就行（蒙的点一下，蒙对不算掌握）").font(.caption.bold()).foregroundColor(kTeal)
+                if scored { // v112 点选后把握度区保留不消失(禁用),选项不上跳
+                    Text(picked == nil ? "把握度可选，不点默认「不确定」，直接选选项就行（蒙的点一下，蒙对不算掌握）" : "把握度：\(session.confidence?[key] ?? "不确定")（已锁定）").font(.caption.bold()).foregroundColor(kTeal)
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                         ForEach(["确定", "不确定", "蒙的", "不会"], id: \.self) { v in
                             Button {
@@ -8223,16 +8229,15 @@ session.confidence = m // v112 不落盘不重绘整页,答题时一并存
                                     .foregroundColor(session.confidence?[key] == v ? .white : .primary)
                                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(session.confidence?[key] == v ? kTeal : kTeal.opacity(0.55), lineWidth: 1.5))
                                     .cornerRadius(14).contentShape(Rectangle())
-                            }.buttonStyle(NoFlashButtonStyle())
+                            }.buttonStyle(NoFlashButtonStyle()).allowsHitTesting(picked == nil) // 禁用会变暗,用禁点保留原色
                         }
                     }
-                    if session.confidence?[key] != nil {
-                        TextField("一句理由（可选，不填也能答）", text: Binding(
+                    // 理由框常驻占高:选把握度/点选前后高度不变,不跳
+                    TextField("一句理由（可选，不填也能答）", text: Binding(
                             get: { session.confidenceReasons?[key] ?? "" },
                             set: { var m = session.confidenceReasons ?? [:]; m[key] = $0
  session.confidenceReasons = m})) // v112 打字不落盘,答题时一并存
-                            .font(.caption).textFieldStyle(.roundedBorder)
-                    }
+                        .font(.caption).textFieldStyle(.roundedBorder).allowsHitTesting(picked == nil)
                     // 三级提示逐级展开(方向→方法→步骤),不给答案;用了提示答对不计独立掌握
                     let hl = hintLevel(key)
                     if hl > 0 {
@@ -8247,9 +8252,10 @@ session.confidence = m // v112 不落盘不重绘整页,答题时一并存
                             if key == "mimic" { session.hintUsed = true }
                             persist()
                         }.font(.subheadline.bold()).foregroundColor(kTeal)
+                         .buttonStyle(NoFlashButtonStyle()).allowsHitTesting(picked == nil)
                     }
-                } else if picked == nil {
-                    Text("先自己选一个，选完当场批改 👇").font(.caption.bold()).foregroundColor(kTeal)
+                } else {
+                    Text(picked == nil ? "先自己选一个，选完当场批改 👇" : "已选，看下面解析 👇").font(.caption.bold()).foregroundColor(kTeal)
                 }
                 MultiOptionTag(count: q.options.count)
                 ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
@@ -9039,7 +9045,8 @@ struct MockExamView: View {
                             }.padding()
                              .background(prog.picked[prog.idx] == i ? kTeal.opacity(0.18) : Color(.secondarySystemBackground))
                              .cornerRadius(16).foregroundColor(.primary)
-                        }
+                             .contentShape(Rectangle())
+                        }.buttonStyle(NoFlashButtonStyle()) // v112 模考选项无闪
                     }
                     // v90 把握度四档(再点取消):蒙对/不会猜对排复测,蒙错自动ERR_GUESS
                     HStack(spacing: 8) {
@@ -9052,7 +9059,8 @@ struct MockExamView: View {
                             }.font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 8)
                              .background((prog.confidence?[prog.idx] ?? "") == code ? kTeal : Color(.secondarySystemBackground))
                              .foregroundColor((prog.confidence?[prog.idx] ?? "") == code ? .white : .primary)
-                             .cornerRadius(99)
+                             .cornerRadius(99).contentShape(Rectangle())
+                             .buttonStyle(NoFlashButtonStyle())
                         }
                         Spacer()
                     }

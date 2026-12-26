@@ -3771,7 +3771,7 @@ fun ErrTagRow(selected: String?, onPick: (String) -> Unit) {
                         .background(if (selected == code) Teal else MaterialTheme.colorScheme.surface)
                         .border(1.5.dp, if (selected == code) Teal else MaterialTheme.colorScheme.outline,
                             RoundedCornerShape(14.dp))
-                        .clickable(role = Role.Button) { onPick(code) }
+                        .clickable(role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) { onPick(code) } // v112 主刷题选项无闪
                         .padding(horizontal = 10.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center) {
                         Text(name, fontSize = 15.sp, fontWeight = FontWeight.Bold,
@@ -4606,7 +4606,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                         }
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(bg)
-                            .clickable(enabled = p == null) {
+                            .clickable(enabled = p == null, interactionSource = MutableInteractionSource(), indication = null) { // v112 主刷题选项无闪
                                 if (picked != null) return@clickable
                                 picked = i
                                 val ok = i == q.a
@@ -6716,7 +6716,7 @@ fun InstantQuizView(
                         }
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(bg)
-                            .clickable(enabled = p == null) {
+                            .clickable(enabled = p == null, interactionSource = MutableInteractionSource(), indication = null) { // v112 主刷题选项无闪
                                 if (picked != null) return@clickable
                                 picked = i
                                 val ok = i == q.a
@@ -7892,8 +7892,9 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
             }
         }
         RichText(q.s, 16)
-        if (scored && picked == null) {
-            Text("把握度可选，不点默认「不确定」，直接选选项就行（蒙的点一下，蒙对不算掌握）", fontSize = 13.sp,
+        if (scored) { // v112 点选后把握度区保留不消失(禁用),选项不上跳
+            Text(if (picked == null) "把握度可选，不点默认「不确定」，直接选选项就行（蒙的点一下，蒙对不算掌握）"
+                 else "把握度：${confidence ?: "不确定"}（已锁定）", fontSize = 13.sp,
                 fontWeight = FontWeight.Bold, color = Teal)
             listOf("确定", "不确定", "蒙的", "不会").chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -7903,7 +7904,7 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
                             .background(if (confidence == v) Teal else MaterialTheme.colorScheme.surface)
                             .border(1.5.dp, Teal.copy(alpha = if (confidence == v) 1f else 0.55f),
                                 RoundedCornerShape(14.dp))
-                            .clickable(role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) { onConfidence(v) }
+                            .clickable(enabled = picked == null, role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) { onConfidence(v) }
                             .padding(horizontal = 10.dp, vertical = 12.dp),
                             contentAlignment = Alignment.Center) {
                             Text(v, fontWeight = FontWeight.Bold, fontSize = 16.sp,
@@ -7913,23 +7914,22 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
                     }
                 }
             }
-            if (confidence != null) {
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(reasonDraft, { reasonDraft = it.take(60) },
-                        Modifier.weight(1f), singleLine = true,
+            // 理由框常驻占高:选把握度/点选前后高度不变,不跳
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(reasonDraft, { reasonDraft = it.take(60) },
+                    Modifier.weight(1f), singleLine = true, enabled = picked == null,
                         placeholder = { Text("一句理由（可选，不填也能选）", fontSize = 13.sp) })
-                    if (reasonDraft.trim() != confReason) Text("存理由", color = Teal,
+                    if (picked == null && reasonDraft.trim() != confReason) Text("存理由", color = Teal,
                         fontWeight = FontWeight.Bold, fontSize = 13.sp,
                         modifier = Modifier.clip(RoundedCornerShape(99.dp))
                             .background(Teal.copy(alpha = 0.12f))
                             .clickable(role = Role.Button) { onConfReason(reasonDraft.trim()) }
                             .padding(horizontal = 12.dp, vertical = 9.dp))
-                }
             }
         }
         // 三级提示在选项前：方向→方法→步骤，不给答案；用提示答对≠独立掌握
-        if (picked == null && allowHint) {
+        if (allowHint) { // v112 提示区点选后保留占高,选项不上跳
  val hints = listOf(
 "提示 1/3 · 方向：先问自己——题干到底要什么？圈限定词/信号词，再看选项。",
 "提示 2/3 · 方法：" + stageClean(hintText?.takeIf { it.isNotBlank()}
@@ -7946,7 +7946,7 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
                     color = Teal, fontWeight = FontWeight.Bold, fontSize = 14.sp,
                     modifier = Modifier.clip(RoundedCornerShape(99.dp))
                         .background(Teal.copy(alpha = 0.12f))
-                        .clickable(role = Role.Button) { onHintLevel(hintLevel + 1) }
+                        .clickable(enabled = picked == null, role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) { onHintLevel(hintLevel + 1) }
                         .padding(horizontal = 14.dp, vertical = 10.dp))
             } else {
                 Text("提示已到第 3 级，自己选一个；提示后答对不算独立掌握，会排复测。",
@@ -10134,7 +10134,7 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                                 modifier = Modifier.clip(RoundedCornerShape(99.dp))
                                     .background(if (sel) Teal
                                         else MaterialTheme.colorScheme.surfaceVariant)
-                                    .clickable(role = Role.Button) {
+                                    .clickable(role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) {
                                         if (idx in confidence.indices) confidence[idx] = v
                                         saveProgress()
                                     }.padding(horizontal = 14.dp, vertical = 9.dp))
@@ -10146,7 +10146,7 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(if (sel) Teal.copy(alpha = 0.18f)
                                         else MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable {
+                            .clickable(interactionSource = MutableInteractionSource(), indication = null) { // v112 模考选项无闪
                                 picked[idx] = i; saveProgress()
                             }.padding(16.dp)) {
                             Text(optLetter(i),
