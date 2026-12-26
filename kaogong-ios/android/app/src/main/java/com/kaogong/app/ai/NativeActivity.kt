@@ -3167,6 +3167,7 @@ sealed class Screen {
     data class LessonQuiz(val lesson: Lesson) : Screen()
     data class Coach(val lesson: Lesson, val segment: String? = null) : Screen() // D1:segment=essay/liulei直达申论段
     object CoachPick : Screen()
+    data class Sample(val kind: String) : Screen()
     object FavList : Screen()
     data class FavDetail(val item: FavItem) : Screen()
     object Shizheng : Screen()
@@ -3199,6 +3200,7 @@ fun encodeScreen(sc: Screen): String? {
         is Screen.LessonQuiz -> listOf("LessonQuiz", sc.lesson.id).joinToString(sep)
         is Screen.Coach -> listOf("Coach", sc.lesson.id, sc.segment ?: "").joinToString(sep)
         is Screen.CoachPick -> "CoachPick"
+        is Screen.Sample -> listOf("Sample", sc.kind).joinToString(sep)
         is Screen.FavList -> "FavList"
         is Screen.FavDetail -> listOf("FavDetail", sc.item.key).joinToString(sep)
         is Screen.Shizheng -> "Shizheng"
@@ -3235,6 +3237,7 @@ fun decodeScreen(route: String, store: Store): Screen? {
         "Coach" -> LESSONS.firstOrNull { it.id == a.getOrNull(1) }
             ?.let { Screen.Coach(it, a.getOrNull(2)?.ifEmpty { null }) }
         "CoachPick" -> Screen.CoachPick
+        "Sample" -> Screen.Sample(a.getOrElse(1) { "quantity" })
         "FavList" -> Screen.FavList
         "FavDetail" -> store.favs.firstOrNull { it.key == a.getOrNull(1) }
             ?.let { Screen.FavDetail(it) }
@@ -3454,7 +3457,8 @@ fun RootView() {
                     openEssay = { stack = emptyList(); tab = 3 },
                     openLessonQuiz = { push(Screen.LessonQuiz(it)) }) { pop() }
                 is Screen.CoachPick -> CoachPickView(store,
-                    { push(Screen.Coach(it)) }) { pop() }
+                    { push(Screen.Coach(it)) }, { push(Screen.Sample(it)) }) { pop() }
+                is Screen.Sample -> SampleLessonView(current.kind) { pop() }
                 is Screen.FavList -> FavListView(store,
                     { push(Screen.FavDetail(it)) }) { pop() }
                 is Screen.FavDetail -> FavDetailView(current.item, store) { pop() }
@@ -7665,12 +7669,21 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
 
 // 66 课目录：按模块分组，任意课进一对一带练
 @Composable
-fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, onBack: () -> Unit) {
+fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, openSample: (String) -> Unit = {}, onBack: () -> Unit) {
     val groups = lessonSequence().groupBy { it.mod }
     Column(Modifier.fillMaxSize()) {
         TopBar("选课 · 66 课一对一带练", onBack)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("⭐ 样板课 · 一步一步带练", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal)
+                    Text("数量：增长率与基期量 ›", fontWeight = FontWeight.Bold, color = Teal,
+                        modifier = Modifier.fillMaxWidth().cardSurface().clickable(role = Role.Button) { openSample("quantity") }.padding(14.dp))
+                    Text("申论：问题原因对策 ›", fontWeight = FontWeight.Bold, color = Teal,
+                        modifier = Modifier.fillMaxWidth().cardSurface().clickable(role = Role.Button) { openSample("essay") }.padding(14.dp))
+                }
+            }
             item {
                 Text("点任意一课，一对一带练一次一问带你过：诊断→讲解→示范→模仿→变式→独立→纠错→结课。进度自动存，暂停回来续上。🎯65分：资料80–85%第一优先，每天行测70+申论50，估算不保证。",
                     fontSize = 13.sp, lineHeight = 19.sp,
@@ -7712,6 +7725,74 @@ fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, onBack: () -> Unit)
                 }
             }
             item { Spacer(Modifier.height(8.dp)) }
+        }
+    }
+}
+
+
+// v108 样板课:五关一屏一事,每关作答
+data class SampleGate(val name: String, val cards: List<String>, val steps: List<String>,
+                      val q: String, val opts: List<String>, val ans: Int, val why: String)
+@Composable
+fun SampleLessonView(kind: String, onBack: () -> Unit) {
+    val gates = if (kind == "quantity") listOf(
+        SampleGate("第1关 概念", listOf("基期：被比较的过去量。","现期：现在这个量。","增长率：比基期多出的比例。","锚点：「比」字后面，通常是基期。"), emptyList(), "2025年收入比2024年增长20%，基期是？", listOf("2025年收入","2024年收入","增长的钱"), 1, "「比2024年」，所以2024年是基期。"),
+        SampleGate("第2关 分步示范", listOf("题：2025年收入120万元，比上年增长20%。求2024年收入。"), listOf("先标：现期120，增长率20%。","再想：现期=基期×(1+20%)。","选式：基期=现期÷(1+增长率)。","代入：120÷1.2=100万元。"), "第一步先找什么？", listOf("现期和增长率","选项大小","增长的钱"), 0, "先标已知量，才不会把公式用反。"),
+        SampleGate("第3关 模仿填空", listOf("现期180，比基期增长25%。","基期=180÷(1+____)。"), emptyList(), "空里填什么？", listOf("0.25","25","1.25"), 0, "25%先化0.25。再算180÷1.25=144。"),
+        SampleGate("第4关 变式", listOf("这次反过来求现期。","基期80，增长15%。"), emptyList(), "现期是多少？", listOf("92","95","68"), 0, "现期=80×1.15=92。"),
+        SampleGate("第5关 独立", listOf("无提示，独立完成。","某市2025年产量156万吨，比上年增长30%。"), emptyList(), "2024年产量是多少万吨？", listOf("120","126","109.2"), 0, "标156和30%，156÷1.3=120。错了回第2、3关补，不清零。")
+    ) else listOf(
+        SampleGate("第1关 概念", listOf("问题：不好的现象。","原因：为什么会这样。","对策：准备怎么做。"), emptyList(), "「小区停车位不足」属于？", listOf("问题","原因","对策"), 0, "它说的是负面现象，是问题。"),
+        SampleGate("第2关 分步示范", listOf("材料：老旧小区车位少，居民乱停；规划时未预留车位，管理也跟不上。"), listOf("划问题：车位少、乱停。","划原因：未预留、管理弱。","推对策：增车位、强管理。","转规范：完善停车设施，规范停车秩序。"), "第一步先划什么？", listOf("问题","金句","对策口号"), 0, "先找问题，再找原因，最后推对策。"),
+        SampleGate("第3关 模仿填空", listOf("问题：农产品卖不出去。","原因：渠道单一、品牌弱。"), emptyList(), "哪句对策最规范？", listOf("拓宽销售渠道，培育区域品牌","赶紧想办法卖","农民太难了"), 0, "对策用动宾短语：拓宽渠道、培育品牌。"),
+        SampleGate("第4关 变式", listOf("注意：后果不等于原因。","「乱停导致消防通道堵塞」是后果。"), emptyList(), "哪句是原因？", listOf("车位规划不足","通道被堵","居民很生气"), 0, "规划不足解释为什么乱停，是原因。"),
+        SampleGate("第5关 独立", listOf("新材料：乡村民宿同质化严重，游客留不住；经营者缺培训，宣传渠道窄。"), emptyList(), "哪组概括最完整？", listOf("问题：同质化、留客难；原因：缺培训、宣传窄；对策：加强培训，拓宽宣传，打造特色","问题：游客少；对策：多打广告","原因：民宿不好；对策：关停民宿"), 0, "要点全、有依据、对策动宾。错了回第2、3关补，不清零。")
+    )
+    var gate by remember { mutableIntStateOf(0) }
+    var pick by remember { mutableStateOf<Int?>(null) }
+    var reveal by remember { mutableIntStateOf(0) }
+    val g = gates[gate.coerceIn(0, 4)]
+    Column(Modifier.fillMaxSize()) {
+        TopBar(if (kind == "quantity") "样板课 · 增长率与基期量" else "样板课 · 问题原因对策", onBack)
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { Text("${g.name} / 5关", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { AppProgress((gate + 1) / 5f, Modifier.fillMaxWidth()) }
+            items(g.cards) { c -> Text(c, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.fillMaxWidth().cardSurface().padding(14.dp)) }
+            items(g.steps.take(reveal).withIndex().toList()) { (i, s) ->
+                Text("示范${i + 1}：$s", fontSize = 16.sp, lineHeight = 24.sp,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Teal.copy(alpha = 0.10f)).padding(14.dp))
+            }
+            if (reveal < g.steps.size) item {
+                Button(onClick = { reveal++ }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                    Text(if (reveal == 0) "先想一想，点我揭示第一步" else "想好下一步，点我揭示", fontWeight = FontWeight.Bold)
+                }
+            }
+            item { Text(g.q, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 25.sp) }
+            items(g.opts.withIndex().toList()) { (i, o) ->
+                val bg = when { pick == null -> MaterialTheme.colorScheme.surfaceVariant
+                    i == g.ans -> Color(0xFF16A34A).copy(alpha = 0.18f)
+                    i == pick -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant }
+                Text("${"ABC"[i]}. $o", fontSize = 16.sp, lineHeight = 23.sp,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg)
+                        .clickable(role = Role.Button) { pick = i }.padding(14.dp))
+            }
+            if (pick != null) {
+                item { Text((if (pick == g.ans) "✓ 对了。" else "再想想。") + g.why, fontSize = 15.sp, lineHeight = 23.sp,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Teal.copy(alpha = 0.10f)).padding(12.dp)) }
+                if (pick == g.ans && reveal >= g.steps.size) item {
+                    Button(onClick = { if (gate == 4) onBack() else { gate++; pick = null; reveal = 0 } },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                        Text(if (gate == 4) "完成样板课" else "下一关", fontWeight = FontWeight.Bold)
+                    }
+                } else if (pick != g.ans) item {
+                    Button(onClick = { pick = null }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(14.dp)) { Text("回看本关，再选一次", fontWeight = FontWeight.Bold) }
+                }
+            }
+            item { Spacer(Modifier.height(12.dp)) }
         }
     }
 }

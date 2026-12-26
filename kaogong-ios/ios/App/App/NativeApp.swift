@@ -3272,6 +3272,12 @@ struct HomeView: View {
                 Text("66课选课 · 任意挑一课一对一带练 ›")
                     .font(.caption.bold()).foregroundColor(.white)
             }
+            NavigationLink(destination: SampleLessonView(kind: "quantity")) {
+                Text("⭐ 样板课：增长率与基期量 ›").font(.caption.bold()).foregroundColor(.white)
+            }
+            NavigationLink(destination: SampleLessonView(kind: "essay")) {
+                Text("⭐ 样板课：问题原因对策 ›").font(.caption.bold()).foregroundColor(.white)
+            }
             Text("🎯65分拆解：资料80–85%第一优先·判断70–75%·言语72–75%·数量只保基础·常识55–60%。每天120分：行测70（资料25判断15言语15错题10数量/常识隔日5）+申论50（审题找点15书写20查漏重写15）。估算不保证，以模考为准。")
                 .font(.caption).foregroundColor(.white.opacity(0.92)).fixedSize(horizontal: false, vertical: true)
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
@@ -6645,6 +6651,70 @@ func coachHeroTarget(_ store: Store) -> CoachHeroTarget {
     }
     return CoachHeroTarget(lesson: nil, title: "本轮 66 课已全部过关",
                            sub: "挑一课一对一带练复练，或去反复学攻红标、开新一轮")
+}
+
+
+// v108 样板课:数量增长率与基期量/申论问题原因对策,五关一屏一事,每关作答
+struct SampleGate { let name: String; let cards: [String]; let steps: [String]; let q: String; let opts: [String]; let ans: Int; let why: String }
+struct SampleLessonView: View {
+    let kind: String
+    @State private var gate = 0
+    @State private var pick: Int? = nil
+    @State private var reveal = 0
+    @Environment(\.dismiss) private var dismiss
+    var title: String { kind == "quantity" ? "样板课 · 增长率与基期量" : "样板课 · 问题原因对策" }
+    var gates: [SampleGate] { kind == "quantity" ? [
+        SampleGate(name:"第1关 概念",cards:["基期：被比较的过去量。","现期：现在这个量。","增长率：比基期多出的比例。","锚点：「比」字后面，通常是基期。"],steps:[],q:"2025年收入比2024年增长20%，基期是？",opts:["2025年收入","2024年收入","增长的钱"],ans:1,why:"「比2024年」，所以2024年是基期。"),
+        SampleGate(name:"第2关 分步示范",cards:["题：2025年收入120万元，比上年增长20%。求2024年收入。"],steps:["先标：现期120，增长率20%。","再想：现期=基期×(1+20%)。","选式：基期=现期÷(1+增长率)。","代入：120÷1.2=100万元。"],q:"第一步先找什么？",opts:["现期和增长率","选项大小","增长的钱"],ans:0,why:"先标已知量，才不会把公式用反。"),
+        SampleGate(name:"第3关 模仿填空",cards:["现期180，比基期增长25%。","基期=180÷(1+____)。"],steps:[],q:"空里填什么？",opts:["0.25","25","1.25"],ans:0,why:"25%先化0.25。再算180÷1.25=144。"),
+        SampleGate(name:"第4关 变式",cards:["这次反过来求现期。","基期80，增长15%。"],steps:[],q:"现期是多少？",opts:["92","95","68"],ans:0,why:"现期=80×1.15=92。"),
+        SampleGate(name:"第5关 独立",cards:["无提示，独立完成。","某市2025年产量156万吨，比上年增长30%。"],steps:[],q:"2024年产量是多少万吨？",opts:["120","126","109.2"],ans:0,why:"标156和30%，156÷1.3=120。错了回第2、3关补，不清零。")
+    ] : [
+        SampleGate(name:"第1关 概念",cards:["问题：不好的现象。","原因：为什么会这样。","对策：准备怎么做。"],steps:[],q:"「小区停车位不足」属于？",opts:["问题","原因","对策"],ans:0,why:"它说的是负面现象，是问题。"),
+        SampleGate(name:"第2关 分步示范",cards:["材料：老旧小区车位少，居民乱停；规划时未预留车位，管理也跟不上。"],steps:["划问题：车位少、乱停。","划原因：未预留、管理弱。","推对策：增车位、强管理。","转规范：完善停车设施，规范停车秩序。"],q:"第一步先划什么？",opts:["问题","金句","对策口号"],ans:0,why:"先找问题，再找原因，最后推对策。"),
+        SampleGate(name:"第3关 模仿填空",cards:["问题：农产品卖不出去。","原因：渠道单一、品牌弱。"],steps:[],q:"哪句对策最规范？",opts:["拓宽销售渠道，培育区域品牌","赶紧想办法卖","农民太难了"],ans:0,why:"对策用动宾短语：拓宽渠道、培育品牌。"),
+        SampleGate(name:"第4关 变式",cards:["注意：后果不等于原因。","「乱停导致消防通道堵塞」是后果。"],steps:[],q:"哪句是原因？",opts:["车位规划不足","通道被堵","居民很生气"],ans:0,why:"规划不足解释为什么乱停，是原因。"),
+        SampleGate(name:"第5关 独立",cards:["新材料：乡村民宿同质化严重，游客留不住；经营者缺培训，宣传渠道窄。"],steps:[],q:"哪组概括最完整？",opts:["问题：同质化、留客难；原因：缺培训、宣传窄；对策：加强培训，拓宽宣传，打造特色","问题：游客少；对策：多打广告","原因：民宿不好；对策：关停民宿"],ans:0,why:"要点全、有依据、对策动宾。错了回第2、3关补，不清零。")
+    ] }
+    var body: some View {
+        let g = gates[min(gate, 4)]
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("\(g.name) / 5关").font(.caption).foregroundColor(.secondary)
+                ProgressView(value: Double(gate + 1), total: 5)
+                ForEach(g.cards, id: \.self) { c in
+                    Text(c).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                        .background(Color(.secondarySystemBackground)).cornerRadius(14)
+                }
+                ForEach(Array(g.steps.prefix(reveal).enumerated()), id: \.offset) { i, s in
+                    Text("示范\(i + 1)：\(s)").frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                        .background(kTeal.opacity(0.10)).cornerRadius(14)
+                }
+                if reveal < g.steps.count {
+                    Button(reveal == 0 ? "先想一想，点我揭示第一步" : "想好下一步，点我揭示") { reveal += 1 }
+                        .frame(maxWidth: .infinity, minHeight: 52).background(kTeal).foregroundColor(.white).cornerRadius(14)
+                }
+                Text(g.q).font(.headline)
+                ForEach(Array(g.opts.enumerated()), id: \.offset) { i, o in
+                    Button { pick = i } label: {
+                        Text("\(["A","B","C"][i]). \(o)").frame(maxWidth: .infinity, minHeight: 52, alignment: .leading).padding(.horizontal, 14)
+                    }.background(pick == nil ? Color(.secondarySystemBackground) : (i == g.ans ? Color.green.opacity(0.18) : (i == pick ? Color.red.opacity(0.15) : Color(.secondarySystemBackground)))).cornerRadius(14)
+                }
+                if let pk = pick {
+                    Text((pk == g.ans ? "✓ 对了。" : "再想想。") + g.why).padding(12)
+                        .background(kTeal.opacity(0.10)).cornerRadius(12)
+                    if pk == g.ans && reveal >= g.steps.count {
+                        Button(gate == 4 ? "完成样板课" : "下一关") {
+                            if gate == 4 { dismiss() } else { gate += 1; pick = nil; reveal = 0 }
+                        }.frame(maxWidth: .infinity, minHeight: 52).background(kTeal).foregroundColor(.white).cornerRadius(14)
+                    } else if pk != g.ans {
+                        Button("回看本关，再选一次") { pick = nil }
+                            .frame(maxWidth: .infinity, minHeight: 52).background(Color(.secondarySystemBackground)).cornerRadius(14)
+                    }
+                }
+            }.padding(16)
+        }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+    }
 }
 
 // 66课选课:按模块分组,任意课都能开一对一带练(不强拦顺序)
