@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -7763,9 +7764,9 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Teal.copy(alpha = 0.10f)).padding(14.dp))
             }
             if (reveal < g.steps.size) item {
-                Button(onClick = { reveal++ }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                Button(onClick = { reveal = g.steps.size }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                    Text(if (reveal == 0) "先想一想，点我揭示第一步" else "想好下一步，点我揭示", fontWeight = FontWeight.Bold)
+                    Text("想好了，一键看完整示范（共${g.steps.size}步）", fontWeight = FontWeight.Bold)
                 }
             }
             item { Text(g.q, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 25.sp) }
@@ -7776,7 +7777,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                     else -> MaterialTheme.colorScheme.surfaceVariant }
                 Text("${"ABC"[i]}. $o", fontSize = 16.sp, lineHeight = 23.sp,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg)
-                        .clickable(role = Role.Button) { pick = i }.padding(14.dp))
+                        .clickable(role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) { pick = i }.padding(14.dp))
             }
             if (pick != null) {
                 item { Text((if (pick == g.ans) "✓ 对了。" else "再想想。") + g.why, fontSize = 15.sp, lineHeight = 23.sp,
@@ -7858,7 +7859,7 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
         }
         RichText(q.s, 16)
         if (scored && picked == null) {
-            Text("👆 先点把握度，选项才能点（蒙对不算掌握）", fontSize = 13.sp,
+            Text("把握度可选，不点默认「不确定」，直接选选项就行（蒙的点一下，蒙对不算掌握）", fontSize = 13.sp,
                 fontWeight = FontWeight.Bold, color = Teal)
             listOf("确定", "不确定", "蒙的", "不会").chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -7868,7 +7869,7 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
                             .background(if (confidence == v) Teal else MaterialTheme.colorScheme.surface)
                             .border(1.5.dp, Teal.copy(alpha = if (confidence == v) 1f else 0.55f),
                                 RoundedCornerShape(14.dp))
-                            .clickable(role = Role.Button) { onConfidence(v) }
+                            .clickable(role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) { onConfidence(v) }
                             .padding(horizontal = 10.dp, vertical = 12.dp),
                             contentAlignment = Alignment.Center) {
                             Text(v, fontWeight = FontWeight.Bold, fontSize = 16.sp,
@@ -7935,8 +7936,7 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .clip(RoundedCornerShape(14.dp)).background(bg)
                 .border(1.5.dp, bd, RoundedCornerShape(14.dp))
-                .alpha(if (picked == null && scored && confidence == null) 0.45f else 1f)
-                .clickable(enabled = picked == null && (!scored || confidence != null)) {
+                .clickable(enabled = picked == null, interactionSource = MutableInteractionSource(), indication = null) {
                     onPick(i, reasonDraft.trim())
                 }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -7985,7 +7985,7 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
                     Text("分步讲解", fontWeight = FontWeight.Bold, color = Teal, fontSize = 14.sp)
                     val plainW = q.w.replace(Regex("<[^>]+>"), " ").trim()
                     if (plainW.length >= 90) {
-                        coachParas(q.w).forEach { RichText(it, 14) }
+                        coachParas(q.w).forEach { para -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp)) { RichText(para, 14) } }
                     } else {
                         RichText("第1步：先圈题干限定与问法，说清到底问什么。", 14)
                         RichText("第2步：" + (hintText?.takeIf { it.isNotBlank() } ?: "回到本课方法，按方法找对应条件。"), 14)
@@ -7996,7 +7996,7 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
                                 if (i != q.a) RichText("${optLetter(i)} 不选：$opt 与题干某一限定或方法对不上。", 14)
                             }
                         }
-                        if (plainW.isNotEmpty()) coachParas(q.w).forEach { RichText(it, 14) }
+                        if (plainW.isNotEmpty()) coachParas(q.w).forEach { para -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp)) { RichText(para, 14) } }
                     }
                 }
                 if (!ok || confidence == "蒙的" || confidence == "不会")
@@ -8043,7 +8043,7 @@ fun CoachDemo(q: Question, demoPick: Int? = null, onDemoPick: (Int) -> Unit = {}
                     else if (demoPick == i) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.outlineVariant,
                     RoundedCornerShape(14.dp))
-                .clickable(enabled = demoPick == null) { onDemoPick(i) }
+                .clickable(enabled = demoPick == null, interactionSource = MutableInteractionSource(), indication = null) { onDemoPick(i) }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -8073,7 +8073,7 @@ fun CoachDemo(q: Question, demoPick: Int? = null, onDemoPick: (Int) -> Unit = {}
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                coachParas(q.w).forEach { RichText(it, 14) }
+                coachParas(q.w).forEach { para -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp)) { RichText(para, 14) } }
             }
         }
         }
@@ -8248,6 +8248,10 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
         save { o ->
             val a = o.optJSONObject("answered") ?: JSONObject().also { o.put("answered", it) }
             a.put(slot, i)
+            if (scored && confOf(slot) == null) { // v111 默认不确定,不挡答题
+                val cm = o.optJSONObject("confidence") ?: JSONObject().also { o.put("confidence", it) }
+                cm.put(slot, "不确定"); o.put("confDefault_$slot", true)
+            }
             if (reason.isNotBlank()) {
                 val m = o.optJSONObject("confReasons") ?: JSONObject().also { o.put("confReasons", it) }
                 m.put(slot, reason.take(60))
@@ -8260,7 +8264,7 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
             store.record(lesson.mod, q, ok, i, "一对一带练·${lesson.title}",
                 kpId = kpIdForLesson(lesson.id),
                 confidence = when (confOf(slot)) { "蒙的" -> "guess"; "不会" -> "unknown";
-                    "不确定" -> "unsure"; "确定" -> "sure"; else -> "" },
+                    "不确定" -> "unsure"; "确定" -> "sure"; else -> if (scored) "unsure" else "" },
                 hint = hintLv > 0, stage = "coach",
                 confReason = reason.ifBlank { reasonOf(slot) }, hintLevel = hintLv)
         }
@@ -8460,19 +8464,23 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
                     val shownSteps = if (st.optString("diagSelf") == "会") 1 else 3
                     lesson.method.take(shownSteps)
                         .forEachIndexed { i, m ->
-                            Text("${i + 1}. $m", fontSize = 15.sp, lineHeight = 23.sp)
+                            Text("${i + 1}. $m", fontSize = 15.sp, lineHeight = 23.sp,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surface).padding(12.dp))
                         }
                     if (lesson.method.size > shownSteps) {
                         var showRest by remember(lesson.id) { mutableStateOf(false) }
                         Text(if (showRest) "收起其余 ${lesson.method.size - shownSteps} 步 ⌃"
-                             else "展开其余 ${lesson.method.size - shownSteps} 步（共 ${lesson.method.size} 步）⌄",
+                             else "一键展开其余 ${lesson.method.size - shownSteps} 步（共 ${lesson.method.size} 步）⌄",
                             fontWeight = FontWeight.Bold, color = Teal, fontSize = 14.sp,
                             modifier = Modifier.fillMaxWidth()
                                 .clickable(role = Role.Button) { showRest = !showRest }
                                 .padding(vertical = 6.dp))
                         if (showRest) lesson.method.drop(shownSteps)
                             .forEachIndexed { j, m ->
-                                Text("${shownSteps + j + 1}. $m", fontSize = 15.sp, lineHeight = 23.sp)
+                                Text("${shownSteps + j + 1}. $m", fontSize = 15.sp, lineHeight = 23.sp,
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surface).padding(12.dp))
                             }
                     }
                     if (lesson.sum.isEmpty() && lesson.method.isEmpty()) {

@@ -9774,11 +9774,11 @@ function explainHtml(l){
  var d=cur&&cur.diag,strong=d&&d.ok&&d.self==="会",weak=d&&(!d.ok||d.self==="不会");
  var h="";
  if(d)h+="<p>"+(strong?"诊断对了、你也说会：讲解快过，重点看示范怎么走。":weak?"诊断暴露了起点：别急，我把方法拆成三步慢慢带。":"诊断半会：我补齐步骤链，再带你练。")+"</p>";
- h+="<p>只记这一句：<b>"+escH(l.sum||"")+"</b></p>";
+ h+='<div class="coach-card"><p>只记这一句：<b>'+escH(l.sum||"")+"</b></p></div>";
  var ms=(l.method||[]).slice(0,strong?1:3);
- if(ms.length)h+="<p>打法步骤：</p>"+ms.map(function(m,i){return "<p>"+(i+1)+". "+escH(m)+"</p>"}).join("");
+ if(ms.length)h+=ms.map(function(m,i){return '<div class="coach-card"><p><b>第'+(i+1)+'步</b> '+escH(m)+"</p></div>"}).join("");
  var rest=(l.method||[]).slice(ms.length);
- if(rest.length)h+="<details><summary>展开其余 "+rest.length+" 步（共 "+(l.method||[]).length+" 步）</summary>"+rest.map(function(m,i){return "<p>"+(ms.length+i+1)+". "+escH(m)+"</p>"}).join("")+"</details>";
+ if(rest.length)h+="<details><summary>一键展开其余 "+rest.length+" 步（共 "+(l.method||[]).length+" 步）</summary>"+rest.map(function(m,i){return '<div class="coach-card"><p><b>第'+(ms.length+i+1)+'步</b> '+escH(m)+"</p></div>"}).join("")+"</details>";
  if(weak&&l.traps&&l.traps[0])h+="<p>先防一个坑："+escH(l.traps[0])+"</p>";
  return h;
 }
@@ -9918,9 +9918,9 @@ function render(){
  if(st.kind==="q"){
   if(st.score&&(cur.hintLevel||0)>0){var _hs=hintLevels(st);h+='<div class="coach-feed"><p class="feed-head">三级提示（已展开 '+cur.hintLevel+'/3 · 有提示通过不计独立掌握）</p>'+_hs.slice(0,cur.hintLevel).map(function(x,hi){return "<p>"+(hi+1)+". "+escH(x)+"</p>"}).join("")+"</div>";}
   else if(cur.hintText)h+='<div class="coach-feed"><p class="feed-head">提示一句</p>'+paras(cur.hintText)+"<p>想好了再选，提示后答对不算独立掌握。</p></div>";
-  if(st.score)h+='<p class="coach-small">👆 先点把握度，选项才能点（蒙对不算掌握）</p><div class="coach-chips">'+["确定","不确定","蒙的","不会"].map(function(c){return '<button data-conf="'+c+'" class="'+(cur.confidence===c?"sel":"")+'">'+c+"</button>"}).join("")+"</div>"
+  if(st.score)h+='<p class="coach-small">把握度可选，不点默认「不确定」，直接选选项就行（蒙的点一下，蒙对不算掌握）</p><div class="coach-chips">'+["确定","不确定","蒙的","不会"].map(function(c){return '<button data-conf="'+c+'" class="'+(cur.confidence===c?"sel":"")+'">'+c+"</button>"}).join("")+"</div>"
    +(cur.confidence?'<p class="coach-small">把握理由（可选，不阻断答题）：</p><div class="coach-chips">'+CONF_REASONS.map(function(r){return '<button data-conf-reason="'+r+'" class="'+(cur.confidenceReason===r?"sel":"")+'">'+r+"</button>"}).join("")+"</div>":"");
-  var confBlock=st.score&&!cur.confidence;
+  var confBlock=false; /* v111 把握度不挡答题 */
   var _hl=cur.hintLevel||0;
   h+='<div class="coach-opts">'+st.q.o.map(function(o,i){return '<button data-pick="'+i+'"'+(confBlock?" disabled":"")+'><span class="coach-ol">'+optLetterC(i)+'</span><span class="coach-ot">'+escH(o)+"</span></button>"}).join("")
    +(st.score?'<button class="ghost" data-hint="1"'+(_hl>=3?" disabled":"")+'>'+(_hl>=3?"三级提示已展开":(_hl===0?"不会，给我提示（1/3 方向）":_hl===1?"再给一级提示（2/3 排除）":"再给一级提示（3/3 关键一步）"))+'</button>':"")+"</div>";
@@ -10074,6 +10074,7 @@ function render(){
 }
 function pick(j){
  var st=cur.steps[cur.i],ok=j===st.q.a;
+ if(st.score&&!cur.confidence){cur.confidence="不确定";cur.confidenceDefault=true} /* v111 默认不确定(与主动选区分),蒙对记录保留 */
  var isolated=st.q.o&&st.q.o.length>4; /* >4选项隔离题不计分 */
  var secs=Math.max(1,Math.round((Date.now()-(cur.stepAt||Date.now()))/1000));
  if(st.diag){cur.diag={ok:ok,self:null,day:todayStr(0)};cur.needSelf=true;cur.selfSel=null}
@@ -10212,6 +10213,13 @@ details.more-stages.card{padding:12px 14px}
 .sample-btn:disabled{opacity:.45}.sample-top{display:flex;justify-content:space-between;align-items:center}.sample-top button{background:none;border:0;color:var(--accent,#0284c7);font:inherit;cursor:pointer}
 .sample-bar{height:6px;background:var(--line,#e2e8f0);border-radius:99px;overflow:hidden;margin:12px 0}.sample-bar i{display:block;height:100%;background:var(--accent,#0284c7)}
 .sample-tag{color:var(--muted,#64748b);font-size:13px}.sample-why{background:rgba(2,132,199,.10);border-radius:12px;padding:12px;margin-top:12px}
+/* v111 无闪:去tap高亮/按压变暗,选项只变边框底色不重排 */
+*{-webkit-tap-highlight-color:transparent}
+.coach-opts button,.coach-chips button,.sample-opt,.sample-btn{transition:none!important;animation:none!important}
+.coach-opts button:active,.coach-chips button:active,.sample-opt:active,.sample-btn:active{opacity:1!important;transform:none!important}
+.coach-opts button:focus-visible,.sample-opt:focus-visible{outline:3px solid var(--accent,#0284c7);outline-offset:2px}
+.coach-card{background:var(--surface,#fff);border:1px solid var(--line,#e2e8f0);border-radius:14px;padding:12px 14px;margin:10px 0;line-height:1.65}
+.coach-card p{margin:4px 0}
 </style>
 <div id="sampleOverlay" role="dialog" aria-label="样板课"></div>
 <script id="v108samplejs">
@@ -10234,13 +10242,13 @@ var LESSONS={
 };
 var cur=null,gate=0,pick=-1,reveal=0;
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-function render(){
- var ov=document.getElementById('sampleOverlay'); if(!cur){ov.className='';ov.innerHTML='';return}
+function render(keepScroll){
+ var ov=document.getElementById('sampleOverlay');var _st=keepScroll?ov.scrollTop:0; if(!cur){ov.className='';ov.innerHTML='';return}
  var L=LESSONS[cur],g=L.gates[gate],h='<div class="sample-wrap"><div class="sample-top"><button data-sample="close">‹ 返回</button><span class="sample-tag">'+esc(g.name)+' / 5关</span></div>';
  h+='<div class="sample-bar"><i style="width:'+((gate+1)*20)+'%"></i></div><h2>'+esc(L.title)+'</h2>';
  g.cards.forEach(function(c){h+='<div class="sample-card"><p>'+esc(c)+'</p></div>'});
  if(g.steps){for(var i=0;i<reveal;i++)h+='<div class="sample-card"><p>示范'+(i+1)+'：'+esc(g.steps[i])+'</p></div>';
-  if(reveal<g.steps.length)h+='<button class="sample-btn" data-sample="reveal">'+(reveal?'想好下一步，点我揭示':'先想一想，点我揭示第一步')+'</button>'}
+  if(reveal<g.steps.length)h+='<button class="sample-btn" data-sample="reveal">'+('想好了，一键看完整示范（共'+g.steps.length+'步）')+'</button>'}
  h+='<div class="sample-card"><p><b>'+esc(g.q)+'</b></p>';
  g.o.forEach(function(o,i){var cls=pick<0?'':(i===g.a?' ok':(i===pick?' bad':''));h+='<button class="sample-opt'+cls+'" data-sample="pick" data-i="'+i+'">'+'ABC'[i]+'. '+esc(o)+'</button>'});
  if(pick>=0)h+='<div class="sample-why">'+(pick===g.a?'✓ 对了。':'再想想。')+esc(g.why)+'</div>';
@@ -10248,15 +10256,15 @@ function render(){
  var demoDone=!g.steps||reveal>=g.steps.length;
  if(pick===g.a&&demoDone)h+='<button class="sample-btn" data-sample="next">'+(gate===4?'完成样板课':'下一关')+'</button>';
  else if(pick>=0&&pick!==g.a)h+='<button class="sample-btn" data-sample="retry">回看本关，再选一次</button>';
- h+='</div>';ov.innerHTML=h;ov.className='on';ov.scrollTop=0;
+ h+='</div>';ov.innerHTML=h;ov.className='on';ov.scrollTop=_st;
 }
 function open(kind){cur=kind;gate=0;pick=-1;reveal=0;render()}
 document.addEventListener('click',function(e){
  var b=e.target.closest('[data-sample-open]');if(b){open(b.getAttribute('data-sample-open'));return}
  var x=e.target.closest('[data-sample]');if(!x)return;var act=x.getAttribute('data-sample');
  if(act==='close'){cur=null;render()}
- if(act==='reveal'){reveal++;render()}
- if(act==='pick'){pick=+x.getAttribute('data-i');render()}
+ if(act==='reveal'){var g=LESSONS[cur].gates[gate];reveal=g.steps?g.steps.length:0;render(true)}
+ if(act==='pick'){pick=+x.getAttribute('data-i');render(true)}
  if(act==='retry'){pick=-1;render()}
  if(act==='next'){if(gate===4){try{localStorage.setItem('sampleDone.'+cur,'1')}catch(_){}cur=null;render()}else{gate++;pick=-1;reveal=0;render()}}
 });

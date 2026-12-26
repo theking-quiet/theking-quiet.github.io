@@ -2314,6 +2314,12 @@ final class Store: ObservableObject {
 // 反复学:不再按日期排计划,今日任务按轮次进度+复测到期+红标弱项生成(见 TodayTasksView)
 
 // 题干/选项/解析富文本:去 HTML 标签、解实体、<img> 渲染图片(公式小图/图形大图)
+// v111 无闪按钮:按压不变暗不缩放,选中只变底色边框
+struct NoFlashButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(1).scaleEffect(1)
+    }
+}
 struct RichText: View {
     var font: Font = .body
     struct Seg: Identifiable { let id: Int; let text: String?; let img: String?; let imgW: CGFloat }
@@ -6131,7 +6137,7 @@ struct DiagThinkCard: View {
                     Button(action: { pick(o.1) }) {
                         HStack { Text(optionLetter(i) + ".").bold(); Text(o.0).multilineTextAlignment(.leading); Spacer() }
                             .padding(10).background(kTeal.opacity(0.08)).cornerRadius(10)
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(NoFlashButtonStyle())
                 }
                 if hint > 0 { Text(hint == 1 ? "提示：先回到题干找信号词/条件，别急着看选项。" : "提示：\(short(m(0)))").font(.caption).foregroundColor(.secondary) }
                 if !msg.isEmpty { Text(msg).font(.caption).foregroundColor(.red) }
@@ -6268,7 +6274,7 @@ struct LessonDetailView: View {
                                     .foregroundColor(stepsDone.contains(i) ? .secondary : .primary)
                                 Spacer()
                             }
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(NoFlashButtonStyle())
                     }
                     Text("点一行打勾。五步全勾再进下一课，掌握比赶进度重要。")
                         .font(.caption).foregroundColor(.secondary)
@@ -6440,7 +6446,7 @@ struct LessonDetailView: View {
                                 : (picked.wrappedValue == i ? Color.red.opacity(0.10) : Color.clear))
                     .cornerRadius(8)
                     .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(NoFlashButtonStyle())
             }
             if let pk = picked.wrappedValue {
                 Text(pk < 0 ? "答案：\(optionLetter(ex.a))"
@@ -6554,6 +6560,7 @@ struct CoachSession: Codable {
     var diagSelf: String? = nil       // v76 诊断自评 会/半会/不会,决定讲解深度
     var confidence: [String: String]? = nil // v76 计分题把握度,蒙对不计掌握
     var confidenceReasons: [String: String]? = nil // 把握度一句理由(可选新字段,旧会话 nil,不阻断)
+    var confidenceDefault: [String: Bool]? = nil // v111 默认不确定标记,与主动选区分
     var hintLevels: [String: Int]? = nil // 计分题三级提示级数 key->1方向/2方法/3步骤(可选新字段,旧会话 nil)
     var demoPick: Int? = nil          // v76 示范先预测再揭晓
     var variantSeed: Int? = nil       // v77 防背答案:本轮选项洗牌种子,续学锁定,重开换新
@@ -6691,7 +6698,7 @@ struct SampleLessonView: View {
                         .background(kTeal.opacity(0.10)).cornerRadius(14)
                 }
                 if reveal < g.steps.count {
-                    Button(reveal == 0 ? "先想一想，点我揭示第一步" : "想好下一步，点我揭示") { reveal += 1 }
+                    Button("想好了，一键看完整示范（共\(g.steps.count)步）") { reveal = g.steps.count }
                         .frame(maxWidth: .infinity, minHeight: 52).background(kTeal).foregroundColor(.white).cornerRadius(14)
                 }
                 Text(g.q).font(.headline)
@@ -7239,24 +7246,27 @@ private func sampleCardText(_ id: String) -> String? {
                         HStack(alignment: .top, spacing: 8) {
                             Text("\(i + 1).").bold().foregroundColor(kTeal)
                             RichText(html: p)
-                        }.padding(.vertical, 2)
+                        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                         .background(Color(.systemBackground)).cornerRadius(12)
                     }
                 }
                 let shownSteps = session.diagSelf == "会" ? 1 : 3
                 if lesson.method.count > shownSteps {
-                    DisclosureGroup("展开其余 \(lesson.method.count - shownSteps) 步（共 \(lesson.method.count) 步）") {
+                    DisclosureGroup("一键展开其余 \(lesson.method.count - shownSteps) 步（共 \(lesson.method.count) 步）") {
                         ForEach(Array(lesson.method.enumerated().dropFirst(shownSteps)), id: \.offset) { i, p in
                             HStack(alignment: .top, spacing: 8) {
                                 Text("\(i + 1).").bold().foregroundColor(kTeal)
                                 RichText(html: p)
-                            }.padding(.vertical, 2)
+                            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                             .background(Color(.systemBackground)).cornerRadius(12)
                         }
                     }.font(.subheadline)
                 }
                 if !lesson.intro.isEmpty {
                     DisclosureGroup("本课导入（这类题长什么样）") {
                         ForEach(Array(lesson.intro.enumerated()), id: \.offset) { _, p in
-                            RichText(html: p).padding(.vertical, 2)
+                            RichText(html: p).padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(.systemBackground)).cornerRadius(12)
                         }
                     }.font(.subheadline)
                 }
@@ -7288,7 +7298,7 @@ private func sampleCardText(_ id: String) -> String? {
                              .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(.separator), lineWidth: 1.5))
                              .cornerRadius(14)
                              .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(NoFlashButtonStyle())
                     }
                     if !coachWarn.isEmpty { Text(coachWarn).font(.subheadline).foregroundColor(.red) }
                     if session.drillDone == true { Text("✅ 动手练对了：\(dr.why)").font(.subheadline).foregroundColor(kTeal) }
@@ -7327,7 +7337,7 @@ private func sampleCardText(_ id: String) -> String? {
                                 : (session.demoPick == i ? Color.red : Color(.separator)), lineWidth: 1.5))
                      .cornerRadius(14)
                      .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(NoFlashButtonStyle())
                 }
                 if session.demoPick != nil {
                     Text(session.demoPick == demoQ.answer ? "预测对了，看我怎么走到这一步：" : "预测错了，正好对照我怎么排除：")
@@ -7336,16 +7346,18 @@ private func sampleCardText(_ id: String) -> String? {
                     let demoSteps = lesson.method.isEmpty ? hintTexts : lesson.method
                     ForEach(Array(demoSteps.prefix(demoReveal).enumerated()), id: \.offset) { i, m in
                         RichText(html: "第\(i + 1)步：\(m)", font: .subheadline)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                            .background(Color(.systemBackground)).cornerRadius(12)
                     }
                     if demoReveal < demoSteps.count {
                         Button {
-                            demoReveal += 1
+                            demoReveal = demoSteps.count
                         } label: {
-                            Text(demoReveal == 0 ? "先想：第一步该看什么？想好点我揭示" : "想好下一步了吗？点我揭示第\(demoReveal + 1)步")
+                            Text("想好了，一键看完整示范（共\(demoSteps.count)步，不用逐条点）")
                                 .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 48)
                                 .background(kTeal.opacity(0.12)).foregroundColor(kTeal)
                                 .cornerRadius(12).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(NoFlashButtonStyle())
                     } else {
                         Text("解析").font(.caption.bold()).foregroundColor(kTeal)
                         teachExplain(demoQ)
@@ -7372,7 +7384,7 @@ private func sampleCardText(_ id: String) -> String? {
                                 .background(Color(.systemBackground))
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator), lineWidth: 1.5))
                                 .cornerRadius(12).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(NoFlashButtonStyle())
                     }
                     if !coachWarn.isEmpty { Text(coachWarn).font(.caption).foregroundColor(.red) }
                 }
@@ -7468,7 +7480,7 @@ private func sampleCardText(_ id: String) -> String? {
                 .background(Color(.systemBackground))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(.separator), lineWidth: 1.5))
                 .cornerRadius(14)
-        }.buttonStyle(.plain)
+        }.buttonStyle(NoFlashButtonStyle())
     }
     private var stepShenti: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -7500,7 +7512,7 @@ private func sampleCardText(_ id: String) -> String? {
                         .background(sel ? kTeal.opacity(0.12) : Color(.systemBackground))
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(sel ? kTeal : Color(.separator), lineWidth: 1.5))
                         .cornerRadius(14)
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(NoFlashButtonStyle())
                 }
                 let lims = session.shentiLimits ?? []
                 nextButton(lims.count >= 3 && lims.contains(kShentiLimits[0]) && lims.contains(kShentiLimits[1]) ? "圈好了，去分段找点" : "至少圈3个，对象+范围不能丢",
@@ -7842,7 +7854,7 @@ private func sampleCardText(_ id: String) -> String? {
                                     }
                                     Spacer()
                                 }.padding(.vertical, 4)
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(NoFlashButtonStyle())
                         }
                     }
                 }
@@ -8114,6 +8126,8 @@ private func sampleCardText(_ id: String) -> String? {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(coachParas(text).enumerated()), id: \.offset) { _, p in
                 RichText(html: p, font: .subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    .background(Color(.systemBackground)).cornerRadius(12)
             }
         }
     }
@@ -8176,7 +8190,7 @@ private func sampleCardText(_ id: String) -> String? {
                 if let m = q.material, !m.isEmpty { RichText(html: m, font: .subheadline) }
                 RichText(html: q.stem)
                 if picked == nil && scored {
-                    Text("👆 先点把握度，选项才能点（蒙对不算掌握）").font(.caption.bold()).foregroundColor(kTeal)
+                    Text("把握度可选，不点默认「不确定」，直接选选项就行（蒙的点一下，蒙对不算掌握）").font(.caption.bold()).foregroundColor(kTeal)
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                         ForEach(["确定", "不确定", "蒙的", "不会"], id: \.self) { v in
                             Button {
@@ -8189,7 +8203,7 @@ private func sampleCardText(_ id: String) -> String? {
                                     .foregroundColor(session.confidence?[key] == v ? .white : .primary)
                                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(session.confidence?[key] == v ? kTeal : kTeal.opacity(0.55), lineWidth: 1.5))
                                     .cornerRadius(14).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(NoFlashButtonStyle())
                         }
                     }
                     if session.confidence?[key] != nil {
@@ -8243,9 +8257,8 @@ private func sampleCardText(_ id: String) -> String? {
                                     : (picked == i ? Color.red : Color(.separator)), lineWidth: 1.5))
                          .cornerRadius(14)
                          .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                     .disabled(picked == nil && scored && session.confidence?[key] == nil)
-                     .opacity(picked == nil && scored && session.confidence?[key] == nil ? 0.45 : 1)
+                    }.buttonStyle(NoFlashButtonStyle())
+                     .disabled(picked != nil)
                 }
                 if let pk = picked {
                     Text(pk == q.answer ? ((session.confidence?[key] == "蒙的" || session.confidence?[key] == "不会") ? "蒙对了，不算掌握" : "选对了 ✓") : "选错了 ✗ 先选错因，再看解析错在哪一步")
@@ -8324,6 +8337,10 @@ private func sampleCardText(_ id: String) -> String? {
     }
     private func pick(key: String, q: QuizQ, idx: Int, scored: Bool) {
         guard session.answers[key] == nil, coachValid(q) else { return }
+        if scored && session.confidence?[key] == nil { // v111 默认不确定,不挡答题,蒙对记录保留
+            var m = session.confidence ?? [:]; m[key] = "不确定"; session.confidence = m
+            var dm = session.confidenceDefault ?? [:]; dm[key] = true; session.confidenceDefault = dm
+        }
         session.answers[key] = idx
         if scored {
             var qq = q
@@ -8567,7 +8584,7 @@ struct ShizhengView: View {
                                             .foregroundColor((selMonth ?? (d.months.lastIndex(where: { !$0.items.isEmpty }) ?? 0)) == idx ? .white : kTeal)
                                             .padding(.horizontal, 12).padding(.vertical, 7)
                                             .background((selMonth ?? (d.months.lastIndex(where: { !$0.items.isEmpty }) ?? 0)) == idx ? kTeal : kTeal.opacity(0.14))
-                                            .cornerRadius(999).buttonStyle(.plain)
+                                            .cornerRadius(999).buttonStyle(NoFlashButtonStyle())
                                     }
                                 }
                             }.padding(.vertical, 2)
@@ -8580,7 +8597,7 @@ struct ShizhengView: View {
                                 .foregroundColor(starOnly ? .white : kTeal)
                                 .padding(.horizontal, 10).padding(.vertical, 7)
                                 .background(starOnly ? kTeal : kTeal.opacity(0.14))
-                                .cornerRadius(999).buttonStyle(.plain)
+                                .cornerRadius(999).buttonStyle(NoFlashButtonStyle())
                         }
                     }
                     let curIdx = selMonth ?? (d.months.lastIndex(where: { !$0.items.isEmpty }) ?? 0)
@@ -9751,7 +9768,7 @@ struct EssayDetailView: View {
                                 .stroke(on ? kTeal : Color(.separator), lineWidth: 1))
                             .cornerRadius(10)
                             .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(NoFlashButtonStyle())
                 }
             }
             Text("材料加工五步:定位原文 → 提取意思 → 转化规范概括 → 合并同类 → 总括成句")
