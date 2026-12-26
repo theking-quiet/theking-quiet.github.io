@@ -1260,7 +1260,8 @@
           <button class="lstab" data-act="learn-sub" data-arg="materials" role="tab" aria-selected="false">资料</button>
         </div>
         <div class="learn-panel on" id="learnPanel-today">
-          <a href="coach.html" style="display:block;text-decoration:none;color:inherit"><div class="card" style="border:2px solid var(--accent,#0284c7)"><h3>🧑‍🏫 一对一带练在等你</h3><p class="duo-title">样板课：增长率 · 老师一步步带你，约12分钟</p><p class="set-note">不用自己翻知识点，点进去只点「开始」 · 可暂停续学 · 刷题在下方二级入口保留</p></div></a>
+          <a href="coach.html" style="display:block;text-decoration:none;color:inherit"><div class="card" style="border:2px solid var(--accent,#0284c7)"><h3>今日任务 · 开始</h3><p class="duo-title">一对一带练：老师一步步带你，约12分钟</p><p class="set-note">打开只点开始，系统自动排：行测 诊断→精讲→做题→批改→复盘；申论 审题→判题型→找点→搭架→成文→复盘。错题、范文、计划不用你点。</p></div></a>
+          <details class="more-stages card" style="margin-top:12px;"><summary><span class="ms-title">更多（不用点，系统已自动排）</span><span class="ms-chev">▸</span></summary>
           
           <details class="more-stages card" style="margin-top:12px;"><summary><span class="ms-title">🎯 65分目标拆解（裸考40多→行测65·申论60）</span><span class="ms-chev">▸</span></summary><p class="set-note">60%正确率不够（约55–60分）。65分需对约80–83/120题（估算）：资料80–85%（16–17/20，第一优先）·判断70–75%·言语72–75%·数量只保基础题约4题、难题放弃·常识55–60%。每天120分（v81四方审查改）：行测70（资料25+判断15+言语15+错题复盘10+数量/常识隔日轮换5）+申论50（审题找点15+小题书写20+逐点查漏二次重写15）。申论最卡，先练审题找点再书写；数量常识不每天硬挤。验收：基础期独立题言语/判断≥65%、资料≥70%；强化期资料≥80%、判断/言语≥70%；冲刺模考两次均分行测≥63再冲65、申论≥60。未达线只回炉错题复测，不赶新课。每周一次同结构验收（题库抽题），蒙对/提示题强制回流复测不计掌握，例题曝光多次自动换题洗牌防背。分数为估算不保证，以模考为准。</p></details>
           <div id="loopTodayCard"></div>
@@ -1269,7 +1270,7 @@
           <div id="dailyCard" style="margin-top:16px;"></div>
           <details class="more-stages card" style="margin-top:16px;"><summary><span class="ms-title">每天2小时固定路径</span><span class="ms-chev">▸</span></summary><p class="set-note">0–10分 每日范文三步（看范文→拆结构→仿写一句）· 10–70分 微课一课（课前2题摸底→学方法→随堂新题）· 70–100分 对口新题限时练 · 100–115分 错题复测（3天变式新题、7天回测）· 115–120分 记一句话经验收尾。题目有问题点「题目有误」立即隔离。</p></details>
           <div class="home-duo"><div id="dailyEssayHome"></div><button type="button" class="card" data-act="tab" data-arg="shizheng" style="cursor:pointer;"><h3>每月时政</h3><p class="duo-title">2026 年条目 + 刷题</p><p class="set-note duo-sub">按月分组 · 先看条目再刷题巩固</p><p class="set-note duo-foot">点开看时政 ›</p></button></div>
-          <div id="wrongReviewCard" style="margin-top:16px;"></div>
+          <div id="wrongReviewCard" style="margin-top:16px;"></div></details>
         </div>
         <div class="learn-panel" id="learnPanel-course">
           <div id="courseFilterBar"></div>
@@ -1360,8 +1361,7 @@
           <span class="sub">3,566 道写作题</span>
         </div>
         <div id="essayTutorHome"></div>
-        <div id="dailyEssay"></div>
-        <details class="more-stages card essay-aux" id="essayAux"><summary><span class="ms-title">辅助：真题题库与素材</span><span class="ms-chev">▸</span></summary><div id="essayBody"></div><div id="essayMaterials"></div></details>
+        <details class="more-stages card essay-aux" id="essayAux"><summary><span class="ms-title">辅助：范文复盘（写完才看）·真题题库与素材</span><span class="ms-chev">▸</span></summary><div id="dailyEssay"></div><div id="essayBody"></div><div id="essayMaterials"></div></details>
       </section>
 
       <!-- ============ SETTINGS ============ -->

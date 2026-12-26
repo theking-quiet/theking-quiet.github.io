@@ -3147,6 +3147,8 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     coachHero
+                    DisclosureGroup("更多（不用点，系统已自动排）") {
+                    VStack(alignment: .leading, spacing: 10) {
                     RoundHeaderCard()
                     statsRow
                     checkinButton
@@ -3170,6 +3172,8 @@ struct HomeView: View {
                         }.padding(12).background(Color(.secondarySystemBackground)).cornerRadius(16)
                     }
                     biliCard
+                    }
+                    }
                 }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
                  .frame(maxWidth: 860).frame(maxWidth: .infinity)
             }
@@ -3264,11 +3268,12 @@ struct HomeView: View {
     private var coachHero: some View {
         let t = coachHeroTarget(store)
         return VStack(alignment: .leading, spacing: 10) {
-            Text("🧑‍🏫 一对一带练在等你").font(.headline).foregroundColor(.white)
+            Text("今日任务 · 开始").font(.headline).foregroundColor(.white)
             Text(t.title).font(.title3.bold()).foregroundColor(.white)
                 .fixedSize(horizontal: false, vertical: true)
             Text(t.sub).font(.caption).foregroundColor(.white.opacity(0.9))
                 .fixedSize(horizontal: false, vertical: true)
+            Text("行测 诊断→精讲→做题→批改→复盘 · 申论 审题→判题型→找点→搭架→成文→复盘。错题范文计划不用你点。").font(.caption).foregroundColor(.white.opacity(0.9))
             NavigationLink(destination: coachDestination(t.lesson)) {
                 Text(t.title.hasPrefix("▶ 继续上次") ? "继续上次，接着学" : "开始今天的训练").font(.headline)
                     .frame(maxWidth: .infinity).padding()

@@ -3926,6 +3926,10 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
             .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CoachHeroCard(store, openCoach, openCoachPick, openReview, openEssay)
+            var moreOpen by rememberSaveable { mutableStateOf(false) }
+            Text(if (moreOpen) "收起更多 ⌃" else "更多（不用点，系统已自动排）⌄", color = Teal, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { moreOpen = !moreOpen }.padding(horizontal = 12.dp, vertical = 10.dp))
+            if (moreOpen) {
             RoundHeaderCard(store, openLesson)
             TodayTasksCard(store, openLesson, openQuiz, openWrongRedo, openReview,
                 openEssay, openMock)
@@ -4000,6 +4004,7 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
             EntryRow("申", "申论弱项教程", "8 节") { openShenlun() }
             EntryRow("考", "模拟考试", "6 套 · 120 题" +
                 (store.mockHistory.lastOrNull()?.let { " · 最近 ${it.score} 分" } ?: "")) { openMock() }
+            }
         }
     }
 }
@@ -7622,7 +7627,7 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
         .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("🧑‍🏫一对一带练在等你", fontWeight = FontWeight.Bold, fontSize = 17.sp,
+            Text("今日任务 · 开始", fontWeight = FontWeight.Bold, fontSize = 17.sp,
                 color = Teal, modifier = Modifier.weight(1f))
             Text("选课 ›", color = Teal, fontWeight = FontWeight.Bold, fontSize = 14.sp,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp))
@@ -7638,6 +7643,7 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
                 fontSize = 16.sp, lineHeight = 22.sp)
             Text("${lesson.mod} · 约 ${lesson.mins} 分钟 · $reason", fontSize = 13.sp,
                 lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("行测 诊断→精讲→做题→批改→复盘 · 申论 审题→判题型→找点→搭架→成文→复盘。错题范文计划不用你点。", fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick = { openCoach(lesson) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 shape = RoundedCornerShape(14.dp),
