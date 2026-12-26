@@ -1260,8 +1260,7 @@
           <button class="lstab" data-act="learn-sub" data-arg="materials" role="tab" aria-selected="false">资料</button>
         </div>
         <div class="learn-panel on" id="learnPanel-today">
-          <a href="coach.html" style="display:block;text-decoration:none;color:inherit"><div class="card" style="border:2px solid var(--accent,#0284c7)"><h3>今日任务 · 开始</h3><p class="duo-title">一对一带练：老师一步步带你，约12分钟</p><p class="set-note">打开只点开始，系统自动排：行测 诊断→精讲→做题→批改→复盘；申论 审题→判题型→找点→搭架→成文→复盘。错题、范文、计划不用你点。</p></div></a>
-          <details class="more-stages card" style="margin-top:12px;"><summary><span class="ms-title">更多（不用点，系统已自动排）</span><span class="ms-chev">▸</span></summary>
+          <a href="coach.html" style="display:block;text-decoration:none;color:inherit"><div class="card" style="border:2px solid var(--accent,#0284c7)"><h3>今日任务 · 开始</h3><p class="duo-title">今天先学：资料·增长率 → 申论 L13 概括</p><p class="set-note">打开直接开始，一步接一步，不用打卡、不用选。下方是进度与工具，按需看，不用逐个点。</p></div></a>
           
           <details class="more-stages card" style="margin-top:12px;"><summary><span class="ms-title">🎯 65分目标拆解（裸考40多→行测65·申论60）</span><span class="ms-chev">▸</span></summary><p class="set-note">60%正确率不够（约55–60分）。65分需对约80–83/120题（估算）：资料80–85%（16–17/20，第一优先）·判断70–75%·言语72–75%·数量只保基础题约4题、难题放弃·常识55–60%。每天120分（v81四方审查改）：行测70（资料25+判断15+言语15+错题复盘10+数量/常识隔日轮换5）+申论50（审题找点15+小题书写20+逐点查漏二次重写15）。申论最卡，先练审题找点再书写；数量常识不每天硬挤。验收：基础期独立题言语/判断≥65%、资料≥70%；强化期资料≥80%、判断/言语≥70%；冲刺模考两次均分行测≥63再冲65、申论≥60。未达线只回炉错题复测，不赶新课。每周一次同结构验收（题库抽题），蒙对/提示题强制回流复测不计掌握，例题曝光多次自动换题洗牌防背。分数为估算不保证，以模考为准。</p></details>
           <div id="loopTodayCard"></div>
@@ -1270,7 +1269,7 @@
           <div id="dailyCard" style="margin-top:16px;"></div>
           <details class="more-stages card" style="margin-top:16px;"><summary><span class="ms-title">每天2小时固定路径</span><span class="ms-chev">▸</span></summary><p class="set-note">0–10分 每日范文三步（看范文→拆结构→仿写一句）· 10–70分 微课一课（课前2题摸底→学方法→随堂新题）· 70–100分 对口新题限时练 · 100–115分 错题复测（3天变式新题、7天回测）· 115–120分 记一句话经验收尾。题目有问题点「题目有误」立即隔离。</p></details>
           <div class="home-duo"><div id="dailyEssayHome"></div><button type="button" class="card" data-act="tab" data-arg="shizheng" style="cursor:pointer;"><h3>每月时政</h3><p class="duo-title">2026 年条目 + 刷题</p><p class="set-note duo-sub">按月分组 · 先看条目再刷题巩固</p><p class="set-note duo-foot">点开看时政 ›</p></button></div>
-          <div id="wrongReviewCard" style="margin-top:16px;"></div></details>
+          <div id="wrongReviewCard" style="margin-top:16px;"></div>
         </div>
         <div class="learn-panel" id="learnPanel-course">
           <div id="courseFilterBar"></div>
@@ -10237,22 +10236,23 @@ details.more-stages.card{padding:12px 14px}
 <script id="v108samplejs">
 (function(){
 var LESSONS={
- quantity:{title:'样板课 · 增长率与基期量',gates:[
+ quantity:{title:'资料 · 增长率与基期量',gates:[
   {name:'第1关 概念',cards:['基期：被比较的过去量。','现期：现在这个量。','增长率：比基期多出的比例。','锚点：「比」字后面，通常是基期。','【本节结论】先定基期，再谈增长。','【判断依据】被比较的是基期；现在量是现期；多出的比例是增长率。','【生活例子】今年比去年多赚，就是拿去年当尺子。','【错误辨析】把现期当基期，公式必然用反。','【记忆口诀】比谁，谁是基期。'],q:'2025年收入比2024年增长20%，基期是？',o:['2025年现期收入','2024年基期收入','增长部分的钱'],a:1,why:'「比2024年」，所以2024年是基期。'},
   {name:'第2关 分步示范',cards:['题：2025年收入120万元，比上年增长20%。求2024年收入。'],steps:['先标：现期120，增长率20%。','再想：现期=基期×(1+20%)。','选式：基期=现期÷(1+增长率)。','代入：120÷1.2=100万元。'],q:'第一步先找什么？',o:['先标现期与增长率','先标基期与增长率','先算增长量与现期'],a:0,why:'先标已知量，才不会把公式用反。'},
   {name:'第3关 模仿填空',cards:['现期180，比基期增长25%。','基期=180÷(1+____)。'],q:'空里填什么？',o:['25.00','01.25','00.25'],a:2,why:'25%要先化成0.25。再算：180÷1.25=144。'},
   {name:'第4关 变式',cards:['这次反过来求现期。','基期80，增长15%。'],q:'现期是多少？',o:['68','92','95'],a:1,why:'现期=80×(1+15%)=80×1.15=92。'},
   {name:'第5关 独立',cards:['无提示，独立完成。','某市2025年产量156万吨，比上年增长30%。'],q:'2024年产量是多少万吨？',o:['109.2','126.0','120.0'],a:2,why:'四步：标现期156、增长率30%；选基期公式；代入156÷1.3；得120万吨。错了回第2、3关补，不清零。'}
  ]},
- essay:{title:'样板课 · 问题原因对策辨析',gates:[
-  {name:'第1关 概念',cards:['【本节结论】先分清角色，再组织答案。','问题：不好的现象。','原因：为什么会这样。','对策：准备怎么做。','【判断依据】看句子作用，不靠关键词猜。','【错误辨析】后果是结果，不是原因。','【记忆口诀】是什么、为什么、怎么办。'],q:'「小区停车位不足」属于？',o:['原因','对策','问题'],a:2,why:'它说的是负面现象，是问题。'},
-  {name:'第2关 分步示范',cards:['材料：老旧小区车位少，居民乱停；规划时未预留车位，管理也跟不上。'],steps:['划问题：车位少、乱停。','划原因：未预留、管理弱。','推对策：增车位、强管理。','转规范：完善停车设施，规范停车秩序。'],q:'第一步先划什么？',o:['先划问题现象','先划原因线索句','先推对策措施句'],a:0,why:'先找问题，再找原因，最后才推对策。'},
-  {name:'第3关 模仿填空',cards:['问题：农产品卖不出去。','原因：渠道单一、品牌弱。'],q:'哪句对策最规范？',o:['表达农民销售困难，呼吁社会关注','催促有关部门想办法，帮助农民卖货','拓宽农产品销售渠道，培育区域品牌'],a:2,why:'对策要用动宾短语：拓宽渠道、培育品牌。'},
-  {name:'第4关 变式',cards:['注意：后果不等于原因。','「乱停导致消防通道堵塞」是后果。'],q:'哪句是原因？',o:['消防通道被堵塞','车位规划不充足','居民情绪很生气'],a:1,why:'规划不足解释了为什么乱停，是原因。'},
-  {name:'第5关 独立',cards:['新材料：乡村民宿同质化严重，游客留不住；经营者缺培训，宣传渠道窄。'],q:'哪组概括最完整？',o:['问题：同质化、留客难；原因：缺培训、宣传窄；对策：强培训、拓宣传、创特色','问题：游客少、收入低；原因：价格高、服务差；对策：降价格、提服务、做促销','问题：民宿多、竞争烈；原因：缺培训、宣传窄；对策：关民宿、限游客、停宣传'],a:0,why:'查三件事：要点全、有材料依据、对策是动宾结构。错了回第2、3关补，不清零。'}
+ essay:{title:'申论 L13 · 概括做法（基线诊断→范文拆填仿）',gates:[
+  {name:'第1步 基线诊断·判题型',cards:['题干（常驻）：根据材料，概括该县推进县域公交的做法。不超过200字。','先别看范文。只判断一件事：这题要你干什么？'],q:'这题是概括做法，还是提出对策？',o:['概括材料里已经做的做法','自己想新对策'],a:0,why:'题干问「概括…做法」，答案全在材料里找，不用自己发明对策。'},
+  {name:'第2步 找点·分清角色',cards:['材料句：县里开通城乡公交线路12条，票价降至2元。','材料句：此前村民出行靠黑车，贵且不安全。'],q:'哪句是「做法」，要写进答案？',o:['开通线路12条，票价降至2元','村民出行靠黑车，贵且不安全'],a:0,why:'第一句是已经做的事=做法；第二句是问题背景，概括做法题不写问题。'},
+  {name:'第3步 归类搭架',cards:['找到的做法：开通线路、降票价、设候车亭、开通预约乘车。','归类：线路票价是一类，设施服务是一类。'],q:'骨架这样搭对不对？一、优化线路票价；二、完善设施服务。',o:['对，同类合并再写','不对，逐条抄材料顺序'],a:0,why:'概括要合并同类、提炼总括词，逐条抄会超字数还显乱。'},
+  {name:'第4步 范文拆·填骨架',cards:['范文拆解：总括句先行，再分条写做法，每条「总括词+材料细节」。','填空：一、优化线路票价：开通___条线路，票价降至___元。'],q:'空里填什么？',o:['12条，2元','很多条，很便宜'],a:0,why:'采分点认材料原词和数字，模糊词不得分。'},
+  {name:'第5步 手写仿写',cards:['换个材料自己写：某镇建农产品集散中心，统一收购、冷链配送，农户收入增加。','按骨架写：总括句+分条做法，30字以上。写完对照采分点。'],write:true,q:'写你的概括（总括+做法）',why:'采分点对照：①建集散中心 ②统一收购 ③冷链配送。总括词+原词细节齐了才算会；只写效果「收入增加」不算做法。'}
  ]}
 };
-var cur=null,gate=0,pick=-1,reveal=0;
+var cur=null,gate=0,pick=-1,reveal=0,chain=false,wrote=false;
+function saveSlice(){try{if(cur)localStorage.setItem('slice114',JSON.stringify({cur:cur,gate:gate,chain:chain}));else localStorage.removeItem('slice114')}catch(_){}}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function render(keepScroll){
  var ov=document.getElementById('sampleOverlay');var _st=keepScroll?ov.scrollTop:0; if(!cur){ov.className='';ov.innerHTML='';return}
@@ -10261,29 +10261,33 @@ function render(keepScroll){
  h+='<div class="sample-card">'+g.cards.map(function(c){return '<p>'+esc(c)+'</p>'}).join('')+'</div>'; /* v112 概念卡合并为一卡 */
 if(g.steps){if(reveal>=g.steps.length)h+='<div class="sample-card"><p><b>示范（共'+g.steps.length+'条）</b></p>'+g.steps.map(function(s){return '<p>'+esc(s)+'</p>'}).join('')+'</div>';
 else h+='<button class="sample-btn" data-sample="reveal">想好了，看完整示范（共'+g.steps.length+'条）</button>'}
+ if(g.write){h+='<div class="sample-card"><p><b>'+esc(g.q)+'</b></p><textarea id="sliceWrite" rows="4" style="width:100%;box-sizing:border-box;font:inherit;padding:10px;border-radius:12px" placeholder="在这里写，30字以上"></textarea>';if(wrote)h+='<div class="sample-why">'+esc(g.why)+'</div>';h+='</div>';h+='<button class="sample-btn" data-sample="'+(wrote?'next':'writeDone')+'">'+(wrote?(gate===4?'完成今日切片':'下一步'):'写完了，对照采分点')+'</button></div>';ov.innerHTML=h;ov.className='on';ov.scrollTop=0;saveSlice();return}
  h+='<div class="sample-card"><p><b>'+esc(g.q)+'</b></p>';
- g.o.forEach(function(o,i){var cls=pick<0?'':(i===g.a?' ok':(i===pick?' bad':''));h+='<button class="sample-opt'+cls+'" data-sample="pick" data-i="'+i+'">'+'ABC'[i]+'. '+esc(o)+'</button>'});
- if(pick>=0)h+='<div class="sample-why">'+(pick===g.a?'✓ 对了。':'先问：你选的和题干哪条对不上？换个讲法——')+esc(g.why)+'</div>';
+ g.o.forEach(function(o,i){var cls=pick<0?'':(pick===g.a&&i===g.a?' ok':(i===pick?' bad':'')); /* v114 错后不亮正解 */h+='<button class="sample-opt'+cls+'" data-sample="pick" data-i="'+i+'">'+'ABC'[i]+'. '+esc(o)+'</button>'});
+ if(pick>=0)h+='<div class="sample-why">'+(pick===g.a?'✓ 对了。'+esc(g.why):'还没对，正解不亮。想想：你选的和题干/材料哪条对不上？回看上面再选。')+'</div>';
  h+='</div>';
  var demoDone=!g.steps||reveal>=g.steps.length;
  if(pick===g.a&&demoDone)h+='<button class="sample-btn" data-sample="next">'+(gate===4?'完成样板课':'下一关')+'</button>';
  else if(pick>=0&&pick!==g.a)h+='<button class="sample-btn" data-sample="retry">回看本关，再选一次</button>';
  h+='</div>';ov.innerHTML=h;ov.className='on';ov.scrollTop=_st;
 }
-function open(kind){cur=kind;gate=0;pick=-1;reveal=0;render()}
+function open(kind,atGate){cur=kind;gate=atGate||0;pick=-1;reveal=0;wrote=false;render()}
 document.addEventListener('click',function(e){
  var b=e.target.closest('[data-sample-open]');if(b){open(b.getAttribute('data-sample-open'));return}
  var x=e.target.closest('[data-sample]');if(!x)return;var act=x.getAttribute('data-sample');
- if(act==='close'){cur=null;render()}
+ if(act==='close'){cur=null;chain=false;saveSlice();render()}
+ if(act==='writeDone'){var t=document.getElementById('sliceWrite');if(t&&t.value.trim().length>=30){wrote=true;render(true)}else if(t){t.placeholder='再写一点，30字以上才对照';t.focus()}}
  if(act==='reveal'){var g=LESSONS[cur].gates[gate];reveal=g.steps?g.steps.length:0;render(true)}
  if(act==='pick'){pick=+x.getAttribute('data-i');render(true)}
  if(act==='retry'){pick=-1;render()}
- if(act==='next'){if(gate===4){try{localStorage.setItem('sampleDone.'+cur,'1')}catch(_){}cur=null;render()}else{gate++;pick=-1;reveal=0;render()}}
+ if(act==='next'){if(gate===4){try{localStorage.setItem('sampleDone.'+cur,'1')}catch(_){}if(chain&&cur==='quantity'){open('essay')}else{cur=null;chain=false;saveSlice();render()}}else{gate++;pick=-1;reveal=0;wrote=false;render()}}
 });
 function inject(){
  var host=document.getElementById('learnPanel-today');if(!host||document.getElementById('sampleEntry'))return;
  var d=document.createElement('div');d.id='sampleEntry';d.style.cssText='display:flex;gap:8px;align-items:center;margin:10px 0;font-size:14px';
-d.innerHTML='<span>⭐ 样板课</span><button class="btn" data-sample-open="quantity">数量：增长率</button><button class="btn" data-sample-open="essay">申论：问题原因对策</button>';
+var rs=null;try{rs=JSON.parse(localStorage.getItem('slice114')||'null')}catch(_){}
+d.innerHTML='<span>▶ 今日切片</span><button class="btn" id="sliceStart">'+(rs?'继续上次（第'+(rs.gate+1)+'步）':'开始：资料增长率→申论L13')+'</button>';
+d.querySelector('#sliceStart').onclick=function(){if(rs){chain=!!rs.chain;open(rs.cur,rs.gate)}else{chain=true;open('quantity')}};
 host.insertBefore(d,host.children[1]||null); /* v112 首页瘦身:样板课降为一行,不与带练主卡重复占屏,入口不删 */
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',inject);else inject();
