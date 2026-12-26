@@ -7366,7 +7366,7 @@ coachLine(session.demoPick == nil ? "先别看答案。问你一句：题干问�
                     }.buttonStyle(NoFlashButtonStyle())
                 }
                 if session.demoPick != nil {
- Text(session.demoPick == demoQ.answer? "预测对了，看我怎么走到这一步："
+ Text(session.demoPick == demoQ.answer ? "预测对了，看我怎么走到这一步："
 : "你选了「\(demoQ.options.indices.contains(session.demoPick ?? -1) ? demoQ.options[session.demoPick!] : "")」——它和题干哪条限定对不上？对照下面阶段找：")
 .font(.subheadline.bold()).foregroundColor(kTeal)
 // v112 示范按阶段合并直接展开(预测后不再多点一次),共条数不称步数
@@ -8367,7 +8367,7 @@ var tx = Transaction(); tx.disablesAnimations = true
 withTransaction(tx) {
 if scored && session.confidence?[key] == nil { // v111 默认不确定,不挡答题,蒙对记录保留
 var m = session.confidence ?? [:]; m[key] = "不确定"; session.confidence = m
-var dm = session.confidenceDefault?? [:]; dm[key] = true; session.confidenceDefault = dm
+var dm = session.confidenceDefault ?? [:]; dm[key] = true; session.confidenceDefault = dm
 }
 session.answers[key] = idx
 }
@@ -8385,10 +8385,10 @@ storeRef.recordQuizQ(qq, correct: idx == q.answer,
 confidence: conf,
 seenAfter: true,
 hint: hl > 0,
-stage: key.hasPrefix("ind")? "coach-ind": "coach",
+stage: key.hasPrefix("ind") ? "coach-ind" : "coach",
 picked: idx,
 confidenceReason: reason,
-hintLevel: hl > 0? hl: nil)
+hintLevel: hl > 0 ? hl : nil)
 }
 }
 }
