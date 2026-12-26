@@ -6690,7 +6690,7 @@ struct SampleLessonView: View {
 ForEach(g.cards, id: \.self) { c in Text(c) }
 }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
 .background(Color(.secondarySystemBackground)).cornerRadius(14)
-if reveal >= g.steps.count &&!g.steps.isEmpty {
+if reveal >= g.steps.count && !g.steps.isEmpty {
 VStack(alignment: .leading, spacing: 8) {
 Text("示范（共\(g.steps.count)条）").bold()
 ForEach(g.steps, id: \.self) { s in Text(s) }
@@ -6709,7 +6709,7 @@ Button("想好了，看完整示范（共\(g.steps.count)条）") { reveal = g.s
                      .buttonStyle(NoFlashButtonStyle())
                 }
                 if let pk = pick {
-Text((pk == g.ans ? "✓ 对了。": "先问：你选的和题干哪条对不上？换个讲法——") + g.why).padding(12)
+Text((pk == g.ans ? "✓ 对了。" : "先问：你选的和题干哪条对不上？换个讲法——") + g.why).padding(12)
                         .background(kTeal.opacity(0.10)).cornerRadius(12)
                     if pk == g.ans && reveal >= g.steps.count {
                         Button(gate == 4 ? "完成样板课" : "下一关") {
@@ -7278,9 +7278,9 @@ private var stepTeach: some View {
                     Text(sc).font(.subheadline)
                 }
  if !lesson.method.isEmpty {
-Text("打法共 \(lesson.method.count) 条，合并为 \(methodGroups.count) 组\(session.diagSelf == "会" ? "（你已会，只看第一组）": "") · 先想一问：这题第一步先定什么？")
+Text("打法共 \(lesson.method.count) 条，合并为 \(methodGroups.count) 组\(session.diagSelf == "会" ? "（你已会，只看第一组）" : "") · 先想一问：这题第一步先定什么？")
 .font(.caption.bold()).foregroundColor(kTeal)
-ForEach(Array(methodGroups.prefix(session.diagSelf == "会" ? 1: methodGroups.count).enumerated()), id: \.offset) { _, g in
+ForEach(Array(methodGroups.prefix(session.diagSelf == "会" ? 1 : methodGroups.count).enumerated()), id: \.offset) { _, g in
 VStack(alignment: .leading, spacing: 6) {
 Text("【\(g.title)】").bold().foregroundColor(kTeal)
 ForEach(Array(g.items.enumerated()), id: \.offset) { _, p in RichText(html: p) }
@@ -7335,7 +7335,7 @@ ForEach(Array(g.items.enumerated()), id: \.offset) { _, p in RichText(html: p) }
     }
     private var stepDemo: some View {
         VStack(alignment: .leading, spacing: 12) {
-coachLine(session.demoPick == nil? "先别看答案。问你一句：题干问什么、限定在哪？点选项预测，选完我按阶段示范。": "对照阶段找你选的差在哪，再照着做。")
+coachLine(session.demoPick == nil ? "先别看答案。问你一句：题干问什么、限定在哪？点选项预测，选完我按阶段示范。" : "对照阶段找你选的差在哪，再照着做。")
             card {
                 Text("示范题 · 不计分").font(.caption.bold()).foregroundColor(kTeal)
                 if let data = lesson.data, !data.isEmpty { RichText(html: data, font: .subheadline) }
@@ -7367,7 +7367,7 @@ coachLine(session.demoPick == nil? "先别看答案。问你一句：题干问�
                 }
                 if session.demoPick != nil {
  Text(session.demoPick == demoQ.answer? "预测对了，看我怎么走到这一步："
-: "你选了「\(demoQ.options.indices.contains(session.demoPick ?? -1)? demoQ.options[session.demoPick!]: "")」——它和题干哪条限定对不上？对照下面阶段找：")
+: "你选了「\(demoQ.options.indices.contains(session.demoPick ?? -1) ? demoQ.options[session.demoPick!] : "")」——它和题干哪条限定对不上？对照下面阶段找：")
 .font(.subheadline.bold()).foregroundColor(kTeal)
 // v112 示范按阶段合并直接展开(预测后不再多点一次),共条数不称步数
 if methodGroups.isEmpty {
