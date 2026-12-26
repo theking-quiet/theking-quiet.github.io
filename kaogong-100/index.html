@@ -9486,13 +9486,22 @@ var CONF_REASONS=["规则推出","排除法","材料定位","计算把握","凭�
 function optLetterC(i){return "ABCDEFGH"[i]||String(i+1)}
 function multiOptTagC(q){var n=q&&q.o?q.o.length:0;return n>4?'<p class="coach-small"><span class="coach-tag">'+n+'选项题 · 非河南4选项格式 · 隔离题不计分</span></p>':""}
 function cleanHintText(txt,q){var s=String(txt||"").replace(/选\s*[A-H]/g,"选这一项").replace(/答案[是为]?\s*[A-H]/g,"答案是这一项");var ans=q&&q.o?q.o[q.a]:"";if(ans&&String(ans).length>=2)s=s.split(String(ans)).join("这一项");return s.trim()}
+/* v112 步号去重:method自带【第X步 阶段】时外层不再加序号;提示里嵌入降为【阶段】;同阶段条目合并成一组卡 */
+function stageClean(t){return String(t||"").replace(/【第\d+步\s*([^】]+)】/g,"【$1】")}
+function methodGroups(method){var groups=[];(method||[]).forEach(function(m,i){var s=String(m||""),mm=s.match(/^【(第\d+步\s*[^】]+|[^】]+)】\s*(.*)$/),title,body,key;
+if(mm){title=mm[1];body=mm[2];key="s:"+title}else{key="p:"+Math.floor(i/2);title=s.split(/[：:]/)[0];if(!title||title.length>10)title="打法";body=s}
+var g=groups[groups.length-1];if(g&&g.key===key)g.items.push(body);else groups.push({key:key,title:title,items:[body]})});return groups}
+function methodGroupsHtml(method,limitGroups){var gs=methodGroups(method);if(limitGroups)gs=gs.slice(0,limitGroups);
+return gs.map(function(g){return '<div class="coach-card"><p><b>【'+escH(g.title)+'】</b></p>'+g.items.map(function(x){return "<p>"+escH(x)+"</p>"}).join("")+"</div>"}).join("")}
+/* v112 错了换讲法:按自报错因给不同讲解入口,对话式先问一句再看解析 */
+var CAUSE_TEACH={"概念不清":"先问：这题考的概念你能用一句话说清吗？说不清就先回讲解那句核心，再看解析怎么套。","审题漏条件":"先问：题干问什么、限定在哪？把漏掉的限定圈出来，再对照解析逐项排。","步骤漏一步":"先问：你走到哪一步停的？按下面阶段顺序补上漏的那一环，别跳步选。","计算错":"先问：式子对不对、单位统一没？式子对就只重算最后一步，别整题重做。","选项陷阱":"先问：你选的和正确项差在哪一个词？逐项对限定，差一词就是陷阱。","时间不够":"先问：这题能不能先排除两项再算？先判差距/方向，别一上来精算。","蒙的/没思路":"先问：题干里哪个词是信号？从信号词回本课方法第一组，顺着走一遍。"};
 /* 三级提示：1方向/方法关键词 2排除思路 3关键一步；只派生课 method/traps，不给答案字母/正确选项 */
 function hintLevels(st){
- var l=cur.lesson||{},m=l.method||[],tr=l.traps||[];
+var l=cur.lesson||{},m=(l.method||[]).map(stageClean),tr=(l.traps||[]).map(stageClean);
  var generic={"言语理解":"先回文找照应与搭配对象","判断推理":"先标条件与结论","数量关系":"先列等量关系、统一单位","资料分析":"先定时间、指标与公式","常识判断":"先排明显错误表述","申论":"先判题型与限定，再回材料找点"}[l.mod]||"先圈题干限定与问法";
  var first=function(x){return String(x||"").split(/[。；]/)[0]};
  return [
-  cleanHintText("方向：这是「"+(l.title||"本课")+"」，"+generic+"。方法关键词："+first(m[0]||st.hint||generic),st.q),
+  cleanHintText("方向：先问自己——题干到底要什么？这是「"+(l.title||"本课")+"」，"+generic+"。"+first(m[0]||st.hint||generic),st.q),
   cleanHintText("排除思路："+(tr[0]?("先防陷阱——"+tr[0]):(m[1]||"逐项对题干条件，与限定冲突的先排")),st.q),
   cleanHintText("关键一步："+(m[2]||m[1]||st.hint||generic)+"。走完这一步再自己落选项。",st.q)
  ];
@@ -9537,7 +9546,7 @@ function hero(){
   +'<p class="set-note" style="margin:0">🧑‍🏫 一对一带练在等你 · '+escH(t.why)+(due?' · 到期复测 '+due+' 课':'')+'</p>'
   +'<h3 style="font-size:22px;margin:8px 0">今天，我们继续进步。</h3>'
   +'<p class="duo-title">'+escH(l.id+" "+l.title)+' · 老师一步步带你，约20分钟</p>'
-  +'<p class="set-note">我先诊断，再示范、带练、逐题批改。刷题在下方二级入口保留。</p>'
+  +'<p class="set-note">诊断→示范→带练→逐题批改，刷题在下方。</p>'
   +(function(){try{var due=(typeof S!=="undefined"&&S.essayDue||[]).filter(function(e){return e&&e.due<=todayStr(0)});return due.length?'<p class="set-note"><b>申论二稿到期 '+due.length+' 篇</b>：去申论页一对一带练首屏重写，诊断动作也在那里。</p>':""}catch(e){return""}})()
   +'<button type="button" class="btn primary" style="width:100%;font-size:18px;padding:14px;margin-top:10px">开始今天的训练</button>'
   +'<p class="set-note" style="text-align:center;margin-top:8px">可暂停续学 · 66课可选课</p></div>';
@@ -9774,11 +9783,9 @@ function explainHtml(l){
  var d=cur&&cur.diag,strong=d&&d.ok&&d.self==="会",weak=d&&(!d.ok||d.self==="不会");
  var h="";
  if(d)h+="<p>"+(strong?"诊断对了、你也说会：讲解快过，重点看示范怎么走。":weak?"诊断暴露了起点：别急，我把方法拆成三步慢慢带。":"诊断半会：我补齐步骤链，再带你练。")+"</p>";
- h+='<div class="coach-card"><p>只记这一句：<b>'+escH(l.sum||"")+"</b></p></div>";
- var ms=(l.method||[]).slice(0,strong?1:3);
- if(ms.length)h+=ms.map(function(m,i){return '<div class="coach-card"><p><b>第'+(i+1)+'步</b> '+escH(m)+"</p></div>"}).join("");
- var rest=(l.method||[]).slice(ms.length);
- if(rest.length)h+="<details><summary>一键展开其余 "+rest.length+" 步（共 "+(l.method||[]).length+" 步）</summary>"+rest.map(function(m,i){return '<div class="coach-card"><p><b>第'+(ms.length+i+1)+'步</b> '+escH(m)+"</p></div>"}).join("")+"</details>";
+ h+='<div class="coach-card"><p>只记这一句：<b>'+escH(l.sum||"")+"</b></p><p>先想一问：这题第一步先定什么？想好再往下看打法。</p></div>";
+var _gs=methodGroups(l.method||[]);
+if(_gs.length)h+="<p>打法共 "+(l.method||[]).length+" 条，合并为 "+_gs.length+" 组"+(strong?"（你已会，只看第一组）":"")+"：</p>"+methodGroupsHtml(l.method||[],strong?1:0);
  if(weak&&l.traps&&l.traps[0])h+="<p>先防一个坑："+escH(l.traps[0])+"</p>";
  return h;
 }
@@ -9801,7 +9808,7 @@ function openCoach(id,segment){
  function start(bankQs){
   var rec=DB.lessons[l.id]||{step:0,score:0,answered:0,done:false};
   var fresh=!(rec.step>0&&!rec.done);
-  if(fresh){rec.attempts=(rec.attempts||0)+1;rec.seed=seedHash(l.id+"|"+rec.attempts+"|"+todayStr(0));rec.step=0;rec.score=0;rec.answered=0;rec.indepScore=0;rec.indepAnswered=0;rec.guessRight=0;rec.hintedCount=0;rec.diag=null;rec.checkSel={};rec.shenti={}}
+  if(fresh){rec.attempts=(rec.attempts||0)+1;rec.seed=seedHash(l.id+"|"+rec.attempts+"|"+todayStr(0)+"|"+Math.random()+"|"+Date.now()) /* v112 每轮随机种子:示范/模仿/变式从同课题池轮换,不固定例题;续学锁定种子不换题 */;rec.step=0;rec.score=0;rec.answered=0;rec.indepScore=0;rec.indepAnswered=0;rec.guessRight=0;rec.hintedCount=0;rec.diag=null;rec.checkSel={};rec.shenti={}}
   else if(!rec.seed)rec.seed=seedHash(l.id+"|"+(rec.attempts||1));
   if(bankQs&&bankQs.length){rec.bankQs=bankQs}
   DB.lessons[l.id]=rec;save();
@@ -9827,6 +9834,8 @@ function openCoach(id,segment){
 }
 function closeCoach(){persist();document.getElementById("coachOverlay").classList.remove("on");heroRefresh()}
 function heroRefresh(){var a=document.querySelector('a[data-v71]');if(a){delete a.dataset.v71;a.setAttribute("href","coach.html");hero()}}
+var _persistTimer=null;
+function persistSoon(){clearTimeout(_persistTimer);_persistTimer=setTimeout(persist,0)} /* v112 记账延后合并:先画选中/解析,落盘下一帧,不在点击帧同步写 */
 function persist(){
  if(!cur)return;var l=cur.lesson;
  DB.lessons[l.id]=DB.lessons[l.id]||{};
@@ -9876,10 +9885,11 @@ function render(){
   +'<div class="coach-teacher"><div class="coach-avatar">师</div><div class="coach-bubble"><div class="coach-step">'+escH(st.tag)+" · 第"+(cur.i+1)+"/"+cur.steps.length+"步</div>";
  if(st.kind==="say")h+=st.dynamicExplain?explainHtml(cur.lesson):sayParas(st.say);
  else if(st.kind==="demo"){
-  if(cur.demoPicked===null||cur.demoPicked===undefined)h+="<p>先别看答案：你先预测选哪个？选完我再示范。</p>"+paras(st.q.s);
-  else h+="<p>"+(cur.demoPicked===st.q.a?"预测对了，看我怎么走到这一步：":"预测错了，正好对照我怎么排除：")+"</p>"+paras(st.q.s)
+ if(cur.demoPicked===null||cur.demoPicked===undefined)h+="<p>先别看答案。问你一句：题干问什么、限定在哪？你预测选哪个？选完我按阶段示范。</p>"+paras(st.q.s);
+else h+="<p>"+(cur.demoPicked===st.q.a?"预测对了。看我怎么走到这一步：":"你选了「"+escH(st.q.o[cur.demoPicked]||"")+"」——它和题干哪条限定对不上？对照下面阶段找，找完再看解析：")+"</p>"+paras(st.q.s)
   +multiOptTagC(st.q)+'<div class="coach-demo-opts">'+st.q.o.map(function(o,i){return '<div class="coach-demo-opt'+(i===st.q.a?" is-answer":(i===cur.demoPicked?" is-picked-wrong":""))+'"><span class="coach-ol">'+optLetterC(i)+'</span><span class="coach-ot">'+escH(o)+(i===cur.demoPicked&&i!==st.q.a?"（✗ 你选的）":"")+"</span></div>"}).join("")+"</div>"
-  +'<p class="coach-answer">答案 <b>'+optLetterC(st.q.a)+"</b></p>"+paras(st.q.w||"");
+  +methodGroupsHtml(cur.lesson.method||[])
++'<p class="coach-answer">答案 <b>'+optLetterC(st.q.a)+"</b></p>"+paras(st.q.w||"");
  }
  else if(st.kind==="q")h+=tagsHtml(st)+multiOptTagC(st.q)+(st.material?'<div class="coach-material">'+paras(st.material)+"</div>":"")+paras(st.q.s);
  else h+=sayParas(st.say);
@@ -9887,7 +9897,7 @@ function render(){
  if(cur.feed){
   var causeGate=cur.needCause&&!cur.causeSel;
   if(causeGate)h+='<div class="coach-feed"><p class="feed-head">'+escH(cur.causeGateHead||"先自报错因")+'</p><p>先点你觉得栽在哪（7 类选 1），选完才展开解析和纠错。</p></div>';
-  else h+='<div class="coach-feed">'+cur.feed+(cur.needCause&&cur.causeSel?'<p>已记错因：<b>'+escH(cur.causeSel)+'</b> · 下一步训练：'+escH(CAUSE_ACTIONS[cur.causeSel]||"做同类题")+'</p>':"")+"</div>";
+  else h+='<div class="coach-feed">'+(cur.needCause&&cur.causeSel?'<p><b>换个讲法（'+escH(cur.causeSel)+'）：</b>'+escH(CAUSE_TEACH[cur.causeSel]||"")+'</p>':"")+cur.feed+(cur.needCause&&cur.causeSel?'<p>已记错因：<b>'+escH(cur.causeSel)+'</b> · 下一步训练：'+escH(CAUSE_ACTIONS[cur.causeSel]||"做同类题")+'</p>':"")+"</div>";
   if(cur.needCause){
    h+='<p class="coach-small">这题栽在哪？点一个，我记下专门练：</p><div class="coach-chips">'
      +CAUSES.map(function(c){return '<button data-cause="'+escH(c)+'" class="'+(cur.causeSel===c?"sel":"")+'">'+escH(c)+"</button>"}).join("")+"</div>";
@@ -9916,7 +9926,7 @@ function render(){
   return;
  }
  if(st.kind==="q"){
-  if(st.score&&(cur.hintLevel||0)>0){var _hs=hintLevels(st);h+='<div class="coach-feed"><p class="feed-head">三级提示（已展开 '+cur.hintLevel+'/3 · 有提示通过不计独立掌握）</p>'+_hs.slice(0,cur.hintLevel).map(function(x,hi){return "<p>"+(hi+1)+". "+escH(x)+"</p>"}).join("")+"</div>";}
+  if(st.score&&(cur.hintLevel||0)>0){var _hs=hintLevels(st);h+='<div class="coach-feed"><p class="feed-head">三级提示（已展开 '+cur.hintLevel+'/3 · 有提示通过不计独立掌握）</p>'+_hs.slice(0,cur.hintLevel).map(function(x){return "<p>"+escH(x)+"</p>"}).join("")+"</div>";}
   else if(cur.hintText)h+='<div class="coach-feed"><p class="feed-head">提示一句</p>'+paras(cur.hintText)+"<p>想好了再选，提示后答对不算独立掌握。</p></div>";
   if(st.score)h+='<p class="coach-small">把握度可选，不点默认「不确定」，直接选选项就行（蒙的点一下，蒙对不算掌握）</p><div class="coach-chips">'+["确定","不确定","蒙的","不会"].map(function(c){return '<button data-conf="'+c+'" class="'+(cur.confidence===c?"sel":"")+'">'+c+"</button>"}).join("")+"</div>"
    +(cur.confidence?'<p class="coach-small">把握理由（可选，不阻断答题）：</p><div class="coach-chips">'+CONF_REASONS.map(function(r){return '<button data-conf-reason="'+r+'" class="'+(cur.confidenceReason===r?"sel":"")+'">'+r+"</button>"}).join("")+"</div>":"");
@@ -9925,8 +9935,10 @@ function render(){
   h+='<div class="coach-opts">'+st.q.o.map(function(o,i){return '<button data-pick="'+i+'"'+(confBlock?" disabled":"")+'><span class="coach-ol">'+optLetterC(i)+'</span><span class="coach-ot">'+escH(o)+"</span></button>"}).join("")
    +(st.score?'<button class="ghost" data-hint="1"'+(_hl>=3?" disabled":"")+'>'+(_hl>=3?"三级提示已展开":(_hl===0?"不会，给我提示（1/3 方向）":_hl===1?"再给一级提示（2/3 排除）":"再给一级提示（3/3 关键一步）"))+'</button>':"")+"</div>";
   app.innerHTML=h;
-  app.querySelectorAll("[data-conf]").forEach(function(b){b.onclick=function(){cur.confidence=b.getAttribute("data-conf");render()}});
-  app.querySelectorAll("[data-conf-reason]").forEach(function(b){b.onclick=function(){var v=b.getAttribute("data-conf-reason");cur.confidenceReason=cur.confidenceReason===v?null:v;render()}});
+ app.querySelectorAll("[data-conf]").forEach(function(b){b.onclick=function(){var had=!!cur.confidence;cur.confidence=b.getAttribute("data-conf");
+app.querySelectorAll("[data-conf]").forEach(function(x){x.classList.toggle("sel",x===b)});if(!had)render()}}); /* v112 原地改选中态,不整页重绘闪烁 */
+app.querySelectorAll("[data-conf-reason]").forEach(function(b){b.onclick=function(){var v=b.getAttribute("data-conf-reason");cur.confidenceReason=cur.confidenceReason===v?null:v;
+app.querySelectorAll("[data-conf-reason]").forEach(function(x){x.classList.toggle("sel",x.getAttribute("data-conf-reason")===cur.confidenceReason)})}});
   app.querySelectorAll("[data-pick]").forEach(function(b){b.onclick=function(){pick(parseInt(b.getAttribute("data-pick"),10))}});
   var hb=app.querySelector("[data-hint]");if(hb)hb.onclick=function(){cur.hintLevel=Math.min(3,(cur.hintLevel||0)+1);cur.hinted=true;var r=DB.lessons[cur.lesson.id]=DB.lessons[cur.lesson.id]||{};r.hintLog=r.hintLog||[];r.hintLog.push({day:todayStr(0),step:cur.i,level:cur.hintLevel,tag:st.tag});r.hintLog=r.hintLog.slice(-100);r.hintUses=(r.hintUses||0)+1;save();persist();render()};
  }else if(st.kind==="shenti"){
@@ -10086,8 +10098,8 @@ function pick(j){
   if(ok&&cur.confidence==="蒙的")cur.guessRight++;
  }
  var wasHinted=cur.hinted,conf=cur.confidence,hintLevelUsed=cur.hintLevel||0;
- if(st.score){var _r=DB.lessons[cur.lesson.id]=DB.lessons[cur.lesson.id]||{};_r.answers=_r.answers||[];_r.answers.push({day:todayStr(0),step:cur.i,tag:st.tag,ok:ok,confidence:conf||null,confidenceReason:cur.confidenceReason||null,hintLevel:hintLevelUsed,hinted:!!wasHinted,isolated:!!isolated});_r.answers=_r.answers.slice(-200);save()}
- cur.hinted=false;cur.hintText=null;persist();
+ if(st.score){var _r=DB.lessons[cur.lesson.id]=DB.lessons[cur.lesson.id]||{};_r.answers=_r.answers||[];_r.answers.push({day:todayStr(0),step:cur.i,tag:st.tag,ok:ok,confidence:conf||null,confidenceReason:cur.confidenceReason||null,hintLevel:hintLevelUsed,hinted:!!wasHinted,isolated:!!isolated});_r.answers=_r.answers.slice(-200)}
+ cur.hinted=false;cur.hintText=null;persistSoon();
  cur.needCause=st.score&&(!ok||conf==="蒙的");
  cur.causeGateHead=ok?"蒙对了，先自报为什么没把握":"答错了，先自报错因";
  cur.needNote=st.score&&!ok;cur.noteText="";
@@ -10097,7 +10109,7 @@ function pick(j){
  var hintNote=wasHinted?"<p>用了提示（"+hintLevelUsed+"/3 级），有提示通过不计独立掌握。</p>":"";
  var _plain=_w.replace(/<[^>]+>/g," ").trim();
  var _teach="";
- if(_plain.length<90){var _hs=hintLevels(st);_teach='<p class="feed-head">分步讲解</p>'+_hs.map(function(x,hi){return "<p>第"+(hi+1)+"步："+escH(x)+"</p>"}).join("")
+ if(_plain.length<90){var _hs=hintLevels(st);_teach='<p class="feed-head">分步讲解</p>'+_hs.map(function(x){return "<p>"+escH(x)+"</p>"}).join("")
   +(st.q.o[st.q.a]?"<p>为什么选 "+optLetterC(st.q.a)+"："+escH(st.q.o[st.q.a])+" 与题干限定和本课方法对应。</p>"+st.q.o.map(function(o,i){return i===st.q.a?"":"<p>"+optLetterC(i)+" 不选："+escH(o)+" 与题干某一限定或方法对不上。</p>"}).join(""):"");}
  cur.feed='<p class="feed-head">'+head+" · 正确答案 <b>"+optLetterC(st.q.a)+"</b></p>"+pace+hintNote+_teach+paras(_w);
  render();
@@ -10215,7 +10227,7 @@ details.more-stages.card{padding:12px 14px}
 .sample-tag{color:var(--muted,#64748b);font-size:13px}.sample-why{background:rgba(2,132,199,.10);border-radius:12px;padding:12px;margin-top:12px}
 /* v111 无闪:去tap高亮/按压变暗,选项只变边框底色不重排 */
 *{-webkit-tap-highlight-color:transparent}
-.coach-opts button,.coach-chips button,.sample-opt,.sample-btn{transition:none!important;animation:none!important}
+.coach-opts button,.coach-chips button,.sample-opt,.sample-btn,.opt,.coach-bar i{transition:none!important;animation:none!important}
 .coach-opts button:active,.coach-chips button:active,.sample-opt:active,.sample-btn:active{opacity:1!important;transform:none!important}
 .coach-opts button:focus-visible,.sample-opt:focus-visible{outline:3px solid var(--accent,#0284c7);outline-offset:2px}
 .coach-card{background:var(--surface,#fff);border:1px solid var(--line,#e2e8f0);border-radius:14px;padding:12px 14px;margin:10px 0;line-height:1.65}
@@ -10246,12 +10258,12 @@ function render(keepScroll){
  var ov=document.getElementById('sampleOverlay');var _st=keepScroll?ov.scrollTop:0; if(!cur){ov.className='';ov.innerHTML='';return}
  var L=LESSONS[cur],g=L.gates[gate],h='<div class="sample-wrap"><div class="sample-top"><button data-sample="close">‹ 返回</button><span class="sample-tag">'+esc(g.name)+' / 5关</span></div>';
  h+='<div class="sample-bar"><i style="width:'+((gate+1)*20)+'%"></i></div><h2>'+esc(L.title)+'</h2>';
- g.cards.forEach(function(c){h+='<div class="sample-card"><p>'+esc(c)+'</p></div>'});
- if(g.steps){for(var i=0;i<reveal;i++)h+='<div class="sample-card"><p>示范'+(i+1)+'：'+esc(g.steps[i])+'</p></div>';
-  if(reveal<g.steps.length)h+='<button class="sample-btn" data-sample="reveal">'+('想好了，一键看完整示范（共'+g.steps.length+'步）')+'</button>'}
+ h+='<div class="sample-card">'+g.cards.map(function(c){return '<p>'+esc(c)+'</p>'}).join('')+'</div>'; /* v112 概念卡合并为一卡 */
+if(g.steps){if(reveal>=g.steps.length)h+='<div class="sample-card"><p><b>示范（共'+g.steps.length+'条）</b></p>'+g.steps.map(function(s){return '<p>'+esc(s)+'</p>'}).join('')+'</div>';
+else h+='<button class="sample-btn" data-sample="reveal">想好了，看完整示范（共'+g.steps.length+'条）</button>'}
  h+='<div class="sample-card"><p><b>'+esc(g.q)+'</b></p>';
  g.o.forEach(function(o,i){var cls=pick<0?'':(i===g.a?' ok':(i===pick?' bad':''));h+='<button class="sample-opt'+cls+'" data-sample="pick" data-i="'+i+'">'+'ABC'[i]+'. '+esc(o)+'</button>'});
- if(pick>=0)h+='<div class="sample-why">'+(pick===g.a?'✓ 对了。':'再想想。')+esc(g.why)+'</div>';
+ if(pick>=0)h+='<div class="sample-why">'+(pick===g.a?'✓ 对了。':'先问：你选的和题干哪条对不上？换个讲法——')+esc(g.why)+'</div>';
  h+='</div>';
  var demoDone=!g.steps||reveal>=g.steps.length;
  if(pick===g.a&&demoDone)h+='<button class="sample-btn" data-sample="next">'+(gate===4?'完成样板课':'下一关')+'</button>';
@@ -10270,9 +10282,9 @@ document.addEventListener('click',function(e){
 });
 function inject(){
  var host=document.getElementById('learnPanel-today');if(!host||document.getElementById('sampleEntry'))return;
- var d=document.createElement('div');d.id='sampleEntry';d.className='card';d.style.cssText='border:2px solid var(--accent,#0284c7);margin-bottom:14px';
- d.innerHTML='<h3>⭐ 样板课 · 一步一步带练</h3><p>概念→示范→模仿→变式→独立，每关都要你作答。</p><button class="btn accent" data-sample-open="quantity">数量：增长率与基期量</button> <button class="btn" data-sample-open="essay">申论：问题原因对策</button>';
- host.insertBefore(d,host.firstChild);
+ var d=document.createElement('div');d.id='sampleEntry';d.style.cssText='display:flex;gap:8px;align-items:center;margin:10px 0;font-size:14px';
+d.innerHTML='<span>⭐ 样板课</span><button class="btn" data-sample-open="quantity">数量：增长率</button><button class="btn" data-sample-open="essay">申论：问题原因对策</button>';
+host.insertBefore(d,host.children[1]||null); /* v112 首页瘦身:样板课降为一行,不与带练主卡重复占屏,入口不删 */
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',inject);else inject();
 new MutationObserver(inject).observe(document.documentElement,{childList:true,subtree:true});

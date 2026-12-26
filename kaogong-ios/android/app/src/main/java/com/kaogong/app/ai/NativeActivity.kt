@@ -7644,9 +7644,8 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text("开始今天的训练", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
-            Text("🎯65分拆解：资料80–85%第一优先·判断70–75%·言语72–75%·数量只保基础·常识55–60%。每天120分：行测70（资料25判断15言语15错题10数量/常识隔日5）+申论50（审题找点15书写20查漏重写15）。估算不保证，以模考为准。",
-                fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            // 申论一对一带练轻量首屏:二稿召回+诊断一句,只读聚合不新增货架
+ // v112 首页瘦身:65分拆解不在主卡重复占屏(选课页保留)
+// 申论一对一带练轻量首屏:二稿召回+诊断一句,只读聚合不新增货架
             val essayDueN = essayDueToday(store).size
             val diag = essayDiagnosis(store)
             Text(if (essayDueN > 0) "✍️ 申论二稿到期 $essayDueN 篇 · ${diag.action} ›"
@@ -7758,15 +7757,24 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Text("${g.name} / 5关", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item { AppProgress((gate + 1) / 5f, Modifier.fillMaxWidth()) }
-            items(g.cards) { c -> Text(c, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.fillMaxWidth().cardSurface().padding(14.dp)) }
-            items(g.steps.take(reveal).withIndex().toList()) { (i, s) ->
-                Text("示范${i + 1}：$s", fontSize = 16.sp, lineHeight = 24.sp,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Teal.copy(alpha = 0.10f)).padding(14.dp))
-            }
+ item { // v112 概念卡合并为一卡
+Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
+verticalArrangement = Arrangement.spacedBy(8.dp)) {
+g.cards.forEach { c -> Text(c, fontSize = 16.sp, lineHeight = 24.sp) }
+}
+}
+if (reveal >= g.steps.size && g.steps.isNotEmpty()) item {
+Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+.background(Teal.copy(alpha = 0.10f)).padding(14.dp),
+verticalArrangement = Arrangement.spacedBy(8.dp)) {
+Text("示范（共${g.steps.size}条）", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+g.steps.forEach { s -> Text(s, fontSize = 16.sp, lineHeight = 24.sp) }
+}
+}
             if (reveal < g.steps.size) item {
                 Button(onClick = { reveal = g.steps.size }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                    Text("想好了，一键看完整示范（共${g.steps.size}步）", fontWeight = FontWeight.Bold)
+                    Text("想好了，看完整示范（共${g.steps.size}条）", fontWeight = FontWeight.Bold)
                 }
             }
             item { Text(g.q, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 25.sp) }
@@ -7780,7 +7788,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                         .clickable(role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) { pick = i }.padding(14.dp))
             }
             if (pick != null) {
-                item { Text((if (pick == g.ans) "✓ 对了。" else "再想想。") + g.why, fontSize = 15.sp, lineHeight = 23.sp,
+                item { Text((if (pick == g.ans) "✓ 对了。" else "先问：你选的和题干哪条对不上？换个讲法——") + g.why, fontSize = 15.sp, lineHeight = 23.sp,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Teal.copy(alpha = 0.10f)).padding(12.dp)) }
                 if (pick == g.ans && reveal >= g.steps.size) item {
                     Button(onClick = { if (gate == 4) onBack() else { gate++; pick = null; reveal = 0 } },
@@ -7823,6 +7831,32 @@ fun coachParas(text: String): List<String> {
         imgs.forEachIndexed { i, tag -> r = r.replace("\u0001$i\u0001", tag) }
         r
     }
+}
+
+// v112 步号去重+阶段合并:method自带【第X步 阶段】外层不加序号,同阶段合并一组;提示嵌入降为【阶段】
+fun stageClean(t: String): String = t.replace(Regex("【第\\d+步\\s*([^】]+)】"), "【$1】")
+fun methodGroups(method: List<String>): List<Pair<String, List<String>>> {
+val groups = mutableListOf<Triple<String, String, MutableList<String>>>()
+method.forEachIndexed { i, m ->
+val mm = Regex("^【(第\\d+步\\s*[^】]+|[^】]+)】\\s*(.*)$").find(m)
+val title: String; val body: String; val key: String
+if (mm != null) { title = mm.groupValues[1].trim(); body = mm.groupValues[2]; key = "s:$title" }
+else { val lead = m.substringBefore("："); title = if (lead.isNotEmpty() && lead.length <= 10) lead else "打法"; body = m; key = "p:${i / 2}" }
+val last = groups.lastOrNull()
+if (last != null && last.first == key) last.third.add(body)
+else groups.add(Triple(key, title, mutableListOf(body)))
+}
+return groups.map { it.second to it.third.toList() }
+}
+fun causeTeachText(code: String?): String? = when (code) {
+"ERR_CONCEPT" -> "换个讲法：先问——这题考的概念你能用一句话说清吗？说不清先回讲解核心句，再看解析怎么套。"
+"ERR_READ" -> "换个讲法：先问——题干问什么、限定在哪？把漏掉的限定圈出来，再对照解析逐项排。"
+"ERR_STEP" -> "换个讲法：先问——你走到哪一步停的？按阶段顺序补上漏的那一环，别跳步选。"
+"ERR_CALC" -> "换个讲法：先问——式子对不对、单位统一没？式子对就只重算最后一步。"
+"ERR_TRAP" -> "换个讲法：先问——你选的和正确项差在哪一个词？逐项对限定，差一词就是陷阱。"
+"ERR_TIME" -> "换个讲法：先问——能不能先排除两项再算？先判方向/差距，别一上来精算。"
+"ERR_GUESS" -> "换个讲法：先问——题干里哪个词是信号？从信号词回本课打法第一组，顺着走一遍。"
+else -> null
 }
 
 // 一对一带练题目卡：一次一题，先教会再刷题。计分练习题（模仿/变式）三级提示
@@ -7896,10 +7930,10 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
         }
         // 三级提示在选项前：方向→方法→步骤，不给答案；用提示答对≠独立掌握
         if (picked == null && allowHint) {
-            val hints = listOf(
-                "提示 1/3 · 方向：先圈题干限定词/信号词，说清这题到底问什么，再看选项。",
-                "提示 2/3 · 方法：" + (hintText?.takeIf { it.isNotBlank() }
-                    ?: "回到本课那句核心方法，按方法找对应条件，别凭眼熟选。"),
+ val hints = listOf(
+"提示 1/3 · 方向：先问自己——题干到底要什么？圈限定词/信号词，再看选项。",
+"提示 2/3 · 方法：" + stageClean(hintText?.takeIf { it.isNotBlank()}
+?: "回到本课那句核心方法，按方法找对应条件，别凭眼熟选。"),
                 "提示 3/3 · 步骤：逐项排除——每项只问一句「和题干条件对得上吗」，对不上的先划掉，剩下的再比差别。")
             hints.take(hintLevel.coerceIn(0, 3)).forEach { h ->
                 Text(h, fontSize = 14.sp, lineHeight = 21.sp, color = Teal,
@@ -7983,13 +8017,14 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("分步讲解", fontWeight = FontWeight.Bold, color = Teal, fontSize = 14.sp)
+causeTeachText(errSelected)?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = Teal) }
                     val plainW = q.w.replace(Regex("<[^>]+>"), " ").trim()
                     if (plainW.length >= 90) {
                         coachParas(q.w).forEach { para -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp)) { RichText(para, 14) } }
                     } else {
-                        RichText("第1步：先圈题干限定与问法，说清到底问什么。", 14)
-                        RichText("第2步：" + (hintText?.takeIf { it.isNotBlank() } ?: "回到本课方法，按方法找对应条件。"), 14)
-                        RichText("第3步：逐项对条件排除，说不出对上哪条就先排。", 14)
+ RichText("方向：先问自己——题干到底要什么？圈限定与问法。", 14)
+RichText("方法：" + stageClean(hintText?.takeIf { it.isNotBlank() } ?: "回到本课方法，按方法找对应条件。"), 14)
+RichText("排除：逐项对条件排除，说不出对上哪条就先排。", 14)
                         if (q.a in q.o.indices) {
                             RichText("为什么选 ${optLetter(q.a)}：${q.o[q.a]} 与题干限定和本课方法对应。", 14)
                             q.o.forEachIndexed { i, opt ->
@@ -8017,7 +8052,7 @@ fun CoachQuestion(q: Question, picked: Int?, scored: Boolean,
 
 // 示范题：题干+选项+解析直接展示，教练带看
 @Composable
-fun CoachDemo(q: Question, demoPick: Int? = null, onDemoPick: (Int) -> Unit = {}) {
+fun CoachDemo(q: Question, demoPick: Int? = null, method: List<String> = emptyList(), onDemoPick: (Int) -> Unit = {}) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (q.d.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -8029,7 +8064,7 @@ fun CoachDemo(q: Question, demoPick: Int? = null, onDemoPick: (Int) -> Unit = {}
             }
         }
         EightOptTag(q.o.size)
-        if (demoPick == null) Text("先别看答案：点任意选项整行预测，选完锁定我再示范。",
+        if (demoPick == null) Text("先别看答案。问你一句：题干问什么、限定在哪？点选项预测，选完我按阶段示范。",
             fontWeight = FontWeight.Bold, color = Teal, fontSize = 15.sp)
         RichText(q.s, 16)
         q.o.forEachIndexed { i, opt ->
@@ -8065,9 +8100,19 @@ fun CoachDemo(q: Question, demoPick: Int? = null, onDemoPick: (Int) -> Unit = {}
             }
         }
         if (demoPick != null) {
-        Text(if (demoPick == q.a) "预测对了，看我怎么走到这一步：" else "预测错了，正好对照我怎么排除：",
-            fontWeight = FontWeight.Bold, color = Teal)
-        Text("答案：${optLetter(q.a)}", fontWeight = FontWeight.Bold, color = Teal)
+ Text(if (demoPick == q.a) "预测对了，看我怎么走到这一步："
+else "你选了「${q.o.getOrNull(demoPick ?: -1)?: ""}」——它和题干哪条限定对不上？对照下面阶段找：",
+fontWeight = FontWeight.Bold, color = Teal)
+// v112 示范按阶段合并直接展开,预测后不再多点一次
+methodGroups(method).forEach { (title, items) ->
+Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+.background(MaterialTheme.colorScheme.surface).padding(12.dp),
+verticalArrangement = Arrangement.spacedBy(6.dp)) {
+Text("【$title】", fontWeight = FontWeight.Bold, color = Teal)
+items.forEach { RichText(it, 14) }
+}
+}
+Text("答案：${optLetter(q.a)}", fontWeight = FontWeight.Bold, color = Teal)
         if (q.w.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -8120,7 +8165,17 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
         mutableStateOf(o)
     }
     val st by stState
-    val vSeed = remember(lesson.id) { lesson.id.hashCode().toLong() * 31 + System.currentTimeMillis() / 86400000L } // v77 洗牌种子
+ // v112 每轮随机种子并落盘:示范从同课题池轮换不固定,续学锁定不换题;旧进行中会话沿用旧日种子防题面突变
+val vSeed = remember(lesson.id) {
+val o0 = coachObj(store, lesson.id)
+when {
+o0 != null && o0.has("vSeed") -> o0.optLong("vSeed")
+o0 != null && (o0.optInt("step") > 0 || o0.has("demoPick") ||
+(o0.optJSONObject("answered")?.length() ?: 0) > 0) ->
+lesson.id.hashCode().toLong() * 31 + System.currentTimeMillis() / 86400000L
+else -> (1..999999).random().toLong()
+}
+}
     var coachWarn by remember(lesson.id) { mutableStateOf("") } // v82 动手练/审题点错纠偏
     // v82 角色轮换(同步网页v77):诊断/示范/模仿/变式按种子错位,独立首题不轮换
     val frontPool = remember(lesson.id) {
@@ -8138,6 +8193,9 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
         mut(o); stState.value = o
         store.putTeach5("coach", lesson.id, o)
     }
+LaunchedEffect(lesson.id) {
+if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed", vSeed) }
+}
     // D1:直达定位落盘(仅step前移;score/answered/过关标记不动)
     LaunchedEffect(lesson.id, segment) {
         if (segTarget != null &&
@@ -8259,15 +8317,18 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
             // 有提示通过≠独立掌握：不计分（模仿/变式同口径），record 内排复测
             if (scored && ok && confOf(slot) != "蒙的" && confOf(slot) != "不会" && hintLv == 0) o.put("score", o.optInt("score") + 1)
         }
-        // 先落盘再记账，防进程回收后重复计分；诊断不记账，其余进错题/复测体系
-        if (scored || slot == "fix") {
-            store.record(lesson.mod, q, ok, i, "一对一带练·${lesson.title}",
-                kpId = kpIdForLesson(lesson.id),
-                confidence = when (confOf(slot)) { "蒙的" -> "guess"; "不会" -> "unknown";
-                    "不确定" -> "unsure"; "确定" -> "sure"; else -> if (scored) "unsure" else "" },
-                hint = hintLv > 0, stage = "coach",
-                confReason = reason.ifBlank { reasonOf(slot) }, hintLevel = hintLv)
-        }
+ // v112 选项闪深挖:点击帧只落答案画选中态,计分记账(多状态+多文件写)延后下一帧合并,禁同步重组闪烁
+if (scored || slot == "fix") {
+val confCode = when (confOf(slot)) { "蒙的" -> "guess"; "不会" -> "unknown";
+"不确定" -> "unsure"; "确定" -> "sure"; else -> if (scored) "unsure" else ""}
+val confReason = reason.ifBlank { reasonOf(slot) }
+android.os.Handler(android.os.Looper.getMainLooper()).post {
+store.record(lesson.mod, q, ok, i, "一对一带练·${lesson.title}",
+kpId = kpIdForLesson(lesson.id), confidence = confCode,
+hint = hintLv > 0, stage = "coach",
+confReason = confReason, hintLevel = hintLv)
+}
+}
     }
     fun pickErr(slot: String, q: Question, code: String) {
         save { o ->
@@ -8461,28 +8522,22 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
                             else -> "半会：补齐步骤链再练。"
                         }, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Teal)
                     }
-                    val shownSteps = if (st.optString("diagSelf") == "会") 1 else 3
-                    lesson.method.take(shownSteps)
-                        .forEachIndexed { i, m ->
-                            Text("${i + 1}. $m", fontSize = 15.sp, lineHeight = 23.sp,
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surface).padding(12.dp))
-                        }
-                    if (lesson.method.size > shownSteps) {
-                        var showRest by remember(lesson.id) { mutableStateOf(false) }
-                        Text(if (showRest) "收起其余 ${lesson.method.size - shownSteps} 步 ⌃"
-                             else "一键展开其余 ${lesson.method.size - shownSteps} 步（共 ${lesson.method.size} 步）⌄",
-                            fontWeight = FontWeight.Bold, color = Teal, fontSize = 14.sp,
-                            modifier = Modifier.fillMaxWidth()
-                                .clickable(role = Role.Button) { showRest = !showRest }
-                                .padding(vertical = 6.dp))
-                        if (showRest) lesson.method.drop(shownSteps)
-                            .forEachIndexed { j, m ->
-                                Text("${shownSteps + j + 1}. $m", fontSize = 15.sp, lineHeight = 23.sp,
-                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.surface).padding(12.dp))
-                            }
-                    }
+ val groups = methodGroups(lesson.method)
+if (groups.isNotEmpty()) {
+Text("打法共 ${lesson.method.size} 条，合并为 ${groups.size} 组" +
+(if (st.optString("diagSelf") == "会") "（你已会，只看第一组）" else "") +
+" · 先想一问：这题第一步先定什么？",
+fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal)
+groups.take(if (st.optString("diagSelf") == "会") 1 else groups.size)
+.forEach { (title, items) ->
+Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+.background(MaterialTheme.colorScheme.surface).padding(12.dp),
+verticalArrangement = Arrangement.spacedBy(6.dp)) {
+Text("【$title】", fontWeight = FontWeight.Bold, color = Teal, fontSize = 15.sp)
+items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
+}
+}
+}
                     if (lesson.sum.isEmpty() && lesson.method.isEmpty()) {
                         Text("本课讲解数据缺失，请更新到最新版。", fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.error)
@@ -8526,7 +8581,7 @@ fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
                 }
                 2 -> {
                     val q = frontQ(1)
-                    if (q != null && coachValidQ(store, q)) CoachDemo(q, demoPick = if (st.has("demoPick")) st.optInt("demoPick") else null, onDemoPick = { save { o -> o.put("demoPick", it) } })
+                    if (q != null && coachValidQ(store, q)) CoachDemo(q, demoPick = if (st.has("demoPick")) st.optInt("demoPick") else null, method = lesson.method, onDemoPick = { save { o -> o.put("demoPick", it) } })
                     else Text("本课示范题缺失，直接模仿。", fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

@@ -3278,14 +3278,7 @@ struct HomeView: View {
                 Text("66课选课 · 任意挑一课一对一带练 ›")
                     .font(.caption.bold()).foregroundColor(.white)
             }
-            NavigationLink(destination: SampleLessonView(kind: "quantity")) {
-                Text("⭐ 样板课：增长率与基期量 ›").font(.caption.bold()).foregroundColor(.white)
-            }
-            NavigationLink(destination: SampleLessonView(kind: "essay")) {
-                Text("⭐ 样板课：问题原因对策 ›").font(.caption.bold()).foregroundColor(.white)
-            }
-            Text("🎯65分拆解：资料80–85%第一优先·判断70–75%·言语72–75%·数量只保基础·常识55–60%。每天120分：行测70（资料25判断15言语15错题10数量/常识隔日5）+申论50（审题找点15书写20查漏重写15）。估算不保证，以模考为准。")
-                .font(.caption).foregroundColor(.white.opacity(0.92)).fixedSize(horizontal: false, vertical: true)
+ // v112 首页瘦身:样板课入口移选课页(不删),65分拆解不在主卡重复占屏
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
          .background(kTeal).cornerRadius(16)
     }
@@ -4764,7 +4757,7 @@ struct EssayView: View {
                     if let l = todayLesson {
                         // D1 今日带练直达审题四步(segment=essay),选课仍按未过关顺序
                         NavigationLink(destination: CoachView(lesson: l, segment: "essay").environmentObject(store)) {
-                            VStack(alignment:.leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text("▶ 今日带练:\(l.id) \(l.title)")
                                 .font(.subheadline.bold()).foregroundColor(kTeal)
                                 Text("审题四步 → 六类辨析 → 材料加工 → 初写 → 查漏 → 二次重写,限定与要点写作时常驻。")
@@ -4789,7 +4782,7 @@ struct EssayView: View {
                         // D1 空态可点:未到期点进下一篇;无队列去写第一篇(题单第一题)
                         if let next = store.essayDueSorted.first {
                             NavigationLink(destination: EssayDetailView(entry: entryFor(next))) {
-                                VStack(alignment:.leading, spacing: 3) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     Text("今天无到期二稿。下一篇 \(next.due) 到期 ›")
                                     .font(.subheadline).foregroundColor(.secondary)
                                     Text(next.title).font(.caption).foregroundColor(kTeal).lineLimit(1)
@@ -4797,7 +4790,7 @@ struct EssayView: View {
                             }
                         } else if let first = entries.first {
                             NavigationLink(destination: EssayDetailView(entry: first)) {
-                                VStack(alignment:.leading, spacing: 3) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     Text("暂无二稿队列:写一篇并批改/存一稿后,明天自动召回改二稿。")
                                     .font(.subheadline).foregroundColor(.secondary)
                                     Text("去写第一篇 ›").font(.subheadline.bold()).foregroundColor(kTeal)
@@ -4805,7 +4798,7 @@ struct EssayView: View {
                             }
                         } else {
                             NavigationLink(destination: EssayListView(cat: "概括问题", entries: entries)) {
-                                VStack(alignment:.leading, spacing: 3) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     Text("暂无二稿队列:写一篇并批改/存一稿后,明天自动召回改二稿。")
                                     .font(.subheadline).foregroundColor(.secondary)
                                     Text("去写第一篇 ›").font(.subheadline.bold()).foregroundColor(kTeal)
@@ -4815,7 +4808,7 @@ struct EssayView: View {
                     }
                     ForEach(store.essayDueToday) { due in
                         NavigationLink(destination: EssayDetailView(entry: entryFor(due))) {
-                            VStack(alignment:.leading, spacing: 3) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 8) {
                                     StatusBadge(text: recallLabel(due),
                                     color: recallLabel(due) == "陌生复测" ? .orange : .red)
@@ -4840,7 +4833,7 @@ struct EssayView: View {
                 if loading {
                     HStack(spacing: 10) { ProgressView(); Text("加载申论索引…").foregroundColor(.secondary)}
                 } else if loadFailed {
-                    VStack(alignment:.leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text("申论索引加载失败，首次需联网").foregroundColor(.secondary)
                         Button("重试") { Task { await load(force: true)}}
                         .font(.subheadline.bold()).foregroundColor(kTeal)
@@ -4889,7 +4882,7 @@ struct EssayView: View {
 // 能力诊断:一句错因 + 一个动作按钮(不做看板/雷达图)
 @ViewBuilder private var diagnosisRow: some View {
     let d = store.essayDiagnosis()
-    VStack(alignment:.leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: 6) {
         Text("能力诊断").font(.caption.bold()).foregroundColor(kTeal)
         Text(d.cause).font(.subheadline)
         diagnosisAction(d)
@@ -4948,7 +4941,7 @@ struct EssayView: View {
                     entries.first { $0.id == m.essayId}
                     ?? EssayEntry(id: m.essayId, title: m.title, type: nil,
                     cat: nil, mins: nil, max: nil))) {
-                        VStack(alignment:.leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text("漏点:\(m.point)").font(.subheadline).lineLimit(2)
                             Text("\(m.title)\(m.fix.isEmpty ? "" : " · 补法:" + m.fix)")
                             .font(.caption).foregroundColor(.secondary).lineLimit(2)
@@ -4959,7 +4952,7 @@ struct EssayView: View {
         }
     }
     private func essayRowText(_ e: EssayEntry) -> some View {
-        VStack(alignment:.leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(e.title).font(.subheadline).lineLimit(2)
             HStack(spacing: 6) {
                 Text("\(e.type ?? "") · \(e.mins ?? 0) 分钟 · \(e.max ?? 0) 分")
@@ -6689,16 +6682,19 @@ struct SampleLessonView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("\(g.name) / 5关").font(.caption).foregroundColor(.secondary)
                 ProgressView(value: Double(gate + 1), total: 5)
-                ForEach(g.cards, id: \.self) { c in
-                    Text(c).frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                        .background(Color(.secondarySystemBackground)).cornerRadius(14)
-                }
-                ForEach(Array(g.steps.prefix(reveal).enumerated()), id: \.offset) { i, s in
-                    Text("示范\(i + 1)：\(s)").frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                        .background(kTeal.opacity(0.10)).cornerRadius(14)
-                }
-                if reveal < g.steps.count {
-                    Button("想好了，一键看完整示范（共\(g.steps.count)步）") { reveal = g.steps.count }
+ VStack(alignment: .leading, spacing: 8) { // v112 概念卡合并为一卡
+ForEach(g.cards, id: \.self) { c in Text(c) }
+}.frame(maxWidth: .infinity, alignment: .leading).padding(14)
+.background(Color(.secondarySystemBackground)).cornerRadius(14)
+if reveal >= g.steps.count &&!g.steps.isEmpty {
+VStack(alignment: .leading, spacing: 8) {
+Text("示范（共\(g.steps.count)条）").bold()
+ForEach(g.steps, id: \.self) { s in Text(s) }
+}.frame(maxWidth: .infinity, alignment: .leading).padding(14)
+.background(kTeal.opacity(0.10)).cornerRadius(14)
+}
+if reveal < g.steps.count {
+Button("想好了，看完整示范（共\(g.steps.count)条）") { reveal = g.steps.count }
                         .frame(maxWidth: .infinity, minHeight: 52).background(kTeal).foregroundColor(.white).cornerRadius(14)
                 }
                 Text(g.q).font(.headline)
@@ -6708,7 +6704,7 @@ struct SampleLessonView: View {
                     }.background(pick == nil ? Color(.secondarySystemBackground) : (i == g.ans ? Color.green.opacity(0.18) : (i == pick ? Color.red.opacity(0.15) : Color(.secondarySystemBackground)))).cornerRadius(14)
                 }
                 if let pk = pick {
-                    Text((pk == g.ans ? "✓ 对了。" : "再想想。") + g.why).padding(12)
+Text((pk == g.ans ? "✓ 对了。": "先问：你选的和题干哪条对不上？换个讲法——") + g.why).padding(12)
                         .background(kTeal.opacity(0.10)).cornerRadius(12)
                     if pk == g.ans && reveal >= g.steps.count {
                         Button(gate == 4 ? "完成样板课" : "下一关") {
@@ -6735,7 +6731,11 @@ struct CoachPickerView: View {
                 Text("一对一带练 8 步：诊断（不计分）→讲解→动手练→示范→模仿（带提示）→变式→独立（申论先审题四步再初写）→纠错→结课。5 道计分题对 4 道过关，错题进错题本并排 1/3/7/14 天复测。中途退出回来接着学。🎯65分：资料80–85%第一优先，每天行测70+申论50，估算不保证。")
                     .font(.caption).foregroundColor(.secondary)
             }
-            if let s = CoachStore.load(), !s.finished,
+            Section(header: Text("样板课")) {
+NavigationLink(destination: SampleLessonView(kind: "quantity")) { Text("⭐ 样板课：增长率与基期量")}
+NavigationLink(destination: SampleLessonView(kind: "essay")) { Text("⭐ 样板课：问题原因对策")}
+}
+if let s = CoachStore.load(), !s.finished,
                let l = kLessons.first(where: { $0.id == s.lessonId }) {
                 Section(header: Text("暂停续学")) {
                     NavigationLink(destination: CoachView(lesson: l).environmentObject(store)) {
@@ -6942,8 +6942,7 @@ struct CoachView: View {
     @State private var overwriteOK = false
     @State private var confirmRestart = false
     @State private var coachWarn = "" // v82 动手练/审题点错纠偏(不落盘)
-    @State private var demoReveal = 0 // 分步示范逐级揭示(样板课)
-    @State private var mimicFillDone = false // 模仿填空半成品补全(样板课)
+       @State private var mimicFillDone = false // 模仿填空半成品补全(样板课)
     @State private var coachNoteText = ""
     @State private var taskBarOpen = true // 限定/要点常驻任务单(可折叠)
     init(lesson: Lesson, segment: String? = nil) {
@@ -7228,7 +7227,39 @@ private func sampleCardText(_ id: String) -> String? {
     default: return nil
     }
 }
-    private var stepTeach: some View {
+    // v112 步号去重+阶段合并:method自带【第X步 阶段】外层不加序号,同阶段合并一组;提示嵌入降为【阶段】
+private func stageClean(_ t: String) -> String {
+t.replacingOccurrences(of: "【第[0-9]+步\\s*([^】]+)】", with: "【$1】", options: .regularExpression)
+}
+private var methodGroups: [(title: String, items: [String])] {
+var groups: [(key: String, title: String, items: [String])] = []
+for (i, m) in lesson.method.enumerated() {
+var title = "打法", body = m, key = "p:\(i / 2)"
+if let r = m.range(of: "^【(第[0-9]+步\\s*[^】]+|[^】]+)】\\s*", options: .regularExpression) {
+title = String(m[r]).trimmingCharacters(in: CharacterSet(charactersIn: "【】 "))
+body = String(m[r.upperBound...]); key = "s:" + title
+} else {
+let lead = m.split(separator: "：").first.map(String.init) ?? ""
+if !lead.isEmpty && lead.count <= 10 { title = lead }
+}
+if var last = groups.last, last.key == key { last.items.append(body); groups[groups.count - 1] = last }
+else { groups.append((key, title, [body])) }
+}
+return groups.map { ($0.title, $0.items) }
+}
+private func causeTeach(_ code: String?) -> String? {
+switch code {
+case "ERR_CONCEPT": return "换个讲法：先问——这题考的概念你能用一句话说清吗？说不清先回讲解核心句，再看解析怎么套。"
+case "ERR_READ": return "换个讲法：先问——题干问什么、限定在哪？把漏掉的限定圈出来，再对照解析逐项排。"
+case "ERR_STEP": return "换个讲法：先问——你走到哪一步停的？按阶段顺序补上漏的那一环，别跳步选。"
+case "ERR_CALC": return "换个讲法：先问——式子对不对、单位统一没？式子对就只重算最后一步。"
+case "ERR_TRAP": return "换个讲法：先问——你选的和正确项差在哪一个词？逐项对限定，差一词就是陷阱。"
+case "ERR_TIME": return "换个讲法：先问——能不能先排除两项再算？先判方向/差距，别一上来精算。"
+case "ERR_GUESS": return "换个讲法：先问——题干里哪个词是信号？从信号词回本课打法第一组，顺着走一遍。"
+default: return nil
+}
+}
+private var stepTeach: some View {
         VStack(alignment: .leading, spacing: 12) {
             coachLine(session.diagSelf == "不会" ? "诊断暴露了起点：我把方法拆成三步慢慢带。" : session.diagSelf == "会" ? "诊断不错：讲解快过，重点看示范怎么走。" : "一句话记住这课，再看方法三步。今天所有题都走这条路。")
             card {
@@ -7240,28 +7271,17 @@ private func sampleCardText(_ id: String) -> String? {
                     Text("采样改写卡（静音采样，未看满）").font(.caption.bold()).foregroundColor(kTeal)
                     Text(sc).font(.subheadline)
                 }
-                if !lesson.method.isEmpty {
-                    Text("打法步骤").font(.caption.bold()).foregroundColor(kTeal)
-                    ForEach(Array(lesson.method.prefix(session.diagSelf == "会" ? 1 : 3).enumerated()), id: \.offset) { i, p in
-                        HStack(alignment: .top, spacing: 8) {
-                            Text("\(i + 1).").bold().foregroundColor(kTeal)
-                            RichText(html: p)
-                        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                         .background(Color(.systemBackground)).cornerRadius(12)
-                    }
-                }
-                let shownSteps = session.diagSelf == "会" ? 1 : 3
-                if lesson.method.count > shownSteps {
-                    DisclosureGroup("一键展开其余 \(lesson.method.count - shownSteps) 步（共 \(lesson.method.count) 步）") {
-                        ForEach(Array(lesson.method.enumerated().dropFirst(shownSteps)), id: \.offset) { i, p in
-                            HStack(alignment: .top, spacing: 8) {
-                                Text("\(i + 1).").bold().foregroundColor(kTeal)
-                                RichText(html: p)
-                            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                             .background(Color(.systemBackground)).cornerRadius(12)
-                        }
-                    }.font(.subheadline)
-                }
+ if !lesson.method.isEmpty {
+Text("打法共 \(lesson.method.count) 条，合并为 \(methodGroups.count) 组\(session.diagSelf == "会" ? "（你已会，只看第一组）": "") · 先想一问：这题第一步先定什么？")
+.font(.caption.bold()).foregroundColor(kTeal)
+ForEach(Array(methodGroups.prefix(session.diagSelf == "会" ? 1: methodGroups.count).enumerated()), id: \.offset) { _, g in
+VStack(alignment: .leading, spacing: 6) {
+Text("【\(g.title)】").bold().foregroundColor(kTeal)
+ForEach(Array(g.items.enumerated()), id: \.offset) { _, p in RichText(html: p) }
+}.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+.background(Color(.systemBackground)).cornerRadius(12)
+}
+}
                 if !lesson.intro.isEmpty {
                     DisclosureGroup("本课导入（这类题长什么样）") {
                         ForEach(Array(lesson.intro.enumerated()), id: \.offset) { _, p in
@@ -7309,7 +7329,7 @@ private func sampleCardText(_ id: String) -> String? {
     }
     private var stepDemo: some View {
         VStack(alignment: .leading, spacing: 12) {
-            coachLine(session.demoPick == nil ? "先别看答案：点任意选项整行预测选哪个，选完锁定，我再示范。" : "已锁定你的预测，对照我怎么排除，再照着做。")
+coachLine(session.demoPick == nil? "先别看答案。问你一句：题干问什么、限定在哪？点选项预测，选完我按阶段示范。": "对照阶段找你选的差在哪，再照着做。")
             card {
                 Text("示范题 · 不计分").font(.caption.bold()).foregroundColor(kTeal)
                 if let data = lesson.data, !data.isEmpty { RichText(html: data, font: .subheadline) }
@@ -7340,31 +7360,30 @@ private func sampleCardText(_ id: String) -> String? {
                     }.buttonStyle(NoFlashButtonStyle())
                 }
                 if session.demoPick != nil {
-                    Text(session.demoPick == demoQ.answer ? "预测对了，看我怎么走到这一步：" : "预测错了，正好对照我怎么排除：")
-                        .font(.subheadline.bold()).foregroundColor(kTeal)
-                    // 分步示范:一步一问先想再揭示,每步说为什么(样板:数量课+申论L13,余课同模板)
-                    let demoSteps = lesson.method.isEmpty ? hintTexts : lesson.method
-                    ForEach(Array(demoSteps.prefix(demoReveal).enumerated()), id: \.offset) { i, m in
-                        RichText(html: "第\(i + 1)步：\(m)", font: .subheadline)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                            .background(Color(.systemBackground)).cornerRadius(12)
-                    }
-                    if demoReveal < demoSteps.count {
-                        Button {
-                            demoReveal = demoSteps.count
-                        } label: {
-                            Text("想好了，一键看完整示范（共\(demoSteps.count)步，不用逐条点）")
-                                .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 48)
-                                .background(kTeal.opacity(0.12)).foregroundColor(kTeal)
-                                .cornerRadius(12).contentShape(Rectangle())
-                        }.buttonStyle(NoFlashButtonStyle())
-                    } else {
-                        Text("解析").font(.caption.bold()).foregroundColor(kTeal)
-                        teachExplain(demoQ)
-                    }
+ Text(session.demoPick == demoQ.answer? "预测对了，看我怎么走到这一步："
+: "你选了「\(demoQ.options.indices.contains(session.demoPick ?? -1)? demoQ.options[session.demoPick!]: "")」——它和题干哪条限定对不上？对照下面阶段找：")
+.font(.subheadline.bold()).foregroundColor(kTeal)
+// v112 示范按阶段合并直接展开(预测后不再多点一次),共条数不称步数
+if methodGroups.isEmpty {
+ForEach(Array(hintTexts.enumerated()), id: \.offset) { _, t in
+RichText(html: t, font: .subheadline)
+.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+.background(Color(.systemBackground)).cornerRadius(12)
+}
+} else {
+ForEach(Array(methodGroups.enumerated()), id: \.offset) { _, g in
+VStack(alignment: .leading, spacing: 6) {
+Text("【\(g.title)】").bold().foregroundColor(kTeal)
+ForEach(Array(g.items.enumerated()), id: \.offset) { _, p in RichText(html: p, font: .subheadline)}
+}.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+.background(Color(.systemBackground)).cornerRadius(12)
+}
+}
+Text("解析").font(.caption.bold()).foregroundColor(kTeal)
+teachExplain(demoQ)
                 }
             }
-            nextButton("轮到我模仿", enabled: session.demoPick != nil && demoReveal >= (lesson.method.isEmpty ? hintTexts.count : lesson.method.count)) { goStep(3) }
+nextButton("轮到我模仿", enabled: session.demoPick != nil) { goStep(3) }
         }
     }
     private var stepMimic: some View {
@@ -7373,7 +7392,7 @@ private func sampleCardText(_ id: String) -> String? {
             if !mimicFillDone && lesson.method.count >= 2 {
                 card {
                     Text("模仿填空：先补全半成品步骤，再做题").font(.subheadline.bold()).foregroundColor(kTeal)
-                    RichText(html: "已给第一步：\(lesson.method[0])", font: .subheadline)
+RichText(html: "已给开头：\(stageClean(lesson.method[0]))", font: .subheadline)
                     Text("下一步该做什么？点对才进题。").font(.caption).foregroundColor(.secondary)
                     ForEach(Array([lesson.method[1], lesson.traps.first ?? "凭眼熟直接选", "跳过条件直接算"].enumerated()), id: \.offset) { i, opt in
                         Button {
@@ -7399,10 +7418,10 @@ private func sampleCardText(_ id: String) -> String? {
         max(session.hintLevels?[key] ?? 0, key == "mimic" && session.hintUsed ? 1 : 0)
     }
     private var hintTexts: [String] {
-        let m0 = lesson.method.indices.contains(0) ? lesson.method[0] : "先圈题干限定与问法。"
-        let m1 = lesson.method.indices.contains(1) ? lesson.method[1] : (lesson.sum ?? m0)
-        let m2 = lesson.method.indices.contains(2) ? lesson.method[2] : "逐项回题干对条件排除，剩两项回文找照应再定。"
-        return ["方向：先别急着看选项，圈题干限定与问法，回到本课第一步——\(m0)",
+ let m0 = stageClean(lesson.method.indices.contains(0) ? lesson.method[0]: "先圈题干限定与问法。")
+let m1 = stageClean(lesson.method.indices.contains(1) ? lesson.method[1]: (lesson.sum ?? m0))
+let m2 = stageClean(lesson.method.indices.contains(2) ? lesson.method[2]: "逐项回题干对条件排除，剩两项回文找照应再定。")
+return ["方向：先问自己——题干到底要什么？圈限定与问法，再走 \(m0)",
                 "方法：\(m1)",
                 "步骤：\(m2) 逐项排除时说不出对上哪条条件就先排，不凭眼熟选。"]
     }
@@ -8132,17 +8151,18 @@ private func sampleCardText(_ id: String) -> String? {
         }
     }
     // 答后解疑:原解析完整显示;过短/只有结论时分步讲解兜底,先教会再下一题
-    private func teachExplain(_ q: QuizQ) -> some View {
+    private func teachExplain(_ q: QuizQ, cause: String? = nil) -> some View {
         let plain = q.explain.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(alignment: .leading, spacing: 8) {
             Text("分步讲解").font(.subheadline.bold()).foregroundColor(kTeal)
+if let ct = causeTeach(cause) { Text(ct).font(.subheadline).foregroundColor(kTeal) }
             if plain.count >= 90 {
                 explainParas(q.explain)
             } else {
-                ForEach(Array(hintTexts.enumerated()), id: \.offset) { i, t in
-                    RichText(html: "第\(i + 1)步：\(t)", font: .subheadline)
-                }
+ ForEach(Array(hintTexts.enumerated()), id: \.offset) { _, t in
+RichText(html: t, font: .subheadline)
+}
                 if q.options.indices.contains(q.answer) {
                     RichText(html: "为什么选 \(letter(q.answer))：\(q.options[q.answer]) 与题干限定和本课方法对应，逐项对条件时只有它全对上。", font: .subheadline)
                     ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
@@ -8194,8 +8214,8 @@ private func sampleCardText(_ id: String) -> String? {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                         ForEach(["确定", "不确定", "蒙的", "不会"], id: \.self) { v in
                             Button {
-                                var m = session.confidence ?? [:]; m[key] = v
-                                session.confidence = m; persist()
+ var m = session.confidence ?? [:]; m[key] = v
+session.confidence = m // v112 不落盘不重绘整页,答题时一并存
                             } label: {
                                 Text(v).font(.headline)
                                     .frame(maxWidth: .infinity, minHeight: 52)
@@ -8210,7 +8230,7 @@ private func sampleCardText(_ id: String) -> String? {
                         TextField("一句理由（可选，不填也能答）", text: Binding(
                             get: { session.confidenceReasons?[key] ?? "" },
                             set: { var m = session.confidenceReasons ?? [:]; m[key] = $0
-                                   session.confidenceReasons = m; persist() }))
+ session.confidenceReasons = m})) // v112 打字不落盘,答题时一并存
                             .font(.caption).textFieldStyle(.roundedBorder)
                     }
                     // 三级提示逐级展开(方向→方法→步骤),不给答案;用了提示答对不计独立掌握
@@ -8274,9 +8294,9 @@ private func sampleCardText(_ id: String) -> String? {
                         if let code = session.errTags[key] { ErrActionText(code: code) }
                         else { Text("先选错因，解析随后展开。").font(.caption).foregroundColor(.secondary) }
                     }
-                    if !needErr || session.errTags[key] != nil {
-                        teachExplain(q)
-                    }
+ if !needErr || session.errTags[key] != nil {
+teachExplain(q, cause: session.errTags[key])
+}
                 }
             }
         }
@@ -8318,11 +8338,9 @@ private func sampleCardText(_ id: String) -> String? {
             session.shentiPhase = session.essayDraft.isEmpty && session.essayPhase == 0 ? 0 : 4
             persist()
         }
-        if session.variantSeed == nil {
-            var h = 7
-            for u in (lesson.id + session.day).unicodeScalars { h = h &* 31 &+ Int(u.value) }
-            session.variantSeed = abs(h % 999999) + 1
-        }
+ if session.variantSeed == nil {
+session.variantSeed = Int.random(in: 1...999999) // v112 每轮随机种子:示范从同课题池轮换不固定;续学锁定不换题
+}
         // D1 直达定位:有其他课未完进度(conflictCard)时先不跳不落盘,用户确认覆盖后在按钮里定位
         if conflictSession == nil { applySegment() }
         if session.step == 5 && !isShenlun && session.bankQs.count < 2 {
@@ -8335,27 +8353,40 @@ private func sampleCardText(_ id: String) -> String? {
         s.updatedAt = Date().timeIntervalSince1970 * 1000
         CoachStore.save(s)
     }
-    private func pick(key: String, q: QuizQ, idx: Int, scored: Bool) {
-        guard session.answers[key] == nil, coachValid(q) else { return }
-        if scored && session.confidence?[key] == nil { // v111 默认不确定,不挡答题,蒙对记录保留
-            var m = session.confidence ?? [:]; m[key] = "不确定"; session.confidence = m
-            var dm = session.confidenceDefault ?? [:]; dm[key] = true; session.confidenceDefault = dm
-        }
-        session.answers[key] = idx
-        if scored {
-            var qq = q
-            qq.kpId = kpIdForLesson(lesson.id)
-            store.recordQuizQ(qq, correct: idx == q.answer,
-                              confidence: session.confidence?[key],
-                              seenAfter: true,
-                              hint: hintLevel(key) > 0,
-                              stage: key.hasPrefix("ind") ? "coach-ind" : "coach",
-                              picked: idx,
-                              confidenceReason: session.confidenceReasons?[key],
-                              hintLevel: hintLevel(key) > 0 ? hintLevel(key) : nil)
-        }
-        persist()
-    }
+ private func pick(key: String, q: QuizQ, idx: Int, scored: Bool) {
+guard session.answers[key] == nil, coachValid(q) else { return}
+// v112 选项闪深挖:点击帧只改选中态(禁动画),计分记账(recordQuizQ改多@Published+saveAll整表编码)
+// 延后到下一 runloop 合并执行,先落盘答案防丢;不在点击帧同步重绘整页
+var tx = Transaction(); tx.disablesAnimations = true
+withTransaction(tx) {
+if scored && session.confidence?[key] == nil { // v111 默认不确定,不挡答题,蒙对记录保留
+var m = session.confidence ?? [:]; m[key] = "不确定"; session.confidence = m
+var dm = session.confidenceDefault?? [:]; dm[key] = true; session.confidenceDefault = dm
+}
+session.answers[key] = idx
+}
+persist()
+if scored {
+var qq = q
+qq.kpId = kpIdForLesson(lesson.id)
+let conf = session.confidence?[key], hl = hintLevel(key)
+let reason = session.confidenceReasons?[key]
+let storeRef = store
+DispatchQueue.main.async {
+var tx2 = Transaction(); tx2.disablesAnimations = true
+withTransaction(tx2) {
+storeRef.recordQuizQ(qq, correct: idx == q.answer,
+confidence: conf,
+seenAfter: true,
+hint: hl > 0,
+stage: key.hasPrefix("ind")? "coach-ind": "coach",
+picked: idx,
+confidenceReason: reason,
+hintLevel: hl > 0? hl: nil)
+}
+}
+}
+}
     private func setErr(key: String, q: QuizQ, code: String) {
         let prev = session.errTags[key]
         session.errTags[key] = code
