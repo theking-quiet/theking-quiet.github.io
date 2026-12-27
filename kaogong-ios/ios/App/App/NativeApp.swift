@@ -7,6 +7,7 @@ import SafariServices
 import CryptoKit
 import CommonCrypto
 import UniformTypeIdentifiers
+import Compression
 
 // 考公学习·反复学 原生版:首页/反复学(轮次+今日任务+红标弱项)/66微课讲解+随堂测/刷题/模考/时政/申论全文写作+AI批改/收藏笔记/错题本
 // 教学法:轮回经验树法——66微课一轮反复学,错题写一句话经验挂知识点,1/3/7/14天空白复测,轮末只攻红标再开新轮
@@ -3311,12 +3312,12 @@ struct HomeView: View {
     // 隔离包首页行:练习入口+导入按钮+小字状态;首页出现即自动拉云端密文包(节流在 Store 内)
     private var isoStatusText: String {
         if let p = store.isoPack {
-            var s = "已导入 \(p.questions.count) 题（隔离包 v\(p.version)），明文只存本机，云端只有密文。"
+            var s = "河南模拟已就绪：\(p.questions.count) 题，点「河南模拟 · 隔离练习」直接练（不用导入）。"
             if !store.isoStatus.isEmpty { s += store.isoStatus }
             return s
         }
         if !store.isoStatus.isEmpty { return store.isoStatus }
-        return "未导入：任一端导入一次即可，其他端三端设同一同步码（不必开共行）后自动同步。"
+        return "河南模拟题包正在自动加载…"
     }
     private var isoHomeRow: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -12045,6 +12046,43 @@ extension Store {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("kg-isolation-pack.json")
     }
+    // v121 隔离包随 App 分发(零操作):资源 iso-bundle.json 压缩+AES-GCM 混淆加密,
+    // 打开自动解密存本机,不用导入不用设同步码。混淆密钥为代码内派生常量(非用户同步码),
+    // 懂技术者可提取,个人自用已告知接受。v120 导入/云同步保留作更新兜底,云端更高 version 优先。
+    func loadIsoBundleIfNeeded() {
+        loadIsoPackIfNeeded()
+        guard isoPack == nil,
+              let url = Bundle.main.url(forResource: "iso-bundle", withExtension: "json"),
+              let raw = try? Data(contentsOf: url),
+              let obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              obj["kind"] as? String == "kg-iso-bundle",
+              let ivB64 = obj["iv"] as? String, let dataB64 = obj["data"] as? String,
+              let plainLen = obj["plainLen"] as? Int, plainLen > 0,
+              let iv = Data(base64Encoded: ivB64), iv.count == 12,
+              let cipher = Data(base64Encoded: dataB64), cipher.count > 16 else { return }
+        let pp = ["kg", "iso", "bundle", "v121", "henan", "sim", "personal"].joined(separator: "-")
+        let key = SymmetricKey(data: Data(SHA256.hash(data: Data(pp.utf8))))
+        guard let nonce = try? AES.GCM.Nonce(data: iv),
+              let box = try? AES.GCM.SealedBox(nonce: nonce,
+                                               ciphertext: cipher.dropLast(16),
+                                               tag: cipher.suffix(16)),
+              let deflated = try? AES.GCM.open(box, using: key) else { return }
+        var plain = Data(count: plainLen)
+        let written = plain.withUnsafeMutableBytes { dst -> Int in
+            deflated.withUnsafeBytes { src -> Int in
+                guard let d = dst.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                      let srcPtr = src.baseAddress?.assumingMemoryBound(to: UInt8.self)
+                else { return 0 }
+                return compression_decode_buffer(d, plainLen, srcPtr, deflated.count,
+                                                 nil, COMPRESSION_ZLIB)
+            }
+        }
+        guard written == plainLen,
+              let pack = try? JSONDecoder().decode(IsoPack.self, from: plain),
+              pack.isValid, saveIsoPackData(plain) else { return }
+        isoPack = pack
+        isoStatus = "河南模拟已就绪，点「河南模拟 · 隔离练习」直接练（不用导入）。"
+    }
     func loadIsoPackIfNeeded() {
         guard isoPack == nil,
               let data = try? Data(contentsOf: isoPackFileURL),
@@ -12200,7 +12238,7 @@ extension Store {
     // 无行/解密失败/连不上都静默保留本机,只在隔离区给人话提示。
     @MainActor
     func pullIsoPackIfNeeded() async {
-        loadIsoPackIfNeeded()
+        loadIsoBundleIfNeeded()
         guard !isoPulling else { return }
         guard syncEnabled else {
             isoStatus = "云同步已关闭，隔离包只存本机；打开同步且三端设同一同步码（不必开共行）后自动同步。"

@@ -10422,6 +10422,35 @@ function isoUpload(pack,note){
   });
  }).catch(function(){if(note)note.textContent='隔离包已导入本机；加密同步没成功（网络问题），联网后重新导入一次即可补传。'});
 }
+/* v121 隔离包随 App 分发(零操作):密文包 data/iso-bundle.json 压缩+AES-GCM 混淆加密,
+   打开自动解密存本机,不用导入不用设同步码。混淆密钥为代码内派生常量(非用户同步码),
+   懂技术者可提取,个人自用已告知接受。v120 导入/云同步保留作更新兜底,云端更高 version 优先。 */
+var isoBundleTried=false;
+function isoBundleKey(){var pp=['kg','iso','bundle','v121','henan','sim','personal'].join('-');
+ return crypto.subtle.digest('SHA-256',new TextEncoder().encode(pp)).then(function(h){
+  return crypto.subtle.importKey('raw',h,'AES-GCM',false,['decrypt'])})}
+function isoBundleLoad(note,done){
+ var local=isoPack();
+ if(local&&(local.version||1)>=1){if(done)done(local);return}
+ if(isoBundleTried){if(done)done(isoPack());return}
+ isoBundleTried=true;
+ if(!window.crypto||!crypto.subtle||typeof DecompressionStream==='undefined'){if(done)done(null);return}
+ fetch('data/iso-bundle.json').then(function(r){return r.ok?r.json():null}).then(function(b){
+  if(!b||b.kind!=='kg-iso-bundle')throw new Error('bad bundle');
+  return isoBundleKey().then(function(k){
+   return crypto.subtle.decrypt({name:'AES-GCM',iv:isoUnB64(b.iv)},k,isoUnB64(b.data))});
+ }).then(function(deflated){
+  var ds=new DecompressionStream('deflate-raw');
+  return new Response(new Blob([deflated]).stream().pipeThrough(ds)).text();
+ }).then(function(text){
+  var pack=JSON.parse(text);
+  if(!pack.questions)throw new Error('bad pack');
+  var cur=isoPack();
+  if(!cur||(pack.version||1)>=(cur.version||1))localStorage.setItem('kg-isolation-pack',text);
+  if(note)note.textContent='河南模拟已就绪：'+pack.questions.length+' 题 · 考点标注 '+Object.keys(pack.annotations||{}).length+' 条，点「河南模拟 · 隔离练习」直接练（不用导入）。';
+  if(done)done(isoPack());
+ }).catch(function(){if(note&&!isoPack())note.textContent='河南模拟题包加载没成功，联网刷新一次即可；也可点「导入隔离包」手动导入。';if(done)done(isoPack())});
+}
 var isoPulled=false;
 function isoPull(note){
  if(isoPulled)return;isoPulled=true;
@@ -10443,8 +10472,8 @@ function isoPull(note){
 }
 function bindIsolation(d){
  var note=d.querySelector('#kgIsoNote'),pack=isoPack();
- if(note)note.textContent=pack?('隔离包已导入：河南模拟 '+(pack.questions||[]).length+' 题 · 考点标注 '+Object.keys(pack.annotations||{}).length+' 条（明文只存本机；三端设同一同步码自动同步，不必开共行）'):'隔离包未导入：任一端导入一次后加密同步，其他端设同一同步码（不必开共行）打开自动拉取。';
- isoPull(note);
+ if(note)note.textContent=pack?('河南模拟已就绪：'+(pack.questions||[]).length+' 题 · 考点标注 '+Object.keys(pack.annotations||{}).length+' 条，点「河南模拟 · 隔离练习」直接练（不用导入）。'):'河南模拟题包正在自动加载…';
+ isoBundleLoad(note,function(){isoPull(note)});
  var file=d.querySelector('#kgIsoFile');
  if(file)file.onchange=function(){var f=file.files[0];if(!f)return;var r=new FileReader();r.onload=function(){try{var pack2=JSON.parse(r.result);if(!pack2.questions)throw new Error('bad');localStorage.setItem('kg-isolation-pack',JSON.stringify(pack2));if(note)note.textContent='隔离包已导入：河南模拟 '+pack2.questions.length+' 题 · 考点标注 '+Object.keys(pack2.annotations||{}).length+' 条，正在加密同步…';isoUpload(pack2,note)}catch(e){if(note)note.textContent='导入失败：文件不是隔离包格式。'}};r.readAsText(f)};
  var btn=d.querySelector('#kgIsoPractice');
@@ -10453,7 +10482,8 @@ function bindIsolation(d){
 var isoIdx=0,isoPicked=-1,isoDone=false;
 function openIsolationPractice(){
  var pack=isoPack(),ov=document.getElementById('sampleOverlay');
- if(!pack||!(pack.questions||[]).length){ov.innerHTML='<div class="sample-wrap"><h2>河南模拟 · 隔离练习</h2><div class="sample-card"><p>还没导入隔离包。任一端点首页「导入隔离包」选文件一次，其他端设同一同步码（不必开共行）打开自动同步，这里能练河南模拟题（第三方参考答案非官方）。</p></div><button class="sample-btn" data-s="close">返回</button></div>';ov.className='on';return}
+ if(!pack||!(pack.questions||[]).length){ov.innerHTML='<div class="sample-wrap"><h2>河南模拟 · 隔离练习</h2><div class="sample-card"><p>题包正在自动加载，稍等一下…</p></div><button class="sample-btn" data-s="close">返回</button></div>';ov.className='on';
+  isoBundleTried=false;isoBundleLoad(null,function(p2){if(p2&&(p2.questions||[]).length&&ov.className==='on')openIsolationPractice()});return}
  isoIdx=Math.floor(Math.random()*pack.questions.length);isoPicked=-1;isoDone=false;renderIsolation(pack);
 }
 function renderIsolation(pack){

@@ -744,7 +744,7 @@ class Store(ctx: Context) {
     var isoVersion by mutableIntStateOf(isoInit.second)
     var isoStatus by mutableStateOf(if (isoInit.first > 0)
         "已导入 ${isoInit.first} 题（v${isoInit.second}）· 题面只存本机，云端只存密文"
-        else "未导入：任一端导入一次，三端设同一同步码（不必开共行）后自动同步")
+        else "河南模拟题包正在自动加载…")
     private val isoBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     var doneVersion by mutableIntStateOf(0)
     private val syncBusy = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -2972,6 +2972,42 @@ class Store(ctx: Context) {
             String(cipher.doFinal(data), Charsets.UTF_8)
         }
     } catch (e: Exception) { null }
+    // v121 隔离包随 App 分发(零操作):assets/iso-bundle.json 压缩+AES-GCM 混淆加密,
+    // 打开自动解密存本机,不用导入不用设同步码。混淆密钥为代码内派生常量(非用户同步码),
+    // 懂技术者可提取,个人自用已告知接受。v120 导入/云同步保留作更新兜底,云端更高 version 优先。
+    private fun loadIsoBundleIfNeeded() {
+        refreshIsoLocal()
+        if (isoCount > 0) return
+        try {
+            val text = appCtx.assets.open("iso-bundle.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val b = JSONObject(text)
+            if (b.optString("kind") != "kg-iso-bundle") return
+            val pp = listOf("kg", "iso", "bundle", "v121", "henan", "sim", "personal").joinToString("-")
+            val key = SecretKeySpec(MessageDigest.getInstance("SHA-256")
+                .digest(pp.toByteArray(Charsets.UTF_8)), "AES")
+            val iv = Base64.decode(b.optString("iv"), Base64.NO_WRAP)
+            val data = Base64.decode(b.optString("data"), Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            val deflated = cipher.doFinal(data)
+            val inflater = java.util.zip.Inflater(true)
+            inflater.setInput(deflated)
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(64 * 1024)
+            while (!inflater.finished()) {
+                val n = inflater.inflate(buf)
+                if (n == 0) break
+                out.write(buf, 0, n)
+            }
+            inflater.end()
+            val plain = String(out.toByteArray(), Charsets.UTF_8)
+            val pack = parseIsoPack(plain) ?: return
+            if (writeIsoPackFile(plain)) {
+                refreshIsoLocal()
+                isoStatus = "河南模拟已就绪：${pack.questions.size} 题，点「河南模拟 · 隔离练习」直接练（不用导入）"
+            }
+        } catch (e: Exception) { /* 随包加载失败静默,导入/云同步兜底仍在 */ }
+    }
     private fun refreshIsoLocal() {
         val s = isoLocalSummary(isoPackFile()); isoCount = s.first; isoVersion = s.second
     }
@@ -3069,9 +3105,10 @@ class Store(ctx: Context) {
         if (!isoBusy.compareAndSet(false, true)) return
         scope.launch {
             try {
+                withContext(Dispatchers.IO) { loadIsoBundleIfNeeded() }
                 if (supabaseKey.isEmpty()) {
                     if (isoCount == 0)
-                        isoStatus = "未导入：任一端导入一次，三端设同一同步码（不必开共行）后自动同步"
+                        isoStatus = "河南模拟题包加载没成功，可点「导入隔离包」手动导入"
                     return@launch
                 }
                 val rowState = withContext(Dispatchers.IO) {
