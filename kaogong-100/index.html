@@ -6786,7 +6786,7 @@ function renderMaterials() {
         /* v17（P-6）：错题复习卡分两组——错题待重做 X 道 + 已掌握待复核 Y 道（今天到期 Z 道） */
         var due = reviewDue(), qTotal = (S.reviewQueue || []).length;
         var h = '<div class="card"><h3>错题复习</h3>';
-        h += '<p class="muted">错题 ' + n + ' 道 · 待复核 ' + qTotal + ' 道，在上面「今日任务」里做。</p>' +
+        h += '<p class="muted">错题 ' + n + ' 道 · 待复核 ' + qTotal + ' 道，在上面「学习清单」里做。</p>' +
           '<button type="button" class="btn tint" data-act="tab" data-arg="wrong">错题本' + (n ? ' <span class="wb-badge" id="wrongTabBadge">' + n + '</span>' : '<span class="wb-badge" id="wrongTabBadge" style="display:none;"></span>') + ' ›</button>';
         /* 闭环：试点教学最小闭环（进度/待复测/最常错因），与试点页共用数据 */
         var ERR_CN2 = { ERR_CONCEPT: "概念不清", ERR_READ: "审题漏条件", ERR_STEP: "步骤漏一步", ERR_CALC: "计算错", ERR_TRAP: "选项陷阱", ERR_TIME: "时间不够", ERR_GUESS: "蒙的/没思路" };
@@ -8354,7 +8354,7 @@ closeStrangerIfDone(es.id);
 saveState(); renderStatus(); renderEssayList(); renderToday(); renderAiGradeBox(es.id);
 var rt = $("rubTotal"); if (rt) rt.textContent = sum;
 var note = $("essaySaveNote");
-if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " 分。" + (_draft1Saved ? "当前稿已存为一稿，" : "") + "已排二稿召回（1→3→7→14 天阶梯），到期会在申论一对一带练首屏和今日任务里出现。";
+if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " 分。" + (_draft1Saved ? "当前稿已存为一稿，" : "") + "已排二稿召回（1→3→7→14 天阶梯），到期会在申论一对一带练首屏和学习清单里出现。";
 }
 
       /* ================= 完整模拟考（行测 120 题 + 申论） ================= */
