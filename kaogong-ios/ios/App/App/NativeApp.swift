@@ -9,7 +9,9 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-// 考公学习·反复学 原生版:首页/反复学(轮次+今日任务+红标弱项)/66微课讲解+随堂测/刷题/模考/时政/申论全文写作+AI批改/收藏笔记/错题本
+let kAppVersion = "v123" // v123 用户面版本号(首页/我的小字)
+
+// 考公学习·反复学 原生版:首页/反复学(轮次+今日任务+红标弱项)/66微课讲解+随堂测/刷题/模考/时政/申论全文写作+智能批改/收藏笔记/错题本
 // 教学法:轮回经验树法——66微课一轮反复学,错题写一句话经验挂知识点,1/3/7/14天空白复测,轮末只攻红标再开新轮
 // 数据:题库分片从用户自己的 GitHub Pages 按需下载,缓存本地,之后离线可用。
 // 进度:本地 JSON + Supabase 云同步(与网页版同一张表 kaogong_progress,合并保留未知字段)。
@@ -130,7 +132,7 @@ struct SafeProgressBar: View {
     }
 }
 // 间隔复习说明：借 FSRS 的到期复测思路，当前是 1/3/7/14 固定档位，不冒充完整 FSRS 参数模型
-let kFsrsNote = "间隔复习（FSRS 思路）：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出，答对且不超时才拉长间隔，再错回退一档、明天再测。当前是固定档位，不是完整 FSRS 参数模型。"
+let kFsrsNote = "间隔复习（固定档位）：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出，答对且不超时才拉长间隔，再错回退一档、明天再测。当前是固定档位，不是完整参数模型。"
 // 选项字母统一按索引生成 A-H(一对一带练/刷题/模考不硬编码 ABCD);超出 8 项用序号兜底不崩
 func optionLetter(_ i: Int) -> String {
     let letters = Array("ABCDEFGH")
@@ -234,7 +236,7 @@ let kGatedQ: Set<Int> = [
 // (Store.refreshQualityIndex),失败/离线保持内嵌或上次缓存,绝不因拉取失败放行隔离题。
 struct QualityAudit: Codable, Equatable {
     var a: Int; var b: Int; var c: Int; var d: Int; var disputed: Int
-    var version: Int; var generated: String; var source: String // 内嵌兜底/本地缓存/云端quality-index
+    var version: Int; var generated: String; var source: String // 内嵌兜底/本地缓存/云端治理名单
     var gatedCount: Int
     static let embedded = QualityAudit(a: 39166, b: 50, c: 60, d: 0, disputed: 158,
                                        version: 1, generated: "2026-12-23",
@@ -692,7 +694,7 @@ struct MockPendingRecord: Codable {
 }
 struct EssayDraftDisk: Codable { var text: String; var ts: Double }
 
-// DeepSeek Key 存 Keychain（只在本机，不进进度同步、不进代码）
+// DeepSeek 密钥 存 Keychain（只在本机，不进进度同步、不进代码）
 enum KeychainStore {
     static let service = "com.kaogong.app.native"
     static func save(_ value: String, account: String) {
@@ -1002,7 +1004,7 @@ final class Store: ObservableObject {
             if syncStatus.hasPrefix("⚠️ 本机保存失败") { syncStatus = "未同步" }
         } catch {
             // v45 不再静默:「我的」设置区常显 saveError,并借已有 syncStatus 文案即时可见
-            saveError = "本机保存失败（\(error.localizedDescription)），进度可能未落盘，请检查存储空间后重开 App。"
+            saveError = "本机保存失败（\(error.localizedDescription)），进度可能未落盘，请检查存储空间后重开应用。"
             syncStatus = "⚠️ 本机保存失败，详见「我的」设置区"
         }
         if !applyingCloud { dirtyGen += 1 } // markDirty:所有经 saveAll 的变更路径统一记脏
@@ -2299,7 +2301,7 @@ final class Store: ObservableObject {
                                  disputed: Int(o["disputed"]?.num ?? 0),
                                  version: Int(o["version"]?.num ?? 1),
                                  generated: o["generated"]?.str ?? "",
-                                 source: "云端quality-index", gatedCount: gated.count)
+                                 source: "云端治理名单", gatedCount: gated.count)
         QualityGate.shared.install(gated: gated, audit: audit)
         qualityAudit = audit
         struct GateCache: Codable { var gated: [Int]; var audit: QualityAudit }
@@ -2939,8 +2941,8 @@ struct TodayTasksView: View {
                 Text("按进度生成 · 约\(totalMins)/120分钟")
                     .font(.caption).foregroundColor(.secondary)
             }
-            if sampleWrongTotal() > 0 {
-                Text("一条线错题 \(sampleWrongTotal()) · 待复测 \(sampleWrongTotal())")
+            if !pendingWrongSummary().isEmpty {
+                Text(pendingWrongSummary())
                     .font(.caption.bold()).foregroundColor(kTeal)
             }
         }
@@ -3204,8 +3206,8 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     coachHero
                     statsRow // 首页只报累计刷题;66课/复测进度只在全部课程显示,不重复
-                    if sampleWrongTotal() > 0 {
-                        Text("一条线错题 \(sampleWrongTotal()) · 待复测 \(sampleWrongTotal())（在「全部课程 → 错题与再测」开始复测）")
+                    if !pendingWrongSummary().isEmpty {
+                        Text(pendingWrongSummary() + "（在「全部课程 → 错题与再测」开始复测）")
                             .font(.caption.bold()).foregroundColor(kTeal)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                             .background(kTeal.opacity(0.10)).cornerRadius(16)
@@ -3242,6 +3244,8 @@ struct HomeView: View {
                     }.foregroundColor(kTeal).background(Color(.secondarySystemBackground)).cornerRadius(14)
                     isoHomeRow // 河南模拟隔离练习+导入隔离包(一次导入,其他端自动同步)
                     biliCard
+                    Text("版本 \(kAppVersion)").font(.caption2).foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
                 }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
                  .frame(maxWidth: 860).frame(maxWidth: .infinity)
             }
@@ -3286,7 +3290,7 @@ struct HomeView: View {
                         Text("\(v.n). \(v.shortTitle)").font(.subheadline.bold())
                             .foregroundColor(.primary).lineLimit(2)
                             .multilineTextAlignment(.leading)
-                        Text("UP主：\(v.up) · 点卡片\(biliExpanded ? "收起" : "展开")总结，不跳转")
+                        Text("投稿者：\(v.up) · 点卡片\(biliExpanded ? "收起" : "展开")总结，不跳转")
                             .font(.caption).foregroundColor(.secondary)
                         if biliExpanded {
                             Text(noBreakPercent(v.summary)).font(.caption).foregroundColor(.secondary)
@@ -3344,7 +3348,7 @@ struct HomeView: View {
                 let picked = try? Data(contentsOf: url)
                 if accessed { url.stopAccessingSecurityScopedResource() }
                 guard let packData = picked else {
-                    store.isoStatus = "这个文件没读出来，换个隔离包 JSON 再试。"; return
+                    store.isoStatus = "这个文件没读出来，换个隔离包文件 再试。"; return
                 }
                 Task { await store.importIsoPack(data: packData) }
             case .failure:
@@ -3457,7 +3461,7 @@ struct RepeatView: View {
     @ViewBuilder private var reviewStatus: some View {
         // v119 开始复测始终可点:有到期题进复测;只有一条线待复测进一条线重练;都没有显示空状态文案不装死
         if !store.reviewDue.isEmpty {
-            Text("到期复测 \(store.reviewDue.count) 道 · 队列共 \(store.reviewQueue.count) 道" + (sampleWrongTotal() > 0 ? " · 一条线待复测 \(sampleWrongTotal())" : ""))
+            Text("到期复测 \(store.reviewDue.count) 道 · 队列共 \(store.reviewQueue.count) 道" + (pendingWrongSummary().isEmpty ? "" : " · " + pendingWrongSummary()))
                 .font(.subheadline)
             Button("开始复测(\(store.reviewDue.count) 道)") {
                 Task {
@@ -3465,15 +3469,32 @@ struct RepeatView: View {
                     store.quizCover = QuizCover(title: "到期复测 · 1/3/7/14天", questions: qs)
                 }
             }.font(.subheadline.bold()).foregroundColor(kTeal)
-        } else if sampleWrongTotal() > 0 {
-            Text("一条线错题 \(sampleWrongTotal()) · 待复测 \(sampleWrongTotal())（重走一条线，首答对才清）")
+            if sampleWrongTotal() > 0 {
+                NavigationLink(destination: SampleLessonView(kind: "today")) {
+                    Text("开始复测（一条线待复测 \(sampleWrongTotal())）").font(.subheadline.bold()).foregroundColor(kTeal)
+                }
+            }
+            if isoWrongTotal() > 0 {
+                NavigationLink(destination: IsoPracticeView().environmentObject(store)) {
+                    Text("开始复测（河南模拟待复测 \(isoWrongTotal())）").font(.subheadline.bold()).foregroundColor(kTeal)
+                }
+            }
+        } else if !pendingWrongSummary().isEmpty {
+            Text(pendingWrongSummary() + "（重走对应练习，首答对才清）")
                 .font(.subheadline)
-            NavigationLink(destination: SampleLessonView(kind: "today")) {
-                Text("开始复测（一条线待复测 \(sampleWrongTotal())）").font(.subheadline.bold()).foregroundColor(kTeal)
+            if sampleWrongTotal() > 0 {
+                NavigationLink(destination: SampleLessonView(kind: "today")) {
+                    Text("开始复测（一条线待复测 \(sampleWrongTotal())）").font(.subheadline.bold()).foregroundColor(kTeal)
+                }
+            }
+            if isoWrongTotal() > 0 {
+                NavigationLink(destination: IsoPracticeView().environmentObject(store)) {
+                    Text("开始复测（河南模拟待复测 \(isoWrongTotal())）").font(.subheadline.bold()).foregroundColor(kTeal)
+                }
             }
         } else {
             Text(reviewEmptyText).font(.subheadline).foregroundColor(.secondary)
-            Button("开始复测") { reviewEmptyMsg = "今天没有到期复测，也没有一条线待复测。答错会自动进错题本并排复测。" }
+            Button("开始复测") { reviewEmptyMsg = "今天没有到期复测，也没有一条线/河南模拟待复测，不用硬刷。答错会自动进错题本并排复测，到期这里就能开始。" }
                 .font(.subheadline.bold()).foregroundColor(kTeal)
             if !reviewEmptyMsg.isEmpty {
                 Text(reviewEmptyMsg).font(.caption).foregroundColor(.secondary)
@@ -3726,7 +3747,7 @@ struct QuizView: View {
     @State var seenIds: Set<Int> = [] // v90 打开解析标记
 
     var body: some View {
-        ScrollViewReader { proxy in
+        ScrollViewReader { _ in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Color.clear.frame(height: 1).id("sampleTop")
@@ -3839,6 +3860,7 @@ struct QuizView: View {
             }
         }
         .onDisappear { flushPending() }
+        } // v123 补 ScrollViewReader 闭合(此前 body 未关,后续函数被吞)
     }
     func flushPending() {
         if pending.isEmpty && !finished { return }
@@ -3996,7 +4018,7 @@ struct ToolsView: View {
                             }
                         }, sessionKind: "record") // 与直接record等价,杀进程可回放
                 }) {
-                    Label("间隔复习 · 错题重练（FSRS思路 1/3/7/14，\(store.wrong.count) 道，答对移出）", systemImage: "arrow.counterclockwise")
+                    Label("间隔复习 · 错题重练（1/3/7/14天，\(store.wrong.count) 道，答对移出）", systemImage: "arrow.counterclockwise")
                 }
                 NavigationLink(destination: ReciteView().environmentObject(store)) {
                     Label("闪卡小抄 · 背题模式（错题+收藏，先想后翻）", systemImage: "eye")
@@ -4195,7 +4217,7 @@ let kBiliGroups: [BiliGroup] = [
         .init(n: 1, bv: "BV1Jm6eYgEdf", title: "（允许白嫖）一套可能是B站最系统的公务员考试教程| 零基础考公基础学习网课 | 行测+申论合集精讲 | 国考、省考通用 | 考公知识点、技巧讲解", up: "白衣染i霜华", url: "https://www.bilibili.com/video/BV1Jm6eYgEdf/", cat: "言语理解与表达", summary: "126集全模块系统课，言语部分包括中心理解高频考点、曲线救国法、选项区分，以及逻辑填空高频考点与词语专项，播放量15.1万。通用方法：中心理解题先抓关联词与主题词、区分文段结构；逻辑填空先分析语境逻辑关系再辨析词语。易错点是把选项当文段主旨、凭第一印象选成语。适合零基础按顺序打基础，单看言语部分即可，不必一次刷完全部126集。"),
     ]),
     .init(name: "模块2 · 判断推理", goal: "图推→逻辑→类比→定义→立体，欧阳疯打底再刷题", items: [
-        .init(n: 2, bv: "BV1KYLS6ZECn", title: "2小时搞定图形推理（位置类+样式类+属性类+数量类）", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1KYLS6ZECn/", cat: "判断推理", summary: "合集《7小时带你学完判断推理》第1集，1个半小时讲完图形推理四大高频考点：位置类、样式类、属性类、数量类，UP主不卖课不引流、纯公益分享，8.3万播放。通用方法：先定性（曲直、对称、开闭）再定量（点线面角素），位置类想平移旋转翻转。易错点是见图就数数、不先判断考法，难题恋战拖时间。适合图推零基础先立框架，再配合刷题巩固。"),
+        .init(n: 2, bv: "BV1KYLS6ZECn", title: "2小时搞定图形推理（位置类+样式类+属性类+数量类）", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1KYLS6ZECn/", cat: "判断推理", summary: "合集《7小时带你学完判断推理》第1集，1个半小时讲完图形推理四大高频考点：位置类、样式类、属性类、数量类，投稿者不卖课不引流、纯公益分享，8.3万播放。通用方法：先定性（曲直、对称、开闭）再定量（点线面角素），位置类想平移旋转翻转。易错点是见图就数数、不先判断考法，难题恋战拖时间。适合图推零基础先立框架，再配合刷题巩固。"),
         .init(n: 3, bv: "BV1soLU6pEcR", title: "2小时搞定逻辑判断（翻译推理、真假推理、组合排列、相似结构）", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1soLU6pEcR/", cat: "判断推理", summary: "同一合集第4集，1个多小时讲逻辑判断四大模块：翻译推理、真假推理、组合排列、相似结构，11.5万播放。通用方法：翻译推理先画符号再推导，真假推理找矛盾与反对关系，组合排列用排除法与代入法，相似结构抓论证结构对应。易错点是翻译符号画错、排列题硬推不代入。适合逻辑判断想系统过一遍的考生。"),
         .init(n: 4, bv: "BV13rLU6eESj", title: "2小时搞定逻辑推理（加强论证、削弱论证、解释说明、归纳推理）", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV13rLU6eESj/", cat: "判断推理", summary: "同一合集第5集，1个半小时讲加强论证、削弱论证、解释说明、归纳推理四种论证题，3.8万播放。通用方法：先找论点论据、辨明论证结构，再看选项是搭桥还是拆桥；削弱题优先找因果倒置与另有他因，归纳题只选“可能”不选“必然”。易错点是没读清论点就看选项、把无关项当削弱。适合论证题正确率不稳时系统过一遍。"),
         .init(n: 5, bv: "BV1JTLS61EVj", title: "1小时搞定类比推理", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1JTLS61EVj/", cat: "判断推理", summary: "同一合集第3集，56分钟讲完类比推理四大题型：外延关系、内涵关系、语义关系、语法关系，4.5万播放。通用方法：先判词项间的关系类型（种属、并列、对应），再用造句法验证选项，语义题抓感情色彩与程度轻重。易错点是只看表面词义、忽视二级辨析。适合类比推理想快速成体系的考生，1小时看完就能上手刷题。"),
@@ -4205,25 +4227,25 @@ let kBiliGroups: [BiliGroup] = [
         .init(n: 9, bv: "BV1JLqzBKEMW", title: "26省考海海刷判断推理〔图推刷题1〕", up: "相小兮", url: "https://www.bilibili.com/video/BV1JLqzBKEMW/", cat: "判断推理", summary: "本期是26省考图推刷题合集，给出四组共40道题的答案，并附一套图推方法框架：定性看曲直、对称、开闭，定量数点线面角素，位置想平移旋转翻转，立体看展开图与截面；汉字题先按汉字本身想笔画偏旁，再按图形想线条与封闭区域。易错点是单题恋战拖垮整体时间，作者建议先用几分钟拿下简单题，难题留到涂卡时再看。该视频发布不久，播放量尚低。"),
     ]),
     .init(name: "模块3 · 言语理解", goal: "系统课打底，复盘课学错题怎么复盘", items: [
-        .init(n: 10, bv: "BV1dqhi6rEJB", title: "（已完结）（适用于：公务员考试 行测/申论 学科 国考 省考 事业单位 选调生 三支一扶 多省联考）上岸村加油杯", up: "上岸村张弓言语", url: "https://www.bilibili.com/video/BV1dqhi6rEJB/", cat: "言语理解与表达", summary: "本合集把2025、2026两年的选词填空真题按首字母分成13节、每节上下两讲系统串讲，是UP主十余年教学精华的免费公益课。逻辑填空的通用方法是先看语境找逻辑对应（转折、递进、并列、解释说明），再辨词语（含义侧重、程度轻重、感情色彩、固定搭配），最后结合文段整体验证。易错点是只凭语感选词、忽视前后呼应的提示词。建议按顺序跟练，把高频实词成语的辨析积累成自己的词表。"),
+        .init(n: 10, bv: "BV1dqhi6rEJB", title: "（已完结）（适用于：公务员考试 行测/申论 学科 国考 省考 事业单位 选调生 三支一扶 多省联考）上岸村加油杯", up: "上岸村张弓言语", url: "https://www.bilibili.com/video/BV1dqhi6rEJB/", cat: "言语理解与表达", summary: "本合集把2025、2026两年的选词填空真题按首字母分成13节、每节上下两讲系统串讲，是投稿者十余年教学精华的免费公益课。逻辑填空的通用方法是先看语境找逻辑对应（转折、递进、并列、解释说明），再辨词语（含义侧重、程度轻重、感情色彩、固定搭配），最后结合文段整体验证。易错点是只凭语感选词、忽视前后呼应的提示词。建议按顺序跟练，把高频实词成语的辨析积累成自己的词表。"),
         .init(n: 11, bv: "BV1MEME6pE37", title: "言语复盘完整教学：错题复盘方法", up: "上岸村张弓言语", url: "https://www.bilibili.com/video/BV1MEME6pE37/", cat: "言语理解与表达", summary: "专讲言语错题复盘方法，帮突破正确率瓶颈，7 分钟短课，时间性价比高。"),
     ]),
     .init(name: "模块4 · 数量与资料", goal: "数量抓工程等高频，资料先速算再深度复盘", items: [
         .init(n: 12, bv: "BV13kTYzEELa", title: "数量关系——工程混合", up: "公考夏老师", url: "https://www.bilibili.com/video/BV13kTYzEELa/", cat: "数量关系", summary: "1分多钟的口诀短视频，讲工程问题中合作时间的判断口诀：甲乙合作用时介于两甲和两乙之间。通用方法：工程问题先设工作总量为1或取效率的最小公倍数赋值，再用“工作量÷效率和=合作时间”求解；合作时间一定比单独最快的人更短、比单独最慢的人更快。易错点是把合作时间误算成两人时间相加或直接取平均。适合当作工程问题的速记口诀，配合题库练几道合作题巩固。"),
         .init(n: 13, bv: "BV1i66pBREja", title: "7分钟全对？数量复盘这样才对！第9季模考，全是母题！！！", up: "灰兔", url: "https://www.bilibili.com/video/BV1i66pBREja", cat: "数量关系", summary: "以粉笔模考大赛第九季数量关系全题为素材复盘，播放量4.6万，定位是15年数量名师的秒杀讲解：拒绝硬算，强调用数字特性、倍数整除、代入排除等方法40秒左右解一题。通用要点：先看选项找整除与倍数特征，能代入验证就不列方程；工程、行程、排列组合等母题要先认题型再套方法。易错点是每题都列方程死算、不会用选项反推。适合有基础后跟练提速。"),
-        .init(n: 14, bv: "BV1pXnwz7EXX", title: "资料分析——5种速算方法", up: "公考夏老师", url: "https://www.bilibili.com/video/BV1pXnwz7EXX", cat: "资料分析", summary: "UP主的资料速算短视频，简介只有“资料速算学会这5种方法就够了”，同系列还覆盖截位直除、百化分、错位加减、差分法、增长量速算等。通用方法：先看选项差距定精度，差距大可截位估算，差距小再精算；百分数先化成常用分数（如1/7约等于14.3%）；比大小用差分法或直除首位。易错点是不看选项直接硬算、基期与现期公式混用。适合资料入门后当作速算工具箱逐个练熟。"),
+        .init(n: 14, bv: "BV1pXnwz7EXX", title: "资料分析——5种速算方法", up: "公考夏老师", url: "https://www.bilibili.com/video/BV1pXnwz7EXX", cat: "资料分析", summary: "投稿者的资料速算短视频，简介只有“资料速算学会这5种方法就够了”，同系列还覆盖截位直除、百化分、错位加减、差分法、增长量速算等。通用方法：先看选项差距定精度，差距大可截位估算，差距小再精算；百分数先化成常用分数（如1/7约等于14.3%）；比大小用差分法或直除首位。易错点是不看选项直接硬算、基期与现期公式混用。适合资料入门后当作速算工具箱逐个练熟。"),
         .init(n: 15, bv: "BV1yCpM6sEnE", title: "花生资料分析2小时深度复盘", up: "阳兮", url: "https://www.bilibili.com/video/BV1yCpM6sEnE", cat: "资料分析", summary: "2小时复盘花生十三资料分析全部考点，播放量4.7万，简介明确说不只讲知识点，也讲学习的侧重点与方法选择；合集另有提速篇，包括识别题型、找数、速算技巧大全、分析优化与误差分析。通用方法：先读题干定考点再去材料找数，基期量用现期除以（1+增长率），增长量用现期乘增长率再除以（1+增长率），比重与平均数注意两期比较的方向。易错点是找错统计口径、把同比当环比。适合学过一遍资料后来系统梳理。"),
     ]),
     .init(name: "模块5 · 常识与政治", goal: "半月谈系统过，李梦娇口诀磨耳朵", items: [
         .init(n: 16, bv: "BV1AT4y1B7xb", title: "半月谈讲常识", up: "半月谈公考", url: "https://www.bilibili.com/video/BV1AT4y1B7xb/", cat: "常识判断", summary: "半月谈官方账号的常识课，10集：政治常识5集、历史常识2集、地理常识2集、文学常识1集，每集约50分钟，88.7万播放。通用方法：按专题系统学，政治先抓理论考点，历史地理文学按高频考点串讲，学完一集做一组常识题。注意政治常识部分是2022年录制，时政考点以最新为准。适合常识想系统补基础的考生，每天一集慢慢过。"),
         .init(n: 17, bv: "BV1DY41167T9", title: "常识速记口诀88条-中共党史", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1DY41167T9/", cat: "常识判断", summary: "《常识速记口诀88条》的党史部分，84.4万播放。通用方法：党史按时间线成串记，会议、决议、转折点用口诀定位年代，再串政策与人物；先记大事件顺序，再补细节。易错点是年代混淆、会议与决议张冠李戴。适合党史零散记不住时跟着口诀过一遍，再配合题库里的常识题巩固。"),
         .init(n: 18, bv: "BV1Q58BzHE5y", title: "考公考编必看 | 李梦娇常识速记口诀88条", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1Q58BzHE5y/", cat: "常识判断", summary: "李梦娇《常识速记口诀88条》的地理部分（口诀85-88），127.6万播放，视频会随88条持续更新。通用方法：地理按中国地理、世界地理、自然地理成串记，山脉、河流、气候用口诀带背，边唱边记比干背快。易错点是孤立背知识点、经纬度与气候带张冠李戴。适合常识地理薄弱时集中背一遍，睡前磨耳朵效果更好。"),
-        .init(n: 19, bv: "BV1SWtA6hEFp", title: "文学科技常识六", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1SWtA6hEFp/", cat: "常识判断", summary: "文学常识快问快答，针对日常耳熟能详却极易踩坑的文学知识点做自测。UP主有15年公考从业经验，主编《常识速记口诀88条》《常识9大绝技》。通用方法：常识重在平时积累，文学部分按朝代、作家、作品、体裁成串记忆，科技部分抓高频概念与生活应用；做题先排除明显错误项。易错点是把相似作家作品张冠李戴、凭印象作答。建议搭配她的口诀课成体系背诵。"),
-        .init(n: 20, bv: "BV1P7411z7DH", title: "历史朝代口诀歌", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1P7411z7DH/", cat: "常识判断", summary: "一首歌唱完中国历史朝代顺序，63.1万播放，UP主说“上万小伙伴反映考场上直接秒杀真题”。通用方法：先会唱朝代顺序，再往每个朝代里填代表人物、事件与制度；朝代歌解决“先后顺序”，细节靠题库补。易错点是只会唱不会用、朝代与事件对不上号。适合历史朝代顺序总记混时背下来，一劳永逸。"),
+        .init(n: 19, bv: "BV1SWtA6hEFp", title: "文学科技常识六", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1SWtA6hEFp/", cat: "常识判断", summary: "文学常识快问快答，针对日常耳熟能详却极易踩坑的文学知识点做自测。投稿者有15年公考从业经验，主编《常识速记口诀88条》《常识9大绝技》。通用方法：常识重在平时积累，文学部分按朝代、作家、作品、体裁成串记忆，科技部分抓高频概念与生活应用；做题先排除明显错误项。易错点是把相似作家作品张冠李戴、凭印象作答。建议搭配她的口诀课成体系背诵。"),
+        .init(n: 20, bv: "BV1P7411z7DH", title: "历史朝代口诀歌", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1P7411z7DH/", cat: "常识判断", summary: "一首歌唱完中国历史朝代顺序，63.1万播放，投稿者说“上万小伙伴反映考场上直接秒杀真题”。通用方法：先会唱朝代顺序，再往每个朝代里填代表人物、事件与制度；朝代歌解决“先后顺序”，细节靠题库补。易错点是只会唱不会用、朝代与事件对不上号。适合历史朝代顺序总记混时背下来，一劳永逸。"),
         .init(n: 21, bv: "BV1rBm8YLEAT", title: "挑战国考常识问答：3 分钟快问快答", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1rBm8YLEAT/", cat: "常识判断", summary: "3 分钟快问快答自测，98 万播放验证过的考前查漏，碎片时间就能测出常识盲区。"),
     ]),
     .init(name: "模块6 · 申论", goal: "先一口气学完框架，再大作文带写", items: [
-        .init(n: 22, bv: "BV1f8bH6AEjf", title: "2027凌霄申论 - 一口气学完系列课（超快！超干！超短！）", up: "凌霄申论", url: "https://www.bilibili.com/video/BV1f8bH6AEjf", cat: "", summary: "17集系列课，按题型分讲底层心法、问题类、对策类、问题对策类、意义类、经验启示类、原因类、综合分析类，以及公文概括、宣传、方案、短评，另有直播批改。通用方法：小题先按问题、原因、对策、意义等要素拆分材料要点，再按题干要求组织答案；大作文先立意后列提纲。易错点是抄材料不加工、要点遗漏。注意UP主深耕广东申论，河南考生学小题方法通用，大作文注意结合本省考情。"),
+        .init(n: 22, bv: "BV1f8bH6AEjf", title: "2027凌霄申论 - 一口气学完系列课（超快！超干！超短！）", up: "凌霄申论", url: "https://www.bilibili.com/video/BV1f8bH6AEjf", cat: "", summary: "17集系列课，按题型分讲底层心法、问题类、对策类、问题对策类、意义类、经验启示类、原因类、综合分析类，以及公文概括、宣传、方案、短评，另有直播批改。通用方法：小题先按问题、原因、对策、意义等要素拆分材料要点，再按题干要求组织答案；大作文先立意后列提纲。易错点是抄材料不加工、要点遗漏。注意投稿者深耕广东申论，河南考生学小题方法通用，大作文注意结合本省考情。"),
         .init(n: 23, bv: "BV1g9pX64E7A", title: "申论大作文彻底学明白", up: "凌霄申论", url: "https://www.bilibili.com/video/BV1g9pX64E7A/", cat: "", summary: "补 17 集系列课缺的大作文专集：找准主题当下立意、中心论点、分论点、标题 + 开头 + 结尾、论证，全流程。"),
         .init(n: 24, bv: "BV1JbmyYUEpn", title: "2024年国考（行政执法）大作文带写", up: "公考学姐李悟gift", url: "https://www.bilibili.com/video/BV1JbmyYUEpn", cat: "", summary: "带写2024年国考行政执法卷大作文，题干与材料5全文附在简介中，围绕执法工作的“力、理、利”立意，1000至1200字。通用方法：大作文先从材料提炼核心立意，确立总论点与分论点，分论点之间讲清逻辑关系，每段做到论点、论据、分析齐全。易错点是偏离“力理利”这个题眼、空喊口号没有执法实例支撑。适合申论有基础后跟写一篇，再对照修改。"),
     ]),
@@ -4268,7 +4290,7 @@ struct BiliPathView: View {
                                         Image(systemName: expanded.contains(v.bv) ? "chevron.up" : "chevron.down")
                                             .font(.caption).foregroundColor(.secondary)
                                     }
-                                    Text("UP主：\(v.up)\(watched.contains(v.bv) ? " · ✓ 已看" : "")")
+                                    Text("投稿者：\(v.up)\(watched.contains(v.bv) ? " · ✓ 已看" : "")")
                                         .font(.caption).foregroundColor(.secondary)
                                     if expanded.contains(v.bv) {
                                         Text(noBreakPercent("总结：" + v.summary)).font(.caption)
@@ -5283,7 +5305,7 @@ struct DailyEssayDetailView: View {
                     Text("范文全文加载中…").font(.caption).foregroundColor(.secondary)
                 }
             }
-            Section(header: Text("拆解（AI辅助，非官方范文）")) {
+            Section(header: Text("拆解（智能辅助，非官方范文）")) {
                 Text("题目：\(card.prompt)")
                 Text("立意：\(card.thesis)")
                 ForEach(card.subPoints, id: \.self) { Text("分论点：\($0)") }
@@ -5483,6 +5505,7 @@ struct MineView: View {
                     }
                     Text(store.reviewDue.isEmpty ? "今天没有到期复测，继续当前微课一课即可。" : "先清到期复测，再继续当前微课。")
                         .font(.caption).foregroundColor(.secondary)
+                    Text("版本 \(kAppVersion)").font(.caption2).foregroundColor(.secondary)
                 }
                 Section {
                     NavigationLink(destination: WrongCategoryView().environmentObject(store)) {
@@ -5512,7 +5535,7 @@ struct MineView: View {
                 }
                 Section {
                     DisclosureGroup("设置（云同步 / 智能批改 / 关于）", isExpanded: $showSettings) {
-                    Text("进度云同步（Supabase）").font(.subheadline).bold()
+                    Text("进度云同步").font(.subheadline).bold()
                     Toggle("云同步", isOn: Binding(
                         get: { store.syncEnabled },
                         set: { store.syncEnabled = $0; store.saveAll()
@@ -5533,10 +5556,10 @@ struct MineView: View {
                             ? "同步码已保存，正在同步…" : "同步码格式不对：4-32位大写字母/数字/连字符。"
                         if !syncCodeInput.isEmpty { syncCodeInput = "" }
                     }.foregroundColor(kTeal)
-                    Text("默认不勾共行：1个App1条云端记录（kaogong-ios-同步码），每台隔离；勾选共行才走 kaogong-shared-同步码 与网页互通。题库说明：行测39276道，河南标注59道（覆盖有限、已标注不冒充全覆盖）；申论索引3562条＋内置原创4道＝3566道。")
+                    Text("默认不勾共行：每台一条云端记录、默认隔离；勾选共行才与网页互通。题库说明：行测39276道，河南标注59道（覆盖有限、已标注不冒充全覆盖）；申论索引3562条＋内置原创4道＝3566道。")
                         .font(.caption).foregroundColor(.secondary)
                     Text("题库审核（只读）").font(.subheadline).bold()
-                    Text("\(store.qualityAudit.summary) · 题库版本 \(store.bankManifestInfo) · 事件账本 \(store.attemptEvents.count) 条 · FSRS 影子模式（只记录不改到期日） · schema v\(store.schemaVersion) · revision \(store.revision) · 冲突记录 \(store.syncConflicts.count)")
+                    Text("\(store.qualityAudit.summary) · 题库版本 \(store.bankManifestInfo) · 事件账本 \(store.attemptEvents.count) 条 · 间隔复习影子记录（只记录不改到期日） · 数据格式版本 \(store.schemaVersion) · 同步序号 \(store.revision) · 冲突记录 \(store.syncConflicts.count)")
                         .font(.caption).foregroundColor(.secondary)
                     Button("刷新题库缓存") {
                         let n = store.clearBankCache()
@@ -5570,9 +5593,9 @@ struct MineView: View {
                     HStack(spacing: 10) {
                         Button {
                             store.setSyncKey(sbKeyInput); sbKeyInput = ""
-                            keyHint = store.syncKey.isEmpty ? "key 为空，未保存（云同步已内置，一般不用填）。" : "key 已保存到本机。"
+                            keyHint = store.syncKey.isEmpty ? "密钥为空，未保存（云同步已内置，一般不用填）。" : "密钥已保存到本机。"
                         } label: {
-                            Text("保存 key（本机）").font(.subheadline.bold())
+                            Text("保存密钥（本机）").font(.subheadline.bold())
                                 .frame(maxWidth: .infinity, minHeight: 48)
                                 .background(Color(.systemBackground)).foregroundColor(kTeal)
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(kTeal, lineWidth: 1.5))
@@ -5593,17 +5616,17 @@ struct MineView: View {
                     }
                     Text("申论智能批改（DeepSeek）").font(.subheadline).bold()
                     HStack { Text("状态"); Spacer()
-                        Text(store.deepseekSaved ? "已保存 Key（本机）" : "未填写").foregroundColor(.secondary) }
-                    SecureField("粘贴 DeepSeek API Key（sk-…）", text: $dsKeyInput)
+                        Text(store.deepseekSaved ? "已保存密钥（本机）" : "未填写").foregroundColor(.secondary) }
+                    SecureField("粘贴 DeepSeek 接口密钥", text: $dsKeyInput)
                         .autocapitalization(.none).disableAutocorrection(true)
                     HStack(spacing: 16) {
-                        Button("保存 Key（本机）") {
+                        Button("保存密钥（本机）") {
                             store.setDeepseekKey(dsKeyInput); dsKeyInput = ""
-                            keyHint = store.deepseekSaved ? "DeepSeek Key 已存本机 Keychain。" : "Key 为空，未保存。"
+                            keyHint = store.deepseekSaved ? "DeepSeek 密钥 已存本机 Keychain。" : "密钥为空，未保存。"
                         }
                         if store.deepseekSaved {
-                            Button("清除 Key", role: .destructive) {
-                                store.setDeepseekKey(""); keyHint = "DeepSeek Key 已清除。"
+                            Button("清除密钥", role: .destructive) {
+                                store.setDeepseekKey(""); keyHint = "DeepSeek 密钥 已清除。"
                             }
                         }
                     }.foregroundColor(kTeal)
@@ -5611,7 +5634,7 @@ struct MineView: View {
                         Text(keyHint).font(.caption).foregroundColor(.secondary)
                     }
                     Text("关于").font(.subheadline).bold()
-                    Text("原生版：66微课讲解+随堂测、模块刷题、模考、时政、申论全文写作+AI批改、收藏笔记、错题本、云同步。数据首次按需下载缓存，之后离线可用。")
+                    Text("原生版：66微课讲解+随堂测、模块刷题、模考、时政、申论全文写作+智能批改、收藏笔记、错题本、云同步。数据首次按需下载缓存，之后离线可用。")
                         .font(.caption).foregroundColor(.secondary)
                     }
                 }
@@ -6419,7 +6442,7 @@ struct LessonDetailView: View {
                 Text("本课知识点 · 本课错题 \(store.wrong.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道 · 待复测 \(store.reviewQueue.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道")
                     .font(.caption).foregroundColor(.secondary)
                 section("这节课学完能做到") {
-                    Text("单课25-40分钟：讲解10分钟→例题带做10分钟→出口检测随堂测\(lessonPassLine(lesson))/\(lessonQuizTotal(lesson))过关。出口检测四关：理解（能复述方法）→独立（不看解析做对）→变式（换数换问法）→同类错（错因清零）；未过不标掌握。答题前解析遮住，答对超时算假会进复测；错题必选错因并绑定1/3/7/14复测（FSRS思路）。")
+                    Text("单课25-40分钟：讲解10分钟→例题带做10分钟→出口检测随堂测\(lessonPassLine(lesson))/\(lessonQuizTotal(lesson))过关。出口检测四关：理解（能复述方法）→独立（不看解析做对）→变式（换数换问法）→同类错（错因清零）；未过不标掌握。答题前解析遮住，答对超时算假会进复测；错题必选错因并绑定1/3/7/14复测（固定档位）。")
                         .font(.subheadline)
                     if let prev = prevLessonInSequence(lesson),
                        !store.isRoundPassed(prev.id) {
@@ -6834,10 +6857,13 @@ struct V115Screen {
     let top: String; let card: String; let q: String
     let opts: [String]; let ans: Int; let why: String; let hint: String
 }
+func sampleDoneToday() -> Bool {
+    UserDefaults.standard.string(forKey: "v123.sample.today.doneDate") == todayString()
+}
 func sampleResumeLabel() -> String {
     // v119 续学文案统一:第X/14步（资料x/8 · 申论x/6）;只读 today 会话,工具带练不影响
     let i = min(max(UserDefaults.standard.integer(forKey: "v117.sample.today.idx"), 0), 13)
-    if i == 0 { return "▶ 开始今日一条线" }
+    if i == 0 { return sampleDoneToday() ? "✓ 今日已完成 · 再练一遍" : "▶ 开始今日一条线" }
     let zi = i < 8 ? i + 1 : 8
     let shen = i < 8 ? 0 : i - 7
     return "▶ 继续 · 第\(i + 1)/14步（资料\(zi)/8 · 申论\(shen)/6）"
@@ -6848,7 +6874,18 @@ func sampleWrongCounts() -> [String: Int] {
     let raw = UserDefaults.standard.dictionary(forKey: "v119.sampleWrongCounts") ?? [:]
     return raw.compactMapValues { ($0 as? NSNumber)?.intValue }
 }
-func sampleWrongTotal() -> Int { sampleWrongCounts().values.reduce(0, +) }
+func sampleWrongTotal() -> Int { // 一条线:只数步号键(0-13),不混河南模拟
+    sampleWrongCounts().filter { Int($0.key) != nil }.values.reduce(0, +)
+}
+func isoWrongTotal() -> Int { // 河南模拟:只数 iso-题号键
+    sampleWrongCounts().filter { $0.key.hasPrefix("iso-") }.values.reduce(0, +)
+}
+func pendingWrongSummary() -> String { // 错题/待复测同源同数,两类分开报不混口径
+    var parts: [String] = []
+    if sampleWrongTotal() > 0 { parts.append("一条线错题 \(sampleWrongTotal()) · 待复测 \(sampleWrongTotal())") }
+    if isoWrongTotal() > 0 { parts.append("河南模拟错题 \(isoWrongTotal()) · 待复测 \(isoWrongTotal())") }
+    return parts.joined(separator: "；")
+}
 func recordSampleWrong(step: Int) {
     var d = sampleWrongCounts(); d[String(step), default: 0] += 1
     UserDefaults.standard.set(d, forKey: "v119.sampleWrongCounts")
@@ -6876,37 +6913,43 @@ let kSampleStrongHints: [String] = [
 ]
 // v119 申论方格答题卡镜像:逻辑文本与视觉格子分离,格子只做显示层;
 // 每行25格,数字/英文两个占一格,换行另起一行;至少显示100格(4行)全程可见,超出自动加行。
+func answerGridCells(_ text: String) -> [String] {
+    var out: [String] = []
+    var ascii = ""
+    func flushAscii() { if !ascii.isEmpty { out.append(ascii); ascii = "" } }
+    for ch in text {
+        if ch == "\n" {
+            flushAscii()
+            let r = out.count % 25
+            out.append(contentsOf: Array(repeating: "", count: r == 0 ? 25 : 25 - r))
+        } else if ch.isWhitespace {
+            flushAscii()
+        } else if ch.isASCII && (ch.isLetter || ch.isNumber) {
+            ascii.append(ch)
+            if ascii.count == 2 { flushAscii() }
+        } else {
+            flushAscii(); out.append(String(ch))
+        }
+    }
+    flushAscii()
+    return out
+}
+func answerGridOccupied(_ text: String) -> Int { answerGridCells(text).filter { !$0.isEmpty }.count }
 struct AnswerGridView: View {
     let text: String
-    private var cells: [String] {
-        var out: [String] = []
-        var ascii = ""
-        func flushAscii() { if !ascii.isEmpty { out.append(ascii); ascii = "" } }
-        for ch in text {
-            if ch == "\n" {
-                flushAscii()
-                let r = out.count % 25
-                out.append(contentsOf: Array(repeating: "", count: r == 0 ? 25 : 25 - r))
-            } else if ch.isWhitespace {
-                flushAscii()
-            } else if ch.isASCII && (ch.isLetter || ch.isNumber) {
-                ascii.append(ch)
-                if ascii.count == 2 { flushAscii() }
-            } else {
-                flushAscii(); out.append(String(ch))
-            }
-        }
-        flushAscii()
-        return out
-    }
+    private var cells: [String] { answerGridCells(text) }
     var body: some View {
         let cs = cells
         let occupied = cs.filter { !$0.isEmpty }.count
         let chars = text.filter { !$0.isWhitespace }.count
         let total = max(100, ((cs.count + 24) / 25) * 25)
         VStack(alignment: .leading, spacing: 6) {
-            Text("方格答题卡（每行25格）· 输入\(chars)字 · 已占\(occupied)格")
-                .font(.caption.bold()).foregroundColor(kTeal)
+            Text("方格答题卡（每行25格）· 输入\(chars)字 · 已占\(occupied)/100格")
+                .font(.caption.bold()).foregroundColor(occupied > 100 ? .red : kTeal)
+            if occupied > 100 {
+                Text("已超100格（超\(occupied - 100)格）：删到100格内再提交，超限不判采分点。")
+                    .font(.caption.bold()).foregroundColor(.red)
+            }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 25), spacing: 2) {
                 ForEach(0..<total, id: \.self) { i in
                     Text(i < cs.count ? cs[i] : "")
@@ -6950,7 +6993,7 @@ struct SampleLessonView: View {
     init(kind: String) {
         self.kind = kind
         let d = UserDefaults.standard, k = "v117.sample.\(kind)."
-        _idx = State(initialValue: min(max(d.integer(forKey: k + "idx"), 0), kind == "today" ? 13 : 1))
+        _idx = State(initialValue: min(max(d.integer(forKey: k + "idx"), 0), kind == "today" ? 13 : (kind == "fanwen" ? 2 : 1)))
         _banner = State(initialValue: d.string(forKey: k + "banner") ?? "")
         _hint = State(initialValue: d.string(forKey: k + "hint") ?? "")
         _wrongPicks = State(initialValue: []) // 答错标红不恢复,重进干净可答;attempt字段照常恢复
@@ -6971,6 +7014,7 @@ struct SampleLessonView: View {
     private func persist() {
         let d = UserDefaults.standard, k = "v117.sample.\(kind)."
         if finished {
+            if kind == "today" { d.set(todayString(), forKey: "v123.sample.today.doneDate") } // 完成标识保留,清会话不清它
             for f in ["idx","banner","hint","wrong","reason","multi","multiWrong","essay","essayTries","assisted","attempted","firstOK","retried","fastOK","completed","screenId","updatedAt","contentVersion","schemaVersion","date","hintCount","wrongAttempts","wrongRun"] {
                 d.removeObject(forKey: k + f)
             }
@@ -6999,14 +7043,17 @@ struct SampleLessonView: View {
     private var toolScreens: [V115Screen] {
         switch kind {
         case "fanwen": return [
-            V115Screen(top: "范文1/2 现在做：先拆骨架，不仿写。做完自动到：填分论点。", card: "范文骨架：总论点一句 → 分论点三条（每条总括词+材料细节）→ 结尾回扣。", q: "分论点怎么写才得分？", opts: ["只写口号", "总括词 + 材料原词细节"], ans: 1, why: "总括词定方向，原词细节拿采分点。", hint: "口号没有材料细节，采分点落在原词上。"),
-            V115Screen(top: "范文2/2 现在做：填一句分论点。", card: "总论点：优化公共服务。分论点一：___。", q: "选填法", opts: ["完善设施：设候车亭、开通预约乘车", "要努力提升服务水平"], ans: 0, why: "有总括词又有材料细节。做完可去申论页看今日范文全文。", hint: "「努力提升」是口号，找带总括词和具体做法的那句。")
+            V115Screen(top: "范文1/3 现在做：先拆骨架，不仿写。做完自动到：填分论点。", card: "范文骨架：总论点一句 → 分论点三条（每条总括词+材料细节）→ 结尾回扣。", q: "分论点怎么写才得分？", opts: ["只写口号", "总括词 + 材料原词细节"], ans: 1, why: "总括词定方向，原词细节拿采分点。", hint: "口号没有材料细节，采分点落在原词上。"),
+            V115Screen(top: "范文2/3 现在做：填一句分论点。做完自动到：仿写一句。", card: "总论点：优化公共服务。分论点一：___。", q: "选填法", opts: ["完善设施：设候车亭、开通预约乘车", "要努力提升服务水平"], ans: 0, why: "有总括词又有材料细节。", hint: "「努力提升」是口号，找带总括词和具体做法的那句。"),
+            V115Screen(top: "范文3/3 现在做：仿写一句分论点。", card: "照骨架仿写：总括词 + 材料细节。材料：村里设了候车亭，开通预约乘车，老人出门不用等。", q: "仿写一句分论点（15字以上）：", opts: [], ans: 0, why: "", hint: "")
         ]
         case "shizheng": return [
-            V115Screen(top: "时政带练 现在做：先总结再用。", card: "用法：时政不是背条目，是攒「主题+可引用做法」。每条记：谁、做了什么、能用在哪类题。出处：条目来自「每月时政」页（每条自带来源标注），带练只练用法，不另编时政。", q: "一条时政最该记什么？", opts: ["整段原文背下来", "主题 + 做法 + 能用在哪类题"], ans: 1, why: "记住做法和适用题型，考场才用得上。做完可去每月时政看本月条目。", hint: "背原文用不上；考场要的是能引用的做法。")
+            V115Screen(top: "时政带练1/2 现在做：先总结再用。做完自动到：套用一句。", card: "用法：时政不是背条目，是攒「主题+可引用做法」。每条记：谁、做了什么、能用在哪类题。出处：条目来自「每月时政」页（每条自带来源标注），带练只练用法，不另编时政。", q: "一条时政最该记什么？", opts: ["整段原文背下来", "主题 + 做法 + 能用在哪类题"], ans: 1, why: "记住做法和适用题型，考场才用得上。做完可去每月时政看本月条目。", hint: "背原文用不上；考场要的是能引用的做法。"),
+            V115Screen(top: "时政带练2/2 现在做：套用一句。", card: "示例总结：主题=基层服务；做法=设候车亭、开通预约乘车；适用=概括做法/对策类题。", q: "写进答案哪句能拿分？", opts: ["完善设施服务：设候车亭、开通预约乘车", "基层服务非常重要，要高度重视"], ans: 0, why: "主题+具体做法才拿采分点。做完可去每月时政看本月条目，照这个格式各记一条。", hint: "「高度重视」是口号；选带具体做法的那句。")
         ]
         default: return [
-            V115Screen(top: "看课方法带练 现在做：先看结论再看片。", card: "看课方法：先记老师的方法一句话，再做1道同类题验证，最后才看完整视频。", q: "看完一节课算学会的标准是？", opts: ["视频看完了", "能独立做对一道同类新题"], ans: 1, why: "做对新题才算会。做完可去首页「B站精选」选真实视频看。", hint: "看完不等于会，能独立做对新题才算。")
+            V115Screen(top: "看课方法带练1/2 现在做：先看结论再看片。做完自动到：验证一步。", card: "看课方法：先记老师的方法一句话，再做1道同类题验证，最后才看完整视频。", q: "看完一节课算学会的标准是？", opts: ["视频看完了", "能独立做对一道同类新题"], ans: 1, why: "做对新题才算会。", hint: "看完不等于会，能独立做对新题才算。"),
+            V115Screen(top: "看课方法带练2/2 现在做：验证一步。", card: "方法一句话：求基期往回除。现期120、增长20%，求基期。", q: "用这句方法列式选哪个？", opts: ["120÷1.2=100", "120×1.2=144"], ans: 0, why: "方法用对了才算看懂。做完可去首页「B站精选」选真实视频，先记方法一句话再看。", hint: "求基期是往回除，不是再乘大。")
         ]
         }
     }
@@ -7037,11 +7084,13 @@ struct SampleLessonView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if finished { finishView }
                 else {
-                    Text(isTool ? "工具带练 \(idx + 1)/\(screens.count)" : (idx < 8 ? "资料 \(idx + 1)/8" : "申论 \(idx - 7)/6"))
+                    Text(isTool ? "工具带练 第\(idx + 1)/\(screens.count)步"
+                         : "第\(idx + 1)/14步（资料\(idx < 8 ? idx + 1 : 8)/8 · 申论\(idx < 8 ? 0 : idx - 7)/6）")
                         .font(.caption).foregroundColor(.secondary)
                     ProgressView(value: Double(idx + 1), total: Double(screens.count))
                     if !banner.isEmpty {
@@ -7051,6 +7100,7 @@ struct SampleLessonView: View {
                     }
                     if !isTool && idx == 10 { multiView }
                     else if !isTool && idx == 13 { essayView }
+                    else if kind == "fanwen" && idx == 2 { fanwenWriteView }
                     else { genericView(idx == 7 && reasonPhase ? reasonScreen : screens[idx]) }
                     if wrongAttempts >= 2 {
                         Button(isTool ? "跳过这步（不亮答案）" : "跳过这步（已记入错题本，待复测 · 不亮答案）") { skipStep() }
@@ -7064,7 +7114,7 @@ struct SampleLessonView: View {
                             .background(Color.red.opacity(0.08)).cornerRadius(12)
                     }
                 }
-            }.padding(16)
+            }.padding(16).id("sampleTop")
         }
         .onChange(of: idx) { _ in proxy.scrollTo("sampleTop", anchor: .top) }
         }
@@ -7142,6 +7192,25 @@ struct SampleLessonView: View {
         }
     }
 
+    private var fanwenWriteView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(screens[2].top).font(.subheadline.bold()).foregroundColor(kTeal)
+            Text(screens[2].card).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                .background(Color(.secondarySystemBackground)).cornerRadius(14)
+            Text(screens[2].q).font(.headline)
+            TextEditor(text: $essayText).frame(minHeight: 100)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator)))
+            Text("\(essayText.trimmingCharacters(in: .whitespacesAndNewlines).count) 字（至少15字，方格100格内）")
+                .font(.caption).foregroundColor(.secondary)
+            AnswerGridView(text: essayText)
+            if !essayMsg.isEmpty { Text(essayMsg).font(.subheadline).foregroundColor(.red) }
+            Button("提交仿写，系统判采分点") { submitFanwen() }
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(kTeal).foregroundColor(.white).cornerRadius(14)
+                .buttonStyle(NoFlashButtonStyle())
+        }
+    }
+
     private var finishView: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !banner.isEmpty {
@@ -7149,9 +7218,9 @@ struct SampleLessonView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                     .background(kTeal.opacity(0.10)).cornerRadius(12)
             }
-            Text(isTool ? "带练完成" : "今日一条线完成").font(.title2.bold())
+            Text(isTool ? "带练完成" : "今日已完成 ✓").font(.title2.bold())
             Text("系统判断：\(judgement)").font(.headline).foregroundColor(kTeal)
-            Text("首答对 \(firstTryOK)/\(screens.count) 步 · 重选 \(retried) 次。" + (!isTool && sampleWrongTotal() > 0 ? "一条线错题 \(sampleWrongTotal()) · 待复测 \(sampleWrongTotal())（下一轮首答对才清）。" : "") + (isTool ? "工具先带练再去看原文，不用打卡。" : "下一步：按 1/3/7/14 天复测同型题，复测对了才算稳。"))
+            Text("首答对 \(firstTryOK)/\(screens.count) 步 · 重选 \(retried) 次。" + (!isTool && !pendingWrongSummary().isEmpty ? pendingWrongSummary() + "（下一轮首答对才清）。" : "") + (isTool ? "工具先带练再去看原文，不用打卡。" : "下一步：按 1/3/7/14 天复测同型题，复测对了才算稳。"))
                 .font(.subheadline).foregroundColor(.secondary)
             if !isTool { Text("书写对照句：建设农产品集散中心统一收购果蔬，依托冷链配送至县城超市。")
                 .frame(maxWidth: .infinity, alignment: .leading).padding(14)
@@ -7253,9 +7322,34 @@ struct SampleLessonView: View {
             persist()
         }
     }
+    private func submitFanwen() {
+        if isDuplicateSubmit("fanwen-" + essayText) { return }
+        let text = essayText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if answerGridOccupied(text) > 100 { essayMsg = "已超100格，先删到100格内再提交，超限不判采分点。"; return }
+        if text.count < 15 { essayMsg = "再写一点，至少15字：总括词 + 材料细节。"; return }
+        essayTries += 1
+        let groups: [(String, [String])] = [
+            ("总括词", ["完善", "优化", "提升服务", "设施服务"]),
+            ("候车亭", ["候车亭"]),
+            ("预约乘车", ["预约乘车", "预约"])
+        ]
+        let missed = groups.filter { g in !g.1.contains { text.contains($0) } }.map { $0.0 }
+        let hits = groups.count - missed.count
+        if hits >= 2 {
+            if essayTries == 1 { firstTryOK += 1 }
+            advance("仿写命中 \(hits)/3" + (missed.isEmpty ? "，总括词和材料细节都齐了。" : "，还漏「\(missed.joined(separator: "、"))」。") + "做完可去申论页看今日范文全文。")
+        } else if essayTries >= 2 {
+            assisted = true
+            advance("对照句：完善设施服务：设候车亭、开通预约乘车。明天同型再仿写一遍。")
+        } else {
+            retried += 1
+            essayMsg = "还漏：\(missed.joined(separator: "、"))。补上再提交一次。"; persist()
+        }
+    }
     private func submitEssay() {
         if isDuplicateSubmit("essay-" + essayText) { return }
         let text = essayText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if answerGridOccupied(text) > 100 { essayMsg = "已超100格，先删到100格内再提交，超限不判采分点。"; return }
         if text.count < 20 { essayMsg = "再写一点，至少20字，把做法写完整。"; return }
         essayTries += 1
         let groups: [(String, [String])] = [
@@ -8534,7 +8628,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
             }
             if isShenlun {
                 card {
-                    Text("初写 vs 二次重写").font(.caption.bold()).foregroundColor(kTeal)
+                    Text("初写与二次重写对比").font(.caption.bold()).foregroundColor(kTeal)
                     shentiEcho
                     DisclosureGroup("看初写") {
                         Text(session.essayDraft).font(.subheadline).padding(.vertical, 2)
@@ -9114,7 +9208,7 @@ struct ShizhengView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(source).font(.caption).foregroundColor(.secondary)
                             if store.syncKey.isEmpty {
-                                Text("未配置云端同步 key，显示的可能不是最新；去「我的」粘贴 key 后自动拉云端最新。")
+                                Text("未配置云端同步密钥，显示的可能不是最新；去「我的」粘贴密钥后自动拉云端最新。")
                                     .font(.caption).foregroundColor(kTeal)
                             }
                             HStack(spacing: 12) {
@@ -9359,7 +9453,7 @@ struct MockListView: View {
                 }
             }
             Section(header: Text("完整模拟考 · 行测 120 题 120 分钟"),
-                    footer: Text("常识 20 / 言语 35 / 数量 15 / 判断 30（图形 10）/ 资料 20。暂停会遮题停表；中途杀掉 App 也能恢复，超时自动交卷。")) {
+                    footer: Text("常识 20 / 言语 35 / 数量 15 / 判断 30（图形 10）/ 资料 20。暂停会遮题停表；中途关掉应用 也能恢复，超时自动交卷。")) {
                 ForEach(kMocks, id: \.0) { mk in
                     NavigationLink(destination: MockStartView(mockId: mk.0, label: mk.1).environmentObject(store)) {
                         HStack {
@@ -10088,7 +10182,7 @@ struct EssayDetailView: View {
                     // 智能批改
                     section("申论智能批改（DeepSeek）") {
                         if !store.deepseekSaved {
-                            Text("还没填 DeepSeek Key：去底部「我的」→ 设置（智能批改）里填一次，这里只留批改按钮。Key 只存本机 Keychain，不进代码、不进进度同步。")
+                            Text("还没填 DeepSeek 密钥：去底部「我的」→ 设置（智能批改）里填一次，这里只留批改按钮。密钥只存本机系统钥匙串，不进代码、不进进度同步。")
                                 .font(.subheadline).foregroundColor(.secondary)
                         }
                         Button(action: { Task { await grade()}}) {
@@ -10155,7 +10249,7 @@ struct EssayDetailView: View {
         let f = store.teach5.essay?[entry.id]
         let round = f?.round ?? 0
         if !store.deepseekSaved {
-            Text("追问查漏也走 DeepSeek:先去底部「我的」→ 设置（智能批改）填 Key。")
+            Text("追问查漏也走 DeepSeek:先去底部「我的」→ 设置（智能批改）填密钥。")
                 .font(.subheadline).foregroundColor(.secondary)
         }
         if round == 0 {
@@ -10211,7 +10305,7 @@ struct EssayDetailView: View {
             followHint = "先补答第1轮追问,再进第2轮。"; return
         }
         let key = store.deepseekKey
-        if key.isEmpty { followHint = "还没填 DeepSeek Key：去底部「我的」→ 设置（智能批改）里填一次。"; return }
+        if key.isEmpty { followHint = "还没填 DeepSeek 密钥：去底部「我的」→ 设置（智能批改）里填一次。"; return }
         store.saveEssayDraft(id: entry.id, text: draft)
         followBusy = true; followHint = ""
         do {
@@ -10523,7 +10617,7 @@ struct EssayDetailView: View {
                         if let v = sc.score {
                             Text("约\(fmtNum(v))/\(fmtNum(sc.max))").bold()
                         } else {
-                            Text("异常：AI未给分").bold().foregroundColor(.red)
+                            Text("异常：智能批改未给分").bold().foregroundColor(.red)
                         }
                     }
                 }
@@ -10729,7 +10823,7 @@ struct EssayDetailView: View {
         let answer = draft.trimmingCharacters(in:.whitespacesAndNewlines)
         if answer.count < 10 { gradeHint = "先写一点答案再批改（至少 10 个字）。"; return}
         let key = store.deepseekKey
-        if key.isEmpty { gradeHint = "还没填 DeepSeek Key：去底部「我的」→ 设置（智能批改）里填一次再回来批改。"; return}
+        if key.isEmpty { gradeHint = "还没填 DeepSeek 密钥：去底部「我的」→ 设置（智能批改）里填一次再回来批改。"; return}
         store.saveEssayDraft(id: entry.id, text: draft)
         grading = true; gradeHint = ""
         do {
@@ -10795,7 +10889,7 @@ func deepseekGrade(detail d: EssayDetail, materials: String, answer: String, key
     if status != 200 {
         let msg: String
         switch status {
-        case 401: msg = "Key 无效或已过期：重新粘贴 DeepSeek 的 Key。"
+        case 401: msg = "Key 无效或已过期：重新粘贴 DeepSeek 的密钥。"
         case 402: msg = "DeepSeek 余额不足：去开放平台充值后再试。"
         case 429: msg = "请求太频繁，稍等一分钟再试。"
         default: msg = "DeepSeek 返回错误（\(status)），请稍后重试。"
@@ -10843,7 +10937,7 @@ func deepseekEssayFollow(detail d: EssayDetail, materials: String, answer: Strin
     if status != 200 {
         let msg: String
         switch status {
-        case 401: msg = "Key 无效或已过期：重新粘贴 DeepSeek 的 Key。"
+        case 401: msg = "Key 无效或已过期：重新粘贴 DeepSeek 的密钥。"
         case 402: msg = "DeepSeek 余额不足：去开放平台充值后再试。"
         case 429: msg = "请求太频繁，稍等一分钟再试。"
         default: msg = "DeepSeek 返回错误（\(status)），请稍后重试。"
@@ -10914,7 +11008,7 @@ func parseAiGrade(_ content: String, detail d: EssayDetail) -> EssayGrade {
             total += sc
         }
         if let aiTotal = raw.total, missingScore == 0, abs(aiTotal - total) > 0.51 {
-            issues.append("AI总分与分项和不一致，已用分项和")
+            issues.append("智能批改总分与分项和不一致，已用分项和")
         }
         let rawPC = raw.pointsCheck ?? []
         var pcs: [PointCheck] = []
@@ -10925,7 +11019,7 @@ func parseAiGrade(_ content: String, detail d: EssayDetail) -> EssayGrade {
             guard let f = found else {
                 issues.append("采分点未逐条核对：" + String(point.prefix(20)))
                 pcs.append(PointCheck(point: point, status: "unknown", hit: nil,
-                                      evidence: "AI未逐条核对（异常）",
+                                      evidence: "智能批改未逐条核对（异常）",
                                       materialEvidence: "", fix: "对照材料原词自查"))
                 continue
             }
@@ -10959,7 +11053,7 @@ func parseAiGrade(_ content: String, detail d: EssayDetail) -> EssayGrade {
     return EssayGrade(scores: nil, total: 0, max: maxTotal, feedback: "", rewrite: "",
         raw: content, day: webDayString(todayString()),
         providerName: "DeepSeek V4 · deepseek-v4-flash",
-        validationIssues: ["AI返回不是合法JSON，未默认零分"])
+        validationIssues: ["智能批改返回格式不标准，未默认零分"])
 }
 
 // MARK: - 收藏与笔记列表（我的页）
@@ -11079,15 +11173,15 @@ enum SyncFetchError: Error {
     var conflictNote: String {
         switch self {
         case .http(let c) where c == 401 || c == 403: return "拉取云端被拒（权限 \(c)），已中止推送，未覆盖云端"
-        case .http(let c) where c == 404: return "云端表 kaogong_progress 不存在（404），已中止推送"
-        case .http(let c): return "拉取云端失败（HTTP \(c)），已中止推送，未覆盖云端"
+        case .http(let c) where c == 404: return "云端进度表不存在（404），已中止推送"
+        case .http(let c): return "拉取云端失败（网络错误码 \(c)），已中止推送，未覆盖云端"
         case .parse: return "云端数据解析失败，已中止推送，未覆盖云端"
         case .transport: return "拉取云端超时/断网，已中止推送，未覆盖云端"
         }
     }
     var statusText: String {
         switch self {
-        case .http(let c) where c == 404: return "云端表 kaogong_progress 还没建（未推送）"
+        case .http(let c) where c == 404: return "云端进度表还没建（未推送）"
         case .http(let c): return "同步已中止（拉取失败 \(c)，未推送，本机进度不受影响）"
         case .parse: return "同步已中止（云端数据异常，未推送，本机进度不受影响）"
         case .transport: return "离线或同步失败，未推送（联网后自动重试）"
@@ -11365,7 +11459,7 @@ extension Store {
         let cloudSchema = Int(cloud["schemaVersion"]?.num ?? Double(kSchemaVersion))
         schemaVersion = max(kSchemaVersion, schemaVersion, cloudSchema) // 单调只升不降
         if cloudSchema > kSchemaVersion {
-            recordSyncConflict(note: "云端 schema v\(cloudSchema) 高于本机 v\(kSchemaVersion)，已合并已知字段并透传未知字段，建议更新 App",
+            recordSyncConflict(note: "云端数据格式版本 \(cloudSchema) 高于本机 \(kSchemaVersion)，已合并已知字段并透传未知字段，建议更新应用",
                                cloudRevision: cloudRev)
         }
         // P0 墓碑因果序列合并(max)+ Lamport 时钟推进
@@ -11631,7 +11725,7 @@ extension Store {
             }
             attemptEvents.sort { $0.ts < $1.ts }
             if attemptEvents.count > 2000 {
-                recordSyncConflict(note: "事件账本超过2000条上限，已截断最旧 \(attemptEvents.count - 2000) 条（kpState 聚合保留）",
+                recordSyncConflict(note: "事件账本超过2000条上限，已截断最旧 \(attemptEvents.count - 2000) 条（知识点状态聚合保留）",
                                    cloudRevision: cloudRev)
                 attemptEvents = Array(attemptEvents.suffix(2000))
             }
@@ -12214,7 +12308,7 @@ extension Store {
     func importIsoPack(data: Data) async {
         guard let pack = try? JSONDecoder().decode(IsoPack.self, from: data),
               pack.isValid else {
-            isoStatus = "这不是隔离包 JSON（或题不完整），本机原来的包没动，换正确文件再导入。"
+            isoStatus = "这不是隔离包文件（或题不完整），本机原来的包没动，换正确文件再导入。"
             return
         }
         guard saveIsoPackData(data) else {
@@ -12295,6 +12389,17 @@ extension Store {
     }
 }
 
+// v123 河南模拟渲染清洗:解析/题面里的 Markdown 图片源码不露给用户,占位[图]
+func cleanIsoText(_ text: String) -> String {
+    var out = text
+    if let re = try? NSRegularExpression(pattern: "!\\[[^\\]]*\\]\\([^)]*\\)") {
+        out = re.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: "[图]")
+    }
+    if let re = try? NSRegularExpression(pattern: "<img[^>]*>", options: .caseInsensitive) {
+        out = re.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: "[图]")
+    }
+    return out
+}
 // 隔离练习屏:随机一题,点选即判(每题一次,锁选),显示解析+考点标注,下一题随机。
 struct IsoPracticeView: View {
     @EnvironmentObject var theme: ThemeStore
@@ -12314,7 +12419,7 @@ struct IsoPracticeView: View {
                     if let q = current { questionCard(q, pack: pack) }
                 } else {
                     CompactEmptyView(
-                        text: "还没导入隔离包。回首页点「导入隔离包」选一次 JSON，或三端设同一同步码（不必开共行）后自动同步。",
+                        text: "还没导入隔离包。回首页点「导入隔离包」选一次隔离包文件，或三端设同一同步码（不必开共行）后自动同步。",
                         actionTitle: "返回首页") { dismiss() }
                 }
             }.padding(16).frame(maxWidth: 860).frame(maxWidth: .infinity, alignment: .leading)
@@ -12332,18 +12437,18 @@ struct IsoPracticeView: View {
     @ViewBuilder private func questionCard(_ q: IsoQuestion, pack: IsoPack) -> some View {
         let meta = [q.module, q.year].compactMap { $0 }.filter { !$0.isEmpty }
             .joined(separator: " · ")
+        let qNo = (pack.questions.firstIndex { $0.qid == q.qid } ?? 0) + 1
         VStack(alignment: .leading, spacing: 12) {
-            if !meta.isEmpty {
-                Text(meta).font(.caption.bold()).foregroundColor(kTeal)
-            }
-            Text(q.stem).font(.body).lineSpacing(4)
+            Text("第\(qNo)/\(pack.questions.count)题" + (meta.isEmpty ? "" : " · " + cleanIsoText(meta)))
+                .font(.caption.bold()).foregroundColor(kTeal)
+            Text(cleanIsoText(q.stem)).font(.body).lineSpacing(4)
                 .frame(maxWidth: .infinity, alignment: .leading)
             ForEach(Array(q.options.indices), id: \.self) { i in
                 Button { pick(q, i) } label: {
                     HStack(alignment: .top, spacing: 10) {
                         Text(i < letters.count ? letters[i] : "\(i + 1)")
                             .font(.subheadline.bold()).foregroundColor(kTeal)
-                        Text(q.options[i]).font(.subheadline).foregroundColor(.primary)
+                        Text(cleanIsoText(q.options[i])).font(.subheadline).foregroundColor(.primary)
                             .multilineTextAlignment(.leading)
                         Spacer()
                         if picked != nil && i == q.answer {
@@ -12363,12 +12468,11 @@ struct IsoPracticeView: View {
                         .font(.subheadline.bold())
                         .foregroundColor(picked == q.answer ? .green : .red)
                     if let exp = q.explanation, !exp.isEmpty {
-                        Text("解析：\(exp)").font(.subheadline).lineSpacing(3)
+                        Text("解析：" + cleanIsoText(exp)).font(.subheadline).lineSpacing(3)
                     }
-                    if let kadian = pack.annotations?[q.qid]?.kadian, !kadian.isEmpty {
-                        Text("考点标注：\(kadian)").font(.subheadline).lineSpacing(3)
-                            .foregroundColor(kTeal)
-                    }
+                    let kadian = pack.annotations?[q.qid]?.kadian ?? ""
+                    Text("考点：" + (kadian.isEmpty ? "河南真题模拟" : cleanIsoText(kadian)))
+                        .font(.subheadline).lineSpacing(3).foregroundColor(kTeal)
                     Button { nextQuestion() } label: {
                         Text("下一题").font(.headline)
                             .frame(maxWidth: .infinity).padding(.vertical, 12)
