@@ -310,7 +310,7 @@ struct WrongItem: Codable, Identifiable {
 // v38 教学闭环：错因编码 / 复测队列 / 知识点掌握（与网页版同名同义）
 let kErrDef: [(String, String)] = [("ERR_CONCEPT","概念不清"),("ERR_READ","审题漏条件"),
     ("ERR_STEP","步骤漏一步"),("ERR_CALC","计算错"),("ERR_TRAP","选项陷阱"),
-    ("ERR_TIME","时间不够"),("ERR_GUESS","蒙的/没思路")] // 7类错因,与网页版一致
+    ("ERR_TIME","时间不够"),("ERR_GUESS","没思路")] // 7类错因,与网页版一致
 func errName(_ code: String?) -> String { kErrDef.first { $0.0 == code }?.1 ?? (code ?? "") }
 func errAdvice(_ code: String?) -> String {
     switch code {
@@ -320,7 +320,7 @@ func errAdvice(_ code: String?) -> String {
     case "ERR_CALC": return "对策:先估算量级再精算,算完反代检查。"
     case "ERR_TRAP": return "对策:逐项排除并说出每个错项错在哪,不凭眼熟选。"
     case "ERR_TIME": return "对策:先跳难题保简单题,练速算与限时,超时先标记回头。"
-    case "ERR_GUESS": return "对策:回炉本课方法,先能说清第一步再做同型题,不靠蒙。"
+    case "ERR_GUESS": return "对策:回炉本课方法,先能说清第一步再做同型题。"
     default: return ""
     }
 }
@@ -3045,29 +3045,42 @@ struct TodayTaskRowView: View {
     }
 }
 
-// v38 错因选择行（答题中只缓冲本地选择，落盘时再写 store，防导航弹回）
+// v115 系统判断:把握度/错因不再让用户选,字段与枚举不变,只改赋值来源。
+// 答对且用时>=4s=确定;答对且<4s=蒙的(疑似,排复测不计独立掌握);答错=不确定。
+func v115Confidence(correct: Bool, secs: Int?) -> String {
+    if !correct { return "不确定" }
+    if let secs = secs, secs < 4 { return "蒙的" }
+    return "确定"
+}
+func v115ConfidenceCode(correct: Bool, secs: Int?) -> String {
+    if !correct { return "unsure" }
+    if let secs = secs, secs < 4 { return "guess" }
+    return "sure"
+}
+// 错因系统按题型/用时给默认类(只用现有 ERR_* 枚举,不新造):
+// 超时=时间不够;资料/数量=计算错;言语=审题漏条件;判断=选项陷阱;其余=步骤漏一步(方法执行)。
+func v115ErrTag(module: String, correct: Bool, secs: Int?) -> String? {
+    if correct { return nil }
+    if let secs = secs, secs > timeLimitSecs(module) { return "ERR_TIME" }
+    if module.contains("资料") || module.contains("数量") { return "ERR_CALC" }
+    if module.contains("言语") { return "ERR_READ" }
+    if module.contains("判断") { return "ERR_TRAP" }
+    return "ERR_STEP"
+}
+// v115 错因行:只显示系统记录,不再让用户选(旧调用点签名不变)
 struct ErrTagRow: View {
     @EnvironmentObject var theme: ThemeStore
     @Binding var selected: String?
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("这题错在哪？").font(.subheadline).bold()
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                ForEach(kErrDef, id: \.0) { code, name in
-                    Button { selected = code } label: {
-                        Text(name).font(.subheadline.bold())
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                            .background(selected == code ? kTeal : Color(.systemBackground))
-                            .foregroundColor(selected == code ? .white : .primary)
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected == code ? kTeal : Color(.separator), lineWidth: 1.5))
-                            .cornerRadius(14).contentShape(Rectangle())
-                    }.buttonStyle(NoFlashButtonStyle()) // v112 主刷题错因选项无闪
-                }
-            }
-        }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("系统记录的错因：\(errName(selected ?? "ERR_STEP"))")
+                .font(.subheadline.bold()).foregroundColor(kTeal)
+            Text(errAdvice(selected ?? "ERR_STEP"))
+                .font(.caption).foregroundColor(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
-// 错因自报后触发的对应训练动作(保存结果走既有 errTags/tagErr,不另建存储)
+// 错因系统记录后触发的对应训练动作(保存结果走既有 errTags/tagErr,不另建存储)
 struct ErrActionText: View {
     let code: String
     var body: some View {
@@ -3149,9 +3162,8 @@ struct HomeView: View {
                     coachHero
                     RoundHeaderCard()
                     statsRow
-                    checkinButton
-                    Text("每天2小时：范文10′ → 微课60′ → 新题30′ → 复测15′ → 经验5′")
-                        .font(.caption).foregroundColor(.secondary)
+                    Text("每天约2小时：一条线学完，再清复测错题。")
+                        .font(.caption).foregroundColor(.secondary).lineLimit(1).minimumScaleFactor(0.85)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                         .background(Color(.secondarySystemBackground)).cornerRadius(16)
                     HStack(alignment: .top, spacing: 10) {
@@ -3162,7 +3174,7 @@ struct HomeView: View {
                                 Text("每月时政").font(.subheadline).bold().foregroundColor(kTeal)
                                 Text("2026 年条目 + 刷题").font(.subheadline).foregroundColor(.primary).lineLimit(2)
                                     .frame(height: 40, alignment: .topLeading)
-                                Text("按月分组 · 先看条目再刷题").font(.caption).foregroundColor(.secondary).lineLimit(2)
+                                Text("先总结带练1题，再看条目刷题").font(.caption).foregroundColor(.secondary).lineLimit(2)
                                     .frame(height: 32, alignment: .topLeading)
                                 Text(store.szWrong.isEmpty ? "点开看时政 ›" : "错题 \(store.szWrong.count) ›")
                                     .font(.caption).foregroundColor(kTeal).lineLimit(1)
@@ -3244,14 +3256,6 @@ struct HomeView: View {
             statCard("错题", "\(store.wrong.count) 道")
         }
     }
-    private var checkinButton: some View {
-        Button(action: { store.checkinToday() }) {
-            Text(store.checkedToday ? "今日已打卡 ✓" : "今日打卡")
-                .frame(maxWidth: .infinity).padding()
-                .background(store.checkedToday ? Color.gray.opacity(0.3) : kTeal)
-                .foregroundColor(.white).cornerRadius(16)
-        }.disabled(store.checkedToday)
-    }
     func statCard(_ t: String, _ v: String) -> some View {
         VStack(spacing: 4) {
             Text(v).font(.title3).bold()
@@ -3269,11 +3273,17 @@ struct HomeView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Text(t.sub).font(.caption).foregroundColor(.white.opacity(0.9))
                 .fixedSize(horizontal: false, vertical: true)
-            Text("今天先学：资料·增长率 → 申论 L13 概括。打开直接开始，一步接一步，不用打卡不用选。").font(.caption).foregroundColor(.white.opacity(0.9))
+            Text("今日一条线：资料增长率8屏 → 申论概括做法6屏，答对自动下一屏，不用选不用打卡。").font(.caption).foregroundColor(.white.opacity(0.9))
             NavigationLink(destination: coachDestination(t.lesson)) {
                 Text(t.title.hasPrefix("▶ 继续上次") ? "继续上次，接着学" : "开始今天的训练").font(.headline)
                     .frame(maxWidth: .infinity).padding()
                     .background(Color.white).foregroundColor(kTeal).cornerRadius(14)
+            }
+            NavigationLink(destination: SampleLessonView(kind: "today")) {
+                Text("今日一条线：资料 → 申论，一屏一事自动衔接").font(.headline)
+                    .frame(maxWidth: .infinity).padding()
+                    .background(Color.white.opacity(0.18)).foregroundColor(.white).cornerRadius(14)
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.65), lineWidth: 1.5))
             }
             NavigationLink(destination: CoachPickerView().environmentObject(store)) {
                 Text("66课选课 · 任意挑一课一对一带练 ›")
@@ -3592,7 +3602,7 @@ struct QuizView: View {
     @State var finished = false
     // 答题中不写store(@Published变化会让祖先页重建、导航弹回上一级,
     // 与InstantQuizView同因):先缓冲,离开本页/再来一组时一次性落盘
-    @State var pending: [(String, Question, Bool, Int)] = [] // 会话id+含每题秒数,逐题写会话文件防杀进程
+    @State var pending: [(String, Question, Bool, Int, String)] = [] // 会话id+秒数+系统把握度,逐题写会话文件防杀进程
     @State var pendingErr: [Int: String] = [:]
     @State var pickedErr: String? = nil
     @State var explainOpen = false
@@ -3668,13 +3678,12 @@ struct QuizView: View {
                             .font(.caption).foregroundColor(.secondary)
                     }
                     if picked != nil {
-                        // 答错先自选错因,再展开解析/纠错(先教会自查,再看答案)
+                        // v115 答错直接给解析+系统错因,不再先选错因
                         if picked != q.a {
                             ErrTagRow(selected: $pickedErr)
                             if let code = pickedErr { ErrActionText(code: code) }
-                            else { Text("先选错因，解析随后展开。").font(.caption).foregroundColor(.secondary) }
                         }
-                        if picked == q.a || pickedErr != nil, let w = q.w, !w.isEmpty {
+                        if let w = q.w, !w.isEmpty {
                             DisclosureGroup("解析（点开看）", isExpanded: $explainOpen) {
                                 RichText(html: w, font: .subheadline).padding(.top, 6)
                             }.font(.subheadline).padding().background(Color(.secondarySystemBackground)).cornerRadius(16)
@@ -3719,6 +3728,7 @@ struct QuizView: View {
             qq.subcat = catKey.contains("/") ? catKey : nil
             return PendingAnswer(id: $0.0, q: qq,
                           correct: $0.2, secs: $0.3, errTag: pendingErr[$0.1.id], kind: "record",
+                          confidence: $0.4,
                           seenAnswer: seenIds.contains($0.1.id), stage: "quiz")
         })
         pending = []; pendingErr = [:]
@@ -3741,11 +3751,17 @@ struct QuizView: View {
         let secs = times.last ?? 0
         var qq = QuizQ(question: q, module: catKey == "__daily__" ? "每日一练" : catKey)
         qq.subcat = catKey.contains("/") ? catKey : nil
+        let conf = v115Confidence(correct: ok, secs: secs) // v115 系统把握度
+        let err = v115ErrTag(module: catKey, correct: ok, secs: secs) // v115 系统错因
         let sid = store.appendSessionAnswer(
             q: qq, correct: ok, secs: secs, kind: "record",
-            stage: "quiz", picked: i) // 只写文件,不碰@Published
-        pending.append((sid, q, ok, secs))
-        pickedErr = nil
+            confidence: conf, stage: "quiz", picked: i) // 只写文件,不碰@Published
+        pending.append((sid, q, ok, secs, conf))
+        pickedErr = err
+        if let err = err {
+            pendingErr[q.id] = err
+            store.updateSessionErr(id: sid, code: err)
+        }
         if ok && store.autoNext {
             let at = idx
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { if idx == at && picked != nil { next() } }
@@ -5047,7 +5063,7 @@ struct DailyEssayHomeCard: View {
                             .frame(height: 40, alignment: .topLeading)
                         Text(card.thesis).font(.caption).foregroundColor(.secondary).lineLimit(2)
                             .frame(height: 32, alignment: .topLeading)
-                        Text(statusText.isEmpty ? "点开看范文 ›" : "\(statusText) · 点开看范文 ›")
+                        Text(statusText.isEmpty ? "先拆骨架带练，再看范文 ›" : "\(statusText) · 先拆骨架带练 ›")
                             .font(.caption).foregroundColor(kTeal).lineLimit(1)
                     }.padding(12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -5565,10 +5581,8 @@ struct WrongDetailView: View {
                      .background(i == item.answer ? Color.green.opacity(0.18) : Color(.secondarySystemBackground))
                      .cornerRadius(16)
                 }
-                // 还没自报错因时先选错因,再展开解析;已选过直接看
-                if let cur = store.wrong.first(where: { $0.qid == item.qid }), cur.errTag == nil {
-                    Text("先选这题错在哪，再看解析。").font(.caption.bold()).foregroundColor(kTeal)
-                } else if !item.explain.isEmpty {
+                // v115 解析直接看,错因系统记录(旧错题无错因时 onAppear 系统补记)
+                if !item.explain.isEmpty {
                     Text("解析").font(.headline).foregroundColor(kTeal)
                     RichText(html: item.explain, font: .subheadline)
                 }
@@ -5623,7 +5637,13 @@ struct WrongDetailView: View {
         }.hideTabBar()
         .navigationTitle("错题")
         .keyboardDone()
-        .onAppear { store.markSeenAnswer(qid: item.qid) } // v90 看过解析标记
+        .onAppear {
+            store.markSeenAnswer(qid: item.qid) // v90 看过解析标记
+            if let cur = store.wrong.first(where: { $0.qid == item.qid }), cur.errTag == nil {
+                store.tagErr(qid: item.qid,
+                             code: v115ErrTag(module: item.module, correct: false, secs: nil) ?? "ERR_STEP")
+            }
+        }
     }
     @ViewBuilder func errActionLink(_ code: String) -> some View {
         let lesson = item.kpId.flatMap { kp in kLessons.first { kpIdForLesson($0.id) == kp } }
@@ -5802,7 +5822,7 @@ struct InstantQuizView: View {
     @State private var reported = false
     // 答题中不写 store:改 @Published 会触发祖先 List 重建并弹回详情页,
     // 先缓冲,交卷/关闭时一次性落盘
-    @State private var pending: [(String, QuizQ, Bool, Int)] = [] // 会话id+含每题秒数,逐题写会话文件防杀进程
+    @State private var pending: [(String, QuizQ, Bool, Int, String)] = [] // 会话id+秒数+系统把握度,逐题写会话文件防杀进程
     @State private var pendingErr: [Int: String] = [:]
     @State private var pickedErr: String? = nil
     @State private var startAt = Date()
@@ -5867,21 +5887,19 @@ struct InstantQuizView: View {
                          .disabled(picked != nil)
                     }
                     if picked != nil {
-                        // 答错先自选错因,再展开解析/纠错;复测上次错因答前不预告,答后(错题自报后)才回显
+                        // v115 答错直接给解析+系统错因;复测上次错因答前不预告,答后才回显
                         if !hideExplain && picked != q.answer {
                             ErrTagRow(selected: $pickedErr)
                             if let code = pickedErr { ErrActionText(code: code) }
-                            else { Text("先选错因，解析随后展开。").font(.caption).foregroundColor(.secondary) }
                         }
-                        if !hideExplain, q.reviewKey != nil, let prev = q.reviewErrTag,
-                           picked == q.answer || pickedErr != nil {
+                        if !hideExplain, q.reviewKey != nil, let prev = q.reviewErrTag {
                             Text("上次错因：\(errName(prev)) · 对照这次是否还栽同一处")
                                 .font(.caption.bold()).foregroundColor(kTeal)
                         }
                         if hideExplain {
                             Text("已选,交卷后统一看对错与解析。")
                                 .font(.caption).foregroundColor(.secondary)
-                        } else if (picked == q.answer || pickedErr != nil) && !q.explain.isEmpty {
+                        } else if !q.explain.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(picked == q.answer ? "答对了 · 解析" : "答错了 · 解析")
                                     .font(.headline).foregroundColor(picked == q.answer ? .green : .red)
@@ -5928,19 +5946,26 @@ struct InstantQuizView: View {
         if ok && !isIsolatedQ(q.qid ?? q.key) { score += 1 } // v91 隔离题不计分
         lastSecs = max(1, Int(Date().timeIntervalSince(startAt)))
         let kind = sessionKind ?? (onAnswer == nil ? "record" : "custom")
+        let conf = v115Confidence(correct: ok, secs: lastSecs) // v115 系统把握度
+        let err = v115ErrTag(module: q.module, correct: ok, secs: lastSecs) // v115 系统错因
         let sid = store.appendSessionAnswer(q: q, correct: ok, secs: lastSecs, kind: kind,
+                                            confidence: conf,
                                             seenAnswer: !hideExplain, fallback: q.fallback,
                                             stage: q.reviewKey != nil ? "review" : "instant",
                                             picked: i)
-        pending.append((sid, q, ok, lastSecs))
-        pickedErr = nil
+        pending.append((sid, q, ok, lastSecs, conf))
+        pickedErr = err
+        if let err = err {
+            pendingErr[q.key] = err
+            store.updateSessionErr(id: sid, code: err)
+        }
     }
     func flush() {
         // 幂等:flushedSessionIds防重复;笔记sheet等引起的onDisappear后还能继续答、再落盘
         let kind = sessionKind ?? (onAnswer == nil ? "record" : "custom")
         let items = pending.map {
             PendingAnswer(id: $0.0, q: $0.1, correct: $0.2, secs: $0.3,
-                          errTag: pendingErr[$0.1.key], kind: kind,
+                          errTag: pendingErr[$0.1.key], kind: kind, confidence: $0.4,
                           seenAnswer: !hideExplain, fallback: $0.1.fallback,
                           stage: $0.1.reviewKey != nil ? "review" : "instant")
         }
@@ -6659,70 +6684,238 @@ func coachHeroTarget(_ store: Store) -> CoachHeroTarget {
 }
 
 
-// v108 样板课:数量增长率与基期量/申论问题原因对策,五关一屏一事,每关作答
-struct SampleGate { let name: String; let cards: [String]; let steps: [String]; let q: String; let opts: [String]; let ans: Int; let why: String }
+// v115 今日一条线:资料8屏→申论6屏自动衔接,一屏一事,答对自动推进(反馈带下一屏顶),
+// 答错只标红+一句提示原地重选不亮正解;E3多选选满2句自动判;E6书写按采分点判分。
+struct V115Screen {
+    let top: String; let card: String; let q: String
+    let opts: [String]; let ans: Int; let why: String; let hint: String
+}
 struct SampleLessonView: View {
-    let kind: String
-    @State private var gate = 0
-    @State private var pick: Int? = nil
-    @State private var reveal = 0
+    let kind: String // 兼容旧入口参数,内容统一为今日一条线
     @Environment(\.dismiss) private var dismiss
-    var title: String { kind == "quantity" ? "样板课 · 增长率与基期量" : "样板课 · 问题原因对策" }
-    var gates: [SampleGate] { kind == "quantity" ? [
-        SampleGate(name:"第1关 概念",cards:["基期：被比较的过去量。","现期：现在这个量。","增长率：比基期多出的比例。","锚点：「比」字后面，通常是基期。","【本节结论】先定基期，再谈增长。","【判断依据】被比较的是基期；现在量是现期；多出的比例是增长率。","【生活例子】今年比去年多赚，就是拿去年当尺子。","【错误辨析】把现期当基期，公式必然用反。","【记忆口诀】比谁，谁是基期。"],steps:[],q:"2025年收入比2024年增长20%，基期是？",opts:["2025年现期收入","2024年基期收入","增长部分的钱"],ans:1,why:"「比2024年」，所以2024年是基期。"),
-        SampleGate(name:"第2关 分步示范",cards:["题：2025年收入120万元，比上年增长20%。求2024年收入。"],steps:["先标：现期120，增长率20%。","再想：现期=基期×(1+20%)。","选式：基期=现期÷(1+增长率)。","代入：120÷1.2=100万元。"],q:"第一步先找什么？",opts:["先标现期与增长率","先标基期与增长率","先算增长量与现期"],ans:0,why:"先标已知量，才不会把公式用反。"),
-        SampleGate(name:"第3关 模仿填空",cards:["现期180，比基期增长25%。","基期=180÷(1+____)。"],steps:[],q:"空里填什么？",opts:["25.00","01.25","00.25"],ans:2,why:"25%先化0.25。再算180÷1.25=144。"),
-        SampleGate(name:"第4关 变式",cards:["这次反过来求现期。","基期80，增长15%。"],steps:[],q:"现期是多少？",opts:["68","92","95"],ans:1,why:"现期=80×1.15=92。"),
-        SampleGate(name:"第5关 独立",cards:["无提示，独立完成。","某市2025年产量156万吨，比上年增长30%。"],steps:[],q:"2024年产量是多少万吨？",opts:["109.2","126.0","120.0"],ans:2,why:"标156和30%，156÷1.3=120。错了回第2、3关补，不清零。")
-    ] : [
-        SampleGate(name:"第1关 概念",cards:["【本节结论】先分清角色，再组织答案。","问题：不好的现象。","原因：为什么会这样。","对策：准备怎么做。","【判断依据】看句子作用，不靠关键词猜。","【错误辨析】后果是结果，不是原因。","【记忆口诀】是什么、为什么、怎么办。"],steps:[],q:"「小区停车位不足」属于？",opts:["原因","对策","问题"],ans:2,why:"它说的是负面现象，是问题。"),
-        SampleGate(name:"第2关 分步示范",cards:["材料：老旧小区车位少，居民乱停；规划时未预留车位，管理也跟不上。"],steps:["划问题：车位少、乱停。","划原因：未预留、管理弱。","推对策：增车位、强管理。","转规范：完善停车设施，规范停车秩序。"],q:"第一步先划什么？",opts:["先划问题现象","先划原因线索句","先推对策措施句"],ans:0,why:"先找问题，再找原因，最后推对策。"),
-        SampleGate(name:"第3关 模仿填空",cards:["问题：农产品卖不出去。","原因：渠道单一、品牌弱。"],steps:[],q:"哪句对策最规范？",opts:["表达农民销售困难，呼吁社会关注","催促有关部门想办法，帮助农民卖货","拓宽农产品销售渠道，培育区域品牌"],ans:2,why:"对策用动宾短语：拓宽渠道、培育品牌。"),
-        SampleGate(name:"第4关 变式",cards:["注意：后果不等于原因。","「乱停导致消防通道堵塞」是后果。"],steps:[],q:"哪句是原因？",opts:["消防通道被堵塞","车位规划不充足","居民情绪很生气"],ans:1,why:"规划不足解释为什么乱停，是原因。"),
-        SampleGate(name:"第5关 独立",cards:["新材料：乡村民宿同质化严重，游客留不住；经营者缺培训，宣传渠道窄。"],steps:[],q:"哪组概括最完整？",opts:["问题：同质化、留客难；原因：缺培训、宣传窄；对策：强培训、拓宣传、创特色","问题：游客少、收入低；原因：价格高、服务差；对策：降价格、提服务、做促销","问题：民宿多、竞争烈；原因：缺培训、宣传窄；对策：关民宿、限游客、停宣传"],ans:0,why:"要点全、有依据、对策动宾。错了回第2、3关补，不清零。")
+    @State private var idx = 0 // 0-7资料 8-13申论(E3=10多选 E6=13书写)
+    @State private var finished = false
+    @State private var banner = "" // 上一屏答对反馈,带到下一屏顶部
+    @State private var hint = ""
+    @State private var wrongPicks: Set<Int> = []
+    @State private var reasonPhase = false // Q8答对后同屏理由二选一
+    @State private var multi: Set<Int> = []
+    @State private var multiWrong: Set<Int> = []
+    @State private var essayText = ""
+    @State private var essayTries = 0
+    @State private var essayMsg = ""
+    @State private var assisted = false // E6第二次未过放行对照
+    @State private var screenStart = Date()
+    @State private var attemptedCurrent = false
+    @State private var firstTryOK = 0
+    @State private var retried = 0
+    @State private var fastOK = 0 // 首答对但<4s,系统判疑似待复测
+
+    private var screens: [V115Screen] { [
+        V115Screen(top: "现在做：判基期。做完自动到：公式。", card: "比谁，谁是基期。2025比2024增长20%：拿2024当尺子。", q: "基期是？", opts: ["2025年收入", "2024年收入"], ans: 1, why: "比2024，就拿2024当尺子，它是基期。", hint: "回卡片：比谁，谁就是尺子。再选一次。"),
+        V115Screen(top: "现在做：选求基期的公式。做完自动到：示范第一步。", card: "现期=基期×(1+增长率)。求基期就反过来除。", q: "基期=？", opts: ["现期÷(1+增长率)", "现期×(1+增长率)"], ans: 0, why: "现期是基期乘出来的，反过来除回去。", hint: "乘出来的是现期；往回求基期，要反着运算。"),
+        V115Screen(top: "现在做：示范预测第一步。做完自动到：列式。", card: "题：现期120，增长20%，求基期。", q: "第一步先做什么？", opts: ["先标现期120、增长率20%", "先猜基期约140"], ans: 0, why: "已标：现期120，增长率20%。下一步列式。", hint: "先别猜数，先把已知量标出来。"),
+        V115Screen(top: "现在做：选列式。做完自动到：模仿填空。", card: "已标：现期120，增长率20%。", q: "列式选哪个？", opts: ["120÷1.2=100", "120×1.2=144"], ans: 0, why: "120÷1.2=100，基期100。", hint: "求基期是往回除，不是再乘大。"),
+        V115Screen(top: "现在做：模仿填空。做完自动到：变式。", card: "现期180，增长25%。基期=180÷(1+____)。", q: "空里填什么？", opts: ["0.25", "25", "1.25"], ans: 0, why: "25%化成0.25，180÷1.25=144。", hint: "百分数进公式先化成小数，再选。"),
+        V115Screen(top: "现在做：变式求现期。做完自动到：独立1。", card: "变式：这次求现期。基期80，增长15%。", q: "现期是多少？", opts: ["92", "68", "95"], ans: 0, why: "现期=80×1.15=92。", hint: "求现期往前乘：基期乘(1+增长率)，先估比80大多少。"),
+        V115Screen(top: "现在做：独立1，无提示。做完自动到：独立2。", card: "独立：产量156，增长30%，求基期。", q: "基期是多少？", opts: ["126", "120", "109.2"], ans: 1, why: "156÷1.3=120。", hint: "先标现期和增长率，再想往回除以几。"),
+        V115Screen(top: "现在做：独立2。答对同屏说理由，再自动进申论。", card: "独立：收入90，增长25%，求基期。", q: "基期是多少？", opts: ["72", "67.5", "112.5"], ans: 0, why: "90÷1.25=72。", hint: "现期90是乘出来的，往回除；先想除数是1点几。"),
+        V115Screen(top: "申论1/6 现在做：判哪句能写。做完自动到：改写对照。", card: "概括做法=只写材料里已经做的事，不自己想对策。正例：已开通线路12条（做法）。反例：应该增开线路（对策，不写）。问题：村民出行难（不写）。", q: "哪句能写进概括做法？", opts: ["应该增开更多线路", "已开通线路12条"], ans: 1, why: "已开通是已经做的事，写做法就写它。", hint: "带「应该」的是还没做的；找已经发生的动作。"),
+        V115Screen(top: "申论2/6 现在做：看改写对照。做完自动到：找点多选。", card: "改写对照：材料「村里开通了城乡线路12条，票价只要2元，老人很满意」→答案句「开通城乡线路12条，票价2元」。删：老人很满意（效果）；并：线路和票价并成一条；加：总括词放句首。", q: "为什么删「老人很满意」？", opts: ["那是效果，不是做法", "那是做法，要保留"], ans: 0, why: "满意是做完的效果，概括做法只留动作和数字。", hint: "问自己：这句是动作，还是动作带来的感受？"),
+        V115Screen(top: "申论3/6 现在做：点选2句做法。选满自动判，做完自动到：归类搭架。", card: "铁律：原文→依据→类别→要点→答案。只点已经做的做法句，点满2句自动判。", q: "点选2句做法：", opts: [], ans: 0, why: "", hint: ""),
+        V115Screen(top: "申论4/6 现在做：归类搭架。做完自动到：范文填骨架。", card: "四项做法：开通线路12条、票价2元、设候车亭、开通预约乘车。归成两类再写，答案才有骨架。", q: "骨架选哪个？", opts: ["按材料顺序逐条抄下来", "一、优化线路票价；二、完善设施服务"], ans: 1, why: "先归类再分条：线路票价一类，设施服务一类。", hint: "逐条抄没有类别；先把同类的并到一起。"),
+        V115Screen(top: "申论5/6 现在做：范文填骨架。做完自动到：书写独立。", card: "范文填骨架：总括句「优化出行供给」+分条「一、优化线路票价：开通城乡线路____，票价____。」", q: "空里填哪组？", opts: ["很多条、很便宜", "12条、2元"], ans: 1, why: "采分点要带材料原词和数字：12条、2元。", hint: "概括不等于模糊，数字和原词要留住。"),
+        V115Screen(top: "申论6/6 现在做：书写独立。提交后系统判采分点。", card: "新材料：村里建起农产品集散中心，统一收购村民的果蔬，再用冷链车配送到县城超市。骨架：一、建集散中心统一收购；二、冷链配送进超市。", q: "照骨架写一句做法（20字以上）：", opts: [], ans: 0, why: "", hint: "")
     ] }
+    private var reasonScreen: V115Screen {
+        V115Screen(top: "现在做：说清为什么除。做完自动到：申论概括做法。", card: "刚才：90÷1.25=72。", q: "为什么除以1.25？", opts: ["因为现期=基期×1.25，所以除1.25", "因为增长就减25%"], ans: 0, why: "现期是基期乘1.25得来的，所以除回去。资料这条线走完，进申论。", hint: "增长不是直接减百分数，想现期是怎么乘出来的。")
+    }
+    private var judgement: String {
+        if assisted || retried >= 5 { return "辅助完成" }
+        if fastOK >= 3 || retried >= 2 { return "疑似掌握待复测" }
+        return "已独立掌握"
+    }
+
     var body: some View {
-        let g = gates[min(gate, 4)]
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("\(g.name) / 5关").font(.caption).foregroundColor(.secondary)
-                ProgressView(value: Double(gate + 1), total: 5)
- VStack(alignment: .leading, spacing: 8) { // v112 概念卡合并为一卡
-ForEach(g.cards, id: \.self) { c in Text(c) }
-}.frame(maxWidth: .infinity, alignment: .leading).padding(14)
-.background(Color(.secondarySystemBackground)).cornerRadius(14)
-if reveal >= g.steps.count && !g.steps.isEmpty {
-VStack(alignment: .leading, spacing: 8) {
-Text("示范（共\(g.steps.count)条）").bold()
-ForEach(g.steps, id: \.self) { s in Text(s) }
-}.frame(maxWidth: .infinity, alignment: .leading).padding(14)
-.background(kTeal.opacity(0.10)).cornerRadius(14)
-}
-if reveal < g.steps.count {
-Button("想好了，看完整示范（共\(g.steps.count)条）") { reveal = g.steps.count }
-                        .frame(maxWidth: .infinity, minHeight: 52).background(kTeal).foregroundColor(.white).cornerRadius(14)
-                }
-                Text(g.q).font(.headline)
-                ForEach(Array(g.opts.enumerated()), id: \.offset) { i, o in
-                    Button { pick = i } label: {
-                        Text("\(["A","B","C"][i]). \(o)").frame(maxWidth: .infinity, minHeight: 52, alignment: .leading).padding(.horizontal, 14)
-                    }.background(pick == nil ? Color(.secondarySystemBackground) : (i == g.ans ? Color.green.opacity(0.18) : (i == pick ? Color.red.opacity(0.15) : Color(.secondarySystemBackground)))).cornerRadius(14)
-                     .buttonStyle(NoFlashButtonStyle())
-                }
-                if let pk = pick {
-Text((pk == g.ans ? "✓ 对了。" : "先问：你选的和题干哪条对不上？换个讲法——") + g.why).padding(12)
-                        .background(kTeal.opacity(0.10)).cornerRadius(12)
-                    if pk == g.ans && reveal >= g.steps.count {
-                        Button(gate == 4 ? "完成样板课" : "下一关") {
-                            if gate == 4 { dismiss() } else { gate += 1; pick = nil; reveal = 0 }
-                        }.frame(maxWidth: .infinity, minHeight: 52).background(kTeal).foregroundColor(.white).cornerRadius(14)
-                    } else if pk != g.ans {
-                        Button("回看本关，再选一次") { pick = nil }
-                            .frame(maxWidth: .infinity, minHeight: 52).background(Color(.secondarySystemBackground)).cornerRadius(14)
+                if finished { finishView }
+                else {
+                    Text(idx < 8 ? "资料 \(idx + 1)/8" : "申论 \(idx - 7)/6")
+                        .font(.caption).foregroundColor(.secondary)
+                    ProgressView(value: Double(idx + 1), total: 14)
+                    if !banner.isEmpty {
+                        Text(banner).font(.subheadline.bold()).foregroundColor(kTeal)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                            .background(kTeal.opacity(0.10)).cornerRadius(12)
+                    }
+                    if idx == 10 { multiView }
+                    else if idx == 13 { essayView }
+                    else { genericView(idx == 7 && reasonPhase ? reasonScreen : screens[idx]) }
+                    if !hint.isEmpty {
+                        Text(hint).font(.subheadline).foregroundColor(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                            .background(Color.red.opacity(0.08)).cornerRadius(12)
                     }
                 }
             }.padding(16)
-        }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        }
+        .hideTabBar()
+        .keyboardDone()
+        .navigationTitle("今日一条线")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func genericView(_ sc: V115Screen) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(sc.top).font(.subheadline.bold()).foregroundColor(kTeal)
+            Text(sc.card).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                .background(Color(.secondarySystemBackground)).cornerRadius(14)
+            Text(sc.q).font(.headline)
+            ForEach(Array(sc.opts.enumerated()), id: \.offset) { i, o in
+                Button { pick(sc, i) } label: {
+                    Text("\(optionLetter(i)). \(o)")
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .padding(.horizontal, 14)
+                }.background(wrongPicks.contains(i) ? Color.red.opacity(0.15) : Color(.secondarySystemBackground))
+                 .foregroundColor(.primary).cornerRadius(14)
+                 .buttonStyle(NoFlashButtonStyle())
+            }
+        }
+    }
+
+    private var multiView: some View {
+        let opts = ["开通城乡线路12条，票价2元", "村民出行靠黑车，贵且不安全",
+                    "设候车亭，开通预约乘车", "应该加大宣传力度"]
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(screens[10].top).font(.subheadline.bold()).foregroundColor(kTeal)
+            Text(screens[10].card).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                .background(Color(.secondarySystemBackground)).cornerRadius(14)
+            Text("已选 \(multi.count)/2 句做法").font(.headline)
+            ForEach(Array(opts.enumerated()), id: \.offset) { i, o in
+                Button { pickMulti(i) } label: {
+                    Text("\(optionLetter(i)). \(o)")
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .padding(.horizontal, 14)
+                }.background(multi.contains(i) ? Color.green.opacity(0.18)
+                             : (multiWrong.contains(i) ? Color.red.opacity(0.15)
+                                : Color(.secondarySystemBackground)))
+                 .foregroundColor(.primary).cornerRadius(14)
+                 .buttonStyle(NoFlashButtonStyle())
+            }
+        }
+    }
+
+    private var essayView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(screens[13].top).font(.subheadline.bold()).foregroundColor(kTeal)
+            Text(screens[13].card).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                .background(Color(.secondarySystemBackground)).cornerRadius(14)
+            Text(screens[13].q).font(.headline)
+            TextEditor(text: $essayText).frame(minHeight: 120)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator)))
+            Text("\(essayText.trimmingCharacters(in: .whitespacesAndNewlines).count) 字（至少20字）")
+                .font(.caption).foregroundColor(.secondary)
+            if !essayMsg.isEmpty {
+                Text(essayMsg).font(.subheadline).foregroundColor(.red)
+            }
+            Button("提交，系统判采分点") { submitEssay() }
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(kTeal).foregroundColor(.white).cornerRadius(14)
+                .buttonStyle(NoFlashButtonStyle())
+        }
+    }
+
+    private var finishView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !banner.isEmpty {
+                Text(banner).font(.subheadline.bold()).foregroundColor(kTeal)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    .background(kTeal.opacity(0.10)).cornerRadius(12)
+            }
+            Text("今日一条线完成").font(.title2.bold())
+            Text("系统判断：\(judgement)").font(.headline).foregroundColor(kTeal)
+            Text("首答对 \(firstTryOK)/14 屏 · 重选 \(retried) 次。下一步：按 1/3/7/14 天复测同型题，复测对了才算稳。")
+                .font(.subheadline).foregroundColor(.secondary)
+            Text("书写对照句：建设农产品集散中心统一收购果蔬，依托冷链配送至县城超市。")
+                .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                .background(Color(.secondarySystemBackground)).cornerRadius(14)
+            Button("完成") { dismiss() }
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(kTeal).foregroundColor(.white).cornerRadius(14)
+                .buttonStyle(NoFlashButtonStyle())
+        }
+    }
+
+    private func markFirstTry() {
+        if !attemptedCurrent {
+            firstTryOK += 1
+            if Date().timeIntervalSince(screenStart) < 4 { fastOK += 1 }
+        }
+    }
+    private func advance(_ why: String) {
+        banner = "✓ " + why
+        idx += 1
+        wrongPicks = []; hint = ""; attemptedCurrent = false; reasonPhase = false
+        multi = []; multiWrong = []
+        screenStart = Date()
+        if idx > 13 { finished = true }
+    }
+    private func pick(_ sc: V115Screen, _ i: Int) {
+        if i == sc.ans {
+            if idx == 7 && !reasonPhase {
+                markFirstTry()
+                banner = "✓ " + sc.why + " 现在说理由，选完自动进申论。"
+                reasonPhase = true; wrongPicks = []; hint = ""
+                attemptedCurrent = false; screenStart = Date()
+                return
+            }
+            if !(idx == 7 && reasonPhase) { markFirstTry() } // Q8理由不重复计首答
+            advance(sc.why)
+        } else {
+            if !attemptedCurrent { retried += 1; attemptedCurrent = true }
+            wrongPicks.insert(i)
+            hint = sc.hint
+        }
+    }
+    private func pickMulti(_ i: Int) {
+        if multi.contains(i) || multiWrong.contains(i) { return }
+        if i == 0 || i == 2 {
+            multi.insert(i); hint = ""
+            if multi.count == 2 {
+                markFirstTry()
+                advance("两句都是已经做的做法：开通线路、设亭预约。问题句和对策句不写。")
+            }
+        } else {
+            if !attemptedCurrent { retried += 1; attemptedCurrent = true }
+            multiWrong.insert(i)
+            hint = i == 1 ? "这句说的是出行难，是问题，不是做法。再选做法句。"
+                          : "带「应该」是还没做的对策，概括做法只写已做的。再选。"
+        }
+    }
+    private func submitEssay() {
+        let text = essayText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.count < 20 { essayMsg = "再写一点，至少20字，把做法写完整。"; return }
+        essayTries += 1
+        let groups: [(String, [String])] = [
+            ("集散中心", ["集散中心", "集散", "收购中心"]),
+            ("统一收购", ["统一收购", "集中收购", "统一收"]),
+            ("冷链配送", ["冷链配送", "冷链", "冷藏配送", "低温配送"])
+        ]
+        let missed = groups.filter { g in !g.1.contains { text.contains($0) } }.map { $0.0 }
+        let hits = groups.count - missed.count
+        if hits >= 2 {
+            if essayTries == 1 { firstTryOK += 1 }
+            banner = "✓ 采分点命中 \(hits)/3" + (missed.isEmpty ? "，三条全齐。" : "，还漏「\(missed.joined(separator: "、"))」，复测时补齐。")
+            finished = true
+        } else if essayTries >= 2 {
+            assisted = true
+            banner = "先对照下面的句子看漏在哪，明天同型再写一遍。"
+            finished = true
+        } else {
+            retried += 1
+            essayMsg = "还漏：\(missed.joined(separator: "、"))。补上再提交一次。"
+        }
     }
 }
 
@@ -6734,12 +6927,11 @@ struct CoachPickerView: View {
     var body: some View {
         List {
             Section {
-                Text("一对一带练 8 步：诊断（不计分）→讲解→动手练→示范→模仿（带提示）→变式→独立（申论先审题四步再初写）→纠错→结课。5 道计分题对 4 道过关，错题进错题本并排 1/3/7/14 天复测。中途退出回来接着学。🎯65分：资料80–85%第一优先，每天行测70+申论50，估算不保证。")
-                    .font(.caption).foregroundColor(.secondary)
+                Text("一对一带练：诊断→讲解→示范→模仿→变式→独立→纠错→结课，错题排1/3/7/14天复测。")
+                    .font(.caption).foregroundColor(.secondary).lineLimit(2)
             }
-            Section(header: Text("样板课")) {
-NavigationLink(destination: SampleLessonView(kind: "quantity")) { Text("⭐ 样板课：增长率与基期量")}
-NavigationLink(destination: SampleLessonView(kind: "essay")) { Text("⭐ 样板课：问题原因对策")}
+            Section(header: Text("今日一条线")) {
+NavigationLink(destination: SampleLessonView(kind: "today")) { Text("⭐ 今日一条线：资料增长率 → 申论概括做法（14屏自动衔接）")}
 }
 if let s = CoachStore.load(), !s.finished,
                let l = kLessons.first(where: { $0.id == s.lessonId }) {
@@ -6950,6 +7142,7 @@ struct CoachView: View {
     @State private var coachWarn = "" // v82 动手练/审题点错纠偏(不落盘)
        @State private var mimicFillDone = false // 模仿填空半成品补全(样板课)
     @State private var coachNoteText = ""
+    @State private var coachQStart: [String: Date] = [:] // v115 每题开始时间,系统判把握度/诊断深度
     @State private var taskBarOpen = true // 限定/要点常驻任务单(可折叠)
     init(lesson: Lesson, segment: String? = nil) {
         self.lesson = lesson
@@ -7207,19 +7400,10 @@ struct CoachView: View {
                 Text("本课诊断题数据异常，已隔离，直接进讲解。").font(.subheadline).foregroundColor(.secondary)
             }
             if session.answers["diag"] != nil {
-                Text("你自己感觉这课现在是？点一个，我按这个带：").font(.subheadline.bold())
-                HStack(spacing: 10) {
-                    ForEach(["会", "半会", "不会"], id: \.self) { v in
-                        Button(v) { session.diagSelf = v; persist() }
-                            .font(.subheadline.bold()).padding(.horizontal, 16).padding(.vertical, 10)
-                            .background(session.diagSelf == v ? kTeal : Color(.secondarySystemBackground))
-                            .foregroundColor(session.diagSelf == v ? .white : .primary)
-                            .cornerRadius(99).contentShape(Rectangle())
-                        .buttonStyle(NoFlashButtonStyle())
-                    }
-                }
+                Text("系统已按诊断结果安排讲解深度，直接开始讲解。")
+                    .font(.caption.bold()).foregroundColor(kTeal)
             }
-            nextButton("开始讲解", enabled: (session.answers["diag"] != nil && session.diagSelf != nil) || diagQ == nil || !coachValid(diagQ!)) {
+            nextButton("开始讲解", enabled: session.answers["diag"] != nil || diagQ == nil || !coachValid(diagQ!)) {
                 goStep(1)
             }
         }
@@ -7279,7 +7463,7 @@ private var stepTeach: some View {
                     Text(sc).font(.subheadline)
                 }
  if !lesson.method.isEmpty {
-Text("打法共 \(lesson.method.count) 条，合并为 \(methodGroups.count) 组\(session.diagSelf == "会" ? "（你已会，只看第一组）" : "") · 先想一问：这题第一步先定什么？")
+Text("打法共 \(lesson.method.count) 条，合并为 \(methodGroups.count) 组\(session.diagSelf == "会" ? "（诊断已过，只看第一组）" : "") · 先想一问：这题第一步先定什么？")
 .font(.caption.bold()).foregroundColor(kTeal)
 ForEach(Array(methodGroups.prefix(session.diagSelf == "会" ? 1 : methodGroups.count).enumerated()), id: \.offset) { _, g in
 VStack(alignment: .leading, spacing: 6) {
@@ -7858,35 +8042,21 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                         .font(.caption).foregroundColor(.secondary)
                 }
                 if session.essayChecks.count >= essayCheckItems.count {
-                    card {
-                        Text("错因自查：这次最主要栽在哪？选一个，补练方向随之定。")
-                            .font(.subheadline.bold())
-                        ForEach(kJiagongCauses, id: \.0) { cause, fix in
-                            Button(action: {
-                                if session.jcause != cause {
-                                    session.jcause = cause
-                                    var arr = session.causes ?? []
-                                    arr.append(CoachCause(cause: "申论-" + cause, day: todayString()))
-                                    session.causes = arr
-                                }
-                                persist()
-                            }) {
-                                HStack(alignment: .top, spacing: 8) {
-                                    Text(session.jcause == cause ? "●" : "○")
-                                        .foregroundColor(session.jcause == cause ? kTeal : .secondary)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(cause).font(.subheadline.bold())
-                                        Text(fix).font(.caption).foregroundColor(.secondary)
-                                    }
-                                    Spacer()
-                                }.padding(.vertical, 4)
-                            }.buttonStyle(NoFlashButtonStyle())
-                        }
-                    }
+                    let missedN = session.essayChecks.values.filter { !$0 }.count
+                    Text(missedN > 0 ? "系统判断：有 \(missedN) 个漏项，二次重写先补漏点。"
+                                     : "系统判断：采分点齐，二次重写压紧表述。")
+                        .font(.caption.bold()).foregroundColor(kTeal)
                 }
                 nextButton("自查完成，二次重写",
-                           enabled: session.essayChecks.count >= essayCheckItems.count
-                               && session.jcause != nil) {
+                           enabled: session.essayChecks.count >= essayCheckItems.count) {
+                    // v115 申论主错因系统赋值:有漏项=漏点,无漏项=不会概括(字段不变)
+                    let cause = session.essayChecks.values.contains(false) ? "漏点" : "不会概括"
+                    if session.jcause != cause {
+                        session.jcause = cause
+                        var arr = session.causes ?? []
+                        arr.append(CoachCause(cause: "申论-" + cause, day: todayString()))
+                        session.causes = arr
+                    }
                     if session.essayRewrite.isEmpty { session.essayRewrite = session.essayDraft }
                     session.essayPhase = 2; persist()
                 }
@@ -8009,15 +8179,13 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                 nextButton("去结课", enabled: true) { goStep(7) }
             } else if let redoKey = wrongScoredKeys.first, let q = question(forKey: redoKey) {
                 card {
-                    Text("错题回顾 · 补选错因").font(.caption.bold()).foregroundColor(kTeal)
+                    Text("错题回顾 · 系统错因").font(.caption.bold()).foregroundColor(kTeal)
                     ForEach(wrongScoredKeys, id: \.self) { k in
                         if let wq = question(forKey: k) {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("\(keyName(k))：\(session.errTags[k].map { errName($0) } ?? "还没选错因")")
+                                Text("\(keyName(k))：\(errName(session.errTags[k] ?? "ERR_STEP"))")
                                     .font(.subheadline.bold())
-                                if session.errTags[k] == nil {
-                                    ErrTagRow(selected: errBinding(key: k, q: wq))
-                                }
+                                ErrTagRow(selected: errBinding(key: k, q: wq))
                             }.padding(.vertical, 2)
                         }
                     }
@@ -8211,34 +8379,17 @@ RichText(html: t, font: .subheadline)
         let picked = session.answers[key]
         return card {
             Text(tag).font(.caption.bold()).foregroundColor(kTeal)
+                .onAppear { // v115 记本题开始时间(续学已答不记,重开已清)
+                    if session.answers[key] == nil && coachQStart[key] == nil {
+                        coachQStart[key] = Date()
+                    }
+                }
             if !coachValid(q) {
                 Text("这道题数据异常，已隔离，不计分。").font(.subheadline).foregroundColor(.red)
             } else {
                 if let m = q.material, !m.isEmpty { RichText(html: m, font: .subheadline) }
                 RichText(html: q.stem)
-                if scored { // v112 点选后把握度区保留不消失(禁用),选项不上跳
-                    Text(picked == nil ? "把握度可选，不点默认「不确定」，直接选选项就行（蒙的点一下，蒙对不算掌握）" : "把握度：\(session.confidence?[key] ?? "不确定")（已锁定）").font(.caption.bold()).foregroundColor(kTeal)
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                        ForEach(["确定", "不确定", "蒙的", "不会"], id: \.self) { v in
-                            Button {
- var m = session.confidence ?? [:]; m[key] = v
-session.confidence = m // v112 不落盘不重绘整页,答题时一并存
-                            } label: {
-                                Text(v).font(.headline)
-                                    .frame(maxWidth: .infinity, minHeight: 52)
-                                    .background(session.confidence?[key] == v ? kTeal : Color(.systemBackground))
-                                    .foregroundColor(session.confidence?[key] == v ? .white : .primary)
-                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(session.confidence?[key] == v ? kTeal : kTeal.opacity(0.55), lineWidth: 1.5))
-                                    .cornerRadius(14).contentShape(Rectangle())
-                            }.buttonStyle(NoFlashButtonStyle()).allowsHitTesting(picked == nil) // 禁用会变暗,用禁点保留原色
-                        }
-                    }
-                    // 理由框常驻占高:选把握度/点选前后高度不变,不跳
-                    TextField("一句理由（可选，不填也能答）", text: Binding(
-                            get: { session.confidenceReasons?[key] ?? "" },
-                            set: { var m = session.confidenceReasons ?? [:]; m[key] = $0
- session.confidenceReasons = m})) // v112 打字不落盘,答题时一并存
-                        .font(.caption).textFieldStyle(.roundedBorder).allowsHitTesting(picked == nil)
+                if scored { // v115 把握度/理由不再让用户选,系统按用时判断;只留三级提示
                     // 三级提示逐级展开(方向→方法→步骤),不给答案;用了提示答对不计独立掌握
                     let hl = hintLevel(key)
                     if hl > 0 {
@@ -8288,25 +8439,25 @@ session.confidence = m // v112 不落盘不重绘整页,答题时一并存
                      .disabled(picked != nil)
                 }
                 if let pk = picked {
-                    Text(pk == q.answer ? ((session.confidence?[key] == "蒙的" || session.confidence?[key] == "不会") ? "蒙对了，不算掌握" : "选对了 ✓") : "选错了 ✗ 先选错因，再看解析错在哪一步")
+                    Text(pk == q.answer ? "选对了 ✓" : "选错了 ✗ 看下面分步讲解错在哪一步")
                         .bold().foregroundColor(pk == q.answer ? .green : .red)
+                    if scored && pk == q.answer && session.confidence?[key] == "蒙的" {
+                        Text("答得很快，已排复测确认是不是真掌握。")
+                            .font(.caption.bold()).foregroundColor(.orange)
+                    }
                     if scored && hintLevel(key) > 0 {
                         Text("用了 \(hintLevel(key)) 级提示：已记录，不计独立掌握。")
                             .font(.caption.bold()).foregroundColor(.orange)
                     }
-                    // 答错(或蒙对)先自选错因,再展开解析/纠错;错因触发对应训练动作并保存
-                    let needErr = scored && (pk != q.answer || session.confidence?[key] == "蒙的" || session.confidence?[key] == "不会")
-                    if needErr {
+                    // v115 答错直接给分步讲解+系统错因,不再先选错因
+                    if scored && pk != q.answer {
                         ErrTagRow(selected: errBinding(key: key, q: q))
                         if let code = session.errTags[key] { ErrActionText(code: code) }
-                        else { Text("先选错因，解析随后展开。").font(.caption).foregroundColor(.secondary) }
                     }
- if !needErr || session.errTags[key] != nil {
-teachExplain(q, cause: session.errTags[key])
-}
+                    teachExplain(q, cause: session.errTags[key])
                 }
             }
-        }
+        }.id(key) // v115 换题换身份,保证 onAppear 记每题开始时间
     }
     // MARK: 状态流转
     // D1 segment 定位:申论链在 step5 内依次 审题(shentiPhase<5)->六类(!liuleiDoneEff)->加工->写作。
@@ -8360,40 +8511,52 @@ session.variantSeed = Int.random(in: 1...999999) // v112 每轮随机种子:示�
         s.updatedAt = Date().timeIntervalSince1970 * 1000
         CoachStore.save(s)
     }
- private func pick(key: String, q: QuizQ, idx: Int, scored: Bool) {
-guard session.answers[key] == nil, coachValid(q) else { return}
-// v112 选项闪深挖:点击帧只改选中态(禁动画),计分记账(recordQuizQ改多@Published+saveAll整表编码)
-// 延后到下一 runloop 合并执行,先落盘答案防丢;不在点击帧同步重绘整页
-var tx = Transaction(); tx.disablesAnimations = true
-withTransaction(tx) {
-if scored && session.confidence?[key] == nil { // v111 默认不确定,不挡答题,蒙对记录保留
-var m = session.confidence ?? [:]; m[key] = "不确定"; session.confidence = m
-var dm = session.confidenceDefault ?? [:]; dm[key] = true; session.confidenceDefault = dm
-}
-session.answers[key] = idx
-}
-persist()
-if scored {
-var qq = q
-qq.kpId = kpIdForLesson(lesson.id)
-let conf = session.confidence?[key], hl = hintLevel(key)
-let reason = session.confidenceReasons?[key]
-let storeRef = store
-DispatchQueue.main.async {
-var tx2 = Transaction(); tx2.disablesAnimations = true
-withTransaction(tx2) {
-storeRef.recordQuizQ(qq, correct: idx == q.answer,
-confidence: conf,
-seenAfter: true,
-hint: hl > 0,
-stage: key.hasPrefix("ind") ? "coach-ind" : "coach",
-picked: idx,
-confidenceReason: reason,
-hintLevel: hl > 0 ? hl : nil)
-}
-}
-}
-}
+    private func pick(key: String, q: QuizQ, idx: Int, scored: Bool) {
+        guard session.answers[key] == nil, coachValid(q) else { return }
+        // v112 选项闪深挖:点击帧只改选中态(禁动画),计分记账延后下一 runloop 合并执行
+        let correct = idx == q.answer
+        let secs = coachQStart[key].map { max(0, Int(Date().timeIntervalSince($0))) }
+        var tx = Transaction(); tx.disablesAnimations = true
+        withTransaction(tx) {
+            if key == "diag" { // v115 诊断深度系统判断,不再自评
+                session.diagSelf = correct ? ((secs ?? 10) >= 4 ? "会" : "半会") : "不会"
+            }
+            if scored { // v115 把握度/错因系统赋值(字段不变)
+                var m = session.confidence ?? [:]
+                m[key] = v115Confidence(correct: correct, secs: secs)
+                session.confidence = m
+                var dm = session.confidenceDefault ?? [:]; dm[key] = true
+                session.confidenceDefault = dm
+                if let err = v115ErrTag(module: lesson.mod, correct: correct, secs: secs) {
+                    session.errTags[key] = err
+                    var arr = session.causes ?? []
+                    arr.append(CoachCause(cause: err, day: todayString()))
+                    session.causes = arr
+                }
+            }
+            session.answers[key] = idx
+        }
+        persist()
+        if scored {
+            var qq = q
+            qq.kpId = kpIdForLesson(lesson.id)
+            let conf = session.confidence?[key], hl = hintLevel(key)
+            let err = session.errTags[key]
+            let storeRef = store
+            DispatchQueue.main.async {
+                var tx2 = Transaction(); tx2.disablesAnimations = true
+                withTransaction(tx2) {
+                    storeRef.recordQuizQ(qq, correct: correct, secs: secs, errTag: err,
+                                         confidence: conf,
+                                         seenAfter: true,
+                                         hint: hl > 0,
+                                         stage: key.hasPrefix("ind") ? "coach-ind" : "coach",
+                                         picked: idx,
+                                         hintLevel: hl > 0 ? hl : nil)
+                }
+            }
+        }
+    }
     private func setErr(key: String, q: QuizQ, code: String) {
         let prev = session.errTags[key]
         session.errTags[key] = code
@@ -8429,6 +8592,7 @@ hintLevel: hl > 0 ? hl : nil)
         persist()
     }
     private func restart() {
+        coachQStart = [:]
         session = CoachSession(lessonId: lesson.id)
         session.variantSeed = Int.random(in: 1...999999) // v77 重开换洗牌种子
         segmentLiuleiActive = false // D1 重开恢复旧步序,不再越过审题
@@ -9049,30 +9213,7 @@ struct MockExamView: View {
                              .contentShape(Rectangle())
                         }.buttonStyle(NoFlashButtonStyle()) // v112 模考选项无闪
                     }
-                    // v90 把握度四档(再点取消):蒙对/不会猜对排复测,蒙错自动ERR_GUESS
-                    HStack(spacing: 8) {
-                        Text("把握").font(.caption.bold()).foregroundColor(kTeal)
-                        ForEach([("sure", "确定"), ("unsure", "不确定"), ("guess", "蒙的"), ("unknown", "不会")], id: \.0) { code, label in
-                            Button(label) {
-                                var conf = prog.confidence ?? Array(repeating: "", count: prog.items.count)
-                                conf[prog.idx] = conf[prog.idx] == code ? "" : code
-                                prog.confidence = conf; autosave()
-                            }.font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 8)
-                             .background((prog.confidence?[prog.idx] ?? "") == code ? kTeal : Color(.secondarySystemBackground))
-                             .foregroundColor((prog.confidence?[prog.idx] ?? "") == code ? .white : .primary)
-                             .cornerRadius(99).contentShape(Rectangle())
-                             .buttonStyle(NoFlashButtonStyle())
-                        }
-                        Spacer()
-                    }
-                    if !(prog.confidence?[prog.idx] ?? "").isEmpty {
-                        TextField("把握度一句理由（可选，不填也能答）", text: Binding(
-                            get: { prog.confidenceReasons?[prog.idx] ?? "" },
-                            set: { var cr = prog.confidenceReasons ?? Array(repeating: "", count: prog.items.count)
-                                   if cr.count <= prog.idx { cr += Array(repeating: "", count: prog.idx - cr.count + 1) }
-                                   cr[prog.idx] = $0; prog.confidenceReasons = cr; autosave() }))
-                            .font(.caption).textFieldStyle(.roundedBorder)
-                    }
+                    // v115 把握度不再让用户选,交卷时系统按逐题用时判断
                     HStack(spacing: 12) {
                         Button(action: toggleMark) {
                             Label(prog.marked[prog.idx] ? "已标记" : "标记",
@@ -9195,7 +9336,7 @@ struct MockExamView: View {
     func diagCard(_ d: MockDiag) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("模考诊断").font(.headline)
-            Text("蒙 \(d.guessN) · 不会 \(d.unknownN) · 未答 \(d.unansweredN)（不入错题） · 超时答对 \(d.timeoutN) · 未归类 \(d.unclassifiedN)")
+            Text("答得很快待复测 \(d.guessN) · 未答 \(d.unansweredN)（不入错题） · 超时答对 \(d.timeoutN) · 未归类 \(d.unclassifiedN)")
                 .font(.caption).foregroundColor(.secondary)
             if d.weakKp.isEmpty {
                 Text("没有聚合出弱项：保持节奏，错题进复测。").font(.subheadline).foregroundColor(.secondary)
@@ -9204,7 +9345,7 @@ struct MockExamView: View {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(weakTitle(w)).font(.subheadline.bold())
-                        Text("相关 \(w.n) · 错 \(w.wrong) · 蒙 \(w.guess) · 不会 \(w.unknown) · 超时 \(w.timeout)")
+                        Text("相关 \(w.n) · 错 \(w.wrong) · 很快待复测 \(w.guess) · 超时 \(w.timeout)")
                             .font(.caption).foregroundColor(.secondary)
                     }
                     Spacer()
@@ -9311,16 +9452,16 @@ struct MockExamView: View {
         var perMod: [String: ModScore] = [:]
         var diag = MockDiag(day: todayString(), mockId: prog.id)
         var weak: [String: MockDiagWeak] = [:]
-        let conf = prog.confidence ?? []
-        let qTimes = prog.qTimes ?? []
+        let qTimes = prog.qTimes ?? [] // v115 旧手动把握度 prog.confidence 不再采用
         for (i, q) in prog.items.enumerated() {
             let p = prog.picked[i]
             let k = q.mod ?? "综合"
             let gated = isIsolatedQ(q.id)
             let ok = p == q.a
             let unans = p < 0
-            let c = conf.indices.contains(i) && !conf[i].isEmpty ? conf[i] : nil
             let secs = qTimes.indices.contains(i) ? qTimes[i] : nil
+            // v115 系统把握度(逐题用时 qTimes),旧进度手动值 conf 不再采用
+            let c: String? = unans ? nil : v115ConfidenceCode(correct: ok, secs: secs)
             let timeout = ok && secs != nil && secs! > timeLimitSecs(k)
             perMod[k, default: ModScore(s: 0, t: 0)].t += 1
             if ok && !gated { perMod[k, default: ModScore(s: 0, t: 0)].s += 1 }
@@ -9349,9 +9490,8 @@ struct MockExamView: View {
                 picked: unans ? nil : p, correct: ok && !unans, confidence: c,
                 hint: false, seenAnswer: false, unseen: unseen, fallback: false,
                 timeout: timeout, gated: gated, mastery: eligible, secs: secs,
-                errTag: (c == "guess" && !ok && !unans) ? "ERR_GUESS" : nil, legacy: false,
-                confidenceReason: (prog.confidenceReasons?.indices.contains(i) == true
-                    && !(prog.confidenceReasons?[i] ?? "").isEmpty) ? prog.confidenceReasons?[i] : nil))
+                errTag: (!ok && !unans) ? v115ErrTag(module: k, correct: false, secs: secs) : nil,
+                legacy: false, confidenceReason: nil))
             if gated { continue } // 隔离题不进错题/复测/弱项
             let bad = !ok || c == "guess" || c == "unknown" || timeout
             if bad && !unclassified {
@@ -9370,7 +9510,9 @@ struct MockExamView: View {
                 // v90 未答单独计,不入错题本
             } else if !ok {
                 pendingWrong.append(qq)
-                if c == "guess" { pendingErrTags[String(q.id ?? 0)] = "ERR_GUESS" }
+                if let err = v115ErrTag(module: k, correct: false, secs: secs) {
+                    pendingErrTags[String(q.id ?? 0)] = err
+                }
             } else if c == "guess" || c == "unknown" {
                 pendingReview.append(qq) // 蒙对/不会猜对排复测
             }
