@@ -3948,13 +3948,11 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
                         fontSize = 12.sp, maxLines = 1, color = Teal)
                 }
             }
-            Button(onClick = { store.checkinToday() }, enabled = !store.checkedToday,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Teal,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                Text(if (store.checkedToday) "今日已打卡 ✓" else "今日打卡", fontSize = 16.sp)
+            // v116 工具带练:先总结+带练题再去看原文,与网页/iOS一致;首页不再要打卡
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { openSample("fanwen") }, Modifier.weight(1f).heightIn(min = 44.dp)) { Text("范文拆填仿") }
+                OutlinedButton(onClick = { openSample("shizheng") }, Modifier.weight(1f).heightIn(min = 44.dp)) { Text("时政带练") }
+                OutlinedButton(onClick = { openSample("bili") }, Modifier.weight(1f).heightIn(min = 44.dp)) { Text("B站带练") }
             }
             // B站外露卡：首页直接露出下一条未看视频，先读方法总结，再去 B 站看原视频
             val biliCtx = LocalContext.current
@@ -7717,15 +7715,34 @@ fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, openSample: (String
 }
 
 
-// v115 今日一条线:资料8屏(增长率与基期量)→申论6屏(概括做法)自动衔接,一屏一事。
+// v116 今日一条线+工具带练(范文/时政/B站先总结+带练题,与网页/iOS一致):资料8屏→申论6屏自动衔接,一屏一事。
 // 答对一句为什么并自动推进(反馈带到下一屏顶部);答错只标红所选+针对提示,不亮正解,原地重选。
+// E3选满2句才判(不再点一句亮一句);推进后350ms锁定防连点误触。
 // 系统记首答/用时/重试,结束给系统判断;不出现把握度自报,无"下一步"按钮。
 data class TodayScreen(val title: String, val card: String, val q: String,
                        val opts: List<String>, val ans: Int, val why: String, val wrongHint: String)
 @Composable
 fun SampleLessonView(kind: String, onBack: () -> Unit) {
-    // kind 兼容旧入口(quantity/essay),v115 起统一进今日一条线
-    val screens = listOf(
+    // kind: today=今日一条线 fanwen/shizheng/bili=工具带练(先总结+1题)
+    val isTool = kind != "today"
+    val toolScreens = when (kind) {
+        "fanwen" -> listOf(
+            TodayScreen("范文1/2 · 先拆", "范文骨架：总论点一句 → 分论点三条（每条总括词+材料细节）→ 结尾回扣。先看骨架，不仿写。",
+                "分论点怎么写才得分？", listOf("只写口号", "总括词 + 材料原词细节"), 1,
+                "总括词定方向，原词细节拿采分点。", "口号没有材料细节，采分点落在原词上。"),
+            TodayScreen("范文2/2 · 再填", "总论点：优化公共服务。分论点一：___。",
+                "选填法", listOf("完善设施：设候车亭、开通预约乘车", "要努力提升服务水平"), 0,
+                "有总括词又有材料细节。做完可去申论页看今日范文全文。", "「努力提升」是口号，找带总括词和具体做法的那句。"))
+        "shizheng" -> listOf(
+            TodayScreen("时政带练 · 先总结", "用法：时政不是背条目，是攒「主题+可引用做法」。每条记：谁、做了什么、能用在哪类题。",
+                "一条时政最该记什么？", listOf("整段原文背下来", "主题 + 做法 + 能用在哪类题"), 1,
+                "记住做法和适用题型，考场才用得上。做完可去每月时政看本月条目。", "背原文用不上；考场要的是能引用的做法。"))
+        else -> listOf(
+            TodayScreen("B站带练 · 先总结", "看课方法：先记老师的方法一句话，再做1道同类题验证，最后才看完整视频。",
+                "看完一节课算学会的标准是？", listOf("视频看完了", "能独立做对一道同类新题"), 1,
+                "做对新题才算会。做完可去B站精选选课。", "看完不等于会，能独立做对新题才算。"))
+    }
+    val todayScreens = listOf(
         TodayScreen("资料1/8 · 概念微判", "比谁，谁是基期。2025比2024增长20%：拿2024当尺子。",
             "基期是？", listOf("2025收入", "2024收入"), 1,
             "「比2024」，拿2024当尺子，2024是基期。", "再想：比谁，谁就是被当尺子的基期。"),
@@ -7774,9 +7791,11 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
             "新材料：某镇建农产品集散中心，统一收购农户果蔬，经冷链配送到县城超市，农户不用再自己摆摊。\n骨架提示：总括句+分条，只写做法。",
             "写概括做法（≥20字）", emptyList(), -1, "", "")
     )
+    val screens = if (isTool) toolScreens else todayScreens
     var screen by remember { mutableIntStateOf(0) }
     var feedback by remember { mutableStateOf("") }
-    var wrongPick by remember { mutableStateOf<Int?>(null) }
+    var wrongPicks by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var lockUntil by remember { mutableLongStateOf(0L) } // v116 推进后锁定防连点
     var hint by remember { mutableStateOf("") }
     var screenRetries by remember { mutableIntStateOf(0) }
     var firstOk by remember { mutableIntStateOf(0) }
@@ -7798,15 +7817,18 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
             if (screen == 6 || screen == 7 || screen == 13) indFirstOk += 1
         }
         feedback = "✓ $why"
-        screen += 1; wrongPick = null; hint = ""; screenRetries = 0
+        lockUntil = System.currentTimeMillis() + 350
+        screen += 1; wrongPicks = emptyList(); hint = ""; screenRetries = 0
         q8Reason = false; e3Picked = emptyList(); e3Wrong = emptyList()
         startAt = System.currentTimeMillis()
     }
     fun wrong(i: Int, h: String) {
-        wrongPick = i; hint = h; screenRetries += 1
+        if (i !in wrongPicks) { wrongPicks = wrongPicks + i; screenRetries += 1 }
+        hint = h
     }
+    fun locked() = System.currentTimeMillis() < lockUntil
     Column(Modifier.fillMaxSize()) {
-        TopBar("今日一条线 · 资料→申论", onBack)
+        TopBar(if (isTool) "工具带练" else "今日一条线 · 资料→申论", onBack)
         Column(Modifier.weight(1f).fillMaxWidth().widthIn(max = 640.dp)
             .align(Alignment.CenterHorizontally)
             .verticalScroll(rememberScrollState())
@@ -7818,6 +7840,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                     .background(correctColor().copy(alpha = 0.12f)).padding(12.dp))
             if (screen >= screens.size) {
                 val judge = when {
+                    isTool -> if (screenRetries == 0 && firstOk == screens.size) "已带练掌握" else "带练完成，复测确认"
                     assisted -> "辅助完成"
                     indFirstOk >= 3 && firstOk >= 12 && fastOk <= 2 -> "已独立掌握"
                     else -> "疑似掌握待复测"
@@ -7840,24 +7863,25 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                 AppProgress((screen + 1).toFloat() / screens.size, Modifier.fillMaxWidth())
                 Text(sc.card, fontSize = 16.sp, lineHeight = 24.sp,
                     modifier = Modifier.fillMaxWidth().cardSurface().padding(14.dp))
-                if (screen == 7 && q8Reason) {
+                if (!isTool && screen == 7 && q8Reason) {
                     Text("为什么这样算？", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     listOf("因为现期=基期×1.25，所以除1.25", "因为增长就减25%").forEachIndexed { i, o ->
-                        val bg = if (wrongPick == i) MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
+                        val bg = if (i in wrongPicks) MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
                             else MaterialTheme.colorScheme.surfaceVariant
                         Text("${optLetter(i)}. $o", fontSize = 16.sp, lineHeight = 23.sp,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                 .background(bg)
                                 .clickable(role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) {
+                                    if (locked()) return@clickable
                                     if (i == 0) advance("72对，理由也对：现期=基期×1.25，求基期除1.25。资料过完，进申论。")
                                     else wrong(i, "减25%是拿现期当基期了，再想：90是谁乘1.25得来的？")
                                 }.padding(14.dp))
                     }
-                } else if (screen == 10) {
+                } else if (!isTool && screen == 10) {
                     Text(sc.q, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     sc.opts.forEachIndexed { i, o ->
                         val bg = when {
-                            i in e3Picked -> correctColor().copy(alpha = 0.18f)
+                            i in e3Picked -> Teal.copy(alpha = 0.20f)
                             i in e3Wrong -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
                             else -> MaterialTheme.colorScheme.surfaceVariant
                         }
@@ -7865,18 +7889,24 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                 .background(bg)
                                 .clickable(role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) {
-                                    if (i in e3Picked) return@clickable
-                                    if (i == 0 || i == 2) {
-                                        val pickedNow = e3Picked + i
-                                        if (pickedNow.size >= 2) advance(sc.why) else e3Picked = pickedNow
+                                    // v116 选满2句才判:点选只变色不亮对错,可取消;判错标红错句,已选对保留
+                                    if (locked() || i in e3Wrong) return@clickable
+                                    if (i in e3Picked) { e3Picked = e3Picked - i; return@clickable }
+                                    val pickedNow = e3Picked + i
+                                    if (pickedNow.size < 2) { e3Picked = pickedNow; return@clickable }
+                                    if (pickedNow.toSet() == setOf(0, 2)) {
+                                        e3Picked = pickedNow; advance(sc.why)
                                     } else {
-                                        if (i !in e3Wrong) e3Wrong = e3Wrong + i
-                                        wrong(i, if (i == 1) "这是问题（现状不好），不是做法，再选。"
-                                            else "「应该」是对策，还没做，再选。")
+                                        val bad = pickedNow.filter { it != 0 && it != 2 }
+                                        e3Wrong = e3Wrong + bad
+                                        e3Picked = pickedNow.filter { it == 0 || it == 2 }
+                                        bad.forEach { b -> wrong(b, if (b == 1)
+                                            "红的那句是问题（现状不好），不是做法，换一句。"
+                                            else "红的那句「应该」是对策，还没做，换一句。") }
                                     }
                                 }.padding(14.dp))
                     }
-                } else if (screen == 13) {
+                } else if (!isTool && screen == 13) {
                     Text(sc.q, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     OutlinedTextField(e6Text, { e6Text = it }, Modifier.fillMaxWidth().height(130.dp),
                         placeholder = { Text("总括：……一、……二、……（只写材料里已做的事）") })
@@ -7913,15 +7943,17 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                 } else {
                     Text(sc.q, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 25.sp)
                     sc.opts.forEachIndexed { i, o ->
-                        val bg = if (wrongPick == i) MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
+                        val bg = if (i in wrongPicks) MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
                             else MaterialTheme.colorScheme.surfaceVariant
                         Text("${optLetter(i)}. $o", fontSize = 16.sp, lineHeight = 23.sp,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                 .background(bg)
                                 .clickable(role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) {
+                                    if (locked()) return@clickable
                                     if (i == sc.ans) {
-                                        if (screen == 7) {
-                                            wrongPick = null; hint = ""; q8Reason = true
+                                        if (!isTool && screen == 7) {
+                                            wrongPicks = emptyList(); hint = ""; q8Reason = true
+                                            lockUntil = System.currentTimeMillis() + 350
                                             feedback = "✓ ${sc.why}再说一句理由。"
                                         } else advance(sc.why)
                                     } else wrong(i, sc.wrongHint)
