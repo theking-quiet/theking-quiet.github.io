@@ -10205,7 +10205,7 @@ details.more-stages.card{padding:12px 14px}
 #sampleOverlay{position:fixed;inset:0;z-index:10001;background:var(--bg,#f4f6fa);color:var(--ink,#17233b);overflow-y:auto;display:none}
 #sampleOverlay.on{display:block}.sample-wrap{max-width:560px;margin:0 auto;padding:16px 14px 28px}
 .sample-card{background:var(--surface,#fff);border:1px solid var(--line,#e2e8f0);border-radius:16px;padding:16px;margin:12px 0;line-height:1.65}
-.sample-card p{margin:8px 0}.sample-opt{display:block;width:100%;text-align:left;margin:10px 0;padding:14px;border-radius:14px;border:1px solid var(--line,#cbd5e1);background:var(--surface,#fff);color:inherit;font:inherit;min-height:52px;cursor:pointer}
+.sample-card p{margin:8px 0}.sample-opt{display:block;width:100%;text-align:left;margin:10px 0;padding:14px;border-radius:14px;border:1px solid var(--line,#cbd5e1);background:var(--surface,#fff);color:inherit;font:inherit;min-height:56px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .sample-opt.ok{border-color:var(--accent,#0284c7);background:rgba(2,132,199,.14)}.sample-opt.bad{border-color:#dc2626;background:rgba(220,38,38,.10)}
 .sample-btn{width:100%;padding:15px;border:0;border-radius:14px;background:var(--accent,#0284c7);color:#fff;font:inherit;font-weight:700;min-height:52px;cursor:pointer;margin-top:12px}
 .sample-btn:disabled{opacity:.45}.sample-top{display:flex;justify-content:space-between;align-items:center}.sample-top button{background:none;border:0;color:var(--accent,#0284c7);font:inherit;cursor:pointer}
@@ -10214,7 +10214,8 @@ details.more-stages.card{padding:12px 14px}
 /* v111 无闪:去tap高亮/按压变暗,选项只变边框底色不重排 */
 *{-webkit-tap-highlight-color:transparent}
 .coach-opts button,.coach-chips button,.sample-opt,.sample-btn,.opt,.coach-bar i{transition:none!important;animation:none!important}
-.coach-opts button:active,.coach-chips button:active,.sample-opt:active,.sample-btn:active,.opt:active{opacity:1!important;transform:none!important}
+.coach-opts button:active,.coach-chips button:active,.opt:active{opacity:1!important;transform:none!important}
+.sample-opt:active,.sample-btn:active{opacity:.65!important;transform:none!important} /* v117 按压即时反馈,点中看得见 */
 .coach-opts button:focus-visible,.sample-opt:focus-visible{outline:3px solid var(--accent,#0284c7);outline-offset:2px}
 .coach-card{background:var(--surface,#fff);border:1px solid var(--line,#e2e8f0);border-radius:14px;padding:12px 14px;margin:10px 0;line-height:1.65}
 .coach-card p{margin:4px 0}
@@ -10222,7 +10223,7 @@ details.more-stages.card{padding:12px 14px}
 <div id="sampleOverlay" role="dialog" aria-label="样板课"></div>
 <script id="v108samplejs">
 (function(){
-/* v116:答对自动推进(反馈带下一屏),答错只标红原地重选,系统判断不点把握度;推进后350ms锁定防连点误触下一屏。 */
+/* v117:答对自动推进,答错只标红原地重选;推进后180ms锁定只挡连点误触,打开不锁定;进度含错选/多选/书写次数落盘续学。 */
 var LESSONS={
  quantity:{title:'资料 · 增长率与基期量',steps:[
   {name:'概念1/2',now:'现在只认基期',cards:['<b>比谁，谁是基期。</b>','2025年比2024年增长20%：拿2024年当尺子。'],q:'基期是哪个？',o:['2025年收入','2024年收入'],a:1,why:'比2024年，所以2024年是基期。'},
@@ -10258,7 +10259,7 @@ var LESSONS={
 };
 var cur=null,gate=0,chain=false,picked={},wrong={},sel=[],banner='',stats=null,stepAt=0,timer=null,writeTry=0,reasonDone=false,lockUntil=0,doneTitle='';
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
-function save(){try{if(cur)localStorage.setItem('slice115',JSON.stringify({cur:cur,gate:gate,chain:chain,stats:stats}));else localStorage.removeItem('slice115')}catch(_){}}
+function save(){try{if(cur)localStorage.setItem('slice115',JSON.stringify({cur:cur,gate:gate,chain:chain,stats:stats,wrong:wrong,sel:sel,picked:picked,writeTry:writeTry,banner:banner,writeText:(document.getElementById('sliceWrite')||{}).value||''}));else localStorage.removeItem('slice115')}catch(_){}}
 function newStats(){return{first:0,total:0,retry:0,fast:0}}
 function judgeText(){if(!stats||!stats.total)return'已完成';var r=stats.first/stats.total;if(r>=0.85&&!stats.fast)return'系统判断：独立掌握，已排1/3/7/14复测';if(r>=0.6)return'系统判断：疑似掌握，已排变式复测确认';return'系统判断：辅助完成，下次先回示范再练';}
 function render(keepScroll){
@@ -10286,7 +10287,7 @@ function render(keepScroll){
  h+='</div>';ov.innerHTML=h;ov.className='on';if(!keepScroll)ov.scrollTop=0;save();
 }
 function advance(why){
- lockUntil=Date.now()+350;
+ lockUntil=Date.now()+180;
  banner='✓ '+why;
  var L=LESSONS[cur];
  if(gate>=L.steps.length-1){
@@ -10300,7 +10301,7 @@ function advance(why){
  gate++;resetStep();render();
 }
 function resetStep(){picked={};wrong={};sel=[];writeTry=0;reasonDone=false;stepAt=Date.now()}
-function open(kind,atGate,st){cur=kind;gate=atGate||0;stats=st||newStats();banner='';lockUntil=Date.now()+350;resetStep();render()}
+function open(kind,atGate,st,rs){cur=kind;gate=atGate||0;stats=st||newStats();banner=(rs&&rs.banner)||'';lockUntil=0;resetStep();if(rs){wrong=rs.wrong||{};sel=rs.sel||[];picked=rs.picked||{};writeTry=rs.writeTry||0}render();if(rs&&rs.writeText){var tw=document.getElementById('sliceWrite');if(tw)tw.value=rs.writeText}}
 document.addEventListener('click',function(e){
  var b=e.target.closest('[data-sample-open]');if(b){chain=false;open(b.getAttribute('data-sample-open'));return}
  var x=e.target.closest('[data-s]');if(!x||!cur&&x.getAttribute('data-s')!=='close')return;
@@ -10322,7 +10323,7 @@ document.addEventListener('click',function(e){
   }
   var qq=(g.reason&&picked.ok&&!reasonDone)?g.reason:g;
   if(i===qq.a){
-   if(g.reason&&!picked.ok){picked.ok=1;wrong={};lockUntil=Date.now()+350;picked.hint='✓ '+g.why+' 再说理由：';render(true);return}
+   if(g.reason&&!picked.ok){picked.ok=1;wrong={};lockUntil=Date.now()+180;picked.hint='✓ '+g.why+' 再说理由：';render(true);return}
    stats.total++;if(!picked.tried){stats.first++;if(secs<4)stats.fast++}
    advance(qq.why);
   }else{
@@ -10349,18 +10350,18 @@ function inject(){
  var exist=document.getElementById('sampleEntry');
  if(exist){var rs0=null;try{rs0=JSON.parse(localStorage.getItem('slice115')||'null')}catch(_){}
   var btn=exist.querySelector('#sliceStart');
-  if(btn){var lbl=rs0?'▶ 继续上次（第'+(rs0.gate+1)+'屏）':'▶ 开始今日一条线：资料增长率 → 申论概括';
+  if(btn){var lbl=rs0?'▶ 继续今日一条线（第'+((rs0.cur==='essay'?8:0)+rs0.gate+1)+'/14屏，已记录）':'▶ 开始今日一条线：资料增长率 → 申论概括';
    if(btn.textContent!==lbl)btn.textContent=lbl;
-   btn.onclick=function(){if(rs0){chain=!!rs0.chain;open(rs0.cur,rs0.gate,rs0.stats)}else{chain=true;open('quantity')}}}
+   btn.onclick=function(){if(rs0){chain=!!rs0.chain;open(rs0.cur,rs0.gate,rs0.stats,rs0)}else{chain=true;open('quantity')}}}
   return}
  var d=document.createElement('div');d.id='sampleEntry';d.style.cssText='margin:10px 0;font-size:14px';
  var rs=null;try{rs=JSON.parse(localStorage.getItem('slice115')||'null')}catch(_){}
- d.innerHTML='<button class="btn accent" id="sliceStart" style="width:100%;min-height:52px;font-size:16px">'+(rs?'▶ 继续上次（第'+(rs.gate+1)+'屏）':'▶ 开始今日一条线：资料增长率 → 申论概括')+'</button>'
+ d.innerHTML='<button class="btn accent" id="sliceStart" style="width:100%;min-height:52px;font-size:16px">'+(rs?'▶ 继续今日一条线（第'+((rs.cur==='essay'?8:0)+rs.gate+1)+'/14屏，已记录）':'▶ 开始今日一条线：资料增长率 → 申论概括')+'</button>'
   +'<div style="display:flex;gap:8px;margin-top:8px">'
   +'<button class="btn" data-sample-open="fanwen" style="flex:1">范文拆填仿</button>'
   +'<button class="btn" data-sample-open="shizheng" style="flex:1">时政带练</button>'
   +'<button class="btn" data-sample-open="bili" style="flex:1">B站带练</button></div>';
- d.querySelector('#sliceStart').onclick=function(){if(rs){chain=!!rs.chain;open(rs.cur,rs.gate,rs.stats)}else{chain=true;open('quantity')}};
+ d.querySelector('#sliceStart').onclick=function(){if(rs){chain=!!rs.chain;open(rs.cur,rs.gate,rs.stats,rs)}else{chain=true;open('quantity')}};
  host.insertBefore(d,host.children[1]||null);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',inject);else inject();

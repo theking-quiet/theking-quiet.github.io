@@ -7625,10 +7625,16 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text("开始今天的训练", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
+            val sampleCtx = LocalContext.current
+            val sampleIdx = remember {
+                sampleCtx.getSharedPreferences("kaogong-sample", Context.MODE_PRIVATE)
+                    .getInt("v117.today.screen", 0)
+            }
             OutlinedButton(onClick = { openSample("today") },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 shape = RoundedCornerShape(14.dp)) {
-                Text("今日一条线：资料 8 屏 → 申论 6 屏", fontSize = 15.sp,
+                Text(if (sampleIdx > 0) "▶ 继续今日一条线：第 ${sampleIdx + 1}/14 屏（已记录）"
+                     else "今日一条线：资料 8 屏 → 申论 6 屏", fontSize = 15.sp,
                     fontWeight = FontWeight.Bold, color = Teal)
             }
  // v112 首页瘦身:65分拆解不在主卡重复占屏(选课页保留)
@@ -7717,7 +7723,7 @@ fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, openSample: (String
 
 // v116 今日一条线+工具带练(范文/时政/B站先总结+带练题,与网页/iOS一致):资料8屏→申论6屏自动衔接,一屏一事。
 // 答对一句为什么并自动推进(反馈带到下一屏顶部);答错只标红所选+针对提示,不亮正解,原地重选。
-// E3选满2句才判(不再点一句亮一句);推进后350ms锁定防连点误触。
+// E3选满2句才判;v117选项水波纹即时反馈+整卡可点+180ms防连点+进度落盘续学。
 // 系统记首答/用时/重试,结束给系统判断;不出现把握度自报,无"下一步"按钮。
 data class TodayScreen(val title: String, val card: String, val q: String,
                        val opts: List<String>, val ans: Int, val why: String, val wrongHint: String)
@@ -7792,23 +7798,48 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
             "写概括做法（≥20字）", emptyList(), -1, "", "")
     )
     val screens = if (isTool) toolScreens else todayScreens
-    var screen by remember { mutableIntStateOf(0) }
-    var feedback by remember { mutableStateOf("") }
-    var wrongPicks by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var lockUntil by remember { mutableLongStateOf(0L) } // v116 推进后锁定防连点
-    var hint by remember { mutableStateOf("") }
-    var screenRetries by remember { mutableIntStateOf(0) }
-    var firstOk by remember { mutableIntStateOf(0) }
-    var fastOk by remember { mutableIntStateOf(0) }
-    var indFirstOk by remember { mutableIntStateOf(0) }
-    var assisted by remember { mutableStateOf(false) }
+    // v117 进度持久化:退出/杀进程重进续上次屏,完成才清(SharedPreferences按kind隔离)
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("kaogong-sample", Context.MODE_PRIVATE) }
+    val pk = "v117.$kind."
+    fun savedInts(name: String): List<Int> =
+        (prefs.getString(pk + name, "") ?: "").split(",").mapNotNull { it.toIntOrNull() }
+    var screen by remember { mutableIntStateOf(prefs.getInt(pk + "screen", 0).coerceIn(0, screens.size)) }
+    var feedback by remember { mutableStateOf(prefs.getString(pk + "feedback", "") ?: "") }
+    var wrongPicks by remember { mutableStateOf(savedInts("wrong")) }
+    var lockUntil by remember { mutableLongStateOf(0L) } // v117 推进后180ms锁定,只挡连点误触
+    var hint by remember { mutableStateOf(prefs.getString(pk + "hint", "") ?: "") }
+    var screenRetries by remember { mutableIntStateOf(prefs.getInt(pk + "retries", 0)) }
+    var firstOk by remember { mutableIntStateOf(prefs.getInt(pk + "firstOk", 0)) }
+    var fastOk by remember { mutableIntStateOf(prefs.getInt(pk + "fastOk", 0)) }
+    var indFirstOk by remember { mutableIntStateOf(prefs.getInt(pk + "indFirstOk", 0)) }
+    var assisted by remember { mutableStateOf(prefs.getBoolean(pk + "assisted", false)) }
     var startAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var q8Reason by remember { mutableStateOf(false) }
-    var e3Picked by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var e3Wrong by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var e6Text by remember { mutableStateOf("") }
-    var e6Tries by remember { mutableIntStateOf(0) }
+    var q8Reason by remember { mutableStateOf(prefs.getBoolean(pk + "q8Reason", false)) }
+    var e3Picked by remember { mutableStateOf(savedInts("e3Picked")) }
+    var e3Wrong by remember { mutableStateOf(savedInts("e3Wrong")) }
+    var e6Text by remember { mutableStateOf(prefs.getString(pk + "e6Text", "") ?: "") }
+    var e6Tries by remember { mutableIntStateOf(prefs.getInt(pk + "e6Tries", 0)) }
     var e6Msg by remember { mutableStateOf("") }
+    fun persist() {
+        val e = prefs.edit()
+        if (screen >= screens.size) {
+            listOf("screen","feedback","wrong","hint","retries","firstOk","fastOk","indFirstOk",
+                "assisted","q8Reason","e3Picked","e3Wrong","e6Text","e6Tries")
+                .forEach { e.remove(pk + it) }
+        } else {
+            e.putInt(pk + "screen", screen).putString(pk + "feedback", feedback)
+                .putString(pk + "wrong", wrongPicks.joinToString(","))
+                .putString(pk + "hint", hint).putInt(pk + "retries", screenRetries)
+                .putInt(pk + "firstOk", firstOk).putInt(pk + "fastOk", fastOk)
+                .putInt(pk + "indFirstOk", indFirstOk).putBoolean(pk + "assisted", assisted)
+                .putBoolean(pk + "q8Reason", q8Reason)
+                .putString(pk + "e3Picked", e3Picked.joinToString(","))
+                .putString(pk + "e3Wrong", e3Wrong.joinToString(","))
+                .putString(pk + "e6Text", e6Text).putInt(pk + "e6Tries", e6Tries)
+        }
+        e.apply()
+    }
     fun advance(why: String) {
         val secs = ((System.currentTimeMillis() - startAt) / 1000).toInt()
         if (screenRetries == 0) {
@@ -7817,14 +7848,16 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
             if (screen == 6 || screen == 7 || screen == 13) indFirstOk += 1
         }
         feedback = "✓ $why"
-        lockUntil = System.currentTimeMillis() + 350
+        lockUntil = System.currentTimeMillis() + 180
         screen += 1; wrongPicks = emptyList(); hint = ""; screenRetries = 0
         q8Reason = false; e3Picked = emptyList(); e3Wrong = emptyList()
         startAt = System.currentTimeMillis()
+        persist()
     }
     fun wrong(i: Int, h: String) {
         if (i !in wrongPicks) { wrongPicks = wrongPicks + i; screenRetries += 1 }
         hint = h
+        persist()
     }
     fun locked() = System.currentTimeMillis() < lockUntil
     Column(Modifier.fillMaxSize()) {
@@ -7871,7 +7904,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                         Text("${optLetter(i)}. $o", fontSize = 16.sp, lineHeight = 23.sp,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                 .background(bg)
-                                .clickable(role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) {
+                                .heightIn(min = 56.dp).clickable(role = Role.Button) {
                                     if (locked()) return@clickable
                                     if (i == 0) advance("72对，理由也对：现期=基期×1.25，求基期除1.25。资料过完，进申论。")
                                     else wrong(i, "减25%是拿现期当基期了，再想：90是谁乘1.25得来的？")
@@ -7888,12 +7921,12 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                         Text("${optLetter(i)}. $o", fontSize = 16.sp, lineHeight = 23.sp,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                 .background(bg)
-                                .clickable(role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) {
+                                .heightIn(min = 56.dp).clickable(role = Role.Button) {
                                     // v116 选满2句才判:点选只变色不亮对错,可取消;判错标红错句,已选对保留
                                     if (locked() || i in e3Wrong) return@clickable
-                                    if (i in e3Picked) { e3Picked = e3Picked - i; return@clickable }
+                                    if (i in e3Picked) { e3Picked = e3Picked - i; persist(); return@clickable }
                                     val pickedNow = e3Picked + i
-                                    if (pickedNow.size < 2) { e3Picked = pickedNow; return@clickable }
+                                    if (pickedNow.size < 2) { e3Picked = pickedNow; persist(); return@clickable }
                                     if (pickedNow.toSet() == setOf(0, 2)) {
                                         e3Picked = pickedNow; advance(sc.why)
                                     } else {
@@ -7903,12 +7936,13 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                                         bad.forEach { b -> wrong(b, if (b == 1)
                                             "红的那句是问题（现状不好），不是做法，换一句。"
                                             else "红的那句「应该」是对策，还没做，换一句。") }
+                                        persist()
                                     }
                                 }.padding(14.dp))
                     }
                 } else if (!isTool && screen == 13) {
                     Text(sc.q, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    OutlinedTextField(e6Text, { e6Text = it }, Modifier.fillMaxWidth().height(130.dp),
+                    OutlinedTextField(e6Text, { e6Text = it; persist() }, Modifier.fillMaxWidth().height(130.dp),
                         placeholder = { Text("总括：……一、……二、……（只写材料里已做的事）") })
                     if (e6Msg.isNotEmpty()) Text(e6Msg, fontSize = 14.sp, lineHeight = 21.sp,
                         color = MaterialTheme.colorScheme.error)
@@ -7931,7 +7965,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                                     assisted = true
                                     advance("对照：完善产销衔接——建集散中心、统一收购、冷链配送。漏的采分点是${miss.joinToString("、")}，复测时补上。")
                                 } else {
-                                    e6Msg = "命中 ${hit.size}/3，漏了：${miss.joinToString("、")}。回材料找这几处做法，补写再提交。"
+                                    e6Msg = "命中 ${hit.size}/3，漏了：${miss.joinToString("、")}。回材料找这几处做法，补写再提交。"; persist()
                                 }
                             }
                         }
@@ -7948,13 +7982,14 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                         Text("${optLetter(i)}. $o", fontSize = 16.sp, lineHeight = 23.sp,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                 .background(bg)
-                                .clickable(role = Role.Button, interactionSource = MutableInteractionSource(), indication = null) {
+                                .heightIn(min = 56.dp).clickable(role = Role.Button) {
                                     if (locked()) return@clickable
                                     if (i == sc.ans) {
                                         if (!isTool && screen == 7) {
                                             wrongPicks = emptyList(); hint = ""; q8Reason = true
-                                            lockUntil = System.currentTimeMillis() + 350
+                                            lockUntil = System.currentTimeMillis() + 180
                                             feedback = "✓ ${sc.why}再说一句理由。"
+                                            persist()
                                         } else advance(sc.why)
                                     } else wrong(i, sc.wrongHint)
                                 }.padding(14.dp))

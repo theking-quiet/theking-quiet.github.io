@@ -2317,7 +2317,12 @@ final class Store: ObservableObject {
 // v111 无闪按钮:按压不变暗不缩放,选中只变底色边框
 struct NoFlashButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(1).scaleEffect(1)
+        // v117 真机反馈选项点好几下:根因是选项卡空白区不在命中范围(Text frame 空白不响应)
+        // 且按压零反馈以为没点上。contentShape 让整卡可点,按压即时变淡确认点中。
+        configuration.label
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.65 : 1)
+            .scaleEffect(1)
     }
 }
 struct RichText: View {
@@ -3291,7 +3296,7 @@ struct HomeView: View {
                     .background(Color.white).foregroundColor(kTeal).cornerRadius(14)
             }
             NavigationLink(destination: SampleLessonView(kind: "today")) {
-                Text("今日一条线：资料 → 申论，一屏一事自动衔接").font(.headline)
+                Text(sampleResumeLabel()).font(.headline)
                     .frame(maxWidth: .infinity).padding()
                     .background(Color.white.opacity(0.18)).foregroundColor(.white).cornerRadius(14)
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.65), lineWidth: 1.5))
@@ -6697,10 +6702,14 @@ func coachHeroTarget(_ store: Store) -> CoachHeroTarget {
 
 // v116 今日一条线+工具带练(范文/时政/B站先总结+带练题,与网页一致):资料8屏→申论6屏自动衔接,
 // 一屏一事,答对自动推进(反馈带下一屏顶),答错只标红+一句提示原地重选不亮正解;
-// E3多选选满2句才判(不再点一句亮一句);E6书写按采分点判分;推进后350ms锁定防连点误触。
+// E3多选选满2句才判;E6书写按采分点判分;v117整卡可点+按压反馈+180ms防连点+进度落盘续学。
 struct V115Screen {
     let top: String; let card: String; let q: String
     let opts: [String]; let ans: Int; let why: String; let hint: String
+}
+func sampleResumeLabel() -> String {
+    let i = UserDefaults.standard.integer(forKey: "v117.sample.today.idx")
+    return i > 0 ? "▶ 继续今日一条线：第 \(i + 1)/14 屏（已记录）" : "今日一条线：资料 → 申论，一屏一事自动衔接"
 }
 struct SampleLessonView: View {
     let kind: String // today=今日一条线 fanwen/shizheng/bili=工具带练(先总结+1题)
@@ -6722,7 +6731,41 @@ struct SampleLessonView: View {
     @State private var firstTryOK = 0
     @State private var retried = 0
     @State private var fastOK = 0 // 首答对但<4s,系统判疑似待复测
-    @State private var lockUntil = Date() // v116 推进后短暂锁定,防连点落到下一屏选项
+    @State private var lockUntil = Date() // v117 推进后180ms锁定,只挡同位置连点误触
+    // v117 进度持久化:退出/杀进程重进续上次屏,完成才清(UserDefaults按kind隔离)
+    init(kind: String) {
+        self.kind = kind
+        let d = UserDefaults.standard, k = "v117.sample.\(kind)."
+        _idx = State(initialValue: min(max(d.integer(forKey: k + "idx"), 0), kind == "today" ? 13 : 1))
+        _banner = State(initialValue: d.string(forKey: k + "banner") ?? "")
+        _hint = State(initialValue: d.string(forKey: k + "hint") ?? "")
+        _wrongPicks = State(initialValue: Set(d.array(forKey: k + "wrong") as? [Int] ?? []))
+        _reasonPhase = State(initialValue: d.bool(forKey: k + "reason"))
+        _multi = State(initialValue: Set(d.array(forKey: k + "multi") as? [Int] ?? []))
+        _multiWrong = State(initialValue: Set(d.array(forKey: k + "multiWrong") as? [Int] ?? []))
+        _essayText = State(initialValue: d.string(forKey: k + "essay") ?? "")
+        _essayTries = State(initialValue: d.integer(forKey: k + "essayTries"))
+        _assisted = State(initialValue: d.bool(forKey: k + "assisted"))
+        _attemptedCurrent = State(initialValue: d.bool(forKey: k + "attempted"))
+        _firstTryOK = State(initialValue: d.integer(forKey: k + "firstOK"))
+        _retried = State(initialValue: d.integer(forKey: k + "retried"))
+        _fastOK = State(initialValue: d.integer(forKey: k + "fastOK"))
+    }
+    private func persist() {
+        let d = UserDefaults.standard, k = "v117.sample.\(kind)."
+        if finished {
+            for f in ["idx","banner","hint","wrong","reason","multi","multiWrong","essay","essayTries","assisted","attempted","firstOK","retried","fastOK"] {
+                d.removeObject(forKey: k + f)
+            }
+            return
+        }
+        d.set(idx, forKey: k + "idx"); d.set(banner, forKey: k + "banner"); d.set(hint, forKey: k + "hint")
+        d.set(Array(wrongPicks), forKey: k + "wrong"); d.set(reasonPhase, forKey: k + "reason")
+        d.set(Array(multi), forKey: k + "multi"); d.set(Array(multiWrong), forKey: k + "multiWrong")
+        d.set(essayText, forKey: k + "essay"); d.set(essayTries, forKey: k + "essayTries")
+        d.set(assisted, forKey: k + "assisted"); d.set(attemptedCurrent, forKey: k + "attempted")
+        d.set(firstTryOK, forKey: k + "firstOK"); d.set(retried, forKey: k + "retried"); d.set(fastOK, forKey: k + "fastOK")
+    }
 
     private var isTool: Bool { kind != "today" }
     private var screens: [V115Screen] { isTool ? toolScreens : todayScreens }
@@ -6792,6 +6835,8 @@ struct SampleLessonView: View {
         }
         .hideTabBar()
         .keyboardDone()
+        .onChange(of: essayText) { _ in persist() }
+        .onDisappear { persist() }
         .navigationTitle(isTool ? "工具带练" : "今日一条线")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -6884,13 +6929,14 @@ struct SampleLessonView: View {
         }
     }
     private func advance(_ why: String) {
-        lockUntil = Date().addingTimeInterval(0.35)
+        lockUntil = Date().addingTimeInterval(0.18)
         banner = "✓ " + why
         idx += 1
         wrongPicks = []; hint = ""; attemptedCurrent = false; reasonPhase = false
         multi = []; multiWrong = []
         screenStart = Date()
         if idx >= screens.count { finished = true }
+        persist()
     }
     private func pick(_ sc: V115Screen, _ i: Int) {
         if Date() < lockUntil { return }
@@ -6898,8 +6944,8 @@ struct SampleLessonView: View {
             if !isTool && idx == 7 && !reasonPhase {
                 markFirstTry()
                 banner = "✓ " + sc.why + " 现在说理由，选完自动进申论。"
-                reasonPhase = true; wrongPicks = []; hint = ""; lockUntil = Date().addingTimeInterval(0.35)
-                attemptedCurrent = false; screenStart = Date()
+                reasonPhase = true; wrongPicks = []; hint = ""; lockUntil = Date().addingTimeInterval(0.18)
+                attemptedCurrent = false; screenStart = Date(); persist()
                 return
             }
             if !(!isTool && idx == 7 && reasonPhase) { markFirstTry() } // Q8理由不重复计首答
@@ -6907,15 +6953,15 @@ struct SampleLessonView: View {
         } else {
             if !attemptedCurrent { retried += 1; attemptedCurrent = true }
             wrongPicks.insert(i)
-            hint = sc.hint
+            hint = sc.hint; persist()
         }
     }
     private func pickMulti(_ i: Int) {
         // v116 选满2句才判:点选只变色不亮对错,可取消重选;判错只标红错的那句,已选对的保留
         if Date() < lockUntil || multiWrong.contains(i) { return }
-        if multi.contains(i) { multi.remove(i); return }
+        if multi.contains(i) { multi.remove(i); persist(); return }
         multi.insert(i)
-        if multi.count < 2 { return }
+        if multi.count < 2 { persist(); return }
         if multi == [0, 2] {
             markFirstTry()
             advance("两句都是已经做的做法：开通线路、设亭预约。问题句和对策句不写。")
@@ -6926,6 +6972,7 @@ struct SampleLessonView: View {
             multi = multi.intersection([0, 2])
             hint = bad.contains(1) ? "红的那句说的是出行难，是问题，不是做法。换一句做法句。"
                                    : "红的那句带「应该」，是还没做的对策，概括做法只写已做的。换一句。"
+            persist()
         }
     }
     private func submitEssay() {
@@ -6943,14 +6990,14 @@ struct SampleLessonView: View {
         if hits >= 2 {
             if essayTries == 1 { firstTryOK += 1 }
             banner = "✓ 采分点命中 \(hits)/3" + (missed.isEmpty ? "，三条全齐。" : "，还漏「\(missed.joined(separator: "、"))」，复测时补齐。")
-            finished = true
+            finished = true; persist()
         } else if essayTries >= 2 {
             assisted = true
             banner = "先对照下面的句子看漏在哪，明天同型再写一遍。"
-            finished = true
+            finished = true; persist()
         } else {
             retried += 1
-            essayMsg = "还漏：\(missed.joined(separator: "、"))。补上再提交一次。"
+            essayMsg = "还漏：\(missed.joined(separator: "、"))。补上再提交一次。"; persist()
         }
     }
 }
