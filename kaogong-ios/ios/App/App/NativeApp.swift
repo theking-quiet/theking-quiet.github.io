@@ -2415,7 +2415,7 @@ struct LearningProgressCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("学习进度").font(.headline)
+                Text("66课进度 · 复测").font(.headline)
                 Spacer()
                 StatusBadge(text: "已过关 \(store.roundPassedCount)/\(kLessons.count)",
                             color: kTeal)
@@ -2522,7 +2522,7 @@ struct LearningProgressView: View {
             }
         }
         .tightList()
-        .navigationTitle("学习进度")
+        .navigationTitle("66课进度 · 复测")
         .navigationBarTitleDisplayMode(.inline)
         .hideTabBar()
     }
@@ -2716,7 +2716,7 @@ struct ExpTreeDetailView: View {
                     }
                 } else {
                     NavigationLink(destination: LearningProgressView().environmentObject(store)) {
-                        Text("回学习进度选课 ›").font(.subheadline.bold()).foregroundColor(kTeal)
+                        Text("回66课进度选课 ›").font(.subheadline.bold()).foregroundColor(kTeal)
                     }
                 }
                 NavigationLink(destination: WrongListView(cat: "全部错题", redOnly: true)
@@ -2865,7 +2865,7 @@ struct TodayTasksView: View {
     }
     private var emptyText: String {
         if kLessons.isEmpty {
-            return "课程数据未加载,今日任务生成不了,请重装最新版。"
+            return "课程数据未加载,学习清单生成不了,请重装最新版。"
         }
         return "✓ 今天没有待办:复测清零、错题清零。刷一组题保持手感即可。"
     }
@@ -2902,7 +2902,7 @@ struct TodayTasksView: View {
     private func header(_ list: [TodayTaskItem]) -> some View {
         let totalMins: Int = list.reduce(0) { $0 + $1.minutes }
         return HStack {
-            Text("今日任务").font(.headline)
+            Text("学习清单 · 复测与错题").font(.headline)
             Spacer()
             Text("按进度生成 · 约\(totalMins)/120分钟")
                 .font(.caption).foregroundColor(.secondary)
@@ -2917,7 +2917,7 @@ struct TodayTasksView: View {
                                  onToggle: { toggle(task.id) })
             }
             if allDone(list) {
-                Text("✓ 今日任务已全部打勾,明天复测见。")
+                Text("✓ 学习清单已全部打勾,明天复测见。")
                     .font(.subheadline.bold()).foregroundColor(.green)
             }
         }
@@ -3165,8 +3165,7 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     coachHero
-                    RoundHeaderCard()
-                    statsRow
+                    statsRow // 首页只报累计刷题;66课/复测进度只在反复学显示,不重复
                     Text("每天约2小时：一条线学完，再清复测错题。")
                         .font(.caption).foregroundColor(.secondary).lineLimit(1).minimumScaleFactor(0.85)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
@@ -3267,9 +3266,9 @@ struct HomeView: View {
     }
     private var statsRow: some View {
         HStack(spacing: 10) {
-            statCard("已做", "\(store.doneCount) 题")
+            statCard("累计已做", "\(store.doneCount) 题")
             statCard("正确率", accuracyText)
-            statCard("错题", "\(store.wrong.count) 道")
+            statCard("错题本", "\(store.wrong.count) 道")
         }
     }
     func statCard(_ t: String, _ v: String) -> some View {
@@ -3284,20 +3283,16 @@ struct HomeView: View {
     private var coachHero: some View {
         let t = coachHeroTarget(store)
         return VStack(alignment: .leading, spacing: 10) {
-            Text("今日任务 · 开始").font(.headline).foregroundColor(.white)
-            Text(t.title).font(.title3.bold()).foregroundColor(.white)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(t.sub).font(.caption).foregroundColor(.white.opacity(0.9))
-                .fixedSize(horizontal: false, vertical: true)
-            Text("今日一条线：资料增长率8屏 → 申论概括做法6屏，答对自动下一屏，不用选不用打卡。").font(.caption).foregroundColor(.white.opacity(0.9))
-            NavigationLink(destination: coachDestination(t.lesson)) {
-                Text(t.title.hasPrefix("▶ 继续上次") ? "继续上次，接着学" : "开始今天的训练").font(.headline)
-                    .frame(maxWidth: .infinity).padding()
-                    .background(Color.white).foregroundColor(kTeal).cornerRadius(14)
-            }
+            Text("今日一条线").font(.headline).foregroundColor(.white)
+            Text("资料增长率8屏 → 申论概括做法6屏，答对自动下一屏，不用选不用打卡，退出自动记录。").font(.caption).foregroundColor(.white.opacity(0.9))
             NavigationLink(destination: SampleLessonView(kind: "today")) {
                 Text(sampleResumeLabel()).font(.headline)
                     .frame(maxWidth: .infinity).padding()
+                    .background(Color.white).foregroundColor(kTeal).cornerRadius(14)
+            }
+            NavigationLink(destination: coachDestination(t.lesson)) {
+                Text("一对一带练 · \(t.title)").font(.subheadline.bold())
+                    .frame(maxWidth: .infinity).padding(.vertical, 10)
                     .background(Color.white.opacity(0.18)).foregroundColor(.white).cornerRadius(14)
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.65), lineWidth: 1.5))
             }
@@ -3400,7 +3395,7 @@ struct RepeatView: View {
         if essayDueN > 0 {
             return "申论二稿到期 \(essayDueN) 篇,点开直达改二稿。"
         }
-        return "申论无到期二稿,按今日任务练小题即可。"
+        return "申论无到期二稿,按学习清单练小题即可。"
     }
     var essayMockCard: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -3625,8 +3620,10 @@ struct QuizView: View {
     @State var seenIds: Set<Int> = [] // v90 打开解析标记
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                Color.clear.frame(height: 1).id("sampleTop")
                 if loading {
                     VStack(spacing: 12) {
                         ProgressView()
@@ -5380,7 +5377,7 @@ struct MineView: View {
                 }
                 Section {
                     NavigationLink(destination: LearningProgressView().environmentObject(store)) {
-                        HStack { Label("学习进度", systemImage: "chart.bar"); Spacer()
+                        HStack { Label("66课进度 · 复测", systemImage: "chart.bar"); Spacer()
                             Text("已过关 \(store.roundPassedCount)/\(kLessons.count) 课 · 红标 \(store.redSpotCount)")
                                 .foregroundColor(.secondary) }
                     }
@@ -6702,14 +6699,14 @@ func coachHeroTarget(_ store: Store) -> CoachHeroTarget {
 
 // v116 今日一条线+工具带练(范文/时政/B站先总结+带练题,与网页一致):资料8屏→申论6屏自动衔接,
 // 一屏一事,答对自动推进(反馈带下一屏顶),答错只标红+一句提示原地重选不亮正解;
-// E3多选选满2句才判;E6书写按采分点判分;v117整卡可点+按压反馈+180ms防连点+进度落盘续学。
+// E3选满2句才判;v117整卡可点+按压反馈+重复提交幂等(无全局锁)+会话级进度落盘续学。
 struct V115Screen {
     let top: String; let card: String; let q: String
     let opts: [String]; let ans: Int; let why: String; let hint: String
 }
 func sampleResumeLabel() -> String {
     let i = UserDefaults.standard.integer(forKey: "v117.sample.today.idx")
-    return i > 0 ? "▶ 继续今日一条线：第 \(i + 1)/14 屏（已记录）" : "今日一条线：资料 → 申论，一屏一事自动衔接"
+    return i > 0 ? "▶ 继续 · 第 \(i + 1)/14 屏" : "▶ 开始今日一条线"
 }
 struct SampleLessonView: View {
     let kind: String // today=今日一条线 fanwen/shizheng/bili=工具带练(先总结+1题)
@@ -6731,7 +6728,11 @@ struct SampleLessonView: View {
     @State private var firstTryOK = 0
     @State private var retried = 0
     @State private var fastOK = 0 // 首答对但<4s,系统判疑似待复测
-    @State private var lockUntil = Date() // v117 推进后180ms锁定,只挡同位置连点误触
+    // v117 GPT审查:不设固定全局输入锁。点选立即反馈;只锁重复提交——
+    // 同一屏同一选项300ms内重复提交幂等忽略,答错走READY→PROCESSING→WRONG→READY可立即重试。
+    @State private var lastSubmitAt = Date.distantPast
+    @State private var lastSubmitKey = ""
+    @State private var completedScreens: Set<Int> = []
     // v117 进度持久化:退出/杀进程重进续上次屏,完成才清(UserDefaults按kind隔离)
     init(kind: String) {
         self.kind = kind
@@ -6739,10 +6740,10 @@ struct SampleLessonView: View {
         _idx = State(initialValue: min(max(d.integer(forKey: k + "idx"), 0), kind == "today" ? 13 : 1))
         _banner = State(initialValue: d.string(forKey: k + "banner") ?? "")
         _hint = State(initialValue: d.string(forKey: k + "hint") ?? "")
-        _wrongPicks = State(initialValue: Set(d.array(forKey: k + "wrong") as? [Int] ?? []))
+        _wrongPicks = State(initialValue: []) // 答错标红不恢复,重进干净可答;attempt字段照常恢复
         _reasonPhase = State(initialValue: d.bool(forKey: k + "reason"))
         _multi = State(initialValue: Set(d.array(forKey: k + "multi") as? [Int] ?? []))
-        _multiWrong = State(initialValue: Set(d.array(forKey: k + "multiWrong") as? [Int] ?? []))
+        _multiWrong = State(initialValue: [])
         _essayText = State(initialValue: d.string(forKey: k + "essay") ?? "")
         _essayTries = State(initialValue: d.integer(forKey: k + "essayTries"))
         _assisted = State(initialValue: d.bool(forKey: k + "assisted"))
@@ -6750,11 +6751,12 @@ struct SampleLessonView: View {
         _firstTryOK = State(initialValue: d.integer(forKey: k + "firstOK"))
         _retried = State(initialValue: d.integer(forKey: k + "retried"))
         _fastOK = State(initialValue: d.integer(forKey: k + "fastOK"))
+        _completedScreens = State(initialValue: Set(d.array(forKey: k + "completed") as? [Int] ?? []))
     }
     private func persist() {
         let d = UserDefaults.standard, k = "v117.sample.\(kind)."
         if finished {
-            for f in ["idx","banner","hint","wrong","reason","multi","multiWrong","essay","essayTries","assisted","attempted","firstOK","retried","fastOK"] {
+            for f in ["idx","banner","hint","wrong","reason","multi","multiWrong","essay","essayTries","assisted","attempted","firstOK","retried","fastOK","completed","screenId","updatedAt","contentVersion","schemaVersion","date","hintCount"] {
                 d.removeObject(forKey: k + f)
             }
             return
@@ -6765,6 +6767,15 @@ struct SampleLessonView: View {
         d.set(essayText, forKey: k + "essay"); d.set(essayTries, forKey: k + "essayTries")
         d.set(assisted, forKey: k + "assisted"); d.set(attemptedCurrent, forKey: k + "attempted")
         d.set(firstTryOK, forKey: k + "firstOK"); d.set(retried, forKey: k + "retried"); d.set(fastOK, forKey: k + "fastOK")
+        // 会话级状态:当前屏ID/已完成屏/尝试结果(上)/申论草稿(essay)/更新时间/内容版本
+        d.set(Array(completedScreens), forKey: k + "completed")
+        d.set("\(kind)-\(idx)", forKey: k + "screenId")
+        d.set(Date().timeIntervalSince1970, forKey: k + "updatedAt")
+        d.set("v117", forKey: k + "contentVersion")
+        d.set(1, forKey: k + "schemaVersion")
+        let df = DateFormatter(); df.dateFormat = "yyyy-MM-dd"
+        d.set(df.string(from: Date()), forKey: k + "date") // 跨天不静默丢弃,仍可续
+        d.set(retried, forKey: k + "hintCount")
     }
 
     private var isTool: Bool { kind != "today" }
@@ -6833,12 +6844,19 @@ struct SampleLessonView: View {
                 }
             }.padding(16)
         }
+        .onChange(of: idx) { _ in proxy.scrollTo("sampleTop", anchor: .top) }
+        }
         .hideTabBar()
         .keyboardDone()
         .onChange(of: essayText) { _ in persist() }
         .onDisappear { persist() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in persist() }
         .navigationTitle(isTool ? "工具带练" : "今日一条线")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .toolbar { ToolbarItem(placement: .navigationBarLeading) {
+            Button { dismiss() } label: { Label("返回", systemImage: "chevron.left") }
+        } }
     }
 
     private func genericView(_ sc: V115Screen) -> some View {
@@ -6915,6 +6933,10 @@ struct SampleLessonView: View {
             if !isTool { Text("书写对照句：建设农产品集散中心统一收购果蔬，依托冷链配送至县城超市。")
                 .frame(maxWidth: .infinity, alignment: .leading).padding(14)
                 .background(Color(.secondarySystemBackground)).cornerRadius(14) }
+            Button("重新开始一遍") { restart() }
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(Color(.secondarySystemBackground)).foregroundColor(.primary).cornerRadius(14)
+                .buttonStyle(NoFlashButtonStyle())
             Button("完成") { dismiss() }
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .background(kTeal).foregroundColor(.white).cornerRadius(14)
@@ -6922,14 +6944,26 @@ struct SampleLessonView: View {
         }
     }
 
+    private func restart() {
+        idx = 0; finished = false; banner = ""; hint = ""; wrongPicks = []
+        reasonPhase = false; multi = []; multiWrong = []; essayText = ""; essayTries = 0
+        essayMsg = ""; assisted = false; attemptedCurrent = false
+        firstTryOK = 0; retried = 0; fastOK = 0; completedScreens = []
+        screenStart = Date(); persist()
+    }
     private func markFirstTry() {
         if !attemptedCurrent {
             firstTryOK += 1
             if Date().timeIntervalSince(screenStart) < 4 { fastOK += 1 }
         }
     }
+    private func isDuplicateSubmit(_ key: String) -> Bool {
+        let now = Date()
+        if key == lastSubmitKey && now.timeIntervalSince(lastSubmitAt) < 0.3 { return true }
+        lastSubmitKey = key; lastSubmitAt = now; return false
+    }
     private func advance(_ why: String) {
-        lockUntil = Date().addingTimeInterval(0.18)
+        completedScreens.insert(idx)
         banner = "✓ " + why
         idx += 1
         wrongPicks = []; hint = ""; attemptedCurrent = false; reasonPhase = false
@@ -6939,12 +6973,12 @@ struct SampleLessonView: View {
         persist()
     }
     private func pick(_ sc: V115Screen, _ i: Int) {
-        if Date() < lockUntil { return }
+        if isDuplicateSubmit("pick-\(i)") { return }
         if i == sc.ans {
             if !isTool && idx == 7 && !reasonPhase {
                 markFirstTry()
                 banner = "✓ " + sc.why + " 现在说理由，选完自动进申论。"
-                reasonPhase = true; wrongPicks = []; hint = ""; lockUntil = Date().addingTimeInterval(0.18)
+                reasonPhase = true; wrongPicks = []; hint = ""
                 attemptedCurrent = false; screenStart = Date(); persist()
                 return
             }
@@ -6957,8 +6991,8 @@ struct SampleLessonView: View {
         }
     }
     private func pickMulti(_ i: Int) {
-        // v116 选满2句才判:点选只变色不亮对错,可取消重选;判错只标红错的那句,已选对的保留
-        if Date() < lockUntil || multiWrong.contains(i) { return }
+        // 选满2句才判:点选立即变色,可取消重选;判错只标红错句,已选对保留,立即重试
+        if multiWrong.contains(i) { return }
         if multi.contains(i) { multi.remove(i); persist(); return }
         multi.insert(i)
         if multi.count < 2 { persist(); return }
@@ -6976,7 +7010,7 @@ struct SampleLessonView: View {
         }
     }
     private func submitEssay() {
-        if Date() < lockUntil { return }
+        if isDuplicateSubmit("essay-" + essayText) { return }
         let text = essayText.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.count < 20 { essayMsg = "再写一点，至少20字，把做法写完整。"; return }
         essayTries += 1
@@ -6990,11 +7024,11 @@ struct SampleLessonView: View {
         if hits >= 2 {
             if essayTries == 1 { firstTryOK += 1 }
             banner = "✓ 采分点命中 \(hits)/3" + (missed.isEmpty ? "，三条全齐。" : "，还漏「\(missed.joined(separator: "、"))」，复测时补齐。")
-            finished = true; persist()
+            completedScreens.insert(idx); finished = true; persist()
         } else if essayTries >= 2 {
             assisted = true
             banner = "先对照下面的句子看漏在哪，明天同型再写一遍。"
-            finished = true; persist()
+            completedScreens.insert(idx); finished = true; persist()
         } else {
             retried += 1
             essayMsg = "还漏：\(missed.joined(separator: "、"))。补上再提交一次。"; persist()
@@ -7386,6 +7420,10 @@ struct CoachView: View {
         .navigationTitle("一对一带练 · \(lesson.id)")
         .keyboardDone()
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .toolbar { ToolbarItem(placement: .navigationBarLeading) {
+            Button { dismiss() } label: { Label("返回", systemImage: "chevron.left") }
+        } }
         .onAppear { loadOnce() }
         .confirmationDialog("重开本课？当前一对一带练进度清零", isPresented: $confirmRestart,
                             titleVisibility: .visible) {
@@ -7426,7 +7464,7 @@ struct CoachView: View {
         let other = kLessons.first { $0.id == c.lessonId }
         return VStack(alignment: .leading, spacing: 10) {
             Text("你有一节没上完的一对一带练课").font(.headline)
-            Text("\(c.lessonId) \(other?.title ?? "") 停在第 \(min(c.step + 1, 8))/8 步。开始本课会覆盖那节的进度；想接着上就返回，从首页「开始今天的训练」进。")
+            Text("\(c.lessonId) \(other?.title ?? "") 停在第 \(min(c.step + 1, 8))/8 步。开始本课会覆盖那节的进度；想接着上就返回，从首页「一对一带练」进。")
                 .font(.subheadline).foregroundColor(.secondary)
             Button("覆盖旧进度，开始本课") { overwriteOK = true; applySegment(); persist() }
                 .frame(maxWidth: .infinity).padding()

@@ -3652,7 +3652,7 @@ fun TodayTasksCard(store: Store, openLesson: (Lesson) -> Unit,
     val fresh = store.doneCount == 0 && store.roundPassed.isEmpty() && store.wrong.isEmpty()
     Column(Modifier.fillMaxWidth().cardSurface().padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("今日任务", fontWeight = FontWeight.Bold, fontSize = 16.sp,
+        Text("学习清单 · 复测与错题", fontWeight = FontWeight.Bold, fontSize = 16.sp,
             modifier = Modifier.padding(bottom = 4.dp))
         if (LESSONS.isEmpty()) {
             Text("课程数据加载失败，请更新到最新版。", color = MaterialTheme.colorScheme.error,
@@ -3927,9 +3927,7 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
             .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CoachHeroCard(store, openCoach, openCoachPick, openReview, openEssay, openSample)
-            RoundHeaderCard(store, openLesson)
-            TodayTasksCard(store, openLesson, openQuiz, openWrongRedo, openReview,
-                openEssay, openMock)
+            // 首页只显示今日一条线续学;66课/复测进度与学习清单只在反复学显示,不重复
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
                 DailyEssayHomeCard(store, Modifier.weight(1f).fillMaxHeight()) {
@@ -4095,7 +4093,7 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
             ?: nextUnpassedLesson(store.roundPassed)?.let { it to "继续下一课" }
     val groups = lessonSequence().groupBy { it.mod }
     Column(Modifier.fillMaxSize()) {
-        TopBar("学习进度")
+        TopBar("66课进度 · 复测")
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
             contentPadding = PaddingValues(top = 10.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -4103,7 +4101,7 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                 Column(Modifier.fillMaxWidth().cardSurface()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("学习进度（原经验树）", fontWeight = FontWeight.Bold,
+                    Text("66课进度 · 复测", fontWeight = FontWeight.Bold,
                         fontSize = 17.sp, color = Teal)
                     Text("已过关 ${store.roundPassedCount}/66 · 待复测 ${store.reviewQueue.size} 道" +
                         "（今天到期 $dueN）· 红标 ${flags.size} 处",
@@ -7602,7 +7600,7 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
         .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("今日一条线 · 开始", fontWeight = FontWeight.Bold, fontSize = 17.sp,
+            Text("今日一条线", fontWeight = FontWeight.Bold, fontSize = 17.sp,
                 color = Teal, modifier = Modifier.weight(1f))
             Text("选课 ›", color = Teal, fontWeight = FontWeight.Bold, fontSize = 14.sp,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp))
@@ -7619,22 +7617,22 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
             Text("${lesson.mod} · 约 ${lesson.mins} 分钟 · $reason", fontSize = 13.sp,
                 lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("资料增长率 → 申论概括做法，一步接一步自动衔接。", fontSize = 12.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = { openCoach(lesson) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                Text("开始今天的训练", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
             val sampleCtx = LocalContext.current
             val sampleIdx = remember {
                 sampleCtx.getSharedPreferences("kaogong-sample", Context.MODE_PRIVATE)
                     .getInt("v117.today.screen", 0)
             }
-            OutlinedButton(onClick = { openSample("today") },
+            Button(onClick = { openSample("today") },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                Text(if (sampleIdx > 0) "▶ 继续 · 第 ${sampleIdx + 1}/14 屏"
+                     else "▶ 开始今日一条线", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(onClick = { openCoach(lesson) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shape = RoundedCornerShape(14.dp)) {
-                Text(if (sampleIdx > 0) "▶ 继续今日一条线：第 ${sampleIdx + 1}/14 屏（已记录）"
-                     else "今日一条线：资料 8 屏 → 申论 6 屏", fontSize = 15.sp,
+                Text("一对一带练 · 今日课 ${lesson.id}", fontSize = 15.sp,
                     fontWeight = FontWeight.Bold, color = Teal)
             }
  // v112 首页瘦身:65分拆解不在主卡重复占屏(选课页保留)
@@ -7723,7 +7721,7 @@ fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, openSample: (String
 
 // v116 今日一条线+工具带练(范文/时政/B站先总结+带练题,与网页/iOS一致):资料8屏→申论6屏自动衔接,一屏一事。
 // 答对一句为什么并自动推进(反馈带到下一屏顶部);答错只标红所选+针对提示,不亮正解,原地重选。
-// E3选满2句才判;v117选项水波纹即时反馈+整卡可点+180ms防连点+进度落盘续学。
+// E3选满2句才判;v117水波纹即时反馈+重复提交幂等(无全局锁)+会话级进度落盘续学。
 // 系统记首答/用时/重试,结束给系统判断;不出现把握度自报,无"下一步"按钮。
 data class TodayScreen(val title: String, val card: String, val q: String,
                        val opts: List<String>, val ans: Int, val why: String, val wrongHint: String)
@@ -7806,8 +7804,11 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
         (prefs.getString(pk + name, "") ?: "").split(",").mapNotNull { it.toIntOrNull() }
     var screen by remember { mutableIntStateOf(prefs.getInt(pk + "screen", 0).coerceIn(0, screens.size)) }
     var feedback by remember { mutableStateOf(prefs.getString(pk + "feedback", "") ?: "") }
-    var wrongPicks by remember { mutableStateOf(savedInts("wrong")) }
-    var lockUntil by remember { mutableLongStateOf(0L) } // v117 推进后180ms锁定,只挡连点误触
+    var wrongPicks by remember { mutableStateOf<List<Int>>(emptyList()) } // 答错标红不恢复,attempt照常恢复
+    // v117 GPT审查:无固定全局输入锁,点选水波纹立即反馈;只锁重复提交(同屏同选项300ms幂等)
+    var lastSubmitAt by remember { mutableLongStateOf(0L) }
+    var lastSubmitKey by remember { mutableStateOf("") }
+    var completedScreens by remember { mutableStateOf(savedInts("completed")) }
     var hint by remember { mutableStateOf(prefs.getString(pk + "hint", "") ?: "") }
     var screenRetries by remember { mutableIntStateOf(prefs.getInt(pk + "retries", 0)) }
     var firstOk by remember { mutableIntStateOf(prefs.getInt(pk + "firstOk", 0)) }
@@ -7817,7 +7818,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
     var startAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var q8Reason by remember { mutableStateOf(prefs.getBoolean(pk + "q8Reason", false)) }
     var e3Picked by remember { mutableStateOf(savedInts("e3Picked")) }
-    var e3Wrong by remember { mutableStateOf(savedInts("e3Wrong")) }
+    var e3Wrong by remember { mutableStateOf<List<Int>>(emptyList()) }
     var e6Text by remember { mutableStateOf(prefs.getString(pk + "e6Text", "") ?: "") }
     var e6Tries by remember { mutableIntStateOf(prefs.getInt(pk + "e6Tries", 0)) }
     var e6Msg by remember { mutableStateOf("") }
@@ -7825,7 +7826,8 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
         val e = prefs.edit()
         if (screen >= screens.size) {
             listOf("screen","feedback","wrong","hint","retries","firstOk","fastOk","indFirstOk",
-                "assisted","q8Reason","e3Picked","e3Wrong","e6Text","e6Tries")
+                "assisted","q8Reason","e3Picked","e3Wrong","e6Text","e6Tries",
+                "completed","screenId","updatedAt","contentVersion","schemaVersion","date","hintCount")
                 .forEach { e.remove(pk + it) }
         } else {
             e.putInt(pk + "screen", screen).putString(pk + "feedback", feedback)
@@ -7837,10 +7839,24 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                 .putString(pk + "e3Picked", e3Picked.joinToString(","))
                 .putString(pk + "e3Wrong", e3Wrong.joinToString(","))
                 .putString(pk + "e6Text", e6Text).putInt(pk + "e6Tries", e6Tries)
+                // 会话级状态:当前屏ID/已完成屏/尝试结果(上)/申论草稿/更新时间/内容版本
+                .putString(pk + "completed", completedScreens.joinToString(","))
+                .putString(pk + "screenId", "$kind-$screen")
+                .putLong(pk + "updatedAt", System.currentTimeMillis())
+                .putString(pk + "contentVersion", "v117")
+                .putInt(pk + "schemaVersion", 1)
+                .putString(pk + "date", java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()))
+                .putInt(pk + "hintCount", screenRetries)
         }
         e.apply()
     }
+    fun isDuplicateSubmit(key: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (key == lastSubmitKey && now - lastSubmitAt < 300) return true
+        lastSubmitKey = key; lastSubmitAt = now; return false
+    }
     fun advance(why: String) {
+        if (screen !in completedScreens) completedScreens = completedScreens + screen
         val secs = ((System.currentTimeMillis() - startAt) / 1000).toInt()
         if (screenRetries == 0) {
             firstOk += 1
@@ -7848,7 +7864,6 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
             if (screen == 6 || screen == 7 || screen == 13) indFirstOk += 1
         }
         feedback = "✓ $why"
-        lockUntil = System.currentTimeMillis() + 180
         screen += 1; wrongPicks = emptyList(); hint = ""; screenRetries = 0
         q8Reason = false; e3Picked = emptyList(); e3Wrong = emptyList()
         startAt = System.currentTimeMillis()
@@ -7859,12 +7874,14 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
         hint = h
         persist()
     }
-    fun locked() = System.currentTimeMillis() < lockUntil
+    val sampleScroll = rememberScrollState()
+    LaunchedEffect(screen) { sampleScroll.scrollTo(0) } // 推进后滚动回顶
+    DisposableEffect(Unit) { onDispose { persist() } } // 退出/后台 flush
     Column(Modifier.fillMaxSize()) {
         TopBar(if (isTool) "工具带练" else "今日一条线 · 资料→申论", onBack)
         Column(Modifier.weight(1f).fillMaxWidth().widthIn(max = 640.dp)
             .align(Alignment.CenterHorizontally)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(sampleScroll)
             .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (feedback.isNotEmpty()) Text(feedback, fontSize = 14.sp, lineHeight = 21.sp,
@@ -7883,6 +7900,16 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                     (if (fastOk > 0) "，其中 $fastOk 屏答太快，系统按疑似掌握排复测确认" else "") +
                     "。下一步安排：按 1/3/7/14 天复测同型题，四档全过才算稳。",
                     fontSize = 14.sp, lineHeight = 21.sp)
+                OutlinedButton(onClick = {
+                    screen = 0; feedback = ""; wrongPicks = emptyList(); hint = ""
+                    screenRetries = 0; firstOk = 0; fastOk = 0; indFirstOk = 0
+                    assisted = false; q8Reason = false; e3Picked = emptyList()
+                    e3Wrong = emptyList(); e6Text = ""; e6Tries = 0; e6Msg = ""
+                    completedScreens = emptyList(); startAt = System.currentTimeMillis()
+                    persist()
+                }, Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
+                    Text("重新开始一遍", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+                }
                 Button(onClick = onBack, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
@@ -7905,13 +7932,14 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                 .background(bg)
                                 .heightIn(min = 56.dp).clickable(role = Role.Button) {
-                                    if (locked()) return@clickable
+                                    if (isDuplicateSubmit("pick-$i")) return@clickable
                                     if (i == 0) advance("72对，理由也对：现期=基期×1.25，求基期除1.25。资料过完，进申论。")
                                     else wrong(i, "减25%是拿现期当基期了，再想：90是谁乘1.25得来的？")
                                 }.padding(14.dp))
                     }
                 } else if (!isTool && screen == 10) {
                     Text(sc.q, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text("已选 ${e3Picked.size}/2 句做法", fontSize = 13.sp, color = Teal)
                     sc.opts.forEachIndexed { i, o ->
                         val bg = when {
                             i in e3Picked -> Teal.copy(alpha = 0.20f)
@@ -7923,7 +7951,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                                 .background(bg)
                                 .heightIn(min = 56.dp).clickable(role = Role.Button) {
                                     // v116 选满2句才判:点选只变色不亮对错,可取消;判错标红错句,已选对保留
-                                    if (locked() || i in e3Wrong) return@clickable
+                                    if (i in e3Wrong) return@clickable
                                     if (i in e3Picked) { e3Picked = e3Picked - i; persist(); return@clickable }
                                     val pickedNow = e3Picked + i
                                     if (pickedNow.size < 2) { e3Picked = pickedNow; persist(); return@clickable }
@@ -7983,12 +8011,11 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                 .background(bg)
                                 .heightIn(min = 56.dp).clickable(role = Role.Button) {
-                                    if (locked()) return@clickable
+                                    if (isDuplicateSubmit("pick-$i")) return@clickable
                                     if (i == sc.ans) {
                                         if (!isTool && screen == 7) {
                                             wrongPicks = emptyList(); hint = ""; q8Reason = true
-                                            lockUntil = System.currentTimeMillis() + 180
-                                            feedback = "✓ ${sc.why}再说一句理由。"
+                                                                                feedback = "✓ ${sc.why}再说一句理由。"
                                             persist()
                                         } else advance(sc.why)
                                     } else wrong(i, sc.wrongHint)

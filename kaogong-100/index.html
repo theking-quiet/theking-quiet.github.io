@@ -1260,7 +1260,7 @@
           <button class="lstab" data-act="learn-sub" data-arg="materials" role="tab" aria-selected="false">资料</button>
         </div>
         <div class="learn-panel on" id="learnPanel-today">
-          <a href="coach.html" style="display:block;text-decoration:none;color:inherit"><div class="card" style="border:2px solid var(--accent,#0284c7)"><h3>今日任务 · 开始</h3><p class="duo-title">今天先学：资料·增长率 → 申论 L13 概括</p><p class="set-note">打开直接开始，一步接一步，不用打卡、不用选。下方是进度与工具，按需看，不用逐个点。</p></div></a>
+          <a href="coach.html" style="display:block;text-decoration:none;color:inherit"><div class="card" style="border:2px solid var(--accent,#0284c7)"><h3>今日一条线</h3><p class="duo-title">今天先学：资料·增长率 → 申论 L13 概括</p><p class="set-note">打开直接开始，一步接一步，不用打卡、不用选。下方是进度与工具，按需看，不用逐个点。</p></div></a>
           
           <details class="more-stages card" style="margin-top:12px;"><summary><span class="ms-title">🎯 目标65–70分 · 资料言语判断是基本盘（点开看拆解）</span><span class="ms-chev">▸</span></summary><p class="set-note">60%正确率不够（约55–60分）。65分需对约80–83/120题（估算）：资料80–85%（16–17/20，第一优先）·判断70–75%·言语72–75%·数量只保基础题约4题、难题放弃·常识55–60%。每天120分（v81四方审查改）：行测70（资料25+判断15+言语15+错题复盘10+数量/常识隔日轮换5）+申论50（审题找点15+小题书写20+逐点查漏二次重写15）。申论最卡，先练审题找点再书写；数量常识不每天硬挤。验收：基础期独立题言语/判断≥65%、资料≥70%；强化期资料≥80%、判断/言语≥70%；冲刺模考两次均分行测≥63再冲65、申论≥60。未达线只回炉错题复测，不赶新课。每周一次同结构验收（题库抽题），蒙对/提示题强制回流复测不计掌握，例题曝光多次自动换题洗牌防背。分数为估算不保证，以模考为准。</p></details>
           <div id="loopTodayCard"></div>
@@ -1679,7 +1679,7 @@
               : '<button type="button" class="btn accent" data-act="tab" data-arg="essay">去申论重写</button>'; })()
           });
         }
-        var th = '<div class="card" style="margin-top:16px;"><h3>今日任务 · 按进度生成 · 约120分钟内</h3>' +
+        var th = '<div class="card" style="margin-top:16px;"><h3>学习清单 · 复测与错题 · 约120分钟内</h3>' +
           '<p class="muted" style="margin-top:4px;">顺序：到期复测 → 错题 → 下一课 → 独立验收 → 练习。做不完明天接着，中间可暂停续学。</p>' +
           '<div class="today-tasks">';
         for (var i = 0; i < tasks.length; i++) {
@@ -10223,7 +10223,7 @@ details.more-stages.card{padding:12px 14px}
 <div id="sampleOverlay" role="dialog" aria-label="样板课"></div>
 <script id="v108samplejs">
 (function(){
-/* v117:答对自动推进,答错只标红原地重选;推进后180ms锁定只挡连点误触,打开不锁定;进度含错选/多选/书写次数落盘续学。 */
+/* v117:答对自动推进只推进一次(重复提交幂等,无固定全局锁,点选立即反馈);答错READY→WRONG→READY立即重试;会话级进度(屏ID/已完成/尝试/草稿/更新时间/内容版本)每步立即落盘。 */
 var LESSONS={
  quantity:{title:'资料 · 增长率与基期量',steps:[
   {name:'概念1/2',now:'现在只认基期',cards:['<b>比谁，谁是基期。</b>','2025年比2024年增长20%：拿2024年当尺子。'],q:'基期是哪个？',o:['2025年收入','2024年收入'],a:1,why:'比2024年，所以2024年是基期。'},
@@ -10257,9 +10257,10 @@ var LESSONS={
   {name:'先总结',now:'视频先看结论再看片',cards:['看课方法：先记老师的方法一句话，再做1道同类题验证，最后才看完整视频。'],q:'看完一节课算学会的标准是？',o:['视频看完了','能独立做对一道同类新题'],a:1,why:'做对新题才算会。做完可去资料库选课。'}
  ]}
 };
-var cur=null,gate=0,chain=false,picked={},wrong={},sel=[],banner='',stats=null,stepAt=0,timer=null,writeTry=0,reasonDone=false,lockUntil=0,doneTitle='';
+var cur=null,gate=0,chain=false,picked={},wrong={},sel=[],banner='',stats=null,stepAt=0,timer=null,writeTry=0,reasonDone=false,doneTitle='',completed=[],lastSubmitKey='',lastSubmitAt=0;
+function isDuplicateSubmit(key){var now=Date.now();if(key===lastSubmitKey&&now-lastSubmitAt<300)return true;lastSubmitKey=key;lastSubmitAt=now;return false}
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
-function save(){try{if(cur)localStorage.setItem('slice115',JSON.stringify({cur:cur,gate:gate,chain:chain,stats:stats,wrong:wrong,sel:sel,picked:picked,writeTry:writeTry,banner:banner,writeText:(document.getElementById('sliceWrite')||{}).value||''}));else localStorage.removeItem('slice115')}catch(_){}}
+function save(){try{if(cur)localStorage.setItem('slice115',JSON.stringify({cur:cur,gate:gate,chain:chain,stats:stats,wrong:wrong,sel:sel,picked:picked,writeTry:writeTry,banner:banner,completed:completed,screenId:cur+'-'+gate,updatedAt:Date.now(),contentVersion:'v117',schemaVersion:1,date:new Date().toISOString().slice(0,10),hintCount:stats?stats.retry:0,writeText:(document.getElementById('sliceWrite')||{}).value||''}));else localStorage.removeItem('slice115')}catch(_){}}
 function newStats(){return{first:0,total:0,retry:0,fast:0}}
 function judgeText(){if(!stats||!stats.total)return'已完成';var r=stats.first/stats.total;if(r>=0.85&&!stats.fast)return'系统判断：独立掌握，已排1/3/7/14复测';if(r>=0.6)return'系统判断：疑似掌握，已排变式复测确认';return'系统判断：辅助完成，下次先回示范再练';}
 function render(keepScroll){
@@ -10274,7 +10275,7 @@ function render(keepScroll){
   h+='<button class="sample-btn" data-s="write">写完了，系统查采分点</button>';
  }else{
   var qq=(g.reason&&picked.ok&&!reasonDone)?g.reason:g;
-  h+='<div class="sample-card"><p><b>'+esc(qq.q)+'</b></p>';
+  h+='<div class="sample-card"><p><b>'+esc(qq.q)+'</b></p>'+(g.multi?'<p class="sample-tag">已选 '+sel.length+'/2 句做法</p>':'');
   qq.o.forEach(function(o,i){
    var cls='';
    if(g.multi){cls=wrong[i]?' bad':(sel.indexOf(i)>=0?' ok':'')}
@@ -10287,7 +10288,7 @@ function render(keepScroll){
  h+='</div>';ov.innerHTML=h;ov.className='on';if(!keepScroll)ov.scrollTop=0;save();
 }
 function advance(why){
- lockUntil=Date.now()+180;
+ var cid=(chain&&cur==='essay'?8:0)+gate;if(completed.indexOf(cid)<0)completed.push(cid);
  banner='✓ '+why;
  var L=LESSONS[cur];
  if(gate>=L.steps.length-1){
@@ -10298,10 +10299,10 @@ function advance(why){
   ov.innerHTML='<div class="sample-wrap"><h2>'+esc(doneTitle)+'</h2><div class="sample-card"><p>'+esc(banner)+'</p><p><b>'+esc(judgeText())+'</b></p><p>不用打卡。系统已记首答、用时、重试，下次打开自动续学并按1/3/7/14复测。</p></div><button class="sample-btn" data-s="close">完成</button></div>';
   ov.className='on';cur=null;chain=false;save();return;
  }
- gate++;resetStep();render();
+ gate++;resetStep();save();render();
 }
 function resetStep(){picked={};wrong={};sel=[];writeTry=0;reasonDone=false;stepAt=Date.now()}
-function open(kind,atGate,st,rs){cur=kind;gate=atGate||0;stats=st||newStats();banner=(rs&&rs.banner)||'';lockUntil=0;resetStep();if(rs){wrong=rs.wrong||{};sel=rs.sel||[];picked=rs.picked||{};writeTry=rs.writeTry||0}render();if(rs&&rs.writeText){var tw=document.getElementById('sliceWrite');if(tw)tw.value=rs.writeText}}
+function open(kind,atGate,st,rs){cur=kind;gate=atGate||0;stats=st||newStats();banner=(rs&&rs.banner)||'';resetStep();completed=(rs&&rs.completed)||[];if(rs){wrong={};sel=rs.sel||[];picked=rs.picked||{};writeTry=rs.writeTry||0}render();if(rs&&rs.writeText){var tw=document.getElementById('sliceWrite');if(tw)tw.value=rs.writeText}}
 document.addEventListener('click',function(e){
  var b=e.target.closest('[data-sample-open]');if(b){chain=false;open(b.getAttribute('data-sample-open'));return}
  var x=e.target.closest('[data-s]');if(!x||!cur&&x.getAttribute('data-s')!=='close')return;
@@ -10310,7 +10311,8 @@ document.addEventListener('click',function(e){
  if(!cur)return;
  var g=LESSONS[cur].steps[gate];
  if(act==='pick'){
-  if(Date.now()<lockUntil)return;
+  var g0=LESSONS[cur].steps[gate];
+  if(!g0.multi&&isDuplicateSubmit('pick-'+x.getAttribute('data-i')))return;
   var i=+x.getAttribute('data-i'),secs=(Date.now()-stepAt)/1000;
   if(g.multi){
    var pos=sel.indexOf(i);if(pos>=0)sel.splice(pos,1);else sel.push(i);
@@ -10323,7 +10325,7 @@ document.addEventListener('click',function(e){
   }
   var qq=(g.reason&&picked.ok&&!reasonDone)?g.reason:g;
   if(i===qq.a){
-   if(g.reason&&!picked.ok){picked.ok=1;wrong={};lockUntil=Date.now()+180;picked.hint='✓ '+g.why+' 再说理由：';render(true);return}
+   if(g.reason&&!picked.ok){picked.ok=1;wrong={};picked.hint='✓ '+g.why+' 再说理由：';render(true);return}
    stats.total++;if(!picked.tried){stats.first++;if(secs<4)stats.fast++}
    advance(qq.why);
   }else{
@@ -10332,7 +10334,8 @@ document.addEventListener('click',function(e){
   }
  }
  if(act==='write'){
-  var t=document.getElementById('sliceWrite'),v=(t.value||'').trim(),feed=document.getElementById('writeFeed');
+  var t=document.getElementById('sliceWrite');
+  if(isDuplicateSubmit('write-'+(t?t.value:'')))return;var v=(t.value||'').trim(),feed=document.getElementById('writeFeed');
   if(v.length<20){feed.innerHTML='<div class="sample-why">再写一点：总括句+分条做法，20字以上。</div>';return}
   var hits=[],miss=[];
   g.points.forEach(function(grp,idx){var hit=grp.some(function(k){return v.indexOf(k)>=0});(hit?hits:miss).push(g.pointNames[idx])});
@@ -10350,20 +10353,21 @@ function inject(){
  var exist=document.getElementById('sampleEntry');
  if(exist){var rs0=null;try{rs0=JSON.parse(localStorage.getItem('slice115')||'null')}catch(_){}
   var btn=exist.querySelector('#sliceStart');
-  if(btn){var lbl=rs0?'▶ 继续今日一条线（第'+((rs0.cur==='essay'?8:0)+rs0.gate+1)+'/14屏，已记录）':'▶ 开始今日一条线：资料增长率 → 申论概括';
+  if(btn){var lbl=rs0?'▶ 继续 · 第'+((rs0.cur==='essay'?8:0)+rs0.gate+1)+'/14屏':'▶ 开始今日一条线：资料增长率 → 申论概括';
    if(btn.textContent!==lbl)btn.textContent=lbl;
-   btn.onclick=function(){if(rs0){chain=!!rs0.chain;open(rs0.cur,rs0.gate,rs0.stats,rs0)}else{chain=true;open('quantity')}}}
+   btn.onclick=function(){if(rs0){chain=!!rs0.chain;open(rs0.cur,rs0.gate,rs0.stats,rs0)}else{chain=true;completed=[];open('quantity')}}}
   return}
  var d=document.createElement('div');d.id='sampleEntry';d.style.cssText='margin:10px 0;font-size:14px';
  var rs=null;try{rs=JSON.parse(localStorage.getItem('slice115')||'null')}catch(_){}
- d.innerHTML='<button class="btn accent" id="sliceStart" style="width:100%;min-height:52px;font-size:16px">'+(rs?'▶ 继续今日一条线（第'+((rs.cur==='essay'?8:0)+rs.gate+1)+'/14屏，已记录）':'▶ 开始今日一条线：资料增长率 → 申论概括')+'</button>'
+ d.innerHTML='<button class="btn accent" id="sliceStart" style="width:100%;min-height:52px;font-size:16px">'+(rs?'▶ 继续 · 第'+((rs.cur==='essay'?8:0)+rs.gate+1)+'/14屏':'▶ 开始今日一条线：资料增长率 → 申论概括')+'</button>'
   +'<div style="display:flex;gap:8px;margin-top:8px">'
   +'<button class="btn" data-sample-open="fanwen" style="flex:1">范文拆填仿</button>'
   +'<button class="btn" data-sample-open="shizheng" style="flex:1">时政带练</button>'
   +'<button class="btn" data-sample-open="bili" style="flex:1">B站带练</button></div>';
- d.querySelector('#sliceStart').onclick=function(){if(rs){chain=!!rs.chain;open(rs.cur,rs.gate,rs.stats,rs)}else{chain=true;open('quantity')}};
+ d.querySelector('#sliceStart').onclick=function(){if(rs){chain=!!rs.chain;open(rs.cur,rs.gate,rs.stats,rs)}else{chain=true;completed=[];open('quantity')}};
  host.insertBefore(d,host.children[1]||null);
 }
+document.addEventListener('visibilitychange',function(){if(document.hidden)save()});window.addEventListener('pagehide',save);
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',inject);else inject();
 new MutationObserver(inject).observe(document.documentElement,{childList:true,subtree:true});
 })();
