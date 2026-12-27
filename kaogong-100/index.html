@@ -10395,18 +10395,65 @@ document.addEventListener('click',function(e){
 });
 
 function isoPack(){try{return JSON.parse(localStorage.getItem('kg-isolation-pack')||'null')}catch(_){return null}}
+/* v120 隔离包一次导入、全端自动同步：导入后用同步码派生密钥 AES-GCM 加密上传 Supabase 密文行，
+   其他端打开自动拉取解密存本机。明文只存本机，密文才上云；行 id 只含同步码哈希不暴露明文。
+   跨端需同一同步码（不必开共行）。协议三端一致：PBKDF2-HMAC-SHA256 150000 次，
+   salt=kg-iso-salt-v1，AES-256-GCM，IV 12 字节，tag 16 字节附密文尾。 */
+function isoB64(buf){var b=new Uint8Array(buf),s='';for(var i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(s)}
+function isoUnB64(s){var bin=atob(s),b=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return b}
+function isoRowId(){return crypto.subtle.digest('SHA-256',new TextEncoder().encode('kg-iso-v1:'+syncCode())).then(function(h){var hex='';new Uint8Array(h).forEach(function(x){hex+=('0'+x.toString(16)).slice(-2)});return 'kg-iso-'+hex.slice(0,32)})}
+function isoKey(){return crypto.subtle.importKey('raw',new TextEncoder().encode(syncCode()),'PBKDF2',false,['deriveKey']).then(function(km){return crypto.subtle.deriveKey({name:'PBKDF2',salt:new TextEncoder().encode('kg-iso-salt-v1'),iterations:150000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])})}
+function isoSbHeaders(key,extra){var h={'apikey':key,'Authorization':'Bearer '+key,'Accept':'application/json'};if(extra)for(var k in extra)h[k]=extra[k];return h}
+function isoUpload(pack,note){
+ var key=(typeof syncKey==='function')?syncKey():'';
+ if(!key||!window.crypto||!crypto.subtle){if(note)note.textContent='隔离包已导入本机；云同步未配置，其他端需各自导入一次。';return}
+ var iv=crypto.getRandomValues(new Uint8Array(12));
+ Promise.all([isoRowId(),isoKey()]).then(function(r){
+  return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},r[1],new TextEncoder().encode(JSON.stringify(pack))).then(function(ct){
+   var state={kind:'kg-iso-cipher',version:pack.version||1,iv:isoB64(iv),data:isoB64(ct)};
+   var body=JSON.stringify({id:r[0],state:state,updated_at:new Date().toISOString()});
+   return fetch(SYNC_CFG.url+'/rest/v1/kaogong_progress?id=eq.'+encodeURIComponent(r[0])+'&select=id',{headers:isoSbHeaders(key)}).then(function(res){return res.ok?res.json():[]}).then(function(rows){
+    var req=(rows&&rows.length)
+     ?fetch(SYNC_CFG.url+'/rest/v1/kaogong_progress?id=eq.'+encodeURIComponent(r[0]),{method:'PATCH',headers:isoSbHeaders(key,{'Content-Type':'application/json','Prefer':'return=minimal'}),body:body})
+     :fetch(SYNC_CFG.url+'/rest/v1/kaogong_progress',{method:'POST',headers:isoSbHeaders(key,{'Content-Type':'application/json','Prefer':'return=minimal'}),body:body});
+    return req.then(function(res){if(!res.ok)throw new Error('http '+res.status);
+     if(note)note.textContent='隔离包已加密同步：其他端设同一同步码（不必开共行）打开 App 自动拉取，不用再导入。';});
+   });
+  });
+ }).catch(function(){if(note)note.textContent='隔离包已导入本机；加密同步没成功（网络问题），联网后重新导入一次即可补传。'});
+}
+var isoPulled=false;
+function isoPull(note){
+ if(isoPulled)return;isoPulled=true;
+ var key=(typeof syncKey==='function')?syncKey():'';
+ if(!key||!window.crypto||!crypto.subtle)return;
+ Promise.all([isoRowId(),isoKey()]).then(function(r){
+  return fetch(SYNC_CFG.url+'/rest/v1/kaogong_progress?id=eq.'+encodeURIComponent(r[0])+'&select=state',{headers:isoSbHeaders(key)}).then(function(res){return res.ok?res.json():[]}).then(function(rows){
+   if(!rows||!rows.length||!rows[0].state||rows[0].state.kind!=='kg-iso-cipher')return;
+   var st=rows[0].state,local=isoPack();
+   if(local&&(local.version||1)>=(st.version||1))return; /* 本机已是同版/新版不覆盖 */
+   return crypto.subtle.decrypt({name:'AES-GCM',iv:isoUnB64(st.iv)},r[1],isoUnB64(st.data)).then(function(pt){
+    var pack=JSON.parse(new TextDecoder().decode(pt));
+    if(!pack.questions)throw new Error('bad');
+    localStorage.setItem('kg-isolation-pack',JSON.stringify(pack));
+    if(note)note.textContent='隔离包已自动同步：河南模拟 '+pack.questions.length+' 题 · 考点标注 '+Object.keys(pack.annotations||{}).length+' 条（明文只存本机）。';
+   });
+  });
+ }).catch(function(){/* 解密失败/无密文静默保留本地包，不刷屏；note 已有同码提示 */});
+}
 function bindIsolation(d){
  var note=d.querySelector('#kgIsoNote'),pack=isoPack();
- if(note)note.textContent=pack?('隔离包已导入：河南模拟 '+(pack.questions||[]).length+' 题 · 考点标注 '+Object.keys(pack.annotations||{}).length+' 条（只存本机，不进公开仓）'):'隔离包未导入：河南模拟题与考点标注走个人隔离通道，导入后只存本机。';
+ if(note)note.textContent=pack?('隔离包已导入：河南模拟 '+(pack.questions||[]).length+' 题 · 考点标注 '+Object.keys(pack.annotations||{}).length+' 条（明文只存本机；三端设同一同步码自动同步，不必开共行）'):'隔离包未导入：任一端导入一次后加密同步，其他端设同一同步码（不必开共行）打开自动拉取。';
+ isoPull(note);
  var file=d.querySelector('#kgIsoFile');
- if(file)file.onchange=function(){var f=file.files[0];if(!f)return;var r=new FileReader();r.onload=function(){try{var pack2=JSON.parse(r.result);if(!pack2.questions)throw new Error('bad');localStorage.setItem('kg-isolation-pack',JSON.stringify(pack2));if(note)note.textContent='隔离包已导入：河南模拟 '+pack2.questions.length+' 题 · 考点标注 '+Object.keys(pack2.annotations||{}).length+' 条（只存本机）'}catch(e){if(note)note.textContent='导入失败：文件不是隔离包格式。'}};r.readAsText(f)};
+ if(file)file.onchange=function(){var f=file.files[0];if(!f)return;var r=new FileReader();r.onload=function(){try{var pack2=JSON.parse(r.result);if(!pack2.questions)throw new Error('bad');localStorage.setItem('kg-isolation-pack',JSON.stringify(pack2));if(note)note.textContent='隔离包已导入：河南模拟 '+pack2.questions.length+' 题 · 考点标注 '+Object.keys(pack2.annotations||{}).length+' 条，正在加密同步…';isoUpload(pack2,note)}catch(e){if(note)note.textContent='导入失败：文件不是隔离包格式。'}};r.readAsText(f)};
  var btn=d.querySelector('#kgIsoPractice');
  if(btn)btn.onclick=function(){openIsolationPractice()};
 }
 var isoIdx=0,isoPicked=-1,isoDone=false;
 function openIsolationPractice(){
  var pack=isoPack(),ov=document.getElementById('sampleOverlay');
- if(!pack||!(pack.questions||[]).length){ov.innerHTML='<div class="sample-wrap"><h2>河南模拟 · 隔离练习</h2><div class="sample-card"><p>还没导入隔离包。点首页「导入隔离包」选文件后，这里能练河南模拟题（第三方参考答案非官方）。</p></div><button class="sample-btn" data-s="close">返回</button></div>';ov.className='on';return}
+ if(!pack||!(pack.questions||[]).length){ov.innerHTML='<div class="sample-wrap"><h2>河南模拟 · 隔离练习</h2><div class="sample-card"><p>还没导入隔离包。任一端点首页「导入隔离包」选文件一次，其他端设同一同步码（不必开共行）打开自动同步，这里能练河南模拟题（第三方参考答案非官方）。</p></div><button class="sample-btn" data-s="close">返回</button></div>';ov.className='on';return}
  isoIdx=Math.floor(Math.random()*pack.questions.length);isoPicked=-1;isoDone=false;renderIsolation(pack);
 }
 function renderIsolation(pack){

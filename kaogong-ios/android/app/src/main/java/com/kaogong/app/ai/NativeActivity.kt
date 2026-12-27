@@ -13,8 +13,10 @@ import android.util.Base64
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -85,9 +87,13 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
 import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -413,6 +419,7 @@ fun todayStr(): String {
     return "%04d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
 }
 class Store(ctx: Context) {
+    private val appCtx = ctx.applicationContext
     private val prefs = ctx.getSharedPreferences("kaogong-native", Context.MODE_PRIVATE)
     fun syncCode(): String { var c=prefs.getString("syncCode","")?:""; if(c.isEmpty()){val preset="__KG_SYNC_CODE__"; c=if(preset.startsWith("__")) "KG-"+java.util.UUID.randomUUID().toString().take(6).uppercase() else preset; prefs.edit().putString("syncCode",c).apply()}; return c } // 私人包构建时注入预置同步码(CI Secret),公开源码只有占位符
     // v90同步:默认kaogong-android-隔离防分裂;填同码+勾共行才kaogong-shared-互通
@@ -424,7 +431,7 @@ class Store(ctx: Context) {
         prefs.edit().putString("syncCode", v).putBoolean("sync-shared", shared)
             .remove("sync-last-at").putString("sync-last-hash", "").apply()
         lastSyncAt = null; lastHash = ""; localRevision = 0
-        syncNow(); return true
+        syncNow(); pullIsoPack(); return true
     }
     fun refreshBankCache(): Int {
         var n = 0
@@ -731,6 +738,14 @@ class Store(ctx: Context) {
     })
     var syncStatus by mutableStateOf(if (supabaseKey.isEmpty()) "未配置" else "未同步")
     var syncNote by mutableStateOf("")
+    // 隔离包本机状态(首页小字):题数/版本/人话状态;明文只存本机,云端只存密文
+    private val isoInit = isoLocalSummary(File(appCtx.filesDir, "kg-isolation-pack.json"))
+    var isoCount by mutableIntStateOf(isoInit.first)
+    var isoVersion by mutableIntStateOf(isoInit.second)
+    var isoStatus by mutableStateOf(if (isoInit.first > 0)
+        "已导入 ${isoInit.first} 题（v${isoInit.second}）· 题面只存本机，云端只存密文"
+        else "未导入：任一端导入一次，三端设同一同步码（不必开共行）后自动同步")
+    private val isoBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     var doneVersion by mutableIntStateOf(0)
     private val syncBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     private var lastSyncAt: String? = prefs.getString("sync-last-at", null)
@@ -2911,6 +2926,226 @@ class Store(ctx: Context) {
         }
     }
 
+    // ---- 隔离包(河南模拟):一次导入、其他端自动同步 ----
+    // 明文只存本机 filesDir/kg-isolation-pack.json;云端 kaogong_progress 只存
+    // AES-GCM 密文行 kg-iso-<SHA256("kg-iso-v1:"+同步码)hex前32>,不进 snapshotState,
+    // 不进 store.wrong/reviewQueue(那两处会把题干明文同步上云)。不改共行逻辑:
+    // 只借现有 syncCode() 作口令与行 id 种子,同步码不入日志、不上云。
+    fun isoPackFile(): File = File(appCtx.filesDir, "kg-isolation-pack.json")
+    private fun isoRowId(): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(("kg-iso-v1:" + syncCode()).toByteArray(Charsets.UTF_8))
+        return "kg-iso-" + digest.joinToString("") {
+            "%02x".format(it.toInt() and 0xff) }.take(32)
+    }
+    private fun isoKey(): SecretKeySpec {
+        // PBKDF2-HmacSHA256(password=同步码UTF8, salt="kg-iso-salt-v1",
+        // iterations=150000, 256bit)手写一遍:SecretKeyFactory 的同名算法
+        // Android 8(API26)才有,minSdk23 老机型会缺;手写与协议逐字节一致。
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(syncCode().toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        mac.update("kg-iso-salt-v1".toByteArray(Charsets.UTF_8))
+        var u = mac.doFinal(byteArrayOf(0, 0, 0, 1)) // 块号1:32字节正好一整块
+        val dk = u.copyOf()
+        repeat(150000 - 1) {
+            u = mac.doFinal(u)
+            for (i in dk.indices) dk[i] = (dk[i].toInt() xor u[i].toInt()).toByte()
+        }
+        return SecretKeySpec(dk, "AES")
+    }
+    private fun isoEncryptState(packText: String, version: Int): JSONObject {
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, isoKey(), GCMParameterSpec(128, iv))
+        // doFinal 输出 = 密文 + 16 字节 GCM tag 附在尾部
+        val data = cipher.doFinal(packText.toByteArray(Charsets.UTF_8))
+        return JSONObject().put("kind", "kg-iso-cipher").put("version", version)
+            .put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
+            .put("data", Base64.encodeToString(data, Base64.NO_WRAP))
+    }
+    private fun isoDecryptState(state: JSONObject): String? = try {
+        val iv = Base64.decode(state.optString("iv"), Base64.NO_WRAP)
+        val data = Base64.decode(state.optString("data"), Base64.NO_WRAP)
+        if (iv.size != 12 || data.size <= 16) null else {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, isoKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(data), Charsets.UTF_8)
+        }
+    } catch (e: Exception) { null }
+    private fun refreshIsoLocal() {
+        val s = isoLocalSummary(isoPackFile()); isoCount = s.first; isoVersion = s.second
+    }
+    private fun writeIsoPackFile(text: String): Boolean = try {
+        val f = isoPackFile(); val tmp = File(f.parentFile, f.name + ".tmp")
+        tmp.writeText(text, Charsets.UTF_8)
+        if (!tmp.renameTo(f)) { tmp.copyTo(f, overwrite = true); tmp.delete() }
+        true
+    } catch (e: Exception) { false }
+    private fun patchIsoRow(rowId: String, state: JSONObject, now: String) {
+        val resp = httpPatchJson(
+            "$SUPABASE_URL/rest/v1/kaogong_progress?id=eq.$rowId",
+            sbHeaders() + ("Prefer" to "return=representation"),
+            JSONObject().put("state", state).put("updated_at", now).toString(), 30000)
+        val updated = try { JSONArray(resp).length() } catch (e: Exception) { 0 }
+        if (updated == 0) throw Exception("iso row not updated")
+    }
+    // 上传密文行:GET 存在则 PATCH,不存在则 POST;失败静默返回 false,界面人话提示一次
+    private suspend fun uploadIsoPack(packText: String, version: Int): Boolean {
+        if (supabaseKey.isEmpty()) return false
+        return try {
+            withContext(Dispatchers.IO) {
+                val rowId = isoRowId()
+                val state = isoEncryptState(packText, version)
+                val now = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                    .format(Date())
+                val existing = JSONArray(httpGet(
+                    "$SUPABASE_URL/rest/v1/kaogong_progress?id=eq.$rowId&select=id",
+                    sbHeaders(), 20000))
+                if (existing.length() > 0) {
+                    patchIsoRow(rowId, state, now)
+                } else {
+                    try {
+                        httpPostJson("$SUPABASE_URL/rest/v1/kaogong_progress",
+                            sbHeaders() + ("Prefer" to "return=minimal"),
+                            JSONObject().put("id", rowId).put("state", state)
+                                .put("updated_at", now).toString(), 30000)
+                    } catch (e: HttpError) {
+                        if (e.code != 409) throw e
+                        patchIsoRow(rowId, state, now) // 并发下另一端刚建行,改 PATCH 同一行
+                    }
+                }
+                true
+            }
+        } catch (e: Exception) { false }
+    }
+    fun importIsoFromUri(uri: Uri) {
+        if (isoBusy.get()) isoStatus = "隔离包正在同步，稍等一下会自动导入"
+        scope.launch {
+            while (!isoBusy.compareAndSet(false, true)) delay(300)
+            try {
+                val raw = withContext(Dispatchers.IO) {
+                    appCtx.contentResolver.openInputStream(uri)?.use { input ->
+                        val buf = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(chunk); if (n < 0) break
+                            buf.write(chunk, 0, n)
+                            if (buf.size() > 10 * 1024 * 1024) throw Exception("too large")
+                        }
+                        String(buf.toByteArray(), Charsets.UTF_8)
+                    } ?: throw Exception("cannot open")
+                }
+                val text = raw.trimStart('\uFEFF')
+                val pack = parseIsoPack(text)
+                if (pack == null) {
+                    isoStatus = "这个文件不是隔离包（要 kind=kg-isolation-pack 的 .json），没有导入，本机原包保留"
+                    return@launch
+                }
+                val saved = withContext(Dispatchers.IO) { writeIsoPackFile(text) }
+                if (!saved) {
+                    isoStatus = "导入失败：本机存不下隔离包，原包保留"; return@launch
+                }
+                refreshIsoLocal()
+                prefs.edit().putBoolean("iso-pending-upload", true).apply()
+                val skipNote = if (pack.rawCount > pack.questions.size)
+                    "（跳过 ${pack.rawCount - pack.questions.size} 道格式不对的题）" else ""
+                isoStatus = "已导入 ${pack.questions.size} 题$skipNote，正在加密同步到云端…"
+                val ok = uploadIsoPack(text, pack.version)
+                if (ok) prefs.edit().putBoolean("iso-pending-upload", false).apply()
+                isoStatus = if (ok)
+                    "已导入 ${pack.questions.size} 题（v${pack.version}）$skipNote，已加密同步，其他端打开自动拉取"
+                else
+                    "已导入 ${pack.questions.size} 题$skipNote（本机可用）；加密同步没成功，联网后回首页会自动重试。三端设同一同步码（不必开共行）后自动同步"
+            } catch (e: Exception) {
+                isoStatus = "导入失败：文件读不了或太大了，没有导入，本机原包保留"
+            } finally { isoBusy.set(false) }
+        }
+    }
+    // 启动/首页出现自动拉取:云端版本更高或本机无包才解密落本机;
+    // 无行/解不开/离线都静默保留本地,只给人话状态。本机有包而云端无行或本机更新
+    // 且上次没传成时补传密文(自愈),不让旧云端盖掉刚导入的包。
+    fun pullIsoPack() {
+        if (!isoBusy.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                if (supabaseKey.isEmpty()) {
+                    if (isoCount == 0)
+                        isoStatus = "未导入：任一端导入一次，三端设同一同步码（不必开共行）后自动同步"
+                    return@launch
+                }
+                val rowState = withContext(Dispatchers.IO) {
+                    val rows = JSONArray(httpGet(
+                        "$SUPABASE_URL/rest/v1/kaogong_progress?id=eq.${isoRowId()}&select=state,updated_at",
+                        sbHeaders(), 20000))
+                    if (rows.length() == 0) null
+                    else rows.optJSONObject(0)?.optJSONObject("state")
+                }
+                refreshIsoLocal()
+                val localText = withContext(Dispatchers.IO) {
+                    try {
+                        isoPackFile().takeIf { it.exists() }?.readText(Charsets.UTF_8)
+                    } catch (e: Exception) { null }
+                }
+                val localPack = localText?.let { parseIsoPack(it) }
+                val pending = prefs.getBoolean("iso-pending-upload", false)
+                if (rowState == null || rowState.optString("kind") != "kg-iso-cipher") {
+                    if (localPack != null && localText != null) {
+                        val ok = uploadIsoPack(localText, localPack.version)
+                        if (ok) prefs.edit().putBoolean("iso-pending-upload", false).apply()
+                        isoStatus = if (ok)
+                            "隔离包已加密同步（${localPack.questions.size} 题），其他端打开自动拉取"
+                        else
+                            "本机已有 ${localPack.questions.size} 题；加密同步没成功，联网后回首页会自动重试。三端设同一同步码（不必开共行）后自动同步"
+                    } else {
+                        isoStatus = "云端还没有隔离包：任一端导入一次，三端设同一同步码（不必开共行）后自动同步"
+                    }
+                    return@launch
+                }
+                val cloudVersion = rowState.optInt("version", 0)
+                when {
+                    localPack == null || cloudVersion > localPack.version -> {
+                        val plain = withContext(Dispatchers.IO) { isoDecryptState(rowState) }
+                        val pack = plain?.let { parseIsoPack(it) }
+                        if (plain == null || pack == null || pack.version != cloudVersion) {
+                            isoStatus = (if (localPack != null)
+                                "本机已有 ${localPack.questions.size} 题，云端那份解不开，已保留本机。"
+                                else "云端隔离包解不开。") +
+                                "三端设同一同步码（不必开共行）后自动同步"
+                        } else {
+                            val saved = withContext(Dispatchers.IO) { writeIsoPackFile(plain) }
+                            if (saved) {
+                                prefs.edit().putBoolean("iso-pending-upload", false).apply()
+                                refreshIsoLocal()
+                                isoStatus = "已自动同步隔离包：${pack.questions.size} 题（v${pack.version}），点「河南模拟 · 隔离练习」开始"
+                            } else {
+                                isoStatus = "隔离包拉到了但本机存不下，下次回首页再试"
+                            }
+                        }
+                    }
+                    localPack != null && (pending || localPack.version > cloudVersion) -> {
+                        val ok = if (localText != null)
+                            uploadIsoPack(localText, localPack.version) else false
+                        if (ok) prefs.edit().putBoolean("iso-pending-upload", false).apply()
+                        isoStatus = if (ok)
+                            "隔离包已加密同步（${localPack.questions.size} 题 v${localPack.version}），其他端打开自动拉取"
+                        else
+                            "本机已有 ${localPack.questions.size} 题；加密同步没成功，联网后回首页会自动重试。三端设同一同步码（不必开共行）后自动同步"
+                    }
+                    else -> {
+                        isoStatus = "隔离包已同步：$isoCount 题（v$isoVersion）· 题面只存本机，云端只存密文"
+                    }
+                }
+            } catch (e: Exception) {
+                refreshIsoLocal()
+                isoStatus = if (isoCount > 0)
+                    "本机已有 $isoCount 题（离线也能练）；联网后自动同步。三端设同一同步码（不必开共行）后自动同步"
+                else
+                    "还没拉到隔离包：任一端导入一次，三端设同一同步码（不必开共行）后自动同步"
+            } finally { isoBusy.set(false) }
+        }
+    }
+
     private var dirtyJob: kotlinx.coroutines.Job? = null
     fun markDirty() {
         if (supabaseKey.isEmpty()) return
@@ -3178,6 +3413,7 @@ sealed class Screen {
     data class MockExam(val mock: MockInfo?, val resume: Boolean) : Screen()
     object MockReview : Screen()
     object Review : Screen()
+    object IsoPractice : Screen()
 }
 
 // 导航栈可恢复:简单页/Quiz/课程/申论详情/错题收藏详情(按key回查)/模考 存路由字符串;
@@ -3213,6 +3449,7 @@ fun encodeScreen(sc: Screen): String? {
             if (sc.resume) "1" else "0").joinToString(sep)
         is Screen.MockReview -> "MockReview"
         is Screen.Review -> "Review"
+        is Screen.IsoPractice -> "IsoPractice"
         else -> null
     }
 }
@@ -3250,6 +3487,7 @@ fun decodeScreen(route: String, store: Store): Screen? {
             a.getOrNull(2) == "1")
         "MockReview" -> Screen.MockReview
         "Review" -> Screen.Review
+        "IsoPractice" -> Screen.IsoPractice
         else -> null
     }
 }
@@ -3329,6 +3567,7 @@ fun RootView() {
     // 启动时拉一次云端进度（无 key/离线静默降级为本机进度）
     LaunchedEffect(Unit) {
         store.prefetch()
+        store.pullIsoPack() // 隔离包密文行小,启动即拉;与首页出现拉取共用忙锁去重
         delay(2000) // 先让首屏与分类索引跑完，云同步不抢启动带宽
         store.cloudPull()
     }
@@ -3478,6 +3717,7 @@ fun RootView() {
                 is Screen.MockReview -> MockReviewView(store, { pop() },
                     { push(Screen.Coach(it)) }, { k, t, n -> push(Screen.Quiz(k, t, n)) })
                 is Screen.Review -> ReviewQuizView(store) { pop() }
+                is Screen.IsoPractice -> IsoPracticeView(store) { pop() }
                 else -> when (tab) {
                     0 -> HomeView(store,
                         openCats = { push(Screen.Cats) },
@@ -3495,7 +3735,8 @@ fun RootView() {
                         openEssay = { tab = 3 },
                         openCoach = { push(Screen.Coach(it)) },
                         openCoachPick = { push(Screen.CoachPick) },
-                        openSample = { push(Screen.Sample(it)) })
+                        openSample = { push(Screen.Sample(it)) },
+                        openIso = { push(Screen.IsoPractice) })
                     1 -> RepeatView(store,
                         openLessons = { push(Screen.Lessons) },
                         openLesson = { push(Screen.LessonDetail(it)) },
@@ -3923,7 +4164,7 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
              openWrongRedo: () -> Unit = {}, openReview: () -> Unit = {},
              openEssay: () -> Unit = {},
              openCoach: (Lesson) -> Unit = {}, openCoachPick: () -> Unit = {},
-             openSample: (String) -> Unit = {}) {
+             openSample: (String) -> Unit = {}, openIso: () -> Unit = {}) {
     Column(Modifier.fillMaxSize()) {
         TopBar("考公学习")
         Column(Modifier.weight(1f).fillMaxWidth().widthIn(max = 640.dp).align(Alignment.CenterHorizontally)
@@ -3957,6 +4198,8 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
                 OutlinedButton(onClick = { openSample("shizheng") }, Modifier.weight(1f).heightIn(min = 44.dp)) { Text("时政带练") }
                 OutlinedButton(onClick = { openSample("bili") }, Modifier.weight(1f).heightIn(min = 44.dp)) { Text("看课方法带练") }
             }
+            // 隔离包:河南模拟练习+一次导入,其他端同同步码自动拉密文解密
+            IsoHomeRow(store, openIso)
             // B站外露卡：首页直接露出下一条未看视频，先读方法总结，再去 B 站看原视频
             val biliCtx = LocalContext.current
             var biliExpanded by rememberSaveable { mutableStateOf(false) }
@@ -7781,6 +8024,218 @@ fun recordSampleWrong(ctx: Context, step: Int) {
 fun clearSampleWrong(ctx: Context, step: Int) {
     val m = sampleWrongCounts(ctx).toMutableMap()
     if (m.remove(step) != null) saveSampleWrongCounts(ctx, m)
+}
+// ---- 隔离包(河南模拟):解析/本地错题计数/首页入口/练习屏 ----
+// 答错照 v119 一条线同一机制:本地计数(qid->答错次数),错题数与待复测数同源一致,
+// 答错几次两边都是几次;下次进来首答对才清,同轮改对不清。单独键存放,不写
+// store.wrong/reviewQueue:那两处进 snapshotState 明文同步上云,会泄隔离题面。
+// 计数只存 qid 与次数,不含题面。
+data class IsoQuestion(val qid: String, val stem: String, val options: List<String>,
+                       val answer: Int, val explanation: String, val module: String,
+                       val year: String, val kadian: String)
+data class IsoPack(val version: Int, val questions: List<IsoQuestion>, val rawCount: Int)
+fun parseIsoPack(text: String): IsoPack? {
+    val root = try {
+        JSONObject(text.trimStart('\uFEFF').trim())
+    } catch (e: Exception) { return null }
+    if (root.optString("kind") != "kg-isolation-pack") return null
+    val version = root.optInt("version", 0)
+    if (version < 1) return null
+    val arr = root.optJSONArray("questions") ?: return null
+    val annotations = root.optJSONObject("annotations")
+    val out = mutableListOf<IsoQuestion>()
+    for (i in 0 until arr.length()) {
+        val q = arr.optJSONObject(i) ?: continue
+        val stem = q.optString("stem").trim()
+        val optsArr = q.optJSONArray("options") ?: continue
+        val opts = (0 until optsArr.length()).map { optsArr.optString(it) }
+        val answer = q.optInt("answer", -1)
+        if (stem.isEmpty() || opts.size !in 2..8 || answer !in opts.indices) continue
+        val qid = if (q.has("qid") && !q.isNull("qid")) q.opt("qid").toString() else "idx-$i"
+        val kadian = when (val ann = annotations?.opt(qid)) {
+            is JSONObject -> ann.optString("kadian")
+            is String -> ann
+            else -> ""
+        }
+        out.add(IsoQuestion(qid, stem, opts, answer,
+            q.optString("explanation").ifEmpty { q.optString("explain") },
+            q.optString("module"),
+            if (q.has("year") && !q.isNull("year")) q.opt("year").toString() else "",
+            kadian))
+    }
+    if (out.isEmpty()) return null
+    return IsoPack(version, out, arr.length())
+}
+fun isoLocalSummary(file: File): Pair<Int, Int> {
+    val pack = try {
+        if (file.exists()) parseIsoPack(file.readText(Charsets.UTF_8)) else null
+    } catch (e: Exception) { null }
+    return if (pack == null) 0 to 0 else pack.questions.size to pack.version
+}
+fun isoWrongCounts(ctx: Context): Map<String, Int> {
+    val raw = ctx.getSharedPreferences("kaogong-sample", Context.MODE_PRIVATE)
+        .getString("v119.isoWrongCounts", "") ?: ""
+    if (raw.isEmpty()) return emptyMap()
+    val o = try { JSONObject(raw) } catch (e: Exception) { return emptyMap() }
+    return o.keys().asSequence().associateWith { o.optInt(it) }.filterValues { it > 0 }
+}
+fun saveIsoWrongCounts(ctx: Context, m: Map<String, Int>) {
+    val o = JSONObject(); m.forEach { (k, v) -> if (v > 0) o.put(k, v) }
+    ctx.getSharedPreferences("kaogong-sample", Context.MODE_PRIVATE).edit()
+        .putString("v119.isoWrongCounts", o.toString()).apply()
+}
+fun isoWrongTotal(ctx: Context): Int = isoWrongCounts(ctx).values.sum()
+fun recordIsoWrong(ctx: Context, qid: String) {
+    val m = isoWrongCounts(ctx).toMutableMap(); m[qid] = (m[qid] ?: 0) + 1
+    saveIsoWrongCounts(ctx, m)
+}
+fun clearIsoWrong(ctx: Context, qid: String) {
+    val m = isoWrongCounts(ctx).toMutableMap()
+    if (m.remove(qid) != null) saveIsoWrongCounts(ctx, m)
+}
+@Composable
+fun IsoHomeRow(store: Store, openIso: () -> Unit) {
+    val ctx = LocalContext.current
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) store.importIsoFromUri(uri)
+    }
+    LaunchedEffect(Unit) { store.pullIsoPack() } // 首页出现自动拉密文行(忙锁去重)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = {
+                if (store.isoCount > 0) openIso() else {
+                    store.pullIsoPack()
+                    Toast.makeText(ctx, "还没导入隔离包，点右边「导入隔离包」选文件",
+                        Toast.LENGTH_SHORT).show()
+                }
+            }, Modifier.weight(1.4f).heightIn(min = 44.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                Text("河南模拟 · 隔离练习", fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(onClick = {
+                picker.launch(arrayOf("application/json", "text/plain",
+                    "application/octet-stream"))
+            }, Modifier.weight(1f).heightIn(min = 44.dp)) { Text("导入隔离包") }
+        }
+        val wrongN = isoWrongTotal(ctx)
+        Text(store.isoStatus +
+            if (wrongN > 0) " · 隔离错题 $wrongN · 待复测 $wrongN" else "",
+            fontSize = 12.sp, lineHeight = 17.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+@Composable
+fun IsoPracticeView(store: Store, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val pack = remember {
+        try { parseIsoPack(store.isoPackFile().readText(Charsets.UTF_8)) }
+        catch (e: Exception) { null }
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("河南模拟 · 隔离练习", onBack)
+        if (pack == null) {
+            Column(Modifier.fillMaxWidth().widthIn(max = 640.dp)
+                .align(Alignment.CenterHorizontally)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("本机还没有隔离包。回首页点「导入隔离包」选 .json 文件导入一次；" +
+                    "或三端设同一同步码（不必开共行）后自动同步。",
+                    fontSize = 15.sp, lineHeight = 23.sp)
+                OutlinedButton(onClick = onBack,
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("返回首页", fontWeight = FontWeight.Bold, color = Teal)
+                }
+            }
+            return@Column
+        }
+        var order by remember { mutableStateOf(pack.questions.indices.shuffled()) }
+        var pos by remember { mutableIntStateOf(0) }
+        var picked by remember { mutableStateOf<Int?>(null) }
+        var answered by remember { mutableIntStateOf(0) }
+        var right by remember { mutableIntStateOf(0) }
+        var wrongThisRun by remember { mutableStateOf<Set<String>>(emptySet()) }
+        var wrongTotal by remember { mutableIntStateOf(isoWrongTotal(ctx)) }
+        val q = pack.questions[order[pos % order.size]]
+        val scroll = rememberScrollState()
+        LaunchedEffect(order, pos) { scroll.scrollTo(0) }
+        fun next() {
+            picked = null
+            if (pos + 1 >= order.size) {
+                val last = order.last()
+                var reshuffled = pack.questions.indices.shuffled()
+                if (reshuffled.size > 1 && reshuffled.first() == last)
+                    reshuffled = reshuffled.drop(1) + reshuffled.first()
+                order = reshuffled; pos = 0
+            } else pos += 1
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().widthIn(max = 640.dp)
+            .align(Alignment.CenterHorizontally)
+            .verticalScroll(scroll)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(listOf(q.module, q.year).filter { it.isNotEmpty() }
+                .joinToString(" · ").ifEmpty { "河南模拟" } +
+                " · 共 ${pack.questions.size} 题随机练" +
+                if (answered > 0) " · 本次答对 $right/$answered" else "",
+                fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal)
+            Text(q.stem, fontSize = 17.sp, lineHeight = 26.sp,
+                modifier = Modifier.fillMaxWidth().cardSurface().padding(14.dp))
+            q.options.forEachIndexed { i, opt ->
+                val bg = when {
+                    picked == null -> MaterialTheme.colorScheme.surfaceVariant
+                    i == q.answer -> correctColor().copy(alpha = 0.16f)
+                    i == picked -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                }
+                Text("${optLetter(i)}. $opt", fontSize = 16.sp, lineHeight = 23.sp,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .background(bg).heightIn(min = 56.dp)
+                        .clickable(role = Role.Button) {
+                            if (picked != null) return@clickable // 判后锁定,不重复记账
+                            picked = i; answered += 1
+                            if (i == q.answer) {
+                                right += 1
+                                // 同轮错过的不清待复测,下次进来首答对才清(同 v119)
+                                if (q.qid !in wrongThisRun) clearIsoWrong(ctx, q.qid)
+                            } else {
+                                wrongThisRun = wrongThisRun + q.qid
+                                recordIsoWrong(ctx, q.qid)
+                            }
+                            wrongTotal = isoWrongTotal(ctx)
+                        }.padding(14.dp))
+            }
+            if (picked != null) {
+                val ok = picked == q.answer
+                Text(if (ok) "✓ 答对了" else "✗ 答错了，正确答案 ${optLetter(q.answer)}",
+                    fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    color = if (ok) correctColor()
+                        else MaterialTheme.colorScheme.error)
+                if (q.explanation.isNotEmpty())
+                    Text("解析：${q.explanation}", fontSize = 15.sp, lineHeight = 23.sp,
+                        modifier = Modifier.fillMaxWidth().cardSurface().padding(14.dp))
+                if (q.kadian.isNotEmpty())
+                    Text("考点：${q.kadian}", fontSize = 15.sp, lineHeight = 23.sp,
+                        color = Teal,
+                        modifier = Modifier.fillMaxWidth().cardSurface().padding(14.dp))
+                if (!ok) Text("已记入隔离错题 · 待复测，下次进来首答对才清。",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (wrongTotal > 0)
+                Text("隔离错题 $wrongTotal · 待复测 $wrongTotal（错题数与待复测同源）",
+                    fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal)
+            Button(onClick = { next() }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                Text("下一题", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+            Text("题面只存本机，云端只存加密包；答错只记本地计数，不把题面同步上云。",
+                fontSize = 12.sp, lineHeight = 17.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 // v119 错第2次的更具体提示(不亮正解,只把判断依据说得更细)
 val SAMPLE_STRONG_HINTS = listOf(

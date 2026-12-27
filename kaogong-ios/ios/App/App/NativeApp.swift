@@ -4,6 +4,9 @@ import UIKit
 import Combine
 import Security
 import SafariServices
+import CryptoKit
+import CommonCrypto
+import UniformTypeIdentifiers
 
 // 考公学习·反复学 原生版:首页/反复学(轮次+今日任务+红标弱项)/66微课讲解+随堂测/刷题/模考/时政/申论全文写作+AI批改/收藏笔记/错题本
 // 教学法:轮回经验树法——66微课一轮反复学,错题写一句话经验挂知识点,1/3/7/14天空白复测,轮末只攻红标再开新轮
@@ -782,6 +785,12 @@ final class Store: ObservableObject {
     var reviewDrawing = false
     @Published var syncEnabled: Bool = true
     @Published var syncStatus: String = "未同步"
+    // 隔离包(河南模拟):明文只存本机 Documents,云端只有 AES-GCM 密文(见文件后部 Iso 段)
+    @Published var isoPack: IsoPack? = nil
+    @Published var isoStatus: String = "" // 隔离区人话状态(同步结果/三端同码提示)
+    var isoPulling = false
+    var isoLastPullAt: Date? = nil
+    var isoLastPullRowId: String = "" // 只存行 id 哈希做节流键,不存/不记同步码
     @Published var deepseekSaved: Bool = false
 
     var localEssayDraftUpdated: [String: Double] = [:]
@@ -3176,6 +3185,7 @@ struct HomeView: View {
     @EnvironmentObject var store: Store
     @AppStorage("native.biliWatched") var biliWatchedRaw = ""
     @State private var biliExpanded = false
+    @State private var showIsoImporter = false // 隔离包导入(fileImporter 选 .json)
     private var nextBili: BiliVideo? {
         let watched = Set(biliWatchedRaw.split(separator: ",").map(String.init))
         let all = kBiliGroups.flatMap { $0.items }
@@ -3229,6 +3239,7 @@ struct HomeView: View {
                             Text("看课方法带练").font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 44)
                         }
                     }.foregroundColor(kTeal).background(Color(.secondarySystemBackground)).cornerRadius(14)
+                    isoHomeRow // 河南模拟隔离练习+导入隔离包(一次导入,其他端自动同步)
                     biliCard
                 }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
                  .frame(maxWidth: 860).frame(maxWidth: .infinity)
@@ -3295,6 +3306,53 @@ struct HomeView: View {
                 }
             }.padding().frame(maxWidth: .infinity, alignment: .leading)
              .background(Color(.secondarySystemBackground)).cornerRadius(16)
+        }
+    }
+    // 隔离包首页行:练习入口+导入按钮+小字状态;首页出现即自动拉云端密文包(节流在 Store 内)
+    private var isoStatusText: String {
+        if let p = store.isoPack {
+            var s = "已导入 \(p.questions.count) 题（隔离包 v\(p.version)），明文只存本机，云端只有密文。"
+            if !store.isoStatus.isEmpty { s += store.isoStatus }
+            return s
+        }
+        if !store.isoStatus.isEmpty { return store.isoStatus }
+        return "未导入：任一端导入一次即可，其他端三端设同一同步码（不必开共行）后自动同步。"
+    }
+    private var isoHomeRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                NavigationLink(destination: IsoPracticeView().environmentObject(store)) {
+                    Text("河南模拟 · 隔离练习").font(.subheadline.bold())
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                Button { showIsoImporter = true } label: {
+                    Text("导入隔离包").font(.subheadline.bold())
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+            }.foregroundColor(kTeal)
+            Text(isoStatusText).font(.caption).foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+         .background(Color(.secondarySystemBackground)).cornerRadius(16)
+         .fileImporter(isPresented: $showIsoImporter, allowedContentTypes: [.json],
+                       allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                let accessed = url.startAccessingSecurityScopedResource()
+                let picked = try? Data(contentsOf: url)
+                if accessed { url.stopAccessingSecurityScopedResource() }
+                guard let packData = picked else {
+                    store.isoStatus = "这个文件没读出来，换个隔离包 JSON 再试。"; return
+                }
+                Task { await store.importIsoPack(data: packData) }
+            case .failure:
+                store.isoStatus = "没选上文件，再点一次「导入隔离包」试试。"
+            }
+        }
+        .onAppear {
+            store.loadIsoPackIfNeeded()
+            Task { await store.pullIsoPackIfNeeded() }
         }
     }
     private var statsRow: some View {
@@ -11902,6 +11960,414 @@ extension Store {
         s["revision"] = .number(Double(revision))
         s["schemaVersion"] = .number(Double(schemaVersion))
         return s
+    }
+}
+
+// MARK: - 隔离包「一次导入、其他端自动同步」(河南模拟 105 题+考点标注)
+// 题面明文只存本机 Documents/kg-isolation-pack.json,绝不进公开仓、绝不明文上云;
+// 云端 kaogong_progress 只存 AES-256-GCM 密文行(三端协议逐字一致,见下)。
+// 同步码取现有 store.syncCode(native.syncCode),不改共行逻辑:隔离行与共行无关,
+// 三端设同一同步码(不必开共行)即可互通。同步码不入任何日志(本文件无 print/NSLog)。
+// 行 id = "kg-iso-" + SHA256("kg-iso-v1:"+syncCode) hex 前 32 字符;
+// state = {kind:"kg-iso-cipher", version:<pack.version>, iv:<base64 12字节>,
+//          data:<base64 密文+16字节 GCM tag>},updated_at=ISO8601。
+// 密钥 = PBKDF2-HMAC-SHA256(password=syncCode UTF8, salt="kg-iso-salt-v1" UTF8,
+//          iterations=150000, keyLen=32),AES-256-GCM,IV 12 字节随机,tag 附密文尾。
+struct IsoQuestion: Decodable, Identifiable {
+    var id: String { qid }
+    let stem: String
+    let options: [String]
+    let answer: Int // 0-3
+    let explanation: String?
+    let module: String?
+    let year: String?
+    let qid: String // 标注 annotations 的键;包里可能是字符串或数字,统一转字符串
+    private enum CodingKeys: String, CodingKey {
+        case stem, options, answer, explanation, module, year, qid
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        stem = try c.decode(String.self, forKey: .stem)
+        options = try c.decode([String].self, forKey: .options)
+        answer = try c.decode(Int.self, forKey: .answer)
+        explanation = try c.decodeIfPresent(String.self, forKey: .explanation)
+        module = try c.decodeIfPresent(String.self, forKey: .module)
+        if let s = try? c.decode(String.self, forKey: .year) { year = s }
+        else if let n = try? c.decode(Int.self, forKey: .year) { year = String(n) }
+        else { year = nil }
+        if let s = try? c.decode(String.self, forKey: .qid) { qid = s }
+        else if let n = try? c.decode(Int.self, forKey: .qid) { qid = String(n) }
+        else { qid = qKeyString(stem, options, answer) } // 无 qid 时用题面指纹兜底(只在本机)
+    }
+}
+struct IsoAnnotation: Decodable {
+    let kadian: String? // 考点标注;其余字段不解码、不外露
+    private enum CodingKeys: String, CodingKey { case kadian }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let s = try? c.decode(String.self, forKey: .kadian) { kadian = s }
+        else if let arr = try? c.decode([String].self, forKey: .kadian) {
+            kadian = arr.joined(separator: "；")
+        } else { kadian = nil }
+    }
+}
+struct IsoPack: Decodable {
+    let kind: String // 必须 "kg-isolation-pack"
+    let version: Int
+    let questions: [IsoQuestion]
+    let annotations: [String: IsoAnnotation]?
+    var isValid: Bool {
+        kind == "kg-isolation-pack" && !questions.isEmpty
+            && questions.allSatisfy {
+                !$0.stem.isEmpty && $0.options.count >= 2
+                    && $0.answer >= 0 && $0.answer < $0.options.count
+            }
+    }
+}
+// 答错入 v119 统一错题体系:与一条线同一本地计数存储 v119.sampleWrongCounts
+// (错题数与待复测数同源 sampleWrongTotal),键加 "iso-" 前缀与一条线步号 0-13 不撞;
+// 只记 qid 计数,绝不走 recordQuizQ/addWrong——那会把题面明文写进进度并同步上云。
+// 新一轮(重新抽到)首答对才清,与一条线 clearSampleWrong 同义。
+func recordIsoWrong(qid: String) {
+    var d = sampleWrongCounts(); d["iso-" + qid, default: 0] += 1
+    UserDefaults.standard.set(d, forKey: "v119.sampleWrongCounts")
+}
+func clearIsoWrong(qid: String) {
+    var d = sampleWrongCounts()
+    if d.removeValue(forKey: "iso-" + qid) != nil {
+        UserDefaults.standard.set(d, forKey: "v119.sampleWrongCounts")
+    }
+}
+
+extension Store {
+    // 本机明文包文件(Documents,约 1.87MB 不进 UserDefaults)
+    var isoPackFileURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("kg-isolation-pack.json")
+    }
+    func loadIsoPackIfNeeded() {
+        guard isoPack == nil,
+              let data = try? Data(contentsOf: isoPackFileURL),
+              let pack = try? JSONDecoder().decode(IsoPack.self, from: data),
+              pack.isValid else { return }
+        isoPack = pack
+    }
+    @discardableResult
+    func saveIsoPackData(_ data: Data) -> Bool {
+        // 明文落盘带完整文件保护(锁屏不可读);原子写防半截包
+        (try? data.write(to: isoPackFileURL,
+                         options: [.atomic, .completeFileProtection])) != nil
+    }
+    // 行 id:只由同步码哈希派生,云端看不出同步码本身
+    func isoRowId() -> String {
+        let digest = SHA256.hash(data: Data(("kg-iso-v1:" + syncCode).utf8))
+        let hex = digest.map { String(format: "%02x", Int($0)) }.joined()
+        return "kg-iso-" + String(hex.prefix(32))
+    }
+    // PBKDF2-HMAC-SHA256(syncCode, "kg-iso-salt-v1", 150000, 32) -> AES-256 密钥
+    func isoKey() -> SymmetricKey? {
+        let password = Array(syncCode.utf8).map { Int8(bitPattern: $0) }
+        let salt = Array("kg-iso-salt-v1".utf8)
+        var derived = [UInt8](repeating: 0, count: 32)
+        let status = password.withUnsafeBufferPointer { pw in
+            salt.withUnsafeBufferPointer { sa in
+                derived.withUnsafeMutableBufferPointer { out in
+                    CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2),
+                                         pw.baseAddress, pw.count,
+                                         sa.baseAddress, sa.count,
+                                         CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                                         150000, out.baseAddress, out.count)
+                }
+            }
+        }
+        guard status == kCCSuccess else { return nil }
+        return SymmetricKey(data: Data(derived))
+    }
+    // 加密整包原始字节(不重编码,三端解密拿到同一份 JSON):iv 12 字节随机,
+    // data = 密文+16 字节 tag,均 base64。
+    func isoEncrypt(packData: Data, version: Int) -> [String: JSONValue]? {
+        guard let key = isoKey(),
+              let sealed = try? AES.GCM.seal(packData, using: key,
+                                             nonce: AES.GCM.Nonce()) else { return nil }
+        let iv = Data(sealed.nonce.withUnsafeBytes { Array($0) })
+        guard iv.count == 12, sealed.tag.count == 16 else { return nil }
+        return ["kind": .string("kg-iso-cipher"),
+                "version": .number(Double(version)),
+                "iv": .string(iv.base64EncodedString()),
+                "data": .string((sealed.ciphertext + sealed.tag).base64EncodedString())]
+    }
+    func isoDecrypt(state: [String: JSONValue]) -> Data? {
+        guard state["kind"]?.str == "kg-iso-cipher",
+              let ivB64 = state["iv"]?.str, let dataB64 = state["data"]?.str,
+              let iv = Data(base64Encoded: ivB64), iv.count == 12,
+              let cipher = Data(base64Encoded: dataB64), cipher.count > 16,
+              let key = isoKey(),
+              let nonce = try? AES.GCM.Nonce(data: iv),
+              let box = try? AES.GCM.SealedBox(nonce: nonce,
+                                               ciphertext: cipher.dropLast(16),
+                                               tag: cipher.suffix(16)),
+              let plain = try? AES.GCM.open(box, using: key) else { return nil }
+        return plain
+    }
+    private func isoRequest(url: URL, method: String, key: String,
+                            prefer: String? = nil, body: [String: JSONValue]? = nil,
+                            timeout: Double = 30) -> URLRequest? {
+        var req = URLRequest(url: url)
+        req.httpMethod = method; req.timeoutInterval = timeout
+        req.setValue(key, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let prefer = prefer { req.setValue(prefer, forHTTPHeaderField: "Prefer") }
+        if let body = body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            guard let encoded = try? JSONEncoder().encode(body) else { return nil }
+            req.httpBody = encoded
+        }
+        return req
+    }
+    // GET 隔离行:nil=连不上/HTTP 错/解析错(调用方静默保留本机);
+    // exists=false 才是云端真无行。
+    private func isoFetchRow(key: String, rowId: String) async
+        -> (exists: Bool, state: [String: JSONValue])? {
+        guard let url = URL(string: kSupabaseURL
+            + "/rest/v1/kaogong_progress?id=eq.\(rowId)&select=state,updated_at"),
+              let req = isoRequest(url: url, method: "GET", key: key),
+              let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        struct Row: Decodable { let state: JSONValue?; let updated_at: String? }
+        guard let rows = try? JSONDecoder().decode([Row].self, from: data) else { return nil }
+        guard let first = rows.first else { return (false, [:]) }
+        return (true, first.state?.obj ?? [:])
+    }
+    // 导入成功后加密上传:行存在 PATCH ?id=eq.<rowId>,不存在 POST,Prefer return=minimal。
+    // 失败只回 false,本机包保留,界面人话提示一次(见 importIsoPack)。
+    private func isoUpload(packData: Data, version: Int) async -> Bool {
+        let key = syncKey // 现有取 key 逻辑:注入占位/粘贴存 Keychain
+        guard syncEnabled, !key.isEmpty,
+              let state = isoEncrypt(packData: packData, version: version) else { return false }
+        let rowId = isoRowId()
+        guard let fetched = await isoFetchRow(key: key, rowId: rowId) else { return false }
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let now = fmt.string(from: Date())
+        let urlString: String
+        let method: String
+        let body: [String: JSONValue]
+        if fetched.exists {
+            urlString = kSupabaseURL + "/rest/v1/kaogong_progress?id=eq.\(rowId)"
+            method = "PATCH"
+            body = ["state": .object(state), "updated_at": .string(now)]
+        } else {
+            urlString = kSupabaseURL + "/rest/v1/kaogong_progress"
+            method = "POST"
+            body = ["id": .string(rowId), "state": .object(state),
+                    "updated_at": .string(now)]
+        }
+        guard let url = URL(string: urlString),
+              let req = isoRequest(url: url, method: method, key: key,
+                                   prefer: "return=minimal", body: body, timeout: 60),
+              let (_, resp) = try? await URLSession.shared.data(for: req),
+              let status = (resp as? HTTPURLResponse)?.statusCode,
+              (200..<300).contains(status) else { return false }
+        return true
+    }
+    // 首页导入:先校验+存本机,再加密上传;任一步失败都不动已有本机包(校验失败时)。
+    @MainActor
+    func importIsoPack(data: Data) async {
+        guard let pack = try? JSONDecoder().decode(IsoPack.self, from: data),
+              pack.isValid else {
+            isoStatus = "这不是隔离包 JSON（或题不完整），本机原来的包没动，换正确文件再导入。"
+            return
+        }
+        guard saveIsoPackData(data) else {
+            isoStatus = "隔离包没存进本机，稍后再导入一次试试。"
+            return
+        }
+        isoPack = pack
+        isoStatus = "正在加密同步到云端…"
+        if await isoUpload(packData: data, version: pack.version) {
+            isoStatus = "已加密同步到云端，其他端设同一同步码后打开会自动拉取。"
+            isoLastPullAt = Date(); isoLastPullRowId = isoRowId() // 刚上传,免紧接着回拉
+        } else if !syncEnabled {
+            isoStatus = "已存本机；云同步已关闭，打开同步后重新导入一次即可同步到其他端。"
+        } else if syncKey.isEmpty {
+            isoStatus = "已存本机；云端还没配好，暂时没法自动同步到其他端。"
+        } else {
+            isoStatus = "已存本机，加密上传没成功；联网后重新导入一次即可同步到其他端。"
+        }
+    }
+    // 启动/首页出现自动拉取:云端 version 高于本机或本机无包才解密存本机;
+    // 无行/解密失败/连不上都静默保留本机,只在隔离区给人话提示。
+    @MainActor
+    func pullIsoPackIfNeeded() async {
+        loadIsoPackIfNeeded()
+        guard !isoPulling else { return }
+        guard syncEnabled else {
+            isoStatus = "云同步已关闭，隔离包只存本机；打开同步且三端设同一同步码（不必开共行）后自动同步。"
+            return
+        }
+        let key = syncKey
+        guard !key.isEmpty else {
+            isoStatus = "云端还没配好，隔离包暂时只能本机导入；三端设同一同步码（不必开共行）后自动同步。"
+            return
+        }
+        let rowId = isoRowId()
+        if isoLastPullRowId == rowId, let t = isoLastPullAt,
+           Date().timeIntervalSince(t) < 60 { return } // 同码 60 秒内不重复拉(切页签不刷云端)
+        isoPulling = true
+        isoLastPullAt = Date(); isoLastPullRowId = rowId
+        defer { isoPulling = false }
+        let hint = "三端设同一同步码（不必开共行）后自动同步。"
+        guard let fetched = await isoFetchRow(key: key, rowId: rowId) else {
+            isoStatus = isoPack == nil
+                ? "暂时连不上云端，还没拉到隔离包；" + hint
+                : "暂时连不上云端，本机题包照常练；" + hint
+            return
+        }
+        guard fetched.exists, fetched.state["kind"]?.str == "kg-iso-cipher" else {
+            isoStatus = isoPack == nil
+                ? "云端还没有隔离包，任一端导入一次即可；" + hint
+                : "云端还没有隔离包，本机题包照常练；" + hint
+            return
+        }
+        let cloudVersion = Int(fetched.state["version"]?.num ?? 0)
+        if let local = isoPack, cloudVersion <= local.version {
+            isoStatus = "云端隔离包不比本机新，本机照常练。"
+            return
+        }
+        guard let plain = isoDecrypt(state: fetched.state),
+              let pack = try? JSONDecoder().decode(IsoPack.self, from: plain),
+              pack.isValid else {
+            isoStatus = isoPack == nil
+                ? "云端隔离包没解开，多半是同步码不一致；" + hint
+                : "云端隔离包没解开，本机题包照常练；" + hint
+            return
+        }
+        // 解密期间用户可能刚导入更新的包:落盘前再比一次版本,不回退本机
+        if let local = isoPack, pack.version <= local.version {
+            isoStatus = "云端隔离包不比本机新，本机照常练。"
+            return
+        }
+        guard saveIsoPackData(plain) else {
+            isoStatus = "云端隔离包拉到了但没存进本机，稍后打开首页会自动重试。"
+            return
+        }
+        isoPack = pack
+        isoStatus = "已从云端自动同步最新隔离包。"
+    }
+}
+
+// 隔离练习屏:随机一题,点选即判(每题一次,锁选),显示解析+考点标注,下一题随机。
+struct IsoPracticeView: View {
+    @EnvironmentObject var theme: ThemeStore
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var current: IsoQuestion? = nil
+    @State private var picked: Int? = nil
+    @State private var doneCount = 0
+    @State private var rightCount = 0
+    private let letters = ["A", "B", "C", "D", "E", "F", "G", "H"]
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if let pack = store.isoPack, !pack.questions.isEmpty {
+                    Text("隔离包 v\(pack.version) · 共 \(pack.questions.count) 题 · 本轮 \(rightCount)/\(doneCount)")
+                        .font(.caption).foregroundColor(.secondary)
+                    if let q = current { questionCard(q, pack: pack) }
+                } else {
+                    CompactEmptyView(
+                        text: "还没导入隔离包。回首页点「导入隔离包」选一次 JSON，或三端设同一同步码（不必开共行）后自动同步。",
+                        actionTitle: "返回首页") { dismiss() }
+                }
+            }.padding(16).frame(maxWidth: 860).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("河南模拟 · 隔离练习")
+        .navigationBarTitleDisplayMode(.inline)
+        .chineseBack()
+        .hideTabBar()
+        .onAppear {
+            store.loadIsoPackIfNeeded()
+            if current == nil { nextQuestion() }
+        }
+    }
+    @ViewBuilder private func questionCard(_ q: IsoQuestion, pack: IsoPack) -> some View {
+        let meta = [q.module, q.year].compactMap { $0 }.filter { !$0.isEmpty }
+            .joined(separator: " · ")
+        VStack(alignment: .leading, spacing: 12) {
+            if !meta.isEmpty {
+                Text(meta).font(.caption.bold()).foregroundColor(kTeal)
+            }
+            Text(q.stem).font(.body).lineSpacing(4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(Array(q.options.indices), id: \.self) { i in
+                Button { pick(q, i) } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(i < letters.count ? letters[i] : "\(i + 1)")
+                            .font(.subheadline.bold()).foregroundColor(kTeal)
+                        Text(q.options[i]).font(.subheadline).foregroundColor(.primary)
+                            .multilineTextAlignment(.leading)
+                        Spacer()
+                        if picked != nil && i == q.answer {
+                            Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
+                        } else if picked == i && i != q.answer {
+                            Image(systemName: "xmark.circle.fill").foregroundColor(.red)
+                        }
+                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                     .background(optionBackground(q, i)).cornerRadius(12)
+                }.buttonStyle(.plain).disabled(picked != nil)
+            }
+            if let picked = picked {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(picked == q.answer
+                         ? "✓ 答对了。"
+                         : "✗ 答错了，正确答案 \(q.answer < letters.count ? letters[q.answer] : "\(q.answer + 1)")，已记入错题待复测。")
+                        .font(.subheadline.bold())
+                        .foregroundColor(picked == q.answer ? .green : .red)
+                    if let exp = q.explanation, !exp.isEmpty {
+                        Text("解析：\(exp)").font(.subheadline).lineSpacing(3)
+                    }
+                    if let kadian = pack.annotations?[q.qid]?.kadian, !kadian.isEmpty {
+                        Text("考点标注：\(kadian)").font(.subheadline).lineSpacing(3)
+                            .foregroundColor(kTeal)
+                    }
+                    Button { nextQuestion() } label: {
+                        Text("下一题").font(.headline)
+                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                            .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                    }
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                 .background(Color(.secondarySystemBackground)).cornerRadius(12)
+            }
+        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+         .background(Color(.secondarySystemBackground)).cornerRadius(16)
+    }
+    private func optionBackground(_ q: IsoQuestion, _ i: Int) -> Color {
+        guard picked != nil else { return Color(.systemBackground) }
+        if i == q.answer { return Color.green.opacity(0.15) }
+        if i == picked { return Color.red.opacity(0.15) }
+        return Color(.systemBackground)
+    }
+    private func pick(_ q: IsoQuestion, _ i: Int) {
+        guard picked == nil else { return } // 一题一次:防连点重复记错题
+        picked = i
+        doneCount += 1
+        if i == q.answer {
+            rightCount += 1
+            clearIsoWrong(qid: q.qid) // 重新抽到首答对清待复测(与一条线同义)
+        } else {
+            recordIsoWrong(qid: q.qid) // 入 v119 同一计数存储(只记 qid,不记题面)
+        }
+    }
+    private func nextQuestion() {
+        guard let pack = store.isoPack, !pack.questions.isEmpty else { return }
+        var next = pack.questions.randomElement()
+        var tries = 0
+        while pack.questions.count > 1, next?.qid == current?.qid, tries < 8 {
+            next = pack.questions.randomElement(); tries += 1
+        }
+        current = next
+        picked = nil
     }
 }
 
