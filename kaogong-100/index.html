@@ -10372,5 +10372,233 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 new MutationObserver(inject).observe(document.documentElement,{childList:true,subtree:true});
 })();
 </script>
+<!-- v118 申论方格答题卡并入书写屏：逻辑文本与视觉格子分离，方格只做显示层，
+     判分/草稿/字数仍吃输入框原文，不改原有判分与保存逻辑。
+     机制来源与署名（MIT）：借用 Murphy3569/shenlun-answer-sheet 的“逻辑文本与视觉格子分离
+     + 可配置排版规则”机制，代码为本项目独立重写，未复制上游源码、文案或字体。
+     上游许可证：MIT License, Copyright (c) 2026 Murphy
+     https://github.com/Murphy3569/shenlun-answer-sheet
+     排版约定：每行25格（申论答题纸常见规格）；数字/英文两个占一格；连续标点同格；
+     破折号/省略号占两格不拆行；行末点号挤进前一格右下角；开标号不落行尾；
+     大作文/应用文段首空两格，小题顶格；序号整组占一格；每满100格行末标记。
+     标点规则参照 GB/T 15834-2011 与申论方格纸书写约定（后者为考场/培训约定，非国标）。 -->
+<style id="v118sheetcss">
+.ans-sheet-wrap{margin:10px 0 4px}
+.ans-sheet-stats{font-size:13px;color:var(--muted,#64748b);margin:0 0 6px;line-height:1.6}
+.ans-sheet-stats b{color:var(--ink,#17233b);font-size:14px}
+.ans-sheet-stats .ans-over{color:#c0392b;font-weight:700}
+.ans-sheet{border:1px solid rgba(192,57,43,.45);border-radius:6px;overflow:hidden;background:var(--surface,#fff)}
+.ans-row{display:grid;grid-template-columns:repeat(25,1fr);position:relative}
+.ans-cell{aspect-ratio:1;border-right:1px solid rgba(192,57,43,.28);border-bottom:1px solid rgba(192,57,43,.28);display:flex;align-items:center;justify-content:center;position:relative;font-family:"Songti SC","SimSun",serif;font-size:11px;line-height:1;color:var(--ink,#17233b);overflow:hidden}
+.ans-row:last-child .ans-cell{border-bottom:0}
+.ans-cell:last-child{border-right:0}
+.ans-cell.ans-pair{font-size:9px;letter-spacing:-.05em}
+.ans-cell.ans-wide{font-size:9px}
+.ans-cell .ans-corner{position:absolute;right:0;bottom:0;font-size:8px;color:#c0392b;line-height:1}
+.ans-mile{position:absolute;right:2px;top:1px;font-size:9px;color:#c0392b;line-height:1;pointer-events:none}
+@media(min-width:560px){.ans-cell{font-size:14px}.ans-cell.ans-pair{font-size:11px}.ans-cell.ans-wide{font-size:11px}.ans-cell .ans-corner{font-size:10px}}
+</style>
+<script id="v118sheetjs">
+(function(){
+"use strict";
+/* ===== 纯排版逻辑：逻辑文本 -> 词元 -> 行/格（独立重写，规则见文件头注释） ===== */
+var COLS=25;
+var OPEN_PUNCT="“‘（〔［【《〈";
+var CLOSE_PUNCT="”’）〕］】》〉";
+var END_PUNCT="。！？";
+var MID_PUNCT="，、；：·";
+var PUNCT={};
+(OPEN_PUNCT+CLOSE_PUNCT+END_PUNCT+MID_PUNCT+"—…").split("").forEach(function(c){PUNCT[c]=1});
+function isAlnum(ch){return /[0-9A-Za-z]/.test(ch)}
+function punctKind(s){
+ var allOpen=true,hasClose=false,i,c;
+ for(i=0;i<s.length;i++){c=s[i];
+  if(OPEN_PUNCT.indexOf(c)<0)allOpen=false;
+  if(CLOSE_PUNCT.indexOf(c)>=0||END_PUNCT.indexOf(c)>=0||MID_PUNCT.indexOf(c)>=0)hasClose=true;}
+ if(allOpen)return "open";
+ if(hasClose)return "close";
+ return "punct";
+}
+function tokenizeParagraph(text){
+ var tokens=[],i=0;
+ function atSerialPos(cnOnly){
+  if(!tokens.length)return true;
+  var prev=tokens[tokens.length-1].text;
+  if(/[。：！？…]$/.test(prev))return true;
+  /* 分号后只认中文序号分条（一、/（一）），数字枚举「1、2」不并格 */
+  return !!cnOnly&&/；$/.test(prev);
+ }
+ while(i<text.length){
+  var rest=text.slice(i),m,ch,j,run,cells,k,a,b,mergeable;
+  if(atSerialPos(/^[（(][一二三四五六七八九十]+[）)]/.test(rest))&&(m=rest.match(/^[（(](\d+|[一二三四五六七八九十]+)[）)]/))){
+   tokens.push({text:m[0],width:1,kind:"serial"});i+=m[0].length;continue;}
+  if(atSerialPos(/^[一二三四五六七八九十]{1,3}[、.．）)]/.test(rest))&&(m=rest.match(/^(\d{1,2}|[一二三四五六七八九十]{1,3})[、.．）)]/))){
+   tokens.push({text:m[0],width:1,kind:"serial"});i+=m[0].length;continue;}
+  if(rest.slice(0,2)==="——"||rest.slice(0,2)==="……"){
+   tokens.push({text:rest.slice(0,2),width:2,kind:"wide"});i+=2;continue;}
+  ch=text[i];
+  if(ch===" "||ch==="\t"){i++;continue;}
+  if(ch==="　"){tokens.push({text:"",width:1,kind:"space"});i++;continue;}
+  if(isAlnum(ch)){
+   j=i;while(j<text.length&&isAlnum(text[j]))j++;
+   run=text.slice(i,j);cells=[];
+   for(k=0;k<run.length;k+=2)cells.push(run.slice(k,k+2));
+   tokens.push({text:run,width:cells.length,kind:"pair",cells:cells});i=j;continue;}
+  if(PUNCT[ch]){
+   j=i;
+   while(j<text.length&&PUNCT[text[j]]&&text.slice(j,j+2)!=="——"&&text.slice(j,j+2)!=="……"
+    &&!(j>i&&/^[（(](\d+|[一二三四五六七八九十]+)[）)]/.test(text.slice(j))))j++;
+   run=text.slice(i,j);k=0;
+   while(k<run.length){
+    a=run[k];b=run[k+1];
+    mergeable=b!==undefined
+     &&!(OPEN_PUNCT.indexOf(a)>=0&&CLOSE_PUNCT.indexOf(b)>=0)
+     &&!(CLOSE_PUNCT.indexOf(a)>=0&&OPEN_PUNCT.indexOf(b)>=0)
+     &&!(END_PUNCT.indexOf(a)>=0&&OPEN_PUNCT.indexOf(b)>=0);
+    if(mergeable){tokens.push({text:a+b,width:1,kind:punctKind(a+b)});k+=2;}
+    else{tokens.push({text:a,width:1,kind:punctKind(a)});k+=1;}
+   }
+   i=j;continue;}
+  tokens.push({text:ch,width:1,kind:"char"});i++;
+ }
+ return tokens;
+}
+function layout(text,opts){
+ var cols=(opts&&opts.cols)||COLS,indent=(opts&&opts.indent)?2:0;
+ var rows=[],cur=[];
+ function newRow(){rows.push(cur);cur=[];}
+ function lastCell(){return cur.length?cur[cur.length-1]:(rows.length?rows[rows.length-1][cols-1]:null);}
+ String(text||"").split(/\n/).forEach(function(para,pi){
+  if(pi>0&&cur.length)newRow();
+  if(!para.replace(/\s/g,""))return;
+  var s,t,ti,tok,host,ci;
+  for(s=0;s<indent;s++)cur.push({text:"",kind:"indent"});
+  var toks=tokenizeParagraph(para);
+  for(ti=0;ti<toks.length;ti++){tok=toks[ti];
+   if(tok.kind==="close"&&(cur.length>=cols||(cur.length===0&&rows.length))){
+    host=lastCell();
+    if(host){host.corner=(host.corner||"")+tok.text;continue;}
+   }
+   if(tok.kind==="open"&&cur.length===cols-1)newRow();
+   if(tok.kind==="pair"&&tok.width>cols-cur.length&&tok.width<=cols&&cur.length>indent)newRow();
+   if(tok.kind==="wide"){
+    if(cols-cur.length===1){cur.push({text:tok.text,kind:"wide"});continue;}
+    if(cols-cur.length<2)newRow();
+    cur.push({text:tok.text[0],kind:"wide"},{text:tok.text[1],kind:"wide"});
+    continue;
+   }
+   if(tok.kind==="pair"){
+    for(ci=0;ci<tok.cells.length;ci++){
+     if(cur.length>=cols)newRow();
+     cur.push({text:tok.cells[ci],kind:"pair"});
+    }
+    continue;
+   }
+   if(cur.length>=cols)newRow();
+   cur.push({text:tok.text,kind:tok.kind});
+  }
+ });
+ if(cur.length||!rows.length)rows.push(cur);
+ var occupied=0;rows.forEach(function(r){occupied+=r.length});
+ return {rows:rows,occupied:occupied};
+}
+/* ===== 显示层：挂到既有书写框下方，输入同步渲染，不回写输入框 ===== */
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+function essayOpts(){
+ /* 从申论屏常驻限定条读题型与字数：大作文/应用文段首空两格，其余小题顶格 */
+ var bar=document.querySelector(".essay-limitbar");
+ var txt=bar?(bar.textContent||""):"";
+ var m=txt.match(/(不超过|不少于|控制在|约)?\s*(\d{3,4})\s*字/);
+ return {indent:/大作文|应用文|贯彻执行|议论文|文章/.test(txt),
+  cap:m?parseInt(m[2],10):null,capMin:!!(m&&m[1]==="不少于")};
+}
+var TARGETS={
+ sliceWrite:{opts:function(){return{indent:false,cap:null}},anchor:null},
+ coachWrite:{opts:function(){return{indent:false,cap:null}},anchor:"coachWriteHint"},
+ essayText:{opts:essayOpts,anchor:"essayCount"}
+};
+var attached=[];
+function renderOne(rec){
+ var text=rec.ta.value||"";
+ var o=rec.cfg.opts();
+ var r=layout(text,{cols:COLS,indent:o.indent});
+ var chars=text.replace(/\s/g,"").length;
+ var stats="方格答题卡（每行"+COLS+"格）· 输入字数 <b>"+chars+"</b> · 已占格 <b>"+r.occupied+"</b>";
+ if(o.cap){
+  if(o.capMin)stats+=" / 至少 "+o.cap+" 字"+(chars>=o.cap?"（已达到下限）":"（还差 "+(o.cap-chars)+" 字）");
+  else if(r.occupied>o.cap)stats+=" / "+o.cap+" 格 <span class=\"ans-over\">超出 "+(r.occupied-o.cap)+" 格，先删重复</span>";
+  else stats+=" / "+o.cap+" 格 · 还可写约 <b>"+(o.cap-r.occupied)+"</b> 格";
+ }
+ rec.stats.innerHTML=stats;
+ var totalRows=Math.max(4,r.rows.length+(r.rows[r.rows.length-1].length>=COLS?1:0));
+ if(o.cap&&!o.capMin)totalRows=Math.min(totalRows,Math.max(4,Math.ceil(o.cap/COLS)+1));
+ var html="",cum=0,rowIdx,c,row,cell,prevCum,mile,cls;
+ for(rowIdx=0;rowIdx<totalRows;rowIdx++){
+  row=r.rows[rowIdx]||[];prevCum=cum;cum+=row.length;
+  mile=(Math.floor(cum/100)>Math.floor(prevCum/100))?(Math.floor(cum/100)*100):"";
+  html+="<div class=\"ans-row\">";
+  for(c=0;c<COLS;c++){
+   cell=row[c];
+   if(!cell){html+="<div class=\"ans-cell\"></div>";continue;}
+   cls="ans-cell"+((cell.kind==="pair"||cell.kind==="serial")?" ans-pair":cell.kind==="wide"?" ans-wide":"");
+   html+="<div class=\""+cls+"\">"+esc(cell.text)
+    +(cell.corner?"<span class=\"ans-corner\">"+esc(cell.corner)+"</span>":"")+"</div>";
+  }
+  if(mile)html+="<span class=\"ans-mile\">"+mile+"</span>";
+  html+="</div>";
+ }
+ rec.sheet.innerHTML=html;
+ rec.lastValue=text;
+ /* 申论屏原字数计数与格子口径对齐：非空白字符数（原计数含换行空格） */
+ if(rec.ta.id==="essayText"){
+  var cnt=document.getElementById("essayCount");
+  if(cnt&&cnt.textContent!==String(chars))cnt.textContent=chars;
+ }
+}
+function schedule(rec){
+ if(rec.pending)return;rec.pending=true;
+ var run=function(){rec.pending=false;if(document.contains(rec.ta))renderOne(rec)};
+ if(window.requestAnimationFrame)requestAnimationFrame(run);else setTimeout(run,16);
+}
+function attach(ta,cfg){
+ if(ta.getAttribute("data-ans-sheet"))return;
+ ta.setAttribute("data-ans-sheet","1");
+ var wrap=document.createElement("div");wrap.className="ans-sheet-wrap";
+ wrap.innerHTML="<p class=\"ans-sheet-stats\"></p><div class=\"ans-sheet\" aria-label=\"方格答题卡预览\"></div>";
+ var anchor=cfg.anchor?document.getElementById(cfg.anchor):null;
+ var ref=anchor||ta;
+ if(ref.parentNode)ref.parentNode.insertBefore(wrap,ref.nextSibling);
+ var rec={ta:ta,cfg:cfg,wrap:wrap,stats:wrap.children[0],sheet:wrap.children[1],lastValue:null,pending:false};
+ attached.push(rec);
+ renderOne(rec);
+}
+function scan(){
+ Object.keys(TARGETS).forEach(function(id){
+  var ta=document.getElementById(id);
+  if(ta)attach(ta,TARGETS[id]);
+ });
+ /* 旧版手动点开的格子预览与自动方格重复，隐藏旧按钮，少一次点选 */
+ var oldBtn=document.getElementById("v50GridBtn");
+ if(oldBtn&&oldBtn.parentNode)oldBtn.parentNode.style.display="none";
+ attached=attached.filter(function(rec){return document.contains(rec.ta)});
+ attached.forEach(function(rec){
+  if(rec.ta.value!==rec.lastValue)schedule(rec);
+ });
+}
+document.addEventListener("input",function(e){
+ attached.forEach(function(rec){if(rec.ta===e.target)schedule(rec)});
+});
+if(window.MutationObserver){
+ var scanQueued=false;
+ new MutationObserver(function(){
+  if(scanQueued)return;scanQueued=true;
+  setTimeout(function(){scanQueued=false;scan()},60);
+ }).observe(document.documentElement,{childList:true,subtree:true});
+}
+setInterval(scan,700); /* 草稿恢复等程序回填输入框时同步方格 */
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",scan);else scan();
+window.AnsSheet={layout:layout,tokenizeParagraph:tokenizeParagraph,cols:COLS};
+})();
+</script>
 </body>
 </html>
