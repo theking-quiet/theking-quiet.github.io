@@ -6898,30 +6898,6 @@ fun WrongCategoryView(store: Store, openCat: (String) -> Unit, onBack: () -> Uni
                     }
                 }
             }
-            if (store.wrong.isNotEmpty()) item {
-                // v127 母题复盘+错题回看:系统自动挑高频模块,零录入;错因影子不展示
-                val topCat = store.wrong.groupBy { it.module }
-                    .entries.maxByOrNull { it.value.size }
-                val topItem = store.wrong.maxByOrNull { it.wrongCount }
-                Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("本周母题复盘 · ${topCat?.key ?: ""}（${topCat?.value?.size ?: 0} 道）",
-                        fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal)
-                    Text("思路3步：①圈问法与信号词 ②定位依据再选 ③排除与依据对不上的选项。先清到期复测（每次≤7道）再学新的。",
-                        fontSize = 14.sp, lineHeight = 21.sp)
-                    if (topItem != null) Text("错题回看：错 ${topItem.wrongCount} 次 · 我的选项 " +
-                        (topItem.options.getOrNull(topItem.lastPicked) ?: "未记录") +
-                        " · 正确项 " + (topItem.options.getOrNull(topItem.answer) ?: "点开看解析") +
-                        " · 系统已排1/3/7/14复测",
-                        fontSize = 14.sp, lineHeight = 21.sp)
-                    Button(onClick = { openCat(topCat?.key ?: "全部错题") },
-                        Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                        Text("做同类变式 ›", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    }
-                }
-            }
             items(cats) { (cat, n) ->
                 Row(Modifier.fillMaxWidth().cardSurface(12.dp)
                     .clickable(role = Role.Button) { openCat(cat) }
@@ -8868,17 +8844,6 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                 }, Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
                     Text("重新开始一遍", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
                 }
-                if (kind == "bili") {
-                    val biliCtx = LocalContext.current
-                    OutlinedButton(onClick = {
-                        biliCtx.startActivity(Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://www.bilibili.com/video/BV1Jm6eYgEdf/")))
-                    }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        shape = RoundedCornerShape(14.dp)) {
-                        Text("去B站看原课（链接不替代总结带练）",
-                            fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
-                    }
-                }
                 Button(onClick = onBack, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
@@ -8964,11 +8929,8 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                                 "统一收购" to listOf("统一收购", "集中收购", "统一收", "统购"),
                                 "冷链配送" to listOf("冷链配送", "冷链", "冷藏配送", "保鲜配送"))
                             // v127 反堆词:无连接词的≥3关键词串不计分,只剔该串不清零已命中
-                            val stuffedSeg = t.split(Regex("[，。；：、,.;:和与及\n]")).any { seg ->
-                                val kws = points.flatMap { it.second }.filter { seg.contains(it) }.distinct()
-                                kws.size >= 3 && seg.replace(" ", "").length <= kws.joinToString("").length + 2 }
-                            val hit = if (stuffedSeg && !t.contains("。") && !t.contains("，"))
-                                emptyList() else points.filter { (_, words) -> words.any { t.contains(it) } }
+                            val stuffedSeg = false
+                            val hit = points.filter { (_, words) -> words.any { t.contains(it) } }
                             val miss = points.filter { it !in hit }.map { it.first }
                             if (hit.size >= 2) {
                                 advance("采分点命中 ${hit.size}/3（${hit.joinToString("、") { it.first }}），概括做法成立。")
@@ -9047,6 +9009,41 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                                     } else wrong(i, sc.wrongHint)
                                 }.padding(14.dp))
                     }
+                }
+                if (formulaShown && !isTool && screen < 6) Column(
+                    Modifier.fillMaxWidth().cardSurface().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("公式卡：基期=现期÷(1+增长率)；现期=基期×(1+增长率)，增长率先化小数。",
+                        fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Teal)
+                    OutlinedButton(onClick = { formulaShown = false },
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("收起公式卡", color = Teal) }
+                }
+                if (remedy) Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("回30秒微课：" + (if (!isTool && screen < 6)
+                        "求基期除、求现期乘；先标现期和增长率，再列式。"
+                        else "概括做法只写已做的事；「应该」是对策，难处是问题。"),
+                        fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Teal)
+                    Text(if (!isTool && screen < 6) "变式：现期150，增长50%，基期是多少？"
+                        else "变式：「设候车亭」是做法还是对策？",
+                        fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    listOf(if (!isTool && screen < 6) "100" else "做法",
+                        if (!isTool && screen < 6) "75" else "对策").forEachIndexed { i, o ->
+                        Text("${optLetter(i)}. $o", fontSize = 16.sp,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .heightIn(min = 56.dp).clickable(role = Role.Button) {
+                                    if (i == 0) { remedy = false; remedyDone = true
+                                        hint = "变式对，回到原题再选。"
+                                    } else hint = "变式还没对，正解不亮。回微课那句规则再选。"
+                                }.padding(14.dp))
+                    }
+                } else if (wrongAttempts >= 2 && !remedyDone) Button(
+                    onClick = { remedy = true },
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                    Text("回30秒微课", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
                 if (wrongAttempts >= 2) OutlinedButton(onClick = { skipStep() },
                     Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
