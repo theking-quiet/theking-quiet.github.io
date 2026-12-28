@@ -252,7 +252,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：借 FSRS 的到期复测思路，当前是 1/3/7/14 固定档位，不冒充完整 FSRS 参数模型；FSRS 只影子记录，不影响到期日
-const val APP_VERSION = "v125" // v124 三端对齐版,首页与「我的」可见
+const val APP_VERSION = "v126" // v124 三端对齐版,首页与「我的」可见
 const val FSRS_NOTE = "间隔复习（间隔复习思路）：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。当前是固定档位。"
 // 复测阶梯统一 1/3/7/14：step 0..3 对应四档，step3 答对才退出；旧队列 step0..2 语义不变直接兼容
 val REVIEW_INTERVALS = listOf(1, 3, 7, 14)
@@ -783,8 +783,9 @@ class Store(ctx: Context) {
     var isoVersion by mutableIntStateOf(isoInit.second)
     var isoStatus by mutableStateOf(if (isoInit.first > 0)
         "已导入 ${isoInit.first} 题（v${isoInit.second}）· 题面只存本机，云端只存密文"
-        else "河南模拟题包正在自动加载…")
+        else "河南模拟+补充题库题包正在自动加载…")
     private val isoBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var isoBundleCheckedForVersion = -1 // v126:已比过随包bundle的本机版本,同版不重复读文件
     var doneVersion by mutableIntStateOf(0)
     private val syncBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     private var lastSyncAt: String? = prefs.getString("sync-last-at", null)
@@ -841,11 +842,14 @@ class Store(ctx: Context) {
     }
     // v124 河南模拟入统一统计:每答一题计已做/答对(判后锁定防重复),
     // 错题/待复测沿用本地题号计数;只存题号+勾选于本机,题面不进同步。
-    fun recordIsoAnswer(qid: String, correct: Boolean, picked: Int) {
+    // v126:doneByMod/rightByMod 按题 module 记(补充题各归其模块),不再全记「河南模拟」一类;
+    // module 为空兜底「综合」(与网页 q.module||'综合' 同口径)
+    fun recordIsoAnswer(qid: String, correct: Boolean, picked: Int, module: String = "") {
         doneCount += 1
         if (correct) rightCount += 1
-        doneByModJson.put("河南模拟", doneByModJson.optInt("河南模拟") + 1)
-        if (correct) rightByModJson.put("河南模拟", rightByModJson.optInt("河南模拟") + 1)
+        val mod = module.ifBlank { "综合" }
+        doneByModJson.put(mod, doneByModJson.optInt(mod) + 1)
+        if (correct) rightByModJson.put(mod, rightByModJson.optInt(mod) + 1)
         doneVersion += 1
         val p = appCtx.getSharedPreferences("kaogong-sample", Context.MODE_PRIVATE)
         val o = try { JSONObject(p.getString("v124.isoPicked", "{}") ?: "{}") }
@@ -3059,12 +3063,17 @@ class Store(ctx: Context) {
     // 打开自动解密存本机,不用导入不用设同步码。混淆密钥为代码内派生常量(非用户同步码),
     // 懂技术者可提取,个人自用已告知接受。v120 导入/云同步保留作更新兜底,云端更高 version 优先。
     private fun loadIsoBundleIfNeeded() {
+        // v126:不再「本机有包就跳过」——随包 bundle version 比本机新才解密覆盖,
+        // 同版/旧版不覆盖(手动导入或云端更新的包不被随包旧版盖掉)
         refreshIsoLocal()
-        if (isoCount > 0) return
+        if (isoCount > 0 && isoBundleCheckedForVersion == isoVersion) return
         try {
             val text = appCtx.assets.open("iso-bundle.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
             val b = JSONObject(text)
             if (b.optString("kind") != "kg-iso-bundle") return
+            if (isoCount > 0 && b.optInt("version", 1) <= isoVersion) {
+                isoBundleCheckedForVersion = isoVersion; return
+            }
             val pp = listOf("kg", "iso", "bundle", "v121", "henan", "sim", "personal").joinToString("-")
             val key = SecretKeySpec(MessageDigest.getInstance("SHA-256")
                 .digest(pp.toByteArray(Charsets.UTF_8)), "AES")
@@ -3085,9 +3094,10 @@ class Store(ctx: Context) {
             inflater.end()
             val plain = String(out.toByteArray(), Charsets.UTF_8)
             val pack = parseIsoPack(plain) ?: return
+            if (isoCount > 0 && pack.version <= isoVersion) return // 内层 pack 不比本机新不覆盖
             if (writeIsoPackFile(plain)) {
                 refreshIsoLocal()
-                isoStatus = "河南模拟已就绪：${pack.questions.size} 题，点首页「河南模拟」直接练"
+                isoStatus = "河南模拟+补充题库已就绪：${pack.questions.size} 题，点首页「河南模拟+补充题库」直接练"
             }
         } catch (e: Exception) { /* 随包加载失败静默,导入/云同步兜底仍在 */ }
     }
@@ -3237,7 +3247,7 @@ class Store(ctx: Context) {
                             if (saved) {
                                 prefs.edit().putBoolean("iso-pending-upload", false).apply()
                                 refreshIsoLocal()
-                                isoStatus = "已自动同步河南模拟题包：${pack.questions.size} 题（v${pack.version}），点首页「河南模拟」开始"
+                                isoStatus = "已自动同步河南模拟+补充题库题包：${pack.questions.size} 题（v${pack.version}），点首页「河南模拟+补充题库」开始"
                             } else {
                                 isoStatus = "河南模拟题包拉到了但本机存不下，下次回首页再试"
                             }
@@ -3253,7 +3263,7 @@ class Store(ctx: Context) {
                             "本机已有 ${localPack.questions.size} 题；加密同步没成功，联网后回首页会自动重试。联网后回首页会自动重试"
                     }
                     else -> {
-                        isoStatus = "河南模拟已就绪：$isoCount 题（v$isoVersion）"
+                        isoStatus = "河南模拟+补充题库已就绪：$isoCount 题（v$isoVersion）"
                     }
                 }
             } catch (e: Exception) {
@@ -4363,13 +4373,13 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
-                ToolCard("河南模拟",
+                ToolCard("河南模拟+补充题库",
                     if (store.isoCount > 0) "${store.isoCount} 题随机练，答错进错题待复测"
                     else "题包自动加载中，稍等再点",
                     "模拟 · 第三方参考 ›", Modifier.weight(1f)) {
                     if (store.isoCount > 0) openIso() else {
                         store.pullIsoPack()
-                        Toast.makeText(ctx, "河南模拟题包正在加载，稍等再点",
+                        Toast.makeText(ctx, "河南模拟+补充题库题包正在加载，稍等再点",
                             Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -4408,7 +4418,7 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
                     isoWrongN > 0 -> OutlinedButton(onClick = { openIso() },
                         Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         shape = RoundedCornerShape(12.dp)) {
-                        Text("去河南模拟复测错题（$isoWrongN 道）",
+                        Text("去河南模拟+补充题库复测错题（$isoWrongN 道）",
                             fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
                     }
                 }
@@ -4753,7 +4763,7 @@ fun PracticeView(store: Store, openQuiz: (String, String, Int) -> Unit, openLess
             .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             EntryRow("题", "题库 39,276 道", "行测分类刷题，点开选大类小类") { openCats() }
-            EntryRow("豫", "河南模拟",
+            EntryRow("豫", "河南模拟+补充题库",
                 (if (store.isoCount > 0) "${store.isoCount} 题随机练" else "题包自动加载中") +
                     " · 模拟 · 第三方参考") { openIso() }
             EntryRow("考", "模拟考试", "6 套 · 120 题整卷限时") { openMock() }
@@ -8305,7 +8315,10 @@ fun clearSampleWrong(ctx: Context, step: Int) {
 // 计数只存 qid 与次数,不含题面。
 data class IsoQuestion(val qid: String, val stem: String, val options: List<String>,
                        val answer: Int, val explanation: String, val module: String,
-                       val year: String, val kadian: String)
+                       val year: String, val kadian: String, val idx: Int = -1) {
+    // v126:旧版河南题 qid 为 null,错题键存的是 "idx-<下标>";新包 qid 统一后靠它迁移旧错题
+    val legacyQid: String get() = "idx-$idx"
+}
 data class IsoPack(val version: Int, val questions: List<IsoQuestion>, val rawCount: Int)
 fun parseIsoPack(text: String): IsoPack? {
     val root = try {
@@ -8324,7 +8337,8 @@ fun parseIsoPack(text: String): IsoPack? {
         val opts = (0 until optsArr.length()).map { optsArr.optString(it) }
         val answer = q.optInt("answer", -1)
         if (stem.isEmpty() || opts.size !in 2..8 || answer !in opts.indices) continue
-        val qid = if (q.has("qid") && !q.isNull("qid")) q.opt("qid").toString() else "idx-$i"
+        val qidRaw = if (q.has("qid") && !q.isNull("qid")) q.opt("qid").toString().trim() else ""
+        val qid = qidRaw.ifEmpty { "idx-$i" } // v126:有 qid 用 qid 作错题/复测键,缺失兜底旧下标键
         val kadian = when (val ann = annotations?.opt(qid)) {
             is JSONObject -> ann.optString("kadian")
             is String -> ann
@@ -8334,7 +8348,7 @@ fun parseIsoPack(text: String): IsoPack? {
             q.optString("explanation").ifEmpty { q.optString("explain") },
             q.optString("module"),
             if (q.has("year") && !q.isNull("year")) q.opt("year").toString() else "",
-            kadian))
+            kadian, i))
     }
     if (out.isEmpty()) return null
     return IsoPack(version, out, arr.length())
@@ -8359,13 +8373,18 @@ fun saveIsoWrongCounts(ctx: Context, m: Map<String, Int>) {
 }
 // v123 计数口径统一:错题/待复测按题数计(同题错多次仍1题);只存题号+次数于本机,不进云同步快照
 fun isoWrongTotal(ctx: Context): Int = isoWrongCounts(ctx).size
-fun recordIsoWrong(ctx: Context, qid: String) {
-    val m = isoWrongCounts(ctx).toMutableMap(); m[qid] = (m[qid] ?: 0) + 1
+fun recordIsoWrong(ctx: Context, qid: String, legacyQid: String? = null) {
+    val m = isoWrongCounts(ctx).toMutableMap()
+    // v126:旧下标键的错次并入 qid 键,不重复计题、旧错题不丢
+    if (legacyQid != null && legacyQid != qid) m.remove(legacyQid)?.let { m[qid] = (m[qid] ?: 0) + it }
+    m[qid] = (m[qid] ?: 0) + 1
     saveIsoWrongCounts(ctx, m)
 }
-fun clearIsoWrong(ctx: Context, qid: String) {
+fun clearIsoWrong(ctx: Context, qid: String, legacyQid: String? = null) {
     val m = isoWrongCounts(ctx).toMutableMap()
-    if (m.remove(qid) != null) saveIsoWrongCounts(ctx, m)
+    var changed = m.remove(qid) != null
+    if (legacyQid != null && legacyQid != qid && m.remove(legacyQid) != null) changed = true
+    if (changed) saveIsoWrongCounts(ctx, m)
 }
 // v124 手动导入兜底只留「我的→设置」高级区,首页河南模拟卡直接练
 @Composable
@@ -8376,7 +8395,7 @@ fun IsoImportRow(store: Store) {
     }
     Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("高级：河南模拟题包", fontWeight = FontWeight.Bold, color = Teal)
+        Text("高级：河南模拟+补充题库题包", fontWeight = FontWeight.Bold, color = Teal)
         Text(store.isoStatus, fontSize = 12.sp, lineHeight = 17.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = {
@@ -8384,7 +8403,7 @@ fun IsoImportRow(store: Store) {
                 "application/octet-stream"))
         }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(12.dp)) {
-            Text("手动导入河南模拟题包", fontWeight = FontWeight.Bold, color = Teal)
+            Text("手动导入河南模拟+补充题库题包", fontWeight = FontWeight.Bold, color = Teal)
         }
     }
 }
@@ -8401,7 +8420,7 @@ fun IsoPracticeView(store: Store, onBack: () -> Unit) {
         catch (e: Exception) { null }
     }
     Column(Modifier.fillMaxSize()) {
-        TopBar("河南模拟", onBack)
+        TopBar("河南模拟+补充题库", onBack)
         if (pack == null) {
             Column(Modifier.fillMaxWidth()
                 .align(Alignment.CenterHorizontally)
@@ -8445,7 +8464,7 @@ fun IsoPracticeView(store: Store, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("第${pos % order.size + 1}/${pack.questions.size}题 · " +
                 listOf(q.module, q.year).filter { it.isNotEmpty() }
-                .joinToString(" · ").ifEmpty { "河南模拟" } +
+                .joinToString(" · ").ifEmpty { "河南模拟+补充题库" } +
                 " · 共 ${pack.questions.size} 题随机练" +
                 if (answered > 0) " · 本次答对 $right/$answered" else "",
                 fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal)
@@ -8466,14 +8485,14 @@ fun IsoPracticeView(store: Store, onBack: () -> Unit) {
                         .clickable(role = Role.Button) {
                             if (picked != null) return@clickable // 判后锁定,不重复记账
                             picked = i; answered += 1
-                            store.recordIsoAnswer(q.qid, i == q.answer, i)
+                            store.recordIsoAnswer(q.qid, i == q.answer, i, q.module)
                             if (i == q.answer) {
                                 right += 1
                                 // 同轮错过的不清待复测,下次进来首答对才清(同 v119)
-                                if (q.qid !in wrongThisRun) clearIsoWrong(ctx, q.qid)
+                                if (q.qid !in wrongThisRun) clearIsoWrong(ctx, q.qid, q.legacyQid)
                             } else {
                                 wrongThisRun = wrongThisRun + q.qid
-                                recordIsoWrong(ctx, q.qid)
+                                recordIsoWrong(ctx, q.qid, q.legacyQid)
                             }
                             wrongTotal = isoWrongTotal(ctx)
                         }.padding(14.dp))
@@ -8491,7 +8510,7 @@ fun IsoPracticeView(store: Store, onBack: () -> Unit) {
                 // v123 考点兜底:原包未标注时用模块/年份兜底,不留空白
                 Text("考点：" + cleanIsoText(q.kadian).ifEmpty {
                     listOf(q.module, q.year).filter { it.isNotEmpty() }
-                        .joinToString(" · ").ifEmpty { "河南模拟综合" } + "（原包未标注考点）" },
+                        .joinToString(" · ").ifEmpty { "河南模拟+补充题库综合" } + "（原包未标注考点）" },
                     fontSize = 15.sp, lineHeight = 23.sp, color = Teal,
                     modifier = Modifier.fillMaxWidth().cardSurface().padding(14.dp))
                 if (!ok) Text("已记入错题 · 待复测，下次进来首答对才清。",
