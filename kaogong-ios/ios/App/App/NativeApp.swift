@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v127" // v127 用户面版本号（首页/我的小字）
+let kAppVersion = "v127" // v127 用户面版本号（首页/我的小字，iOS重触发）
 
 // 考公学习·反复学 原生版:首页/反复学(轮次+今日任务+弱项弱项)/66微课讲解+随堂测/刷题/模考/时政/申论全文写作+智能批改/收藏笔记/错题本
 // 教学法:轮回经验树法——66微课一轮反复学,错题写一句话经验挂知识点,1/3/7/14天空白复测,轮末只攻弱项再开新轮
