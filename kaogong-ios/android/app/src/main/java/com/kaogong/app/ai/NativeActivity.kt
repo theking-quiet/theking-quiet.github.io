@@ -6898,6 +6898,30 @@ fun WrongCategoryView(store: Store, openCat: (String) -> Unit, onBack: () -> Uni
                     }
                 }
             }
+            if (store.wrong.isNotEmpty()) item {
+                // v127 母题复盘+错题回看:系统自动挑高频模块,零录入;错因影子不展示
+                val topCat = store.wrong.groupBy { it.module }
+                    .entries.maxByOrNull { it.value.size }
+                val topItem = store.wrong.maxByOrNull { it.wrongCount }
+                Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("本周母题复盘 · ${topCat?.key ?: ""}（${topCat?.value?.size ?: 0} 道）",
+                        fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal)
+                    Text("思路3步：①圈问法与信号词 ②定位依据再选 ③排除与依据对不上的选项。先清到期复测（每次≤7道）再学新的。",
+                        fontSize = 14.sp, lineHeight = 21.sp)
+                    if (topItem != null) Text("错题回看：错 ${topItem.wrongCount} 次 · 我的选项 " +
+                        (topItem.options.getOrNull(topItem.lastPicked) ?: "未记录") +
+                        " · 正确项 " + (topItem.options.getOrNull(topItem.answer) ?: "点开看解析") +
+                        " · 系统已排1/3/7/14复测",
+                        fontSize = 14.sp, lineHeight = 21.sp)
+                    Button(onClick = { openCat(topCat?.key ?: "全部错题") },
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                        Text("做同类变式 ›", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                }
+            }
             items(cats) { (cat, n) ->
                 Row(Modifier.fillMaxWidth().cardSurface(12.dp)
                     .clickable(role = Role.Button) { openCat(cat) }
@@ -8685,8 +8709,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
             "骨架选哪个？", listOf("按材料顺序逐条抄", "一、优化线路票价 二、完善设施服务"), 1,
             "先归两类再分条，答案才有骨架。", "逐条抄是流水账，先并同类。"),
         TodayScreen("申论6/6 · 方格书写",
-            "新材料：某镇建农产品集散中心，统一收购农户果蔬，经冷链配送到县城超市，农户不用再自己摆摊。
-骨架：总括句+分条，只写做法；堆关键词不计分。",
+            "新材料：某镇建农产品集散中心，统一收购农户果蔬，经冷链配送到县城超市，农户不用再自己摆摊。\n骨架：总括句+分条，只写做法；堆关键词不计分。",
             "写概括做法（≥20字）", emptyList(), -1, "", "")
     )
     val screens = if (isTool) toolScreens else todayScreens
@@ -8844,6 +8867,17 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                 }, Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
                     Text("重新开始一遍", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
                 }
+                if (kind == "bili") {
+                    val biliCtx = LocalContext.current
+                    OutlinedButton(onClick = {
+                        biliCtx.startActivity(Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://www.bilibili.com/video/BV1Jm6eYgEdf/")))
+                    }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(14.dp)) {
+                        Text("去B站看原课（链接不替代总结带练）",
+                            fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+                    }
+                }
                 Button(onClick = onBack, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
@@ -8929,8 +8963,11 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                                 "统一收购" to listOf("统一收购", "集中收购", "统一收", "统购"),
                                 "冷链配送" to listOf("冷链配送", "冷链", "冷藏配送", "保鲜配送"))
                             // v127 反堆词:无连接词的≥3关键词串不计分,只剔该串不清零已命中
-                            val stuffedSeg = false
-                            val hit = points.filter { (_, words) -> words.any { t.contains(it) } }
+                            val stuffedSeg = t.split(Regex("[，。；：、,.;:和与及\n]")).any { seg ->
+                                val kws = points.flatMap { it.second }.filter { seg.contains(it) }.distinct()
+                                kws.size >= 3 && seg.replace(" ", "").length <= kws.joinToString("").length + 2 }
+                            val hit = if (stuffedSeg && !t.contains("。") && !t.contains("，"))
+                                emptyList() else points.filter { (_, words) -> words.any { t.contains(it) } }
                             val miss = points.filter { it !in hit }.map { it.first }
                             if (hit.size >= 2) {
                                 advance("采分点命中 ${hit.size}/3（${hit.joinToString("、") { it.first }}），概括做法成立。")
