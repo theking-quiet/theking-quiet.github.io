@@ -1,11 +1,11 @@
 {
-  "status": "failed",
-  "run_id": "51906163501",
-  "run_number": 216,
-  "sha": "072488a74cd8e02e19ca841e1b35f3baaa74ed1e",
+  "status": "success",
+  "run_id": "52297093912",
+  "run_number": 245,
+  "sha": "9ff770c4dd753692acd19eadb693872125c6e6ba",
   "ipa": "Kaogong100-unsigned.ipa",
-  "size_bytes": 0,
-  "sha256": "",
-  "built_at": "2026-12-26T06:00:54Z",
-  "artifact_url": "https://github.com/theking-quiet/theking-quiet.github.io/actions/runs/51906163501"
+  "size_bytes": 5300256,
+  "sha256": "0809a38b405928631c0cee1b5e8f6ca1a06fe4167890b56f09cdd60e65d274d0",
+  "built_at": "2026-12-28T13:01:20Z",
+  "artifact_url": "https://github.com/theking-quiet/theking-quiet.github.io/actions/runs/52297093912"
 }
