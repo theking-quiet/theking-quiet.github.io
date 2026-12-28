@@ -252,7 +252,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：借 FSRS 的到期复测思路，当前是 1/3/7/14 固定档位，不冒充完整 FSRS 参数模型；FSRS 只影子记录，不影响到期日
-const val APP_VERSION = "v126" // v124 三端对齐版,首页与「我的」可见
+const val APP_VERSION = "v127" // v124 三端对齐版,首页与「我的」可见
 const val FSRS_NOTE = "间隔复习（间隔复习思路）：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。当前是固定档位。"
 // 复测阶梯统一 1/3/7/14：step 0..3 对应四档，step3 答对才退出；旧队列 step0..2 语义不变直接兼容
 val REVIEW_INTERVALS = listOf(1, 3, 7, 14)
@@ -6898,6 +6898,30 @@ fun WrongCategoryView(store: Store, openCat: (String) -> Unit, onBack: () -> Uni
                     }
                 }
             }
+            if (store.wrong.isNotEmpty()) item {
+                // v127 母题复盘+错题回看:系统自动挑高频模块,零录入;错因影子不展示
+                val topCat = store.wrong.groupBy { it.module }
+                    .entries.maxByOrNull { it.value.size }
+                val topItem = store.wrong.maxByOrNull { it.wrongCount }
+                Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("本周母题复盘 · ${topCat?.key ?: ""}（${topCat?.value?.size ?: 0} 道）",
+                        fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal)
+                    Text("思路3步：①圈问法与信号词 ②定位依据再选 ③排除与依据对不上的选项。先清到期复测（每次≤7道）再学新的。",
+                        fontSize = 14.sp, lineHeight = 21.sp)
+                    if (topItem != null) Text("错题回看：错 ${topItem.wrongCount} 次 · 我的选项 " +
+                        (topItem.options.getOrNull(topItem.lastPicked) ?: "未记录") +
+                        " · 正确项 " + (topItem.options.getOrNull(topItem.answer) ?: "点开看解析") +
+                        " · 系统已排1/3/7/14复测",
+                        fontSize = 14.sp, lineHeight = 21.sp)
+                    Button(onClick = { openCat(topCat?.key ?: "全部错题") },
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                        Text("做同类变式 ›", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                }
+            }
             items(cats) { (cat, n) ->
                 Row(Modifier.fillMaxWidth().cardSurface(12.dp)
                     .clickable(role = Role.Button) { openCat(cat) }
@@ -8186,9 +8210,9 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
             Text("今日学习", fontWeight = FontWeight.Bold, fontSize = 18.sp,
                 color = Teal, modifier = Modifier.weight(1f))
             StatusBadge(when {
-                sampleDone -> "已完成 14/14步"
-                sampleIdx > 0 -> "第${sampleIdx + 1}/14步"
-                else -> "第1/14步"
+                sampleDone -> "已完成 12/12步"
+                sampleIdx > 0 -> "第${sampleIdx + 1}/12步"
+                else -> "第1/12步"
             })
         }
         if (today == null) {
@@ -8201,7 +8225,7 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
             Text("配套课 ${lesson.id} ${lesson.title} · ${lesson.mod} · 约 ${lesson.mins} 分钟 · $reason",
                 fontSize = 13.sp, lineHeight = 19.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            AppProgress((if (sampleDone) 14 else sampleIdx).toFloat() / 14f,
+            AppProgress((if (sampleDone) 12 else sampleIdx).toFloat() / 12f,
                 Modifier.fillMaxWidth())
             Button(onClick = { openSample("today") },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
@@ -8209,8 +8233,8 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text(when {
                     sampleDone -> "今日已完成 · 再练一遍"
-                    sampleIdx > 0 -> "继续今天的学习 · 第${sampleIdx + 1}/14步"
-                    else -> "开始今天的学习 · 第1/14步"
+                    sampleIdx > 0 -> "继续今天的学习 · 第${sampleIdx + 1}/12步"
+                    else -> "开始今天的学习 · 第1/12步"
                 }, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
             val sampleWrongN = sampleWrongTotal(sampleCtx)
@@ -8232,7 +8256,7 @@ fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, openSample: (String
                 Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("今日一条线 · 资料 → 申论自动衔接", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal)
-                    Text("今日一条线：资料增长率 8 步 → 申论概括做法 6 步 ›", fontWeight = FontWeight.Bold, color = Teal,
+                    Text("今日一条线：资料增长率 6 步 → 申论概括做法 6 步 ›", fontWeight = FontWeight.Bold, color = Teal,
                         modifier = Modifier.fillMaxWidth().cardSurface().clickable(role = Role.Button) { openSample("today") }.padding(14.dp))
                 }
             }
@@ -8282,7 +8306,7 @@ fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, openSample: (String
 }
 
 
-// v116 今日一条线+工具带练(范文/时政/B站先总结+带练题,与网页/iOS一致):资料8屏→申论6屏自动衔接,一屏一事。
+// v116 今日一条线+工具带练(范文/时政/B站先总结+带练题,与网页/iOS一致):资料6屏→申论6屏自动衔接,一屏一事。
 // 答对一句为什么并自动推进(反馈带到下一屏顶部);答错只标红所选+针对提示,不亮正解,原地重选。
 // E3选满2句才判;v117水波纹即时反馈+重复提交幂等(无全局锁)+会话级进度落盘续学。
 // 系统记首答/用时/重试,结束给系统判断;不出现把握度自报,无"下一步"按钮。
@@ -8533,20 +8557,18 @@ fun IsoPracticeView(store: Store, onBack: () -> Unit) {
 }
 // v119 错第2次的更具体提示(不亮正解,只把判断依据说得更细)
 val SAMPLE_STRONG_HINTS = listOf(
-    "更具体：句子是「2025比2024」，被比的2024是尺子，尺子就是基期，选被比的那个年份。",
-    "更具体：现期=基期×(1+增长率)，把基期单独留下只能用除，选带除号的公式。",
-    "更具体：示范第一步只做一件事——标出题目给的两个数，别急着算，选先标量的。",
-    "更具体：120是现期、比基期大，列式结果必须比120小，选算出来更小的列式。",
-    "更具体：括号里已有1，空里只填增长率化成的小数，25%就是0.25，选小数不选百分数本身。",
-    "更具体：求现期往前乘，80×1.15，先算80的15%是12，再加回80，选这个结果。",
-    "更具体：156是现期，基期=156÷1.3，把156平均分成13份取10份，选这个商。",
-    "更具体：90是现期，基期=90÷1.25，先想1.25×70=87.5，再往上凑到90，选凑得上的。",
-    "更具体：能写的是已经发生的动作；带「应该」的是建议、说难处的是问题，都不写。",
-    "更具体：满意是做完之后的感觉，不是动作本身；概括做法只留动作和数字。",
-    "更具体：逐句问「这是已经做的事吗」，问题句和「应该」句排除，剩下两句就是做法。",
-    "更具体：先把四项分成两堆——线路票价一堆、设施服务一堆，选带两类标题的骨架。",
-    "更具体：空里要填材料原词和数字，不能填「很多、很便宜」这类模糊词。",
-    "更具体：照骨架分两条写——先写建集散中心统一收购，再写冷链配送进超市，每条带材料原词。")
+    "更具体：问2024年就是求基期，被比的2024是尺子。",
+    "更具体：示范第一步只标现期和增长率，别急着算。",
+    "更具体：120是现期、比基期大，列式结果必须比120小。",
+    "更具体：1.3×120=156，商约120，凑整乘回去验。",
+    "更具体：90是现期，基期=90÷1.25，先想1.25×72=90。",
+    "更具体：求现期往前乘，80×1.15，先算15%是12再加回。",
+    "更具体：概括做法只写已经做的事，对策和问题都不写。",
+    "更具体：满意是效果不是动作，满架里只留做法和数字。",
+    "更具体：带「应该」的是还没做的对策，不进做法架。",
+    "更具体：逐句问「这是已经做的事吗」，问题句和对策句排除。",
+    "更具体：先分两堆——线路票价一堆、设施服务一堆，再搭骨架。",
+    "更具体：照骨架分条写，每条带材料原词，堆关键词不计分。")
 // v119 申论方格答题卡镜像:逻辑文本与视觉格子分离,格子只做显示层;
 // 每行25格,数字/英文两个占一格,换行另起一行;至少显示100格(4行)全程可见,超出自动加行。
 // v123 方格占格计数(与 AnswerGrid 同口径):判卷限字与前端拦截共用
@@ -8619,81 +8641,76 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
     val isTool = kind != "today"
     val toolScreens = when (kind) {
         "fanwen" -> listOf(
-            TodayScreen("范文1/3 · 先拆", "范文骨架：总论点一句 → 分论点三条（每条总括词+材料细节）→ 结尾回扣。先看骨架，不仿写。",
-                "分论点怎么写才得分？", listOf("只写口号", "总括词 + 材料原词细节"), 1,
-                "总括词定方向，原词细节拿采分点。", "口号没有材料细节，采分点落在原词上。"),
-            TodayScreen("范文2/3 · 再填", "总论点：优化公共服务。分论点一：___。",
+            TodayScreen("范文1/3 · 拆结构", "结构公式：总论点一句 → 分论点三条（总括词+材料细节）→ 结尾回扣。范文句：完善公共服务，要在设施上补短板。设候车亭、开通预约乘车，让群众出行更方便。可迁移句式：「完善___，要在___上补短板。」",
+                "哪句是中心句？", listOf("完善公共服务，要在设施上补短板", "让群众出行更方便"), 0,
+                "中心句定方向，后面是材料原词细节。", "中心句带总括词，效果句不是中心句。"),
+            TodayScreen("范文2/3 · 填关键句", "只挖1空：总论点：优化公共服务。分论点一：___。",
                 "选填法", listOf("完善设施：设候车亭、开通预约乘车", "要努力提升服务水平"), 0,
                 "有总括词又有材料细节。", "「努力提升」是口号，找带总括词和具体做法的那句。"),
-            TodayScreen("范文3/3 · 仿写",
-                "照骨架仿写一句：总括词 + 材料原词细节。例：完善设施服务：设候车亭、开通预约乘车。写你自己的版本（≥20字，限100格）。",
+            TodayScreen("范文3/3 · 仿写自检",
+                "仿写1句并自检3条：①有总括词 ②有材料原词 ③只写做法。例：完善设施服务：设候车亭、开通预约乘车。（≥20字，限100格，不提交不排名）",
                 "仿写一句（总括词+具体做法）", emptyList(), -1, "", ""))
         "shizheng" -> listOf(
-            TodayScreen("时政1/2 · 先总结", "用法：时政不是背条目，是攒「主题+可引用做法」。每条记：谁、做了什么、能用在哪类题。出处：条目来自「每月时政」页（每条自带来源标注），带练只练用法，不另编时政。",
-                "一条时政最该记什么？", listOf("整段原文背下来", "主题 + 做法 + 能用在哪类题"), 1,
-                "记住做法和适用题型，考场才用得上。", "背原文用不上；考场要的是能引用的做法。"),
-            TodayScreen("时政2/2 · 应用",
-                "应用：看到「基层治理」类题，先想时政里记过的做法，再对材料原词。",
-                "把一条时政用进申论，正确顺序是？",
-                listOf("先背条目原文再硬套", "先定主题与做法，再对材料原词落点"), 1,
-                "先主题做法、再对原词，才不跑题。做完可去每月时政看本月条目。", "硬套原文会跑题，先对材料再引用。"))
+            TodayScreen("时政1/2 · 本月主题", "结论1：记「主题+可引用做法」不背原文。结论2：每条看出处与日期。结论3：做法对上材料原词才用得进申论。带练做法（练归类用，不是新闻条目）：开通城乡公交线路12条，票价降至2元，设候车亭并开通预约乘车。",
+                "这条最适合用在哪类题？", listOf("公共服务/民生保障类", "科技创新类"), 0,
+                "主题是公共服务，做法是开通线路、降票价、设候车亭。", "先定主题：公交出行是公共服务。"),
+            TodayScreen("时政2/2 · 记忆卡",
+                "记忆卡：①主题先行 ②出处必看 ③原词落点。64条不展开背，后台抽题练；去每月时政页按此记本月条目。",
+                "一条时政最该记什么？",
+                listOf("整段原文背下来", "主题 + 做法 + 能用在哪类题"), 1,
+                "记住做法和适用题型，考场才用得上。", "背原文用不上；考场要的是能引用的做法。"))
         else -> listOf(
-            TodayScreen("看课1/2 · 先总结", "看课方法：先记老师的方法一句话，再做1道同类题验证，最后才看完整视频。",
-                "看完一节课算学会的标准是？", listOf("视频看完了", "能独立做对一道同类新题"), 1,
-                "做对新题才算会。", "看完不等于会，能独立做对新题才算。"),
-            TodayScreen("看课2/2 · 应用",
-                "应用：看完一节方法课，立刻做1道同类题；做错就回看方法那一句，不重刷整节。",
-                "看课后第一件事是？",
-                listOf("马上做1道同类题验证", "收藏视频以后再说"), 0,
-                "做题验证才知道会没会。做完可去首页「B站精选」选真实视频看。", "收藏不等于学会，先做题验证。"))
+            TodayScreen("看课1/2 · 方法卡", "方法3步：①记方法一句话 ②做1道同类题验证 ③才看完整视频。例题：基期=现期÷(1+增长率)，今年90万、增长25%。原课链接带练后才出现。",
+                "去年收入是多少万元？", listOf("72", "67.5", "112.5"), 0,
+                "90÷1.25=72。能独立做对才算学会。", "求基期用除，别减25%。"),
+            TodayScreen("看课2/2 · 变式验证",
+                "变式：基期80，增长15%，求现期。变式也对，方法才过关。",
+                "现期是多少？",
+                listOf("92", "68", "95"), 0,
+                "80×1.15=92。完成页有原课链接，链接不替代总结带练。", "求现期往前乘。"))
     }
     val todayScreens = listOf(
-        TodayScreen("资料1/8 · 概念微判", "比谁，谁是基期。2025比2024增长20%：拿2024当尺子。",
-            "基期是？", listOf("2025收入", "2024收入"), 1,
-            "「比2024」，拿2024当尺子，2024是基期。", "再想：比谁，谁就是被当尺子的基期。"),
-        TodayScreen("资料2/8 · 公式微判", "现期=基期×(1+增长率)。求基期就反过来除。",
-            "基期=？", listOf("现期÷(1+增长率)", "现期×(1+增长率)"), 0,
-            "现期是乘出来的，求基期就除回去。", "现期已经是乘完的结果，再乘只会更大。"),
-        TodayScreen("资料3/8 · 示范预测1", "题：现期120，增长20%，求基期。",
+        TodayScreen("资料1/6 · 圈问法", "今天只学一件事：求基期。看到「比上年增长」先圈问法。题：2025年收入120万元，比上年增长20%，求2024年。比谁，谁是基期。",
+            "这题求的是？", listOf("现期（2025年）", "基期（2024年）"), 1,
+            "问2024年，就是求基期。", "再想：比谁，谁就是被当尺子的基期。"),
+        TodayScreen("资料2/6 · 定位数据", "看我做一遍：定位现期120万元、增长率20%。为什么先标量：公式方向才不会用反。",
             "第一步先做什么？", listOf("先标现期120、增长率20%", "先猜基期约140"), 0,
-            "已标：现期120，增长率20%。先标量，才不会用反公式。", "先别猜数，先把已知量标出来。"),
-        TodayScreen("资料4/8 · 示范预测2", "已标：现期120，增长率20%。",
+            "已标：现期120，增长率20%。", "先别猜数，先把已知量标出来。"),
+        TodayScreen("资料3/6 · 列式", "照样子做，只改1处：先想再揭示。已标现期120、增长20%。模仿：现期180、增长25%，基期=180÷(1+0.25)。",
             "列式选哪个？", listOf("120÷1.2=100", "120×1.2=144"), 0,
             "基期=120÷1.2=100。求基期用除。", "120是现期，基期比它小，乘1.2反而变大。"),
-        TodayScreen("资料5/8 · 模仿填空", "现期180，增长25%。基期=180÷(1+____)。",
-            "选空里填的数（增长率化成小数）：", listOf("0.25", "25", "1.25"), 0,
-            "25%化成0.25，基期=180÷1.25=144。", "百分数进公式先化小数，括号里已经有1了。"),
-        TodayScreen("资料6/8 · 变式", "这次反过来：基期80，增长15%，求现期。",
-            "选现期是多少：", listOf("92", "68", "95"), 0,
-            "现期=80×1.15=92。求现期用乘。", "增长后比80大，先排除变小的那个，再算80×1.15。"),
-        TodayScreen("资料7/8 · 独立1", "独立做：产量156，增长30%，求基期。",
-            "基期是多少？", listOf("126", "120", "109.2"), 1,
-            "156÷1.3=120。标量、列式都对。", "别用156减30%，基期=现期÷(1+增长率)。"),
-        TodayScreen("资料8/8 · 独立2", "独立做：收入90，增长25%，求基期。",
+        TodayScreen("资料4/6 · 一种估算", "说法变了考点没变。估算（选项差距大时用）：156÷1.3，先想1.3×120=156。选项接近时老实精算。",
+            "156÷1.3约等于？", listOf("126", "120", "109"), 1,
+            "1.3×120=156，商就是120。", "凑整乘回去验商。"),
+        TodayScreen("资料5/6 · 独立新题", "没提示，像考场一样做：收入90万元，比去年增长25%，求去年。",
             "基期是多少？", listOf("72", "67.5", "112.5"), 0,
-            "90÷1.25=72。", "基期比90小但不会小太多：90÷1.25再算一遍。"),
-        TodayScreen("申论1/6 · 先教判断",
-            "概括做法=只写材料里已经做的事，不自己想对策。正例：开通线路12条（做法）。反例：应该增开线路（对策，不写）。问题：村民出行难（不写）。",
-            "哪句能写进概括做法？", listOf("应该增开更多线路", "已开通线路12条"), 1,
-            "已开通是已经做的事，才是做法。", "「应该」是还没做的对策，概括做法不写。"),
-        TodayScreen("申论2/6 · 改写对照",
-            "材料：村里开通城乡线路12条，票价2元，老人坐车很满意。\n答案：一、优化线路票价：开通城乡线路12条，票价2元。\n删：老人很满意（效果）；并：线路+票价并一条；加：总括词「优化线路票价」。",
+            "90÷1.25=72。", "基期比90小：90÷1.25再算一遍。"),
+        TodayScreen("资料6/6 · 错因回炉", "反过来求现期，防方向用反：基期80，增长15%。",
+            "现期是多少？", listOf("92", "68", "95"), 0,
+            "现期=80×1.15=92。求基期除、求现期乘。", "增长后比80大，先排除变小的。"),
+        TodayScreen("申论1/6 · 审题一句话",
+            "任务：概括该县推进县域公交的做法。采分点：只写材料里已经做的事，带原词和数字。",
+            "这题只写什么？", listOf("自己想的对策", "材料里已经做的做法"), 1,
+            "概括做法只写已做的事。", "「应该」是还没做的对策，不写。"),
+        TodayScreen("申论2/6 · 看满架成品",
+            "满架：一、优化线路票价：开通城乡线路12条，票价降至2元。（出处：开通线路12条，票价降至2元，老人很满意）二、完善设施服务：设候车亭，开通预约乘车。（出处：设候车亭、预约乘车，村民夸方便）删效果句。",
             "为什么删「老人很满意」？", listOf("那是效果不是做法", "那是做法要保留"), 0,
-            "满意是做完的效果，概括做法只写做法本身。", "问自己：这句说的是做了什么，还是做完怎么样？"),
-        TodayScreen("申论3/6 · 找点多选", "原文→依据：点选做法句，选满2句自动判。",
+            "满意是做完的效果，概括做法只写做法本身。", "问自己：做了什么，还是做完怎么样？"),
+        TodayScreen("申论3/6 · 半空仿填",
+            "半空架：一、优化线路票价：开通线路12条，票价降至2元 ✓（已放好）二、完善设施服务：___、___（待归：设候车亭／开通预约乘车）。干扰句：「应该增开更多线路」。",
+            "「应该增开更多线路」是问题还是对策？", listOf("问题", "对策"), 1,
+            "「应该」是还没做的对策，不进做法架。", "带「应该」就是建议，还没做。"),
+        TodayScreen("申论4/6 · 空架归类", "空架点句归类：点选做法句，选满2句自动判，错给提示不亮正解。",
             "哪2句是做法？", listOf("开通城乡线路12条，票价2元", "村民出行靠黑车，贵且不安全",
                 "设候车亭，开通预约乘车", "应该加大宣传力度"), -1,
             "找全了：开通线路、设候车亭预约乘车，都是已做的做法。", ""),
-        TodayScreen("申论4/6 · 归类搭架",
-            "做法四项：开通线路12条、票价2元、设候车亭、预约乘车。类别→要点：先归类再写。",
+        TodayScreen("申论5/6 · 对比差异",
+            "只对比差异句：「村民出行靠黑车」参考不放——是问题；「应该加大宣传」参考不放——是对策，分界词「应该」。骨架同类合并、先总括后细节。",
             "骨架选哪个？", listOf("按材料顺序逐条抄", "一、优化线路票价 二、完善设施服务"), 1,
-            "先归两类再分条，答案才有骨架。", "逐条抄是流水账，先把同类做法并到一起。"),
-        TodayScreen("申论5/6 · 范文填骨架",
-            "总括：优化出行服务。一、优化线路票价：开通城乡线路____。二、完善设施服务：设候车亭、预约乘车。",
-            "选空里填的那组（材料原词+数字）：", listOf("很多条，很便宜", "12条，票价2元"), 1,
-            "要点回材料原词和数字：12条、2元。", "概括要落到材料的具体数字，不写「很多、很便宜」。"),
-        TodayScreen("申论6/6 · 书写独立",
-            "新材料：某镇建农产品集散中心，统一收购农户果蔬，经冷链配送到县城超市，农户不用再自己摆摊。\n骨架提示：总括句+分条，只写做法。",
+            "先归两类再分条，答案才有骨架。", "逐条抄是流水账，先并同类。"),
+        TodayScreen("申论6/6 · 方格书写",
+            "新材料：某镇建农产品集散中心，统一收购农户果蔬，经冷链配送到县城超市，农户不用再自己摆摊。
+骨架：总括句+分条，只写做法；堆关键词不计分。",
             "写概括做法（≥20字）", emptyList(), -1, "", "")
     )
     val screens = if (isTool) toolScreens else todayScreens
@@ -8725,6 +8742,9 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
     var e6Msg by remember { mutableStateOf("") }
     var wrongAttempts by remember { mutableIntStateOf(prefs.getInt(pk + "wrongAttempts", 0)) } // v119 本步答错次数
     var wrongThisRun by remember { mutableStateOf(savedInts("wrongRun")) } // 本轮错过的步(同轮改对不清待复测)
+    var formulaShown by remember { mutableStateOf(false) } // v127 卡壳自动公式卡(答错/停留90秒,每屏最多1次可收起)
+    var remedy by remember { mutableStateOf(false) } // v127 补救环:回30秒微课→变式1题→原位续走
+    var remedyDone by remember { mutableStateOf(false) }
     fun persist() {
         val e = prefs.edit()
         if (screen >= screens.size) {
@@ -8748,7 +8768,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                 .putString(pk + "completed", completedScreens.joinToString(","))
                 .putString(pk + "screenId", "$kind-$screen")
                 .putLong(pk + "updatedAt", System.currentTimeMillis())
-                .putString(pk + "contentVersion", "v117")
+                .putString(pk + "contentVersion", "v127")
                 .putInt(pk + "schemaVersion", 1)
                 .putString(pk + "date", java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()))
                 .putInt(pk + "hintCount", screenRetries)
@@ -8784,10 +8804,10 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
         if (screenRetries == 0) {
             firstOk += 1
             if (secs < 4) fastOk += 1
-            if (screen == 6 || screen == 7 || screen == 13) indFirstOk += 1
+            if (screen == 4 || screen == 5 || screen == 11) indFirstOk += 1
         }
         feedback = "✓ $why"
-        screen += 1; wrongPicks = emptyList(); hint = ""; screenRetries = 0
+        screen += 1; wrongPicks = emptyList(); hint = ""; screenRetries = 0; formulaShown = false; remedy = false; remedyDone = false
         q8Reason = false; e3Picked = emptyList(); e3Wrong = emptyList()
         startAt = System.currentTimeMillis()
         persist()
@@ -8800,18 +8820,24 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
     }
     fun wrong(i: Int, h: String) {
         if (i !in wrongPicks) { wrongPicks = wrongPicks + i; screenRetries += 1 }
+        // v127 错因影子标签只内部记录不展示;资料步答错自动展开公式卡
+        prefs.edit().putString("v127.shadow.$kind.$screen",
+            if (!isTool && screen < 6) "方向/列式" else "要素归类").apply()
+        if (!isTool && screen < 6) formulaShown = true
         noteWrong()
         hint = strongHint(h)
         persist()
     }
     val sampleScroll = rememberScrollState()
-    LaunchedEffect(screen) { sampleScroll.scrollTo(0) } // 推进后滚动回顶
+    LaunchedEffect(screen) { sampleScroll.scrollTo(0); formulaShown = false; remedy = false; remedyDone = false;
+        kotlinx.coroutines.delay(90000); if (!isTool && screen < 6) formulaShown = true } // v127 停留≥90秒自动公式卡
     DisposableEffect(Unit) { onDispose { persist() } } // 退出/后台 flush
     Column(Modifier.fillMaxSize()) {
         TopBar(if (isTool) "工具带练" else "今日一条线 · 资料→申论", onBack)
-        Column(Modifier.weight(1f).fillMaxWidth()
+        Column(Modifier.weight(1f).fillMaxWidth().widthIn(max = 760.dp)
             .align(Alignment.CenterHorizontally)
             .verticalScroll(sampleScroll)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (feedback.isNotEmpty()) Text(feedback, fontSize = 14.sp, lineHeight = 21.sp,
@@ -8822,7 +8848,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                 val judge = when {
                     isTool -> if (screenRetries == 0 && firstOk == screens.size) "已带练掌握" else "带练完成，复测确认"
                     assisted -> "辅助完成"
-                    indFirstOk >= 3 && firstOk >= 12 && fastOk <= 2 -> "已独立掌握"
+                    indFirstOk >= 3 && firstOk >= 10 && fastOk <= 2 -> "已独立掌握"
                     else -> "疑似掌握待复测"
                 }
                 Text("✓ 已完成 ${screens.size}/${screens.size} 步 · 系统判断：$judge", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Teal)
@@ -8843,6 +8869,16 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                 }, Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
                     Text("重新开始一遍", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
                 }
+                if (kind == "bili") {
+                    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                    OutlinedButton(onClick = {
+                        uriHandler.openUri("https://www.bilibili.com/video/BV1Jm6eYgEdf/")
+                    }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(14.dp)) {
+                        Text("去B站看原课（链接不替代总结带练）",
+                            fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+                    }
+                }
                 Button(onClick = onBack, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
@@ -8851,15 +8887,15 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
             } else {
                 val sc = screens[screen]
                 val nextTitle = screens.getOrNull(screen + 1)?.title ?: "系统判断"
-                // v123 进度双口径统一:总步数(今日14步=资料8+申论6)+已完成步数,进度条按已完成计
+                // v127 进度:总步数(今日12步=资料6+申论6)+已完成步数,进度条按已完成计
                 Text("进度：第${screen + 1}/${screens.size}步 · 已完成${completedScreens.size}/${screens.size}步" +
-                    (if (!isTool) "（资料${minOf(screen, 8)}/8 · 申论${maxOf(0, screen - 8)}/6 已完成）" else "") +
+                    (if (!isTool) "（资料${minOf(screen, 6)}/6 · 申论${maxOf(0, screen - 6)}/6 已完成）" else "") +
                     " · 现在做：${sc.title} · 做完自动到：$nextTitle", fontSize = 13.sp,
                     fontWeight = FontWeight.Bold, color = Teal)
                 AppProgress(completedScreens.size.toFloat() / screens.size, Modifier.fillMaxWidth())
                 Text(sc.card, fontSize = 16.sp, lineHeight = 24.sp,
                     modifier = Modifier.fillMaxWidth().cardSurface().padding(14.dp))
-                if (!isTool && screen == 7 && q8Reason) {
+                if (!isTool && screen == 4 && q8Reason) {
                     Text("为什么这样算？", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     listOf("因为现期=基期×1.25，所以除1.25", "因为增长就减25%").forEachIndexed { i, o ->
                         val bg = if (i in wrongPicks) MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
@@ -8869,11 +8905,11 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                                 .background(bg)
                                 .heightIn(min = 56.dp).clickable(role = Role.Button) {
                                     if (isDuplicateSubmit("pick-$i")) return@clickable
-                                    if (i == 0) advance("72对，理由也对：现期=基期×1.25，求基期除1.25。资料过完，进申论。")
+                                    if (i == 0) advance("72对，理由也对：现期=基期×1.25，求基期除1.25。")
                                     else wrong(i, "减25%是拿现期当基期了，再想：90是谁乘1.25得来的？")
                                 }.padding(14.dp))
                     }
-                } else if (!isTool && screen == 10) {
+                } else if (!isTool && screen == 9) {
                     Text(sc.q, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text("已选${e3Picked.size}/2句做法（选满2句自动判）", fontSize = 13.sp, color = Teal)
                     sc.opts.forEachIndexed { i, o ->
@@ -8906,7 +8942,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                                     }
                                 }.padding(14.dp))
                     }
-                } else if (!isTool && screen == 13) {
+                } else if (!isTool && screen == 11) {
                     Text(sc.q, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     OutlinedTextField(e6Text, { e6Text = it
                         e6Msg = if (answerGridOccupied(it) > 100)
@@ -8927,7 +8963,12 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                                 "集散中心" to listOf("集散中心", "集散", "交易中心", "收购站"),
                                 "统一收购" to listOf("统一收购", "集中收购", "统一收", "统购"),
                                 "冷链配送" to listOf("冷链配送", "冷链", "冷藏配送", "保鲜配送"))
-                            val hit = points.filter { (_, words) -> words.any { t.contains(it) } }
+                            // v127 反堆词:无连接词的≥3关键词串不计分,只剔该串不清零已命中
+                            val stuffedSeg = t.split(Regex("[，。；：、,.;:和与及\n]")).any { seg ->
+                                val kws = points.flatMap { it.second }.filter { seg.contains(it) }.distinct()
+                                kws.size >= 3 && seg.replace(" ", "").length <= kws.joinToString("").length + 2 }
+                            val hit = if (stuffedSeg && !t.contains("。") && !t.contains("，"))
+                                emptyList() else points.filter { (_, words) -> words.any { t.contains(it) } }
                             val miss = points.filter { it !in hit }.map { it.first }
                             if (hit.size >= 2) {
                                 advance("采分点命中 ${hit.size}/3（${hit.joinToString("、") { it.first }}），概括做法成立。")
@@ -8937,7 +8978,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                                     assisted = true
                                     advance("对照：完善产销衔接——建集散中心、统一收购、冷链配送。漏的采分点是${miss.joinToString("、")}，复测时补上。")
                                 } else {
-                                    e6Msg = "命中 ${hit.size}/3，漏了：${miss.joinToString("、")}。回材料找这几处做法，补写再提交。"; persist()
+                                    e6Msg = (if (stuffedSeg) "堆词不计分：用总括句+连接词连成句。" else "") + "命中 ${hit.size}/3，漏了：${miss.joinToString("、")}。回材料找这几处做法，补写再提交。"; persist()
                                 }
                             }
                         }
@@ -8998,7 +9039,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                                 .heightIn(min = 56.dp).clickable(role = Role.Button) {
                                     if (isDuplicateSubmit("pick-$i")) return@clickable
                                     if (i == sc.ans) {
-                                        if (!isTool && screen == 7) {
+                                        if (!isTool && screen == 4) {
                                             wrongPicks = emptyList(); hint = ""; q8Reason = true
                                                                                 feedback = "✓ ${sc.why}再说一句理由。"
                                             persist()
@@ -9006,6 +9047,41 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                                     } else wrong(i, sc.wrongHint)
                                 }.padding(14.dp))
                     }
+                }
+                if (formulaShown && !isTool && screen < 6) Column(
+                    Modifier.fillMaxWidth().cardSurface().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("公式卡：基期=现期÷(1+增长率)；现期=基期×(1+增长率)，增长率先化小数。",
+                        fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Teal)
+                    OutlinedButton(onClick = { formulaShown = false },
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("收起公式卡", color = Teal) }
+                }
+                if (remedy) Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("回30秒微课：" + if (!isTool && screen < 6)
+                        "求基期除、求现期乘；先标现期和增长率，再列式。"
+                        else "概括做法只写已做的事；「应该」是对策，难处是问题。",
+                        fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Teal)
+                    Text(if (!isTool && screen < 6) "变式：现期150，增长50%，基期是多少？"
+                        else "变式：「设候车亭」是做法还是对策？",
+                        fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    listOf(if (!isTool && screen < 6) "100" else "做法",
+                        if (!isTool && screen < 6) "75" else "对策").forEachIndexed { i, o ->
+                        Text("${optLetter(i)}. $o", fontSize = 16.sp,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .heightIn(min = 56.dp).clickable(role = Role.Button) {
+                                    if (i == 0) { remedy = false; remedyDone = true
+                                        hint = "变式对，回到原题再选。"
+                                    } else hint = "变式还没对，正解不亮。回微课那句规则再选。"
+                                }.padding(14.dp))
+                    }
+                } else if (wrongAttempts >= 2 && !remedyDone) Button(
+                    onClick = { remedy = true },
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                    Text("回30秒微课", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
                 if (wrongAttempts >= 2) OutlinedButton(onClick = { skipStep() },
                     Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
@@ -10712,7 +10788,7 @@ fun ReviewQuizView(store: Store, onBack: () -> Unit) {
     // 答题前档位+上次错因/经验（答前不显示，答后对照；失败按此档回退一档不清零）
     var dueMeta by remember { mutableStateOf<List<Triple<Int, String, String>>>(emptyList()) }
     LaunchedEffect(Unit) {
-        val due = store.reviewDue.take(10)
+        val due = store.reviewDue.take(7) // v127 复测硬保底:先清≤7题到期复测再新学
         if (due.isEmpty()) { questions = emptyList(); return@LaunchedEffect }
         val seen = mutableSetOf<Int>()
         for (i in 0 until store.attemptEvents.length())
