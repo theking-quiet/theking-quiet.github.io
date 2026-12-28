@@ -9048,41 +9048,6 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                                 }.padding(14.dp))
                     }
                 }
-                if (formulaShown && !isTool && screen < 6) Column(
-                    Modifier.fillMaxWidth().cardSurface().padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("公式卡：基期=现期÷(1+增长率)；现期=基期×(1+增长率)，增长率先化小数。",
-                        fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Teal)
-                    OutlinedButton(onClick = { formulaShown = false },
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("收起公式卡", color = Teal) }
-                }
-                if (remedy) Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("回30秒微课：" + (if (!isTool && screen < 6)
-                        "求基期除、求现期乘；先标现期和增长率，再列式。"
-                        else "概括做法只写已做的事；「应该」是对策，难处是问题。"),
-                        fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Teal)
-                    Text(if (!isTool && screen < 6) "变式：现期150，增长50%，基期是多少？"
-                        else "变式：「设候车亭」是做法还是对策？",
-                        fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    listOf(if (!isTool && screen < 6) "100" else "做法",
-                        if (!isTool && screen < 6) "75" else "对策").forEachIndexed { i, o ->
-                        Text("${optLetter(i)}. $o", fontSize = 16.sp,
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .heightIn(min = 56.dp).clickable(role = Role.Button) {
-                                    if (i == 0) { remedy = false; remedyDone = true
-                                        hint = "变式对，回到原题再选。"
-                                    } else hint = "变式还没对，正解不亮。回微课那句规则再选。"
-                                }.padding(14.dp))
-                    }
-                } else if (wrongAttempts >= 2 && !remedyDone) Button(
-                    onClick = { remedy = true },
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                    Text("回30秒微课", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                }
                 if (wrongAttempts >= 2) OutlinedButton(onClick = { skipStep() },
                     Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
                     Text(if (isTool) "跳过这步（不亮答案）" else "跳过这步（已记入错题本，待复测 · 不亮答案）",
