@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v126" // v124 用户面版本号(首页/我的小字)
+let kAppVersion = "v127" // v124 用户面版本号(首页/我的小字)
 
 // 考公学习·反复学 原生版:首页/反复学(轮次+今日任务+弱项弱项)/66微课讲解+随堂测/刷题/模考/时政/申论全文写作+智能批改/收藏笔记/错题本
 // 教学法:轮回经验树法——66微课一轮反复学,错题写一句话经验挂知识点,1/3/7/14天空白复测,轮末只攻弱项再开新轮
@@ -1434,7 +1434,7 @@ final class Store: ObservableObject {
         return map
     }
     func drawReviewQuestions() async -> [QuizQ] {
-        let due = reviewDue
+        let due = Array(reviewDue.prefix(7)) // v127 复测硬保底:先清≤7题到期复测再新学
         func fallbackQ(_ r: ReviewItem) -> QuizQ {
             var q = QuizQ(key: r.qid, stem: r.stem, options: r.options, answer: r.answer,
                           explain: r.explain, material: r.material, module: r.module, qid: r.qid)
@@ -3446,11 +3446,11 @@ struct HomeView: View {
             }
         }
     }
-    // ① 今日学习:写清今天学什么+第X/14步,唯一主按钮
+    // ① 今日学习:写清今天学什么+第X/12步,唯一主按钮
     private var todayCard: some View {
         let idx = sampleTodayIndex()
         let done = sampleDoneToday()
-        let stepText = done ? "今天已完成 · 共14步" : "第\(idx + 1)/14步（资料\(min(idx + 1, 8))/8 · 申论\(max(0, idx - 7))/6）"
+        let stepText = done ? "今天已完成 · 共12步" : "第\(idx + 1)/12步（资料\(min(idx + 1, 6))/6 · 申论\(max(0, idx - 5))/6）"
         let buttonText = done ? "再练一遍今天的学习" : (idx == 0 ? "开始今天的学习" : "继续今天的学习")
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -3460,7 +3460,7 @@ struct HomeView: View {
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(Color.white.opacity(0.22)).cornerRadius(99)
             }
-            Text("今天学：资料分析增长率（8步）→ 申论概括做法（6步）。跟着讲解一步步做，答对自动下一步，不用选、不用打卡，退出自动记录。每天约2小时，一条线学完再清复测错题。")
+            Text("今天学：资料分析增长率（6步）→ 申论概括做法（6步）。跟着讲解一步步做，答对自动下一步，不用选、不用打卡，退出自动记录。每天约2小时，一条线学完再清复测错题。")
                 .font(.caption).foregroundColor(.white.opacity(0.92)).lineSpacing(3)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -6044,6 +6044,20 @@ struct WrongCategoryView: View {
                 Text("错题共 \(store.wrongUnique) 道（题库 \(store.wrongBankUnique) + 河南模拟 \(isoWrongUnique())，按题去重）· 待复测 \(store.reviewPendingDisplay) 道。\(kFsrsNote)")
                     .font(.caption).foregroundColor(.secondary)
             }
+            if !store.wrong.isEmpty {
+                Section(header: Text("本周母题复盘")) {
+                    // v127 系统自动挑高频模块,零录入;错因影子不展示
+                    let grouped = Dictionary(grouping: store.wrong, by: { $0.module })
+                    let top = grouped.max { $0.value.count < $1.value.count }
+                    let topItem = store.wrong.max { $0.wrongCount < $1.wrongCount }
+                    Text("母题：\(top?.key ?? "")（\(top?.value.count ?? 0) 道）。思路3步：①圈问法与信号词 ②定位依据再选 ③排除与依据对不上的选项。先清到期复测（每次≤7道）再学新的。")
+                        .font(.subheadline)
+                    if let w = topItem {
+                        Text("错题回看：错 \(w.wrongCount) 次 · 正确项 \(w.options.indices.contains(w.answer) ? w.options[w.answer] : "点开看解析") · 系统已排1/3/7/14复测")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                }
+            }
             Section(header: Text("按模块看题库错题")) {
                 if store.wrong.isEmpty {
                     CompactEmptyView(text: "暂无题库错题。刷题答错自动进这里，先去分类刷一组。")
@@ -7248,7 +7262,7 @@ func coachHeroTarget(_ store: Store) -> CoachHeroTarget {
 }
 
 
-// v116 今日一条线+工具带练(范文/时政/B站先总结+带练题,与网页一致):资料8屏→申论6屏自动衔接,
+// v116 今日一条线+工具带练(范文/时政/B站先总结+带练题,与网页一致):资料6屏→申论6屏自动衔接,
 // 一屏一事,答对自动推进(反馈带下一屏顶),答错只标红+一句提示原地重选不亮正解;
 // E3选满2句才判;v117整卡可点+按压反馈+重复提交幂等(无全局锁)+会话级进度落盘续学。
 struct V115Screen {
@@ -7259,15 +7273,15 @@ func sampleDoneToday() -> Bool {
     UserDefaults.standard.string(forKey: "v123.sample.today.doneDate") == todayString()
 }
 func sampleTodayIndex() -> Int {
-    min(max(UserDefaults.standard.integer(forKey: "v117.sample.today.idx"), 0), 13)
+    min(max(UserDefaults.standard.integer(forKey: "v117.sample.today.idx"), 0), 11)
 }
 func sampleResumeLabel() -> String {
-    // v119 续学文案统一:第X/14步（资料x/8 · 申论x/6）;只读 today 会话,工具带练不影响
+    // v127 续学文案:第X/12步（资料x/6 · 申论x/6）;只读 today 会话,工具带练不影响
     let i = sampleTodayIndex()
     if i == 0 { return sampleDoneToday() ? "✓ 今日已完成 · 再练一遍" : "▶ 开始今日一条线" }
-    let zi = i < 8 ? i + 1 : 8
-    let shen = i < 8 ? 0 : i - 7
-    return "▶ 继续 · 第\(i + 1)/14步（资料\(zi)/8 · 申论\(shen)/6）"
+    let zi = i < 6 ? i + 1 : 6
+    let shen = i < 6 ? 0 : i - 5
+    return "▶ 继续 · 第\(i + 1)/12步（资料\(zi)/6 · 申论\(shen)/6）"
 }
 // v119 一条线错题本+待复测:本地计数存储(步->答错次数),错题数与待复测数同源一致,
 // 答错2次两边都是2不只+1;下一轮首答对该步才清(同轮改对仍留待复测)。工具带练不写这里(会话隔离)。
@@ -7303,20 +7317,18 @@ func clearSampleWrong(step: Int) {
 }
 // v119 错第2次的更具体提示(不亮正解,只把判断依据说得更细)
 let kSampleStrongHints: [String] = [
-    "更具体：句子是「2025比2024」，被比的2024是尺子，尺子就是基期，选被比的那个年份。",
-    "更具体：现期=基期×(1+增长率)，把基期单独留下只能用除，选带除号的公式。",
-    "更具体：示范第一步只做一件事——标出题目给的两个数，别急着算，选先标量的。",
-    "更具体：120是现期、比基期大，列式结果必须比120小，选算出来更小的列式。",
-    "更具体：括号里已有1，空里只填增长率化成的小数，25%就是0.25，选小数不选百分数本身。",
-    "更具体：求现期往前乘，80×1.15，先算80的15%是12，再加回80，选这个结果。",
-    "更具体：156是现期，基期=156÷1.3，把156平均分成13份取10份，选这个商。",
-    "更具体：90是现期，基期=90÷1.25，先想1.25×70=87.5，再往上凑到90，选凑得上的。",
-    "更具体：能写的是已经发生的动作；带「应该」的是建议、说难处的是问题，都不写。",
-    "更具体：满意是做完之后的感觉，不是动作本身；概括做法只留动作和数字。",
-    "更具体：逐句问「这是已经做的事吗」，问题句和「应该」句排除，剩下两句就是做法。",
-    "更具体：先把四项分成两堆——线路票价一堆、设施服务一堆，选带两类标题的骨架。",
-    "更具体：空里要填材料原词和数字，不能填「很多、很便宜」这类模糊词。",
-    "更具体：照骨架分两条写——先写建集散中心统一收购，再写冷链配送进超市，每条带材料原词。"
+    "更具体：问2024年就是求基期，被比的2024是尺子。",
+    "更具体：示范第一步只标现期和增长率，别急着算。",
+    "更具体：120是现期、比基期大，列式结果必须比120小。",
+    "更具体：1.3×120=156，商约120，凑整乘回去验。",
+    "更具体：90是现期，基期=90÷1.25，先想1.25×72=90。",
+    "更具体：求现期往前乘，80×1.15，先算15%是12再加回。",
+    "更具体：概括做法只写已经做的事，对策和问题都不写。",
+    "更具体：满意是效果不是动作，满架里只留做法和数字。",
+    "更具体：带「应该」的是还没做的对策，不进做法架。",
+    "更具体：逐句问「这是已经做的事吗」，问题句和对策句排除。",
+    "更具体：先分两堆——线路票价一堆、设施服务一堆，再搭骨架。",
+    "更具体：照骨架分条写，每条带材料原词，堆关键词不计分。"
 ]
 // v119 申论方格答题卡镜像:逻辑文本与视觉格子分离,格子只做显示层;
 // 每行25格,数字/英文两个占一格,换行另起一行;至少显示100格(4行)全程可见,超出自动加行。
@@ -7372,7 +7384,7 @@ struct AnswerGridView: View {
 struct SampleLessonView: View {
     let kind: String // today=今日一条线 fanwen/shizheng/bili=工具带练(先总结+1题)
     @Environment(\.dismiss) private var dismiss
-    @State private var idx = 0 // 0-7资料 8-13申论(E3=10多选 E6=13书写)
+    @State private var idx = 0 // v127 0-5资料 6-11申论(空架归类=9多选 书写=11)
     @State private var finished = false
     @State private var banner = "" // 上一屏答对反馈,带到下一屏顶部
     @State private var hint = ""
@@ -7396,11 +7408,14 @@ struct SampleLessonView: View {
     @State private var completedScreens: Set<Int> = []
     @State private var wrongAttempts = 0 // v119 本步答错次数:2次给更具体提示+可跳过
     @State private var wrongThisRun: Set<Int> = [] // 本轮错过的步(同轮改对不清待复测)
+    @State private var formulaShown = false // v127 卡壳自动公式卡(答错/停留90秒,可收起)
+    @State private var remedy = false // v127 补救环:回30秒微课→变式1题→原位续走
+    @State private var remedyDone = false
     // v117 进度持久化:退出/杀进程重进续上次屏,完成才清(UserDefaults按kind隔离)
     init(kind: String) {
         self.kind = kind
         let d = UserDefaults.standard, k = "v117.sample.\(kind)."
-        _idx = State(initialValue: min(max(d.integer(forKey: k + "idx"), 0), kind == "today" ? 13 : (kind == "fanwen" ? 2 : 1)))
+        _idx = State(initialValue: min(max(d.integer(forKey: k + "idx"), 0), kind == "today" ? 11 : (kind == "fanwen" ? 2 : 1)))
         _banner = State(initialValue: d.string(forKey: k + "banner") ?? "")
         _hint = State(initialValue: d.string(forKey: k + "hint") ?? "")
         _wrongPicks = State(initialValue: []) // 答错标红不恢复,重进干净可答;attempt字段照常恢复
@@ -7437,7 +7452,7 @@ struct SampleLessonView: View {
         d.set(Array(completedScreens), forKey: k + "completed")
         d.set("\(kind)-\(idx)", forKey: k + "screenId")
         d.set(Date().timeIntervalSince1970, forKey: k + "updatedAt")
-        d.set("v117", forKey: k + "contentVersion")
+        d.set("v127", forKey: k + "contentVersion")
         d.set(1, forKey: k + "schemaVersion")
         let df = DateFormatter(); df.dateFormat = "yyyy-MM-dd"
         d.set(df.string(from: Date()), forKey: k + "date") // 跨天不静默丢弃,仍可续
@@ -7450,38 +7465,36 @@ struct SampleLessonView: View {
     private var toolScreens: [V115Screen] {
         switch kind {
         case "fanwen": return [
-            V115Screen(top: "范文1/3 现在做：先拆骨架，不仿写。做完自动到：填分论点。", card: "范文骨架：总论点一句 → 分论点三条（每条总括词+材料细节）→ 结尾回扣。", q: "分论点怎么写才得分？", opts: ["只写口号", "总括词 + 材料原词细节"], ans: 1, why: "总括词定方向，原词细节拿采分点。", hint: "口号没有材料细节，采分点落在原词上。"),
-            V115Screen(top: "范文2/3 现在做：填一句分论点。做完自动到：仿写一句。", card: "总论点：优化公共服务。分论点一：___。", q: "选填法", opts: ["完善设施：设候车亭、开通预约乘车", "要努力提升服务水平"], ans: 0, why: "有总括词又有材料细节。", hint: "「努力提升」是口号，找带总括词和具体做法的那句。"),
-            V115Screen(top: "范文3/3 现在做：仿写一句分论点。", card: "照骨架仿写：总括词 + 材料细节。材料：村里设了候车亭，开通预约乘车，老人出门不用等。", q: "仿写一句分论点（15字以上）：", opts: [], ans: 0, why: "", hint: "")
+            V115Screen(top: "范文1/3 现在做：拆结构，点选中心句。做完自动到：填关键句。", card: "结构公式：总论点一句 → 分论点三条（总括词+材料细节）→ 结尾回扣。范文句：完善公共服务，要在设施上补短板。设候车亭、开通预约乘车，让群众出行更方便。可迁移句式：「完善___，要在___上补短板。」", q: "哪句是中心句？", opts: ["完善公共服务，要在设施上补短板", "让群众出行更方便"], ans: 0, why: "中心句定方向，后面是材料原词细节。", hint: "中心句带总括词，效果句不是中心句。"),
+            V115Screen(top: "范文2/3 现在做：只挖1空填分论点。做完自动到：仿写自检。", card: "总论点：优化公共服务。分论点一：___。", q: "选填法", opts: ["完善设施：设候车亭、开通预约乘车", "要努力提升服务水平"], ans: 0, why: "有总括词又有材料细节。", hint: "「努力提升」是口号，找带总括词和具体做法的那句。"),
+            V115Screen(top: "范文3/3 现在做：仿写1句并自检3条。", card: "自检：①有总括词 ②有材料原词 ③只写做法。材料：村里设了候车亭，开通预约乘车，老人出门不用等。不提交不排名。", q: "仿写一句分论点（15字以上）：", opts: [], ans: 0, why: "", hint: "")
         ]
         case "shizheng": return [
-            V115Screen(top: "时政带练1/2 现在做：先总结再用。做完自动到：套用一句。", card: "用法：时政不是背条目，是攒「主题+可引用做法」。每条记：谁、做了什么、能用在哪类题。出处：条目来自「每月时政」页（每条自带来源标注），带练只练用法，不另编时政。", q: "一条时政最该记什么？", opts: ["整段原文背下来", "主题 + 做法 + 能用在哪类题"], ans: 1, why: "记住做法和适用题型，考场才用得上。做完可去每月时政看本月条目。", hint: "背原文用不上；考场要的是能引用的做法。"),
-            V115Screen(top: "时政带练2/2 现在做：套用一句。", card: "示例总结：主题=基层服务；做法=设候车亭、开通预约乘车；适用=概括做法/对策类题。", q: "写进答案哪句能拿分？", opts: ["完善设施服务：设候车亭、开通预约乘车", "基层服务非常重要，要高度重视"], ans: 0, why: "主题+具体做法才拿采分点。做完可去每月时政看本月条目，照这个格式各记一条。", hint: "「高度重视」是口号；选带具体做法的那句。")
+            V115Screen(top: "时政1/2 现在做：本月主题3条结论+带练题。做完自动到：记忆卡。", card: "结论1：记「主题+可引用做法」不背原文。结论2：每条看出处与日期。结论3：做法对上材料原词才用得进申论。带练做法（练归类用，不是新闻条目）：开通城乡公交线路12条，票价降至2元，设候车亭并开通预约乘车。", q: "这条最适合用在哪类题？", opts: ["公共服务/民生保障类", "科技创新类"], ans: 0, why: "主题是公共服务，做法是开通线路、降票价、设候车亭。", hint: "先定主题：公交出行是公共服务。"),
+            V115Screen(top: "时政2/2 现在做：错题记忆卡。", card: "记忆卡：①主题先行 ②出处必看 ③原词落点。64条不展开背，后台抽题练；去每月时政页按此记本月条目。", q: "一条时政最该记什么？", opts: ["整段原文背下来", "主题 + 做法 + 能用在哪类题"], ans: 1, why: "记住做法和适用题型，考场才用得上。", hint: "背原文用不上；考场要的是能引用的做法。")
         ]
         default: return [
-            V115Screen(top: "看课方法带练1/2 现在做：先看结论再看片。做完自动到：验证一步。", card: "看课方法：先记老师的方法一句话，再做1道同类题验证，最后才看完整视频。", q: "看完一节课算学会的标准是？", opts: ["视频看完了", "能独立做对一道同类新题"], ans: 1, why: "做对新题才算会。", hint: "看完不等于会，能独立做对新题才算。"),
-            V115Screen(top: "看课方法带练2/2 现在做：验证一步。", card: "方法一句话：求基期往回除。现期120、增长20%，求基期。", q: "用这句方法列式选哪个？", opts: ["120÷1.2=100", "120×1.2=144"], ans: 0, why: "方法用对了才算看懂。做完可去首页「B站精选」选真实视频，先记方法一句话再看。", hint: "求基期是往回除，不是再乘大。")
+            V115Screen(top: "看课1/2 现在做：方法卡3步+例题带练，链接带练后才出现。做完自动到：变式验证。", card: "方法3步：①记方法一句话 ②做1道同类题验证 ③才看完整视频。例题：基期=现期÷(1+增长率)，今年90万、增长25%。", q: "去年收入是多少万元？", opts: ["72", "67.5", "112.5"], ans: 0, why: "90÷1.25=72。能独立做对才算学会。", hint: "求基期用除，别减25%。"),
+            V115Screen(top: "看课2/2 现在做：变式1题验证。", card: "变式：基期80，增长15%，求现期。变式也对，方法才过关。", q: "现期是多少？", opts: ["92", "68", "95"], ans: 0, why: "80×1.15=92。完成页有原课链接，链接不替代总结带练。", hint: "求现期往前乘。")
         ]
         }
     }
     private var todayScreens: [V115Screen] { [
-        V115Screen(top: "现在做：判基期。做完自动到：公式。", card: "比谁，谁是基期。2025比2024增长20%：拿2024当尺子。", q: "基期是？", opts: ["2025年收入", "2024年收入"], ans: 1, why: "比2024，就拿2024当尺子，它是基期。", hint: "回卡片：比谁，谁就是尺子。再选一次。"),
-        V115Screen(top: "现在做：选求基期的公式。做完自动到：示范第一步。", card: "现期=基期×(1+增长率)。求基期就反过来除。", q: "基期=？", opts: ["现期÷(1+增长率)", "现期×(1+增长率)"], ans: 0, why: "现期是基期乘出来的，反过来除回去。", hint: "乘出来的是现期；往回求基期，要反着运算。"),
-        V115Screen(top: "现在做：示范预测第一步。做完自动到：列式。", card: "题：现期120，增长20%，求基期。", q: "第一步先做什么？", opts: ["先标现期120、增长率20%", "先猜基期约140"], ans: 0, why: "已标：现期120，增长率20%。下一步列式。", hint: "先别猜数，先把已知量标出来。"),
-        V115Screen(top: "现在做：选列式。做完自动到：模仿填空。", card: "已标：现期120，增长率20%。", q: "列式选哪个？", opts: ["120÷1.2=100", "120×1.2=144"], ans: 0, why: "120÷1.2=100，基期100。", hint: "求基期是往回除，不是再乘大。"),
-        V115Screen(top: "现在做：模仿填空，选空里填的数。做完自动到：变式。", card: "现期180，增长25%。基期=180÷(1+____)。", q: "选空里填的数（增长率化成小数）：", opts: ["0.25", "25", "1.25"], ans: 0, why: "25%化成0.25，180÷1.25=144。", hint: "百分数进公式先化成小数，再选。"),
-        V115Screen(top: "现在做：变式，选求出的现期。做完自动到：独立1。", card: "变式：这次求现期。基期80，增长15%。", q: "选现期是多少：", opts: ["92", "68", "95"], ans: 0, why: "现期=80×1.15=92。", hint: "求现期往前乘：基期乘(1+增长率)，先估比80大多少。"),
-        V115Screen(top: "现在做：独立1，无提示。做完自动到：独立2。", card: "独立：产量156，增长30%，求基期。", q: "基期是多少？", opts: ["126", "120", "109.2"], ans: 1, why: "156÷1.3=120。", hint: "先标现期和增长率，再想往回除以几。"),
-        V115Screen(top: "现在做：独立2。答对在这一步说理由，再自动进申论。", card: "独立：收入90，增长25%，求基期。", q: "基期是多少？", opts: ["72", "67.5", "112.5"], ans: 0, why: "90÷1.25=72。", hint: "现期90是乘出来的，往回除；先想除数是1点几。"),
-        V115Screen(top: "申论1/6 现在做：判哪句能写。做完自动到：改写对照。", card: "概括做法=只写材料里已经做的事，不自己想对策。正例：已开通线路12条（做法）。反例：应该增开线路（对策，不写）。问题：村民出行难（不写）。", q: "哪句能写进概括做法？", opts: ["应该增开更多线路", "已开通线路12条"], ans: 1, why: "已开通是已经做的事，写做法就写它。", hint: "带「应该」的是还没做的；找已经发生的动作。"),
-        V115Screen(top: "申论2/6 现在做：看改写对照。做完自动到：找点多选。", card: "改写对照：材料「村里开通了城乡线路12条，票价只要2元，老人很满意」→答案句「开通城乡线路12条，票价2元」。删：老人很满意（效果）；并：线路和票价并成一条；加：总括词放句首。", q: "为什么删「老人很满意」？", opts: ["那是效果，不是做法", "那是做法，要保留"], ans: 0, why: "满意是做完的效果，概括做法只留动作和数字。", hint: "问自己：这句是动作，还是动作带来的感受？"),
-        V115Screen(top: "申论3/6 现在做：点选2句做法。选满自动判，做完自动到：归类搭架。", card: "铁律：原文→依据→类别→要点→答案。只点已经做的做法句，点满2句自动判。", q: "点选2句做法：", opts: [], ans: 0, why: "", hint: ""),
-        V115Screen(top: "申论4/6 现在做：归类搭架。做完自动到：范文填骨架。", card: "四项做法：开通线路12条、票价2元、设候车亭、开通预约乘车。归成两类再写，答案才有骨架。", q: "骨架选哪个？", opts: ["按材料顺序逐条抄下来", "一、优化线路票价；二、完善设施服务"], ans: 1, why: "先归类再分条：线路票价一类，设施服务一类。", hint: "逐条抄没有类别；先把同类的并到一起。"),
-        V115Screen(top: "申论5/6 现在做：范文填骨架。做完自动到：书写独立。", card: "范文填骨架：总括句「优化出行供给」+分条「一、优化线路票价：开通城乡线路____，票价____。」", q: "选空里填的那组（材料原词+数字）：", opts: ["很多条、很便宜", "12条、2元"], ans: 1, why: "采分点要带材料原词和数字：12条、2元。", hint: "概括不等于模糊，数字和原词要留住。"),
-        V115Screen(top: "申论6/6 现在做：书写独立。提交后系统判采分点。", card: "新材料：村里建起农产品集散中心，统一收购村民的果蔬，再用冷链车配送到县城超市。骨架：一、建集散中心统一收购；二、冷链配送进超市。", q: "照骨架写一句做法（20字以上）：", opts: [], ans: 0, why: "", hint: "")
+        V115Screen(top: "资料1/6 现在做：圈问法。做完自动到：定位数据。", card: "今天只学一件事：求基期。看到「比上年增长」先圈问法。题：2025年收入120万元，比上年增长20%，求2024年。比谁，谁是基期。", q: "这题求的是？", opts: ["现期（2025年）", "基期（2024年）"], ans: 1, why: "问2024年，就是求基期。", hint: "比谁，谁就是被当尺子的基期。"),
+        V115Screen(top: "资料2/6 现在做：定位数据，看我做一遍。做完自动到：列式。", card: "定位：现期120万元、增长率20%。为什么先标量：公式方向才不会用反。", q: "第一步先做什么？", opts: ["先标现期120、增长率20%", "先猜基期约140"], ans: 0, why: "已标：现期120，增长率20%。", hint: "先别猜数，先把已知量标出来。"),
+        V115Screen(top: "资料3/6 现在做：列式，先想再揭示。做完自动到：一种估算。", card: "照样子做，只改1处。已标现期120、增长20%。模仿：现期180、增长25%，基期=180÷(1+0.25)。", q: "列式选哪个？", opts: ["120÷1.2=100", "120×1.2=144"], ans: 0, why: "基期=120÷1.2=100。求基期用除。", hint: "120是现期，基期比它小，乘1.2反而变大。"),
+        V115Screen(top: "资料4/6 现在做：一种估算。做完自动到：独立新题。", card: "说法变了考点没变。估算（选项差距大时用）：156÷1.3，先想1.3×120=156。选项接近时老实精算。", q: "156÷1.3约等于？", opts: ["126", "120", "109"], ans: 1, why: "1.3×120=156，商就是120。", hint: "凑整乘回去验商。"),
+        V115Screen(top: "资料5/6 现在做：独立新题，无提示。答对说理由。", card: "没提示，像考场一样做：收入90万元，比去年增长25%，求去年。", q: "基期是多少？", opts: ["72", "67.5", "112.5"], ans: 0, why: "90÷1.25=72。", hint: "基期比90小：90÷1.25再算一遍。"),
+        V115Screen(top: "资料6/6 现在做：错因回炉，反过来求现期。做完自动到：申论。", card: "防方向用反：基期80，增长15%。", q: "现期是多少？", opts: ["92", "68", "95"], ans: 0, why: "现期=80×1.15=92。求基期除、求现期乘。", hint: "增长后比80大，先排除变小的。"),
+        V115Screen(top: "申论1/6 现在做：审题一句话。做完自动到：看满架成品。", card: "任务：概括该县推进县域公交的做法。采分点：只写材料里已经做的事，带原词和数字。", q: "这题只写什么？", opts: ["自己想的对策", "材料里已经做的做法"], ans: 1, why: "概括做法只写已做的事。", hint: "「应该」是还没做的对策，不写。"),
+        V115Screen(top: "申论2/6 现在做：看满架成品。做完自动到：半空仿填。", card: "满架：一、优化线路票价：开通城乡线路12条，票价降至2元。（出处：开通线路12条，票价降至2元，老人很满意）二、完善设施服务：设候车亭，开通预约乘车。（出处：设候车亭、预约乘车，村民夸方便）删效果句。", q: "为什么删「老人很满意」？", opts: ["那是效果，不是做法", "那是做法要保留"], ans: 0, why: "满意是做完的效果，概括做法只留动作和数字。", hint: "问自己：做了什么，还是做完怎么样？"),
+        V115Screen(top: "申论3/6 现在做：半空仿填，1句已放好。做完自动到：空架归类。", card: "半空架：一、优化线路票价：开通线路12条，票价降至2元 ✓（已放好）二、完善设施服务：___、___（待归：设候车亭／开通预约乘车）。干扰句：「应该增开更多线路」。", q: "「应该增开更多线路」是问题还是对策？", opts: ["问题", "对策"], ans: 1, why: "「应该」是还没做的对策，不进做法架。", hint: "带「应该」就是建议，还没做。"),
+        V115Screen(top: "申论4/6 现在做：空架点句归类，选满2句自动判。做完自动到：对比差异。", card: "点选做法句放进空架，错给提示不亮正解。", q: "点选2句做法：", opts: [], ans: 0, why: "", hint: ""),
+        V115Screen(top: "申论5/6 现在做：只对比差异句。做完自动到：方格书写。", card: "差异句：「村民出行靠黑车」参考不放——是问题；「应该加大宣传」参考不放——是对策，分界词「应该」。骨架同类合并、先总括后细节。", q: "骨架选哪个？", opts: ["按材料顺序逐条抄下来", "一、优化线路票价；二、完善设施服务"], ans: 1, why: "先归两类再分条，答案才有骨架。", hint: "逐条抄是流水账，先并同类。"),
+        V115Screen(top: "申论6/6 现在做：方格书写，系统查采分点。", card: "新材料：村里建起农产品集散中心，统一收购村民的果蔬，再用冷链车配送到县城超市。骨架：一、建集散中心统一收购；二、冷链配送进超市。堆关键词不计分。", q: "照骨架写一句做法（20字以上）：", opts: [], ans: 0, why: "", hint: "")
     ] }
     private var reasonScreen: V115Screen {
-        V115Screen(top: "现在做：说清为什么除。做完自动到：申论概括做法。", card: "刚才：90÷1.25=72。", q: "为什么除以1.25？", opts: ["因为现期=基期×1.25，所以除1.25", "因为增长就减25%"], ans: 0, why: "现期是基期乘1.25得来的，所以除回去。资料这条线走完，进申论。", hint: "增长不是直接减百分数，想现期是怎么乘出来的。")
+        V115Screen(top: "现在做：说清为什么除。做完自动到：错因回炉。", card: "刚才：90÷1.25=72。", q: "为什么除以1.25？", opts: ["因为现期=基期×1.25，所以除1.25", "因为增长就减25%"], ans: 0, why: "现期是基期乘1.25得来的，所以除回去。", hint: "增长不是直接减百分数，想现期是怎么乘出来的。")
     }
     private var judgement: String {
         if isTool { return retried == 0 ? "已带练掌握" : "带练完成，复测确认" }
@@ -7497,7 +7510,7 @@ struct SampleLessonView: View {
                 if finished { finishView }
                 else {
                     Text(isTool ? "工具带练 第\(idx + 1)/\(screens.count)步"
-                         : "第\(idx + 1)/14步（资料\(idx < 8 ? idx + 1 : 8)/8 · 申论\(idx < 8 ? 0 : idx - 7)/6）")
+                         : "第\(idx + 1)/12步（资料\(idx < 6 ? idx + 1 : 6)/6 · 申论\(idx < 6 ? 0 : idx - 5)/6）")
                         .font(.caption).foregroundColor(.secondary)
                     ProgressView(value: Double(idx + 1), total: Double(screens.count))
                     if !banner.isEmpty {
@@ -7505,10 +7518,47 @@ struct SampleLessonView: View {
                             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                             .background(kTeal.opacity(0.10)).cornerRadius(12)
                     }
-                    if !isTool && idx == 10 { multiView }
-                    else if !isTool && idx == 13 { essayView }
+                    if !isTool && idx == 9 { multiView }
+                    else if !isTool && idx == 11 { essayView }
                     else if kind == "fanwen" && idx == 2 { fanwenWriteView }
-                    else { genericView(idx == 7 && reasonPhase ? reasonScreen : screens[idx]) }
+                    else { genericView(idx == 4 && reasonPhase ? reasonScreen : screens[idx]) }
+                    if formulaShown && !isTool && idx < 6 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("公式卡：基期=现期÷(1+增长率)；现期=基期×(1+增长率)，增长率先化小数。")
+                                .font(.subheadline.bold()).foregroundColor(kTeal)
+                            Button("收起公式卡") { formulaShown = false }
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .foregroundColor(.primary).v124Card()
+                                .buttonStyle(NoFlashButtonStyle())
+                        }.padding(14).v124Card()
+                    }
+                    if remedy {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("回30秒微课：" + ((!isTool && idx < 6)
+                                ? "求基期除、求现期乘；先标现期和增长率，再列式。"
+                                : "概括做法只写已做的事；「应该」是对策，难处是问题。"))
+                                .font(.subheadline.bold()).foregroundColor(kTeal)
+                            Text((!isTool && idx < 6) ? "变式：现期150，增长50%，基期是多少？"
+                                : "变式：「设候车亭」是做法还是对策？").font(.headline)
+                            ForEach(Array(((!isTool && idx < 6) ? ["100", "75"] : ["做法", "对策"]).enumerated()), id: \.offset) { i, o in
+                                Button {
+                                    if i == 0 { remedy = false; remedyDone = true; hint = "变式对，回到原题再选。" }
+                                    else { hint = "变式还没对，正解不亮。回微课那句规则再选。" }
+                                } label: {
+                                    Text("\(optionLetter(i)). \(o)")
+                                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                                        .padding(.horizontal, 14)
+                                }.background(Color(.secondarySystemBackground))
+                                 .foregroundColor(.primary).cornerRadius(14)
+                                 .buttonStyle(NoFlashButtonStyle())
+                            }
+                        }.padding(14).v124Card()
+                    } else if wrongAttempts >= 2 && !remedyDone {
+                        Button("回30秒微课") { remedy = true }
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(kTeal).foregroundColor(.white).cornerRadius(14)
+                            .buttonStyle(NoFlashButtonStyle())
+                    }
                     if wrongAttempts >= 2 {
                         Button(isTool ? "跳过这步（不亮答案）" : "跳过这步（已记入错题本，待复测 · 不亮答案）") { skipStep() }
                             .frame(maxWidth: .infinity, minHeight: 48)
@@ -7524,7 +7574,8 @@ struct SampleLessonView: View {
             }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
              .frame(maxWidth: 860).frame(maxWidth: .infinity).id("sampleTop")
         }
-        .onChange(of: idx) { _ in proxy.scrollTo("sampleTop", anchor: .top) }
+        .onChange(of: idx) { _ in proxy.scrollTo("sampleTop", anchor: .top); formulaShown = false; remedy = false; remedyDone = false }
+        .task(id: idx) { try? await Task.sleep(nanoseconds: 90_000_000_000); if !isTool && idx < 6 { formulaShown = true } } // v127 停留≥90秒自动公式卡
         }
         .hideTabBar()
         .keyboardDone()
@@ -7561,8 +7612,8 @@ struct SampleLessonView: View {
         let opts = ["开通城乡线路12条，票价2元", "村民出行靠黑车，贵且不安全",
                     "设候车亭，开通预约乘车", "应该加大宣传力度"]
         return VStack(alignment: .leading, spacing: 12) {
-            Text(screens[10].top).font(.subheadline.bold()).foregroundColor(kTeal)
-            Text(screens[10].card).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+            Text(screens[9].top).font(.subheadline.bold()).foregroundColor(kTeal)
+            Text(screens[9].card).frame(maxWidth: .infinity, alignment: .leading).padding(14)
                 .v124Card()
             Text("已选\(multi.count)/2句做法（选满2句自动判）").font(.headline)
             ForEach(Array(opts.enumerated()), id: \.offset) { i, o in
@@ -7581,10 +7632,10 @@ struct SampleLessonView: View {
 
     private var essayView: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(screens[13].top).font(.subheadline.bold()).foregroundColor(kTeal)
-            Text(screens[13].card).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+            Text(screens[11].top).font(.subheadline.bold()).foregroundColor(kTeal)
+            Text(screens[11].card).frame(maxWidth: .infinity, alignment: .leading).padding(14)
                 .v124Card()
-            Text(screens[13].q).font(.headline)
+            Text(screens[11].q).font(.headline)
             TextEditor(text: $essayText).frame(minHeight: 120)
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator)))
             Text("\(essayText.trimmingCharacters(in: .whitespacesAndNewlines).count) 字（至少20字）")
@@ -7633,6 +7684,11 @@ struct SampleLessonView: View {
             if !isTool { Text("书写对照句：建设农产品集散中心统一收购果蔬，依托冷链配送至县城超市。")
                 .frame(maxWidth: .infinity, alignment: .leading).padding(14)
                 .v124Card() }
+            if kind == "bili", let url = URL(string: "https://www.bilibili.com/video/BV1Jm6eYgEdf/") {
+                Link("去B站看原课（链接不替代总结带练）", destination: url)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .foregroundColor(kTeal).v124Card()
+            }
             Button("重新开始一遍") { restart() }
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .foregroundColor(.primary).v124Card()
@@ -7666,6 +7722,10 @@ struct SampleLessonView: View {
     // v119 答错记账:一条线入错题本+待复测(计数同源);工具带练只记本步次数(隔离,不动主任务)
     private func noteWrong() {
         wrongAttempts += 1
+        // v127 错因影子标签只内部记录不展示;资料步答错自动展开公式卡
+        UserDefaults.standard.set((!isTool && idx < 6) ? "方向/列式" : "要素归类",
+                                  forKey: "v127.shadow.\(kind).\(idx)")
+        if !isTool && idx < 6 { formulaShown = true }
         if !isTool { wrongThisRun.insert(idx); recordSampleWrong(step: idx) }
     }
     private func strongHint(_ base: String) -> String {
@@ -7686,6 +7746,7 @@ struct SampleLessonView: View {
         banner = "✓ " + why
         idx += 1
         wrongPicks = []; hint = ""; attemptedCurrent = false; reasonPhase = false
+        formulaShown = false; remedy = false; remedyDone = false
         multi = []; multiWrong = []
         screenStart = Date()
         if idx >= screens.count { finished = true }
@@ -7694,14 +7755,14 @@ struct SampleLessonView: View {
     private func pick(_ sc: V115Screen, _ i: Int) {
         if isDuplicateSubmit("pick-\(i)") { return }
         if i == sc.ans {
-            if !isTool && idx == 7 && !reasonPhase {
+            if !isTool && idx == 4 && !reasonPhase {
                 markFirstTry()
-                banner = "✓ " + sc.why + " 现在说理由，选完自动进申论。"
+                banner = "✓ " + sc.why + " 现在说理由。"
                 reasonPhase = true; wrongPicks = []; hint = ""
                 attemptedCurrent = false; screenStart = Date(); persist()
                 return
             }
-            if !(!isTool && idx == 7 && reasonPhase) { markFirstTry() } // Q8理由不重复计首答
+            if !(!isTool && idx == 4 && reasonPhase) { markFirstTry() } // 理由不重复计首答
             advance(sc.why)
         } else {
             if !attemptedCurrent { retried += 1; attemptedCurrent = true }
@@ -7765,7 +7826,14 @@ struct SampleLessonView: View {
             ("统一收购", ["统一收购", "集中收购", "统一收"]),
             ("冷链配送", ["冷链配送", "冷链", "冷藏配送", "低温配送"])
         ]
-        let missed = groups.filter { g in !g.1.contains { text.contains($0) } }.map { $0.0 }
+        // v127 反堆词:无连接词的≥3关键词串不计分,只剔该串不清零已命中
+        let stuffed = text.split(whereSeparator: { "，。；：、,.;:和与及\n".contains($0) }).contains { seg in
+            let kws = groups.flatMap { $0.1 }.filter { seg.contains($0) }
+            return Set(kws).count >= 3 && seg.filter { !$0.isWhitespace }.count <= kws.joined().count + 2
+        }
+        let missed = (stuffed && !text.contains("。") && !text.contains("，"))
+            ? groups.map { $0.0 }
+            : groups.filter { g in !g.1.contains { text.contains($0) } }.map { $0.0 }
         let hits = groups.count - missed.count
         if hits >= 2 {
             if essayTries == 1 { firstTryOK += 1 }
@@ -7780,7 +7848,7 @@ struct SampleLessonView: View {
         } else {
             retried += 1
             noteWrong()
-            essayMsg = "还漏：\(missed.joined(separator: "、"))。补上再提交一次。"; persist()
+            essayMsg = (stuffed ? "堆词不计分：用总括句+连接词连成句。" : "") + "还漏：\(missed.joined(separator: "、"))。补上再提交一次。"; persist()
         }
     }
 }
@@ -7797,7 +7865,7 @@ struct CoachPickerView: View {
                     .font(.caption).foregroundColor(.secondary).lineLimit(2)
             }
             Section(header: Text("今日一条线")) {
-NavigationLink(destination: SampleLessonView(kind: "today")) { Text("⭐ 今日一条线：资料增长率 → 申论概括做法（14步自动衔接）")}
+NavigationLink(destination: SampleLessonView(kind: "today")) { Text("⭐ 今日一条线：资料增长率 → 申论概括做法（12步自动衔接）")}
 }
 if let s = CoachStore.load(), !s.finished,
                let l = kLessons.first(where: { $0.id == s.lessonId }) {
