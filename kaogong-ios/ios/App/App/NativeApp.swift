@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v125" // v124 用户面版本号(首页/我的小字)
+let kAppVersion = "v126" // v124 用户面版本号(首页/我的小字)
 
 // 考公学习·反复学 原生版:首页/反复学(轮次+今日任务+弱项弱项)/66微课讲解+随堂测/刷题/模考/时政/申论全文写作+智能批改/收藏笔记/错题本
 // 教学法:轮回经验树法——66微课一轮反复学,错题写一句话经验挂知识点,1/3/7/14天空白复测,轮末只攻弱项再开新轮
@@ -839,6 +839,7 @@ final class Store: ObservableObject {
     @Published var isoPack: IsoPack? = nil
     @Published var isoStatus: String = "" // 河南模拟区人话状态(同步结果/三端同码提示)
     var isoPulling = false
+    var isoBundleCheckedForVersion = -1 // v126:已比过随包bundle的本机版本,同版不重复读文件
     var isoLastPullAt: Date? = nil
     var isoLastPullRowId: String = "" // 只存行 id 哈希做节流键,不存/不记同步码
     @Published var deepseekSaved: Bool = false
@@ -2695,7 +2696,7 @@ struct CourseSectionsView: View {
                 }.buttonStyle(CardPressStyle())
             } else if isoWrongUnique() > 0 {
                 NavigationLink(destination: IsoPracticeView().environmentObject(store)) {
-                    Text("开始复测（河南模拟待复测 \(isoWrongUnique()) 道）")
+                    Text("开始复测（河南模拟+补充题库待复测 \(isoWrongUnique()) 道）")
                         .font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 11)
                         .background(kTeal.opacity(0.12)).foregroundColor(kTeal).cornerRadius(12)
                         .contentShape(Rectangle())
@@ -3532,7 +3533,7 @@ struct HomeView: View {
                          sub: "2026 年条目 + 刷题，先带练1题再看条目",
                          footer: store.szWrong.isEmpty ? "点开看时政 ›" : "时政错题 \(store.szWrong.count) 道 ›",
                          dest: ShizhengView().environmentObject(store))
-                toolCard(title: "河南模拟", icon: "map",
+                toolCard(title: "河南模拟+补充题库", icon: "map",
                          sub: henanSubText,
                          footer: isoWrongUnique() > 0 ? "待复测 \(isoWrongUnique()) 道 · 点开直接练 ›" : "点开直接练 ›",
                          dest: IsoPracticeView().environmentObject(store))
@@ -3545,9 +3546,9 @@ struct HomeView: View {
     }
     private var henanSubText: String {
         if let pack = store.isoPack {
-            return "河南模拟题 \(pack.questions.count) 道，合进题库直接练 · 模拟·第三方参考"
+            return "河南模拟+补充题 \(pack.questions.count) 道，合进题库直接练 · 模拟·第三方参考"
         }
-        return "河南模拟题合进题库直接练，正在自动加载 · 模拟·第三方参考"
+        return "河南模拟+补充题合进题库直接练，正在自动加载 · 模拟·第三方参考"
     }
     private func toolCard<D: View>(title: String, icon: String, sub: String,
                                    footer: String, dest: D) -> some View {
@@ -3810,7 +3811,7 @@ struct PracticeView: View {
                               alignment: .leading, spacing: 12) {
                         practiceLink("学习工具", "wrench.and.screwdriver", "每日一练/组卷/弱项/背题",
                                      ToolsView().environmentObject(store))
-                        practiceLink("河南模拟", "map", "河南模拟题合进题库直接练 · 模拟·第三方参考",
+                        practiceLink("河南模拟+补充题库", "map", "河南模拟+补充题合进题库直接练 · 模拟·第三方参考",
                                      IsoPracticeView().environmentObject(store))
                         practiceLink("错题本", "xmark.circle",
                                      "错题 \(store.wrongUnique) 道 · 待复测 \(store.reviewPendingDisplay) 道",
@@ -4246,7 +4247,7 @@ struct ToolsView: View {
                     Label(dailyDay == todayString() ? "每日一练（今日已做 \(dailyScore)）" : "每日一练（10 道混合）", systemImage: "sun.max")
                 }
                 NavigationLink(destination: IsoPracticeView().environmentObject(store)) {
-                    Label("河南模拟（合进题库直接练 · 模拟·第三方参考）", systemImage: "map")
+                    Label("河南模拟+补充题库（合进题库直接练 · 模拟·第三方参考）", systemImage: "map")
                 }
                 NavigationLink(destination: CustomQuizView().environmentObject(store)) {
                     Label("自定义组卷", systemImage: "slider.horizontal.3")
@@ -5829,7 +5830,7 @@ struct MineView: View {
                             Text("\(store.wrongUnique) 道 · 待复测 \(store.reviewPendingDisplay)").foregroundColor(.secondary) }
                     }
                     NavigationLink(destination: IsoPracticeView().environmentObject(store)) {
-                        HStack { Label("河南模拟", systemImage: "map"); Spacer()
+                        HStack { Label("河南模拟+补充题库", systemImage: "map"); Spacer()
                             Text(isoWrongUnique() > 0 ? "待复测 \(isoWrongUnique()) 道" : "直接练")
                                 .foregroundColor(.secondary) }
                     }
@@ -5954,11 +5955,11 @@ struct MineView: View {
                     if !keyHint.isEmpty {
                         Text(keyHint).font(.caption).foregroundColor(.secondary)
                     }
-                    Text("高级：河南模拟题包").font(.subheadline).bold()
-                    Text("河南模拟题已随包自动加载，平时不用导入。只有题包更新或自动加载失败时，才在这里手动导入河南模拟题包文件。")
+                    Text("高级：河南模拟+补充题库题包").font(.subheadline).bold()
+                    Text("河南模拟+补充题已随包自动加载，平时不用导入。只有题包更新或自动加载失败时，才在这里手动导入题包文件。")
                         .font(.caption).foregroundColor(.secondary)
                     Button { showIsoImporter = true } label: {
-                        Text("导入河南模拟题包").font(.subheadline.bold())
+                        Text("导入河南模拟+补充题库题包").font(.subheadline.bold())
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(kTeal.opacity(0.12)).foregroundColor(kTeal).cornerRadius(12)
                             .contentShape(Rectangle())
@@ -6030,7 +6031,7 @@ struct WrongCategoryView: View {
                 }
                 if isoWrongUnique() > 0 {
                     NavigationLink(destination: IsoPracticeView().environmentObject(store)) {
-                        HStack { Label("河南模拟待复测", systemImage: "map"); Spacer()
+                        HStack { Label("河南模拟+补充题库待复测", systemImage: "map"); Spacer()
                             Text("\(isoWrongUnique()) 道").foregroundColor(.secondary) }
                     }
                 }
@@ -12501,6 +12502,8 @@ extension Store {
 //          iterations=150000, keyLen=32),AES-256-GCM,IV 12 字节随机,tag 附密文尾。
 struct IsoQuestion: Decodable, Identifiable {
     var id: String { qid }
+    // v126:旧版河南题 qid 为 null,错题键存的是题面指纹;新包 qid 统一后靠它迁移旧错题
+    var legacyQid: String { qKeyString(stem, options, answer) }
     let stem: String
     let options: [String]
     let answer: Int // 0-3
@@ -12521,9 +12524,11 @@ struct IsoQuestion: Decodable, Identifiable {
         if let s = try? c.decode(String.self, forKey: .year) { year = s }
         else if let n = try? c.decode(Int.self, forKey: .year) { year = String(n) }
         else { year = nil }
-        if let s = try? c.decode(String.self, forKey: .qid) { qid = s }
+        // v126:有 qid 用 qid 作错题/复测键(三端统一);缺失/空串兜底旧题面指纹键,已存错题不丢
+        if let s = try? c.decode(String.self, forKey: .qid),
+           !s.trimmingCharacters(in: .whitespaces).isEmpty { qid = s }
         else if let n = try? c.decode(Int.self, forKey: .qid) { qid = String(n) }
-        else { qid = qKeyString(stem, options, answer) } // 无 qid 时用题面指纹兜底(只在本机)
+        else { qid = qKeyString(stem, options, answer) }
     }
 }
 struct IsoAnnotation: Decodable {
@@ -12554,20 +12559,29 @@ struct IsoPack: Decodable {
 // (错题数与待复测数同源 sampleWrongTotal),键加 "iso-" 前缀与一条线步号 0-13 不撞;
 // 只记 qid 计数,绝不走 recordQuizQ/addWrong——那会把题面明文写进进度并同步上云。
 // 新一轮(重新抽到)首答对才清,与一条线 clearSampleWrong 同义。
-func recordIsoWrong(qid: String, picked: Int = -1) {
-    var d = sampleWrongCounts(); d["iso-" + qid, default: 0] += 1
+func recordIsoWrong(qid: String, picked: Int = -1, legacyQid: String = "") {
+    var d = sampleWrongCounts()
+    // v126:旧指纹键的错次并入 qid 键,不重复计题、旧错题不丢
+    if !legacyQid.isEmpty, legacyQid != qid, let old = d.removeValue(forKey: "iso-" + legacyQid) {
+        d["iso-" + qid, default: 0] += old
+    }
+    d["iso-" + qid, default: 0] += 1
     UserDefaults.standard.set(d, forKey: "v119.sampleWrongCounts")
     // v124 错题条目只存题号+勾选+次数(本机),不存题干/选项/解析,同步快照里没有明文
     var detail = UserDefaults.standard.dictionary(forKey: "v124.isoWrongDetail") ?? [:]
     detail[qid] = ["picked": picked, "count": d["iso-" + qid] ?? 1]
     UserDefaults.standard.set(detail, forKey: "v124.isoWrongDetail")
 }
-func clearIsoWrong(qid: String) {
+func clearIsoWrong(qid: String, legacyQid: String = "") {
     var d = sampleWrongCounts()
-    if d.removeValue(forKey: "iso-" + qid) != nil {
+    var changed = d.removeValue(forKey: "iso-" + qid) != nil
+    if !legacyQid.isEmpty, legacyQid != qid,
+       d.removeValue(forKey: "iso-" + legacyQid) != nil { changed = true }
+    if changed {
         UserDefaults.standard.set(d, forKey: "v119.sampleWrongCounts")
     }
     var detail = UserDefaults.standard.dictionary(forKey: "v124.isoWrongDetail") ?? [:]
+    if !legacyQid.isEmpty, legacyQid != qid { detail.removeValue(forKey: legacyQid) }
     if detail.removeValue(forKey: qid) != nil {
         UserDefaults.standard.set(detail, forKey: "v124.isoWrongDetail")
     }
@@ -12577,11 +12591,13 @@ extension Store {
     // v124 河南模拟入统一统计:答题先缓冲本机(只题号/对错/勾选,杀进程可恢复),
     // 离开练习页/下次启动 flush 时一次性计 done/right+事件账本;错题/待复测即时记本地计数。
     // 绝不走 recordQuizQ/addWrong:那会把题面明文写进 wrong/reviewQueue 并同步上云。
-    func bufferIsoAnswer(qid: String, correct: Bool, picked: Int) {
+    func bufferIsoAnswer(qid: String, correct: Bool, picked: Int,
+                         module: String = "", legacyQid: String = "") {
         var pending = UserDefaults.standard.array(forKey: "v124.isoPendingAnswers") as? [[String: Any]] ?? []
-        pending.append(["qid": qid, "correct": correct, "picked": picked])
+        pending.append(["qid": qid, "correct": correct, "picked": picked, "module": module])
         UserDefaults.standard.set(pending, forKey: "v124.isoPendingAnswers")
-        if correct { clearIsoWrong(qid: qid) } else { recordIsoWrong(qid: qid, picked: picked) }
+        if correct { clearIsoWrong(qid: qid, legacyQid: legacyQid) }
+        else { recordIsoWrong(qid: qid, picked: picked, legacyQid: legacyQid) }
     }
     func flushIsoAnswers() {
         let pending = UserDefaults.standard.array(forKey: "v124.isoPendingAnswers") as? [[String: Any]] ?? []
@@ -12591,8 +12607,12 @@ extension Store {
             let correct = (item["correct"] as? NSNumber)?.boolValue ?? false
             let picked = (item["picked"] as? NSNumber)?.intValue ?? -1
             doneCount += 1
-            doneByMod["河南模拟", default: 0] += 1
-            if correct { rightCount += 1; rightByMod["河南模拟", default: 0] += 1 }
+            // v126:doneByMod/rightByMod 按题 module 记(补充题各归其模块),不再全记「河南模拟」;
+            // 旧缓冲无 module 字段时保留旧口径,新答题 module 为空兜底「综合」(与网页同口径)
+            let modRaw = item["module"] as? String
+            let mod = modRaw == nil ? "河南模拟" : (modRaw!.isEmpty ? "综合" : modRaw!)
+            doneByMod[mod, default: 0] += 1
+            if correct { rightCount += 1; rightByMod[mod, default: 0] += 1 }
             // 事件账本:负数哈希题号(不撞题库正 id),只记对错/勾选,不记题面
             let eventQid = stableIntKey("iso:" + qid, [], 0)
             let unseen = !attemptEvents.contains { $0.qid == eventQid }
@@ -12617,16 +12637,22 @@ extension Store {
     // 打开自动解密存本机,不用导入不用设同步码。混淆密钥为代码内派生常量(非用户同步码),
     // 懂技术者可提取,个人自用已告知接受。v120 导入/云同步保留作更新兜底,云端更高 version 优先。
     func loadIsoBundleIfNeeded() {
+        // v126:不再「本机有包就跳过」——随包 bundle version 比本机新才解密覆盖,
+        // 同版/旧版不覆盖(手动导入或云端更新的包不被随包旧版盖掉)
         loadIsoPackIfNeeded()
-        guard isoPack == nil,
-              let url = Bundle.main.url(forResource: "iso-bundle", withExtension: "json"),
+        if let local = isoPack, isoBundleCheckedForVersion == local.version { return }
+        guard let url = Bundle.main.url(forResource: "iso-bundle", withExtension: "json"),
               let raw = try? Data(contentsOf: url),
               let obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
               obj["kind"] as? String == "kg-iso-bundle",
+              isoPack == nil || (obj["version"] as? Int ?? 1) > isoPack!.version,
               let ivB64 = obj["iv"] as? String, let dataB64 = obj["data"] as? String,
               let plainLen = obj["plainLen"] as? Int, plainLen > 0,
               let iv = Data(base64Encoded: ivB64), iv.count == 12,
-              let cipher = Data(base64Encoded: dataB64), cipher.count > 16 else { return }
+              let cipher = Data(base64Encoded: dataB64), cipher.count > 16 else {
+            if let local = isoPack { isoBundleCheckedForVersion = local.version }
+            return
+        }
         let pp = ["kg", "iso", "bundle", "v121", "henan", "sim", "personal"].joined(separator: "-")
         let key = SymmetricKey(data: Data(SHA256.hash(data: Data(pp.utf8))))
         guard let nonce = try? AES.GCM.Nonce(data: iv),
@@ -12646,9 +12672,11 @@ extension Store {
         }
         guard written == plainLen,
               let pack = try? JSONDecoder().decode(IsoPack.self, from: plain),
-              pack.isValid, saveIsoPackData(plain) else { return }
+              pack.isValid,
+              isoPack == nil || pack.version > isoPack!.version, // 内层 pack 不比本机新不覆盖
+              saveIsoPackData(plain) else { return }
         isoPack = pack
-        isoStatus = "河南模拟已就绪，点「河南模拟」直接练（不用导入）。"
+        isoStatus = "河南模拟+补充题库已就绪（\(pack.questions.count) 题），点「河南模拟+补充题库」直接练（不用导入）。"
     }
     func loadIsoPackIfNeeded() {
         guard isoPack == nil,
@@ -12889,7 +12917,7 @@ struct IsoPracticeView: View {
                 if let pack = store.isoPack, !pack.questions.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("河南模拟").font(.headline)
+                            Text("河南模拟+补充题库").font(.headline)
                             Spacer()
                             StatusBadge(text: "模拟·第三方参考", color: kTeal)
                         }
@@ -12899,8 +12927,8 @@ struct IsoPracticeView: View {
                     if let q = current { questionCard(q, pack: pack) }
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("河南模拟题正在自动加载…").font(.subheadline.bold())
-                        Text("题包随应用自动加载，平时不用导入。若一直加载不到，去「我的 → 设置 → 高级：河南模拟题包」手动导入一次。")
+                        Text("河南模拟+补充题正在自动加载…").font(.subheadline.bold())
+                        Text("题包随应用自动加载，平时不用导入。若一直加载不到，去「我的 → 设置 → 高级：河南模拟+补充题库题包」手动导入一次。")
                             .font(.caption).foregroundColor(.secondary).lineSpacing(3)
                         Button { dismiss() } label: {
                             Text("返回").font(.subheadline.bold())
@@ -12913,7 +12941,7 @@ struct IsoPracticeView: View {
             }.padding(16).frame(maxWidth: 860).frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("河南模拟")
+        .navigationTitle("河南模拟+补充题库")
         .navigationBarTitleDisplayMode(.inline)
         .chineseBack()
         .hideTabBar()
@@ -12965,7 +12993,7 @@ struct IsoPracticeView: View {
                         Text("解析：" + cleanIsoText(exp)).font(.subheadline).lineSpacing(3)
                     }
                     let kadian = pack.annotations?[q.qid]?.kadian ?? ""
-                    Text("考点：" + (kadian.isEmpty ? "河南真题模拟" : cleanIsoText(kadian)))
+                    Text("考点：" + (kadian.isEmpty ? "河南模拟+补充题库" : cleanIsoText(kadian)))
                         .font(.subheadline).lineSpacing(3).foregroundColor(kTeal)
                     Button { nextQuestion() } label: {
                         Text("下一题").font(.headline)
@@ -12991,7 +13019,8 @@ struct IsoPracticeView: View {
         if i == q.answer { rightCount += 1 }
         // v124 入统一统计与错题/复测:缓冲只存题号+对错+勾选,离开页结算;
         // 错题条目只存题号+勾选+次数,题面明文不进同步快照
-        store.bufferIsoAnswer(qid: q.qid, correct: i == q.answer, picked: i)
+        store.bufferIsoAnswer(qid: q.qid, correct: i == q.answer, picked: i,
+                              module: q.module ?? "", legacyQid: q.legacyQid)
     }
     private func nextQuestion() {
         guard let pack = store.isoPack, !pack.questions.isEmpty else { return }
