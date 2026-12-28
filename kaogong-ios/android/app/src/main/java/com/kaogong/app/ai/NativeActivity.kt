@@ -8834,10 +8834,9 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
     DisposableEffect(Unit) { onDispose { persist() } } // 退出/后台 flush
     Column(Modifier.fillMaxSize()) {
         TopBar(if (isTool) "工具带练" else "今日一条线 · 资料→申论", onBack)
-        Column(Modifier.weight(1f).fillMaxWidth().widthIn(max = 760.dp)
+        Column(Modifier.weight(1f).fillMaxWidth()
             .align(Alignment.CenterHorizontally)
             .verticalScroll(sampleScroll)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (feedback.isNotEmpty()) Text(feedback, fontSize = 14.sp, lineHeight = 21.sp,
@@ -8870,9 +8869,10 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                     Text("重新开始一遍", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
                 }
                 if (kind == "bili") {
-                    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                    val biliCtx = LocalContext.current
                     OutlinedButton(onClick = {
-                        uriHandler.openUri("https://www.bilibili.com/video/BV1Jm6eYgEdf/")
+                        biliCtx.startActivity(Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://www.bilibili.com/video/BV1Jm6eYgEdf/")))
                     }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         shape = RoundedCornerShape(14.dp)) {
                         Text("去B站看原课（链接不替代总结带练）",
@@ -9058,9 +9058,9 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                 }
                 if (remedy) Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("回30秒微课：" + if (!isTool && screen < 6)
+                    Text("回30秒微课：" + (if (!isTool && screen < 6)
                         "求基期除、求现期乘；先标现期和增长率，再列式。"
-                        else "概括做法只写已做的事；「应该」是对策，难处是问题。",
+                        else "概括做法只写已做的事；「应该」是对策，难处是问题。"),
                         fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Teal)
                     Text(if (!isTool && screen < 6) "变式：现期150，增长50%，基期是多少？"
                         else "变式：「设候车亭」是做法还是对策？",
