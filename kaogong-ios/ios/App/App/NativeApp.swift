@@ -9,7 +9,10 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v128" // v128 用户面版本号（首页/我的小字）
+let kAppVersion = "v129" // v129 用户面版本号（首页/我的小字）
+// v129 计数口径(全端统一):展示总数 39802 = 主库 38946 + 题包入池 856;计分池 38653 = 主库计分 37797 + 题包 856
+let kBankTotalDisplay = 39802
+let kScoredPoolDisplay = 38653
 
 // 考公学习·反复学 原生版:首页/反复学(轮次+今日任务+弱项弱项)/66微课讲解+随堂测/刷题/模考/时政/申论全文写作+智能批改/收藏笔记/错题本
 // 教学法:轮回经验树法——66微课一轮反复学,错题写一句话经验挂知识点,1/3/7/14天空白复测,轮末只攻弱项再开新轮
@@ -114,7 +117,7 @@ struct CompactEmptyView: View {
         }.padding(.top, 24).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
-// 状态徽标(进度节点/二稿/证据账本共用)
+// 状态徽标(进度节点/二稿/批改依据共用)
 struct StatusBadge: View {
     let text: String
     var color: Color = kTeal
@@ -190,14 +193,14 @@ struct MultiOptionTag: View {
     let count: Int
     var body: some View {
         if count > 4 {
-            Text("8选项题 · 非河南4选项格式 · 隔离题不计分")
+            Text("8个选项 · 不是河南4选项格式 · 这题不计分")
                 .font(.caption2.bold()).foregroundColor(.orange)
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .background(Color.orange.opacity(0.12)).cornerRadius(99)
         }
     }
 }
-let kFilterNote = "多维筛选：申论列表可按年份 / 地区 / 关键词多词搜索（如「2025 河南」），行测先按模块树选题。河南标注59道，覆盖有限已标注；申论索引3562条＋内置原创4道＝3566道。题库暂无难度标注，难度筛选无数据、暂不提供。"
+let kFilterNote = "筛选：申论可按年份 / 地区 / 关键词搜（如「2025 河南」），行测先选大类再选小类。行测共39802道（主库38946＋补充题856），其中计分38653道；申论3562条＋内置原创4道＝3566道。题库没有难度标注，所以不提供难度筛选。"
 struct UiVersionPicker: View {
     @EnvironmentObject var theme: ThemeStore
     var body: some View {
@@ -259,39 +262,119 @@ struct Question: Codable, Identifiable {
 let kDisputedGraphic: Set<Int> = [10297148,13504266,16593051,1796428,1797352,19889498,2024142,2047762,2051112,2172864,2188180,2188184,2188862,2247186,2261563,2295535,2307699,2376453,2376548,2376763,2376811,2387995,2605835,2730660,3523361,3523381,4630369,4651897,4651997,4818229,5484014,5509864,5697866]
 let kBadQ83: Set<Int> = [2057028,2031294,17058550,2056996,91025618,91026301,2261654,2188354,91026449,1957,1959,1965,1987,2133,2149,2159,2181,2241,2251,2325,2339,2401,2407,2419,3237,3327,3329,3339,3375,3389,3425,5669,5703,5707,5717,5801,5819,5827,5897,5973,5983,5997,6101,6159,6281,6285,6291,6295,6311,6315,6319,6323,6427,6429,6431,6445,6469,6481,6509,6533,6595,6611,6661,6665,6681,6723,6743,7375,7423,7741,7781,8545,9363,9407,9875,10725,11541,12079,12093,12185,12203,12215,12243,12273,12327,13081,16459,16473,16545,16611,16621,16625,16637,16651,16673,16701,16845,16881,18909,18917,18921,18925,18971,19005,19019,19033,19061,19073,19115,19121,19143,19173,19191,19203,19259,19267,19277,19291,19807,20173,20191,27093,37331,42973,43033,43035,43041,43051,43143,43357,43361,43367,43369,43371,43375,44015,44119,44129,44419,44421,44735,44961,44963,44965,44969,44971,44973,44975,45291,45761,45765,45769,45771,45773,45933,46121,46229,46231,46233,46245,46253,46255,46257,46261,46265,46279,46285,46289,46291,46293,48293,48295,49055,49057,49059,49113,49131,49283,50205,50209,50475,161391,163819,163821,163823,163825,163827,163829,163831,163835,163841,163847,163855,163857,163859,163863,163865,163871,219275,219293,250097,410683,410703,410719,410729,410735,411487,411597,411845,464687,464705,464715,495867,495869,566017,567229,584561,584567,584627,592995,820095,826875,827245,827367,827593,827681,1129597,1129625,1325763,1325765,1325767,1325769,1325771,1363755,1363791,1365513,1365545,1365555,1365581,1365611,1503393,1543071,1679236,1679244,1685834,1685842,1686928,1686932,1686938,1687260,1750362,1750364,1750368,1750372,1750376,1750386,1750388,1750390,1750394,1750396,1750402,1750404,1750406,1752032,1789560,1796534,2005602,2006224,2031234,2031242,2031292,2031386,2031408,2033122,2033126,2033128,2034162,2034164,2034166,2034168,2036676,2036692,2036720,2054594,2054686,2054700,2054702,2055144,2055146,2055856,2055858,2057172,2057180,2057186,2057190,2057194,2066214,2070408,2070412,2070414,2070418,2070422,2070424,2070428,2264472,2270794,2270795,2270796,2295342,2367894,2377328,2452910,2453088,2453103,2453242,2731034,2731481,2742339,2742377,4651924,4651957,4651999,4678623,4790308,4807505,4809522,5676456,5703521,11445956,16540249,16540264,18983269,91017241,91018927,91022040,91022285,91025153,91025752,91026491] // v125 材料缺失330题删除名单(数据分片待大文件通道物理删除,先硬排除出刷题池)
 func isDisputedQ(_ id: Int?) -> Bool { id.map { kDisputedGraphic.contains($0) } ?? false }
-// v91治理门禁218道(网页1882行GATED_SET原样内嵌):C/D/争议不进过关/计分/复测,自由刷题保留标注
+// v129 门禁699道(gate/GATED_SET-ios.swift原样内嵌,声明名适配kGatedQ):不进过关/计分/复测,自由刷题保留标注
 let kGatedQ: Set<Int> = [
-    10507, 10609, 16047, 19165, 21203, 21219, 23593, 43711, 44811, 46365, 49501, 50823,
-    51871, 161375, 161395, 455317, 455453, 455935, 563371, 563375, 563379, 563383, 636659, 826889,
-    1002851, 1325769, 1368229, 1378887, 1388279, 1392529, 1392531, 1703788, 1723452, 1723462, 1796428, 1796628,
-    1797228, 2001600, 2006590, 2006600, 2024142, 2028294, 2028512, 2030100, 2031294, 2033326, 2033494, 2033526,
-    2035196, 2035228, 2045696, 2047016, 2047686, 2047762, 2047856, 2049508, 2049574, 2049816, 2051112, 2051514,
-    2054058, 2054188, 2054190, 2054192, 2054198, 2054200, 2055662, 2056846, 2056862, 2056996, 2057028, 2057174,
-    2062702, 2067090, 2137220, 2139582, 2144665, 2184725, 2185083, 2187400, 2187747, 2187882, 2188017, 2188166,
-    2188180, 2188184, 2188248, 2188862, 2247184, 2247198, 2247343, 2253320, 2255838, 2256410, 2262519, 2262520,
-    2270558, 2270747, 2271013, 2271356, 2271389, 2295535, 2307718, 2366004, 2376548, 2376779, 2376985, 2377200,
-    2377370, 2377376, 2377379, 2377425, 2385145, 2387370, 2387995, 2388023, 2389784, 2393704, 2393991, 2423390,
-    2443005, 2452803, 2453240, 2456407, 2461720, 2571720, 2578095, 2605854, 2616030, 2616142, 2616157, 2640964,
-    2672108, 2725553, 2730718, 2732692, 2750743, 3522681, 3523381, 4004823, 4004839, 4554078, 4658479, 4673201,
-    4673229, 4767997, 4792807, 4801479, 4925424, 5102133, 5102238, 5102353, 5102464, 5102596, 5112026, 5423865,
-    5484014, 5509547, 5509608, 5510003, 5660597, 5699374, 5702232, 5893597, 5908627, 5908635, 5911287, 11367764,
-    11446002, 11789767, 12561810, 12882021, 15833756, 16593166, 18649985, 19526318, 91006148, 91007100, 91013392, 91013733,
-    91013953, 91016012, 91016521, 91023758, 91023760, 91023761, 91023762, 91023763, 91023764, 91023765, 91023766, 91023767,
-    91024094, 91024099, 91024100, 91024103, 91024165, 91024421, 91024422, 91024423, 91024425, 91024426, 91024427, 91024428,
-    91024429, 91024430, 91024824, 91024825, 91024827, 91024828, 91024829, 91024831, 91024833, 91025519, 91025618, 91025776,
-    91025959, 91026962
+    275, 757, 945, 973, 1193, 1903, 2167, 2635, 2817, 3217, 3839, 3869,
+    4483, 5003, 5021, 5571, 6063, 6387, 6983, 7571, 8185, 8349, 8435, 10089,
+    10203, 10283, 10305, 10507, 10609, 10705, 11133, 11455, 11563, 11981, 12029, 12051,
+    12465, 12837, 12921, 12989, 13113, 14729, 15801, 16047, 16481, 17061, 17487, 17741,
+    18097, 19165, 19893, 19931, 21203, 21219, 21593, 22063, 22117, 22219, 22267, 23389,
+    23593, 23829, 24951, 25445, 27401, 28127, 36947, 43117, 43121, 43239, 43245, 43317,
+    43381, 43467, 43711, 43855, 43857, 43859, 43861, 43863, 43905, 44403, 44487, 44489,
+    44811, 44977, 45101, 45109, 45529, 45691, 45787, 45909, 46053, 46365, 48117, 48119,
+    48121, 48197, 48347, 48369, 48371, 49053, 49135, 49501, 49521, 49543, 49547, 49555,
+    49587, 49605, 49849, 50289, 50823, 51677, 51871, 52011, 52013, 52265, 53025, 53103,
+    53105, 161375, 161395, 161497, 161499, 161501, 161503, 161523, 202637, 202651, 202675, 206017,
+    219211, 253399, 410837, 411257, 411265, 411299, 411305, 411617, 411857, 413941, 413957, 413969,
+    455281, 455295, 455317, 455387, 455453, 455935, 456097, 457959, 464349, 466635, 495865, 540995,
+    541221, 561549, 563371, 563375, 563379, 563383, 566577, 567191, 584407, 584445, 584969, 592999,
+    593021, 636659, 748779, 748781, 754373, 764223, 770389, 820231, 826201, 826889, 827329, 827671,
+    827673, 1002711, 1002743, 1002851, 1003541, 1003619, 1003701, 1004321, 1004411, 1363783, 1367051, 1367267,
+    1367299, 1368229, 1370643, 1378887, 1379687, 1385883, 1388279, 1392529, 1392531, 1503575, 1587119, 1587135,
+    1587285, 1587365, 1679170, 1679230, 1679266, 1679292, 1679594, 1679630, 1685868, 1688578, 1688580, 1688952,
+    1702416, 1703788, 1723452, 1723462, 1758114, 1787114, 1791538, 1796216, 1796428, 1796538, 1796628, 1797228,
+    2001600, 2006078, 2006294, 2006590, 2006600, 2006612, 2015506, 2021752, 2021870, 2021948, 2021956, 2024142,
+    2028294, 2028468, 2028496, 2028512, 2030100, 2030108, 2031258, 2031266, 2031294, 2031296, 2031326, 2032236,
+    2033054, 2033326, 2033494, 2033516, 2033526, 2034076, 2034084, 2034134, 2035176, 2035196, 2035218, 2035228,
+    2037926, 2038814, 2042160, 2042288, 2042698, 2045696, 2047016, 2047024, 2047030, 2047686, 2047762, 2047856,
+    2049508, 2049574, 2049816, 2049936, 2050010, 2050906, 2051066, 2051112, 2051514, 2052184, 2052210, 2052218,
+    2054034, 2054048, 2054058, 2054104, 2054188, 2054190, 2054192, 2054198, 2054200, 2054222, 2055498, 2055662,
+    2055772, 2056846, 2056862, 2056882, 2056910, 2056924, 2056996, 2057028, 2057072, 2057174, 2060434, 2060436,
+    2062702, 2066176, 2066190, 2066192, 2066946, 2067090, 2068120, 2133630, 2136966, 2137220, 2137394, 2139582,
+    2144665, 2145061, 2166192, 2166201, 2166202, 2172560, 2172736, 2172797, 2184725, 2185083, 2187400, 2187514,
+    2187747, 2187882, 2188017, 2188043, 2188166, 2188180, 2188184, 2188248, 2188404, 2188533, 2188862, 2247184,
+    2247198, 2247343, 2253320, 2255618, 2255658, 2255838, 2255965, 2256410, 2256417, 2256431, 2261533, 2261734,
+    2261923, 2264127, 2264164, 2270526, 2270558, 2270606, 2270613, 2270668, 2270672, 2270747, 2270861, 2270929,
+    2270937, 2270947, 2270984, 2271013, 2271356, 2271389, 2271409, 2280947, 2295535, 2295661, 2307718, 2366004,
+    2367853, 2367914, 2367946, 2367959, 2367994, 2367998, 2368028, 2376548, 2376651, 2376662, 2376756, 2376779,
+    2376836, 2376985, 2377034, 2377200, 2377370, 2377376, 2377379, 2377425, 2385102, 2385145, 2385174, 2387370,
+    2387785, 2387786, 2387814, 2387995, 2388023, 2388288, 2389784, 2392025, 2392846, 2393700, 2393701, 2393703,
+    2393704, 2393999, 2423267, 2423345, 2423390, 2439922, 2440877, 2443005, 2443016, 2445123, 2448394, 2450932,
+    2450945, 2450956, 2450958, 2450981, 2452593, 2452644, 2452760, 2452803, 2453238, 2453240, 2456407, 2461720,
+    2571720, 2577953, 2578095, 2578619, 2605854, 2616030, 2616142, 2616157, 2631968, 2640964, 2641029, 2662873,
+    2669061, 2669087, 2672108, 2672406, 2672518, 2680236, 2687647, 2696535, 2719296, 2719376, 2719431, 2725553,
+    2730660, 2730718, 2730934, 2730938, 2730940, 2732692, 2742038, 2742143, 2742156, 2742338, 2742348, 2748399,
+    2748400, 2748402, 2748405, 2748406, 2750743, 2776102, 3522681, 3523381, 3698041, 4004823, 4004839, 4553200,
+    4554078, 4554101, 4554109, 4628165, 4637371, 4639314, 4651780, 4652014, 4652218, 4652239, 4652253, 4652256,
+    4652261, 4652275, 4658479, 4668765, 4673201, 4673211, 4673229, 4678615, 4678688, 4695968, 4767997, 4791859,
+    4792807, 4801479, 4807466, 4807472, 4807495, 4807508, 4807511, 4808469, 4817728, 4818051, 4925424, 4928000,
+    4992772, 5101658, 5101993, 5102133, 5102238, 5102353, 5102412, 5102464, 5102596, 5112026, 5298396, 5298582,
+    5423865, 5423873, 5445864, 5445942, 5483952, 5484014, 5509457, 5509547, 5509608, 5510003, 5510098, 5510106,
+    5521229, 5602620, 5660597, 5699374, 5702232, 5893597, 5893707, 5893743, 5893772, 5893809, 5908606, 5908614,
+    5908627, 5908635, 5911287, 5911374, 10204541, 10297396, 10718188, 11226405, 11367764, 11446002, 11446044, 11552972,
+    11646581, 11789767, 12019769, 12100979, 12101017, 12536402, 12536560, 12561810, 12624804, 12864563, 12881909, 12882021,
+    13192196, 13192203, 13432323, 13504356, 13504519, 13504605, 13504631, 13504635, 13504687, 13812059, 14096535, 15419188,
+    15512712, 15833684, 15833756, 16069803, 16069965, 16069969, 16070038, 16283219, 16593166, 17621508, 17769882, 18543085,
+    18643715, 18643869, 18649985, 19181372, 19181430, 19283765, 19283807, 19283904, 19283986, 19452408, 19452437, 19452624,
+    19526216, 19526268, 19526318, 19526368, 19591517, 19591556, 19784023, 91003566, 91006068, 91006148, 91007100, 91011869,
+    91011908, 91012225, 91012457, 91012514, 91013392, 91013733, 91013953, 91013972, 91016012, 91016521, 91016665, 91019972,
+    91023170, 91023758, 91023760, 91023761, 91023762, 91023763, 91023764, 91023765, 91023766, 91023767, 91024029, 91024094,
+    91024099, 91024100, 91024103, 91024165, 91024421, 91024422, 91024423, 91024425, 91024426, 91024427, 91024428, 91024429,
+    91024430, 91024774, 91024824, 91024825, 91024827, 91024828, 91024829, 91024831, 91024833, 91024844, 91025255, 91025435,
+    91025519, 91025618, 91025776, 91025906, 91025959, 91025988, 91026231, 91026244, 91026301, 91026370, 91026373, 91026559,
+    91026667, 91026962, 99000038
 ]
-// P0 治理名单配置化:内嵌218为兜底;启动/设置刷新拉 quality-index.json 成功后动态替换
+// v129 坏题439道(gate/BADQ.json):与门禁699+争议33并集1149,主库计分37797=38946-1149;不进计分/过关/复测
+let kBadQ129: Set<Int> = [
+    365, 3095, 3287, 4323, 4439, 4445, 5699, 6215, 6245, 6309, 6789, 8629,
+    8939, 8957, 10459, 10465, 10573, 10585, 10633, 10667, 11563, 11629, 11769, 11831,
+    11839, 11939, 16227, 16731, 17025, 17035, 17047, 17073, 17129, 19183, 19705, 19893,
+    21685, 21823, 21835, 21845, 21853, 21865, 24215, 24223, 24245, 27233, 44413, 47733,
+    163837, 410525, 413881, 464665, 495873, 566747, 566785, 584521, 584545, 584551, 584615, 592975,
+    592979, 748731, 754379, 826805, 826819, 827481, 1365481, 1365501, 1365507, 1511035, 1541867, 1679612,
+    1679616, 1685826, 1685874, 1686912, 1702026, 1702264, 1723408, 1746648, 1752518, 1752524, 1752528, 1752530,
+    1752532, 1752534, 1752760, 1752768, 1752788, 1752792, 1752826, 1752828, 1752858, 1752864, 1758814, 1758830,
+    1758834, 1758836, 1758840, 1789558, 1805160, 1805162, 1805180, 2010548, 2010550, 2012556, 2021756, 2028472,
+    2028520, 2030930, 2030936, 2030946, 2030956, 2030968, 2030972, 2030978, 2030982, 2030996, 2031014, 2031018,
+    2031022, 2031026, 2031246, 2031250, 2031294, 2032234, 2032236, 2036696, 2042030, 2042060, 2050408, 2050632,
+    2050650, 2050732, 2051278, 2052052, 2052056, 2052058, 2056996, 2057028, 2133790, 2136560, 2136732, 2136946,
+    2136950, 2136952, 2136954, 2136956, 2136962, 2136964, 2136972, 2137010, 2137012, 2137270, 2137348, 2137352,
+    2137366, 2137368, 2166006, 2172315, 2172329, 2172332, 2172564, 2172566, 2185060, 2187400, 2187521, 2187988,
+    2188354, 2188515, 2188517, 2188597, 2188600, 2188628, 2188629, 2188646, 2188647, 2188648, 2188649, 2188650,
+    2188652, 2255620, 2256317, 2256318, 2256319, 2256335, 2261512, 2261520, 2261521, 2261528, 2261532, 2261639,
+    2261640, 2261641, 2261642, 2261643, 2261654, 2261926, 2261938, 2261948, 2261960, 2262523, 2262542, 2262544,
+    2262715, 2264133, 2264143, 2264397, 2270517, 2271239, 2274537, 2274567, 2274575, 2274592, 2274594, 2274597,
+    2274598, 2274599, 2274600, 2274603, 2274604, 2295294, 2295420, 2295669, 2295673, 2295675, 2367895, 2367913,
+    2368000, 2376650, 2376654, 2376656, 2376702, 2376821, 2377329, 2377330, 2385103, 2388290, 2393965, 2395199,
+    2440014, 2443915, 2443916, 2443917, 2443918, 2443919, 2443920, 2443921, 2443922, 2443923, 2443924, 2443925,
+    2443926, 2443927, 2443928, 2443929, 2443930, 2443931, 2443932, 2443933, 2443934, 2448584, 2450969, 2452611,
+    2452665, 2452743, 2452745, 2452746, 2453014, 2453030, 2453031, 2453059, 2453063, 2453073, 2453083, 2453085,
+    2453212, 2453225, 2453226, 2453227, 2453236, 2453249, 2453250, 2578995, 2578998, 2578999, 2579000, 2579713,
+    2616126, 2616130, 2633369, 2668133, 2668136, 2669092, 2719434, 2719435, 2719437, 2719439, 2719440, 2719442,
+    2725411, 2742046, 2742232, 2742236, 2742238, 2742241, 2742324, 2742335, 2742337, 2742343, 2742346, 2742347,
+    2742350, 2742351, 2742353, 2742354, 2742367, 2742370, 3523558, 4639342, 4639343, 4639347, 4639348, 4651769,
+    4651781, 4651782, 4651943, 4651949, 4652026, 4652232, 4652235, 4652236, 4652238, 4652243, 4652244, 4652252,
+    4652255, 4652259, 4652262, 4674870, 4674872, 4674876, 4674890, 4674893, 4674900, 4678611, 4695897, 4695953,
+    4695957, 4695962, 4704606, 4714269, 5104240, 5423688, 5423693, 5423697, 5423699, 5423768, 5423783, 5423786,
+    5423789, 5423793, 5423794, 5423796, 5445891, 5445892, 5445893, 5445904, 5445905, 5445907, 5483951, 5483954,
+    5483959, 5483960, 5483964, 5483965, 5483971, 5483974, 5483975, 5509677, 5658539, 5658542, 5658557, 5658569,
+    5658571, 5665319, 5676245, 5692084, 5692086, 5692089, 5701827, 5833578, 5833581, 5833584, 5893748, 5893750,
+    5893757, 10297266, 10297413, 11226544, 11226555, 11226557, 11226558, 11445954, 11445961, 11446040, 11446048, 12100983,
+    12100984, 12536525, 12881915, 13319307, 13504593, 13628205, 13628207, 15833761, 15833764, 17058550, 17467592, 17900776,
+    17900777, 17900787, 18643900, 19181433, 19283987, 19283990, 19283991, 19283992, 19452388, 19452409, 19526245, 19526392,
+    19526406, 19526408, 19526411, 19526413, 91025618, 91026301, 91026449
+]
+// P0 治理名单配置化:内嵌699为兜底;启动/设置刷新拉 quality-index.json 成功后动态替换
 // (Store.refreshQualityIndex),失败/离线保持内嵌或上次缓存,绝不因拉取失败放行隔离题。
 struct QualityAudit: Codable, Equatable {
     var a: Int; var b: Int; var c: Int; var d: Int; var disputed: Int
     var version: Int; var generated: String; var source: String // 内嵌兜底/本地缓存/云端治理名单
     var gatedCount: Int
-    static let embedded = QualityAudit(a: 39166, b: 50, c: 60, d: 0, disputed: 158,
-                                       version: 1, generated: "2026-12-23",
-                                       source: "内嵌兜底", gatedCount: 218)
+    static let embedded = QualityAudit(a: 38460, b: 63, c: 423, d: 0, disputed: 193,
+                                       version: 5, generated: "2026-12-29",
+                                       source: "内嵌兜底", gatedCount: 699)
     var summary: String {
-        "A \(a) · B \(b) · C \(c) · D \(d) · 争议 \(disputed) · 隔离 \(gatedCount)（\(source) v\(version) \(generated)）"
+        "已复核 \(a) · 待复核 \(b + c + d) · 有争议 \(disputed) · 不计分 \(gatedCount)（\(source)）"
     }
 }
 final class QualityGate {
@@ -306,7 +389,7 @@ final class QualityGate {
     }
 }
 func isGatedQ(_ id: Int?) -> Bool { id.map { QualityGate.shared.contains($0) } ?? false }
-func isIsolatedQ(_ id: Int?) -> Bool { id.map { kDisputedGraphic.contains($0) || kBadQ83.contains($0) || QualityGate.shared.contains($0) } ?? false }
+func isIsolatedQ(_ id: Int?) -> Bool { id.map { kDisputedGraphic.contains($0) || kBadQ83.contains($0) || kBadQ129.contains($0) || QualityGate.shared.contains($0) } ?? false }
 let kFixQ: [Int: (Int, String)] = [
     2047030: (0, "肖邦是浪漫主义钢琴音乐代表人物，不是古典主义交响乐代表人物，A项说法错误。本题为选非题，故正确答案为A。海顿被誉为“交响乐之父”，交响乐由大型管弦乐队演奏，锣来自中国，均无误。"),
     11226405: (1, "本题考查法律常识。 A项错误，根据《中华人民共和国行政许可法》第五十条第二款规定：“行政机关应当根据被许可人的申请，在该行政许可有效期届满前作出是否准予延续的决定；逾期未作决定的，视为准予延续。”对于被许可人的延续申请，行政机关的决定只有是否准予，暂停许可”不属于行政许可延续的法定处理方式。 B项正确，D项错误，根据《食品经营许可和备案管理办法》第三十四条第三款规定：“申请变更或者延续食品经营许可时，申请人声明经营条件未发生变化、经营项目减项或者未发生变化的，市场监督管理部门可以不进行现场核查，对申请材料齐全、符合法定形式的，当场作出准予变更或者延续食品经营许可决定。”可见，延续申请的审查范围仅限经营条件、经营项目与行政许可直接相关的条件，噪声污染、用电安全隐患并非本案中与食品安全直接相关的条件，行政机关无需将相邻关系因素作为延续申请的考量因素。 C项错误，根据《食品经营许可和备案管理办法》第三十三条规定：“食品经营者申请延续食品经营许可的，应当提交食品经营许可延续申请书，以及与延续食品经营许可事项有关的其他材料。食品经营者取得纸质食品经营许可证正本、副本的，应当同时提交。”行政许可延续与初次许可的法律性质、审查强度、材料要求存在法定差异，二者不能等同。延续申请无需按照初次许可申请要件重新审核。 故正确答案为B。"),
@@ -334,25 +417,28 @@ struct ModuleInfo: Identifiable {
     let icon: String
 }
 
+// v129 题量含题包入池856,六模块合计39802(主库38946+856):言语11196+149/判断14862+134/数量4014+142/资料3673+108/常识3322+323(政治161+常识162)/图形1879
 let kModules: [ModuleInfo] = [
-    .init(id: "verbal", name: "言语理解", count: 11525, chunks: ["verbal-01.json","verbal-02.json","verbal-03.json","verbal-04.json","verbal-05.json"], icon: "text.book.closed"),
-    .init(id: "logic", name: "判断推理", count: 14956, chunks: ["logic-01.json","logic-02.json","logic-03.json","logic-04.json","logic-05.json","logic-06.json"], icon: "puzzlepiece"),
-    .init(id: "math", name: "数量关系", count: 4131, chunks: ["math-01.json","math-02.json"], icon: "function"),
-    .init(id: "data", name: "资料分析", count: 3718, chunks: ["data-01.json","data-02.json","data-03.json"], icon: "chart.bar"),
-    .init(id: "common", name: "常识判断", count: 3373, chunks: ["common-01.json","common-02.json"], icon: "globe.asia.australia"),
+    .init(id: "verbal", name: "言语理解", count: 11345, chunks: ["verbal-01.json","verbal-02.json","verbal-03.json","verbal-04.json","verbal-05.json"], icon: "text.book.closed"),
+    .init(id: "logic", name: "判断推理", count: 14996, chunks: ["logic-01.json","logic-02.json","logic-03.json","logic-04.json","logic-05.json","logic-06.json"], icon: "puzzlepiece"),
+    .init(id: "math", name: "数量关系", count: 4156, chunks: ["math-01.json","math-02.json"], icon: "function"),
+    .init(id: "data", name: "资料分析", count: 3781, chunks: ["data-01.json","data-02.json","data-03.json"], icon: "chart.bar"),
+    .init(id: "common", name: "常识判断", count: 3645, chunks: ["common-01.json","common-02.json"], icon: "globe.asia.australia"),
     .init(id: "graphic", name: "图形推理", count: 1879, chunks: ["graphic-01.json"], icon: "square.grid.3x3"),
 ]
 
 // 粉笔式行测分类：大类下小类（题数与 data/fenbi-categories.json 一致，索引按需下载）
 struct FenbiSub: Identifiable { var id: String { name }; let name: String; let count: Int }
 struct FenbiCat: Identifiable { let id: String; let name: String; let icon: String; let count: Int; let subs: [FenbiSub] }
+// v129 小类为现存主库实数(已扣330道已删题),每大类末行「补充题」=题包入池数(未分小类,点开只练补充题),
+// 小类和=大类、大类和=39802(38946+856),展开对得上账。补充题分布:政治161/常识162/言语149/数量142/判断134/资料108
 let kFenbiCats: [FenbiCat] = [
-    .init(id: "politics", name: "政治理论", icon: "flag", count: 898, subs: [.init(name: "马克思主义", count: 102), .init(name: "新思想", count: 365), .init(name: "时事政治", count: 169), .init(name: "毛中特", count: 47), .init(name: "其他政治", count: 169)]),
-    .init(id: "common", name: "常识判断", icon: "globe.asia.australia", count: 2521, subs: [.init(name: "法律常识", count: 750), .init(name: "科技常识", count: 360), .init(name: "人文常识", count: 582), .init(name: "地理国情", count: 114), .init(name: "经济常识", count: 150), .init(name: "河南", count: 40), .init(name: "其他", count: 474)]),
-    .init(id: "verbal", name: "言语理解与表达", icon: "text.book.closed", count: 11525, subs: [.init(name: "逻辑填空", count: 4325), .init(name: "片段阅读", count: 4976), .init(name: "语句表达", count: 1462), .init(name: "细节判断", count: 343), .init(name: "其他", count: 360)]),
-    .init(id: "math", name: "数量关系", icon: "function", count: 4131, subs: [.init(name: "方程与经济利润", count: 632), .init(name: "行程与工程", count: 301), .init(name: "排列组合与概率", count: 226), .init(name: "几何", count: 481), .init(name: "数列", count: 354), .init(name: "浓度与年龄", count: 201), .init(name: "最值与统筹", count: 50), .init(name: "其他", count: 1796)]),
-    .init(id: "logic", name: "判断推理", icon: "puzzlepiece", count: 16835, subs: [.init(name: "图形推理", count: 1893), .init(name: "定义判断", count: 3978), .init(name: "类比推理", count: 1519), .init(name: "逻辑判断", count: 2251), .init(name: "分析推理", count: 813), .init(name: "真假推理", count: 79), .init(name: "其他", count: 6241)]),
-    .init(id: "data", name: "资料分析", icon: "chart.bar", count: 3718, subs: [.init(name: "增长", count: 1267), .init(name: "比重与平均数", count: 1820), .init(name: "倍数", count: 135), .init(name: "综合分析", count: 451)]),
+    .init(id: "politics", name: "政治理论", icon: "flag", count: 1013, subs: [.init(name: "马克思主义", count: 102), .init(name: "新思想", count: 365), .init(name: "时事政治", count: 169), .init(name: "毛中特", count: 47), .init(name: "其他政治", count: 169), .init(name: "补充题", count: 161)]),
+    .init(id: "common", name: "常识判断", icon: "globe.asia.australia", count: 2632, subs: [.init(name: "法律常识", count: 750), .init(name: "科技常识", count: 360), .init(name: "人文常识", count: 582), .init(name: "地理国情", count: 114), .init(name: "经济常识", count: 150), .init(name: "河南", count: 40), .init(name: "其他", count: 474), .init(name: "补充题", count: 162)]),
+    .init(id: "verbal", name: "言语理解与表达", icon: "text.book.closed", count: 11345, subs: [.init(name: "逻辑填空", count: 4295), .init(name: "片段阅读", count: 4841), .init(name: "语句表达", count: 1458), .init(name: "细节判断", count: 272), .init(name: "其他", count: 330), .init(name: "补充题", count: 149)]),
+    .init(id: "math", name: "数量关系", icon: "function", count: 4156, subs: [.init(name: "方程与经济利润", count: 628), .init(name: "行程与工程", count: 300), .init(name: "排列组合与概率", count: 226), .init(name: "几何", count: 478), .init(name: "数列", count: 354), .init(name: "浓度与年龄", count: 199), .init(name: "最值与统筹", count: 50), .init(name: "其他", count: 1779), .init(name: "补充题", count: 142)]),
+    .init(id: "logic", name: "判断推理", icon: "puzzlepiece", count: 16875, subs: [.init(name: "图形推理", count: 1890), .init(name: "定义判断", count: 3975), .init(name: "类比推理", count: 1519), .init(name: "逻辑判断", count: 2251), .init(name: "分析推理", count: 812), .init(name: "真假推理", count: 79), .init(name: "其他", count: 6215), .init(name: "补充题", count: 134)]),
+    .init(id: "data", name: "资料分析", icon: "chart.bar", count: 3781, subs: [.init(name: "增长", count: 1267), .init(name: "比重与平均数", count: 1820), .init(name: "倍数", count: 135), .init(name: "综合分析", count: 451), .init(name: "补充题", count: 108)]),
 ]
 struct FenbiIndex: Codable { let index: [String: [String: [Int]]] }
 
@@ -619,7 +705,7 @@ struct ExpTreeItem: Codable { var text: String; var errTag: String? = nil; var q
 struct ExpTreeNode: Codable { var title: String = ""; var items: [ExpTreeItem] = [] }
 struct CoachIngested: Codable { var causes: Int = 0; var notes: Int = 0 }
 struct SyncConflict: Codable { var ts: Double; var cloudRevision: Int = 0; var localRevision: Int = 0; var note: String = "" }
-// v92 申论采分点逐条核对 + 二稿状态机
+// v92 申论得分要点逐条核对 + 二稿状态机
 struct PointCheck: Codable {
     var point: String; var status: String = "unknown"; var hit: Bool? = nil
     var evidence: String = ""; var materialEvidence: String = ""; var fix: String = ""
@@ -643,7 +729,7 @@ struct EssayGrade: Codable {
     var feedback: String; var rewrite: String; var raw: String?
     var day: String; var providerName: String
     var updatedAt: Double? = nil // v45 云合并取新 ms,旧数据 nil=0
-    var pointsCheck: [PointCheck]? = nil // v92 逐采分点状态(旧数据 nil)
+    var pointsCheck: [PointCheck]? = nil // v92 逐条得分要点状态(旧数据 nil)
     var validationIssues: [String]? = nil // v92 批改校验异常
     var missingScore: Int? = nil
     var technique: String? = nil; var missing: [String]? = nil; var followUps: [String]? = nil
@@ -2102,7 +2188,7 @@ final class Store: ObservableObject {
         saveAll()
         return true
     }
-    // MARK: 申论 P0 只读聚合(一对一带练首屏/诊断/证据账本共用,不新增状态)
+    // MARK: 申论 P0 只读聚合(一对一带练首屏/诊断/批改依据共用,不新增状态)
     var essayDueSorted: [EssayDue] {
         essayDue.sorted { ($0.due, $0.title) < ($1.due, $1.title) }
     }
@@ -2130,7 +2216,7 @@ final class Store: ObservableObject {
             if acc < 70 {
                 let topPair = (ll.weak ?? [:]).max { $0.value < $1.value }?.key ?? ""
                 let pairText = topPair.isEmpty ? "" : "最常混:\(topPair.replacingOccurrences(of: "->", with: "误作"))。"
-                return ("六类要素分辨不稳(辨析正确率约\(acc)%):\(pairText)问题/原因/对策分不清,找点就串栏。",
+                return ("六类句子分辨不稳(辨析正确率约\(acc)%):\(pairText)问题/原因/对策分不清,找点就串栏。",
                         "去 L13 六类辨析短训", "coach:L13:liulei")
             }
         }
@@ -2147,7 +2233,7 @@ final class Store: ObservableObject {
                 return ("最近批改最常栽在「\(k)」:材料原句到要点句的加工没走完。",
                         "去 L13 材料加工带练", "coach:L13:essay")
             }
-            return ("最近批改最常栽在「\(k)」:写完对照逐采分点改二稿,别急着换新题。",
+            return ("最近批改最常栽在「\(k)」:写完对照逐条得分要点改二稿,别急着换新题。",
                     "去申论真题改二稿", "essayList")
         }
         if essayGrades.isEmpty {
@@ -2372,9 +2458,10 @@ final class Store: ObservableObject {
         let f = cacheDir.appendingPathComponent("quality-gate-cache.json")
         guard let d = try? Data(contentsOf: f),
               let cache = try? JSONDecoder().decode(GateCache.self, from: d),
-              !cache.gated.isEmpty else { return } // 无缓存保持内嵌218兜底
-        var audit = cache.audit; audit.source = "本地缓存"; audit.gatedCount = cache.gated.count
-        QualityGate.shared.install(gated: Set(cache.gated), audit: audit)
+              !cache.gated.isEmpty else { return } // 无缓存保持内嵌699兜底
+        let merged = Set(cache.gated).union(kGatedQ) // v129 只增不减:缓存名单不得放行内嵌门禁题
+        var audit = cache.audit; audit.source = "本机记录"; audit.gatedCount = merged.count
+        QualityGate.shared.install(gated: merged, audit: audit)
         qualityAudit = audit
     }
     @MainActor
@@ -2395,16 +2482,17 @@ final class Store: ObservableObject {
         let a = Int(levels["A"]?.num ?? 0)
         // 合理性门禁:空名单/数字异常不安装,保持内嵌或上次缓存(防坏数据放行隔离题)
         guard a > 0, !gated.isEmpty, gated.count < 5000 else { return }
+        let merged = gated.union(kGatedQ) // v129 只增不减:云端名单与内嵌699取并集,离线在线一致
         let audit = QualityAudit(a: a, b: Int(levels["B"]?.num ?? 0),
                                  c: Int(levels["C"]?.num ?? 0), d: Int(levels["D"]?.num ?? 0),
                                  disputed: Int(o["disputed"]?.num ?? 0),
                                  version: Int(o["version"]?.num ?? 1),
                                  generated: o["generated"]?.str ?? "",
-                                 source: "云端治理名单", gatedCount: gated.count)
-        QualityGate.shared.install(gated: gated, audit: audit)
+                                 source: "联网更新", gatedCount: merged.count)
+        QualityGate.shared.install(gated: merged, audit: audit)
         qualityAudit = audit
         struct GateCache: Codable { var gated: [Int]; var audit: QualityAudit }
-        if let d = try? JSONEncoder().encode(GateCache(gated: Array(gated).sorted(), audit: audit)) {
+        if let d = try? JSONEncoder().encode(GateCache(gated: Array(merged).sorted(), audit: audit)) {
             try? d.write(to: cacheDir.appendingPathComponent("quality-gate-cache.json"), options: .atomic)
         }
         writeCacheAtomically("quality-index.json", data)
@@ -2831,10 +2919,6 @@ struct LearningProgressCard: View {
          .v124Card(radius: 16)
     }
 }
-// 兼容旧调用名(首页/反复学):内容已是精简进度卡,不再是经验树堆积卡
-struct RoundHeaderCard: View {
-    var body: some View { LearningProgressCard() }
-}
 struct LearningProgressView: View {
     @EnvironmentObject var store: Store
     var body: some View {
@@ -2903,7 +2987,7 @@ struct ExpTreeDetailView: View {
                     HStack(spacing: 8) {
                         StatusBadge(text: st.label,
                                     color: st.priority == 0 ? .red : kTeal)
-                        Text("掌握度 \(store.masteryName(store.masteryLevel(lesson: l))) · 本课错题 \(wrongHere.count) 道 · 待复测 \(reviewHere.count) 道")
+                        Text("学会程度 \(store.masteryName(store.masteryLevel(lesson: l))) · 本课错题 \(wrongHere.count) 道 · 待复测 \(reviewHere.count) 道")
                             .font(.caption).foregroundColor(.secondary)
                     }
                 } else if sp.kind == "essay" {
@@ -3038,7 +3122,7 @@ struct TodayTasksView: View {
         if store.redSpotCount > 0 {
             t.append(TodayTaskItem(id: "weak", label: "攻克弱项",
                 title: "轮末只攻弱项 \(store.redSpotCount) 项 + 错题",
-                detail: "攻完弱项再开新一轮,轮次比掌握度不比速度",
+                detail: "攻完弱项再开新一轮,比学会多少,不比速度",
                 minutes: 30, kind: "weak", ref: ""))
         }
         t.append(TodayTaskItem(id: "newround", label: "新一轮",
@@ -3816,17 +3900,6 @@ struct RepeatView: View {
         return "还没模考过：先摸底一套定位弱项，不计时也行"
     }
 }
-// CI#137:微课单行独立View
-struct LessonRoundRowView: View {
-    @EnvironmentObject var theme: ThemeStore
-    @EnvironmentObject var store: Store
-    let lesson: Lesson
-    let stateText: String
-    var body: some View {
-        LessonCatalogCard(lesson: lesson)
-    }
-}
-
 struct PracticeView: View {
     @EnvironmentObject var theme: ThemeStore
     @EnvironmentObject var store: Store
@@ -3878,16 +3951,6 @@ struct PracticeView: View {
              .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
              .v124Card().contentShape(Rectangle())
         }.buttonStyle(CardPressStyle())
-    }
-}
-
-struct CategoryPageView: View {
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) { CategoryListView() }
-                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
-        }.navigationTitle("行测分类")
-        .chineseBack()
     }
 }
 
@@ -4022,7 +4085,7 @@ struct QuizView: View {
                 if loading {
                     VStack(spacing: 12) {
                         ProgressView()
-                        Text("加载题库分片…首次需联网下载，之后离线").foregroundColor(.secondary)
+                        Text("正在加载题目…第一次要联网，之后离线也能练").foregroundColor(.secondary)
                     }.frame(maxWidth: .infinity).padding(.top, 24)
                 } else if let e = error {
                     Text("加载失败：\(e)").foregroundColor(.red)
@@ -4039,8 +4102,12 @@ struct QuizView: View {
                             .background(kTeal).foregroundColor(.white).cornerRadius(16)
                     }.padding(.top, 24)
                 } else if questions.isEmpty {
-                    Text("这一组没有题，先去刷题或收藏几道再来。").foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity).padding(.top, 24)
+                    VStack(spacing: 12) {
+                        Text("这一组没有题，点下面重新抽一组。").foregroundColor(.secondary)
+                        Button("重新抽一组") { Task { await load() } }
+                            .padding().frame(maxWidth: .infinity)
+                            .background(kTeal).foregroundColor(.white).cornerRadius(16)
+                    }.frame(maxWidth: .infinity).padding(.top, 24)
                 } else if idx < questions.count {
                     let q = questions[idx]
                     HStack {
@@ -4059,7 +4126,7 @@ struct QuizView: View {
                         }.padding().v124Card(radius: 16)
                     }
                     if q.isoQid != nil { Text(q.henan == true ? "河南专项题（题包 · 第三方参考，答错只记题号进待复测）" : "题包补充题（答错只记题号进待复测）").font(.caption.bold()).foregroundColor(kTeal) }
-                    else if isGatedQ(q.id) { Text("题库治理隔离题（C/D/争议）：只供刷题参考，不计过关/掌握/模考分。").font(.caption.bold()).foregroundColor(.orange) }
+                    else if isGatedQ(q.id) { Text("这题答案有争议：只供刷题参考，不计过关和模考分。").font(.caption.bold()).foregroundColor(.orange) }
                     else if isDisputedQ(q.id) { Text("⚠️ 争议题：解析与答案不一致，待人工看图定版。本题只供刷题参考，不计过关/掌握。").font(.caption).foregroundColor(.orange) }
                     RichText(html: q.s)
                         .padding(14).frame(maxWidth: .infinity, alignment: .leading).v124Card()
@@ -4099,7 +4166,7 @@ struct QuizView: View {
                             }.font(.subheadline).padding().v124Card(radius: 16)
                         }
                         if picked == q.a, let t = times.last, t > timeLimitSecs(catKey) {
-                            Text("⚠️ 答对但超时（\(t)秒），算「假会」：已排进 1/3/7/14 天复测。")
+                            Text("⚠️ 答对了但用了\(t)秒，太慢：已排进 1/3/7/14 天后再测一次，确认是真会。")
                                 .font(.subheadline).foregroundColor(kTeal)
                                 .padding().background(kTeal.opacity(0.12)).cornerRadius(16)
                         }
@@ -4206,6 +4273,18 @@ struct QuizView: View {
         flushPending()
         loading = true; error = nil; finished = false; idx = 0; score = 0; picked = nil; times = []; reportedFinish = false; startAt = Date()
         do {
+            if catKey.hasSuffix("/补充题") {
+                // v129 分类补充题行:只抽题包入池题(按大类),题包没就绪给重试,不进死胡同
+                store.loadIsoBundleIfNeeded()
+                let head = catKey.split(separator: "/").first.map(String.init) ?? catKey
+                let isoQs = store.isoPoolQuestions(moduleLong: head).shuffled()
+                    .prefix(count).map { isoQuestion($0) }
+                if isoQs.isEmpty {
+                    throw NSError(domain: "kaogong", code: 4,
+                        userInfo: [NSLocalizedDescriptionKey: "补充题还没加载好，点重试；还不行先练同大类其他小类。"])
+                }
+                questions = Array(isoQs); loading = false; return
+            }
             let data = try await store.fetchData("fenbi-categories.json")
             let fenbi = try JSONDecoder().decode(FenbiIndex.self, from: data)
             var byChunk: [String: Set<Int>] = [:]
@@ -4213,7 +4292,7 @@ struct QuizView: View {
                 for (chunk, ids) in chunks { byChunk[chunk, default: []].formUnion(ids) }
             }
             guard !byChunk.isEmpty else {
-                throw NSError(domain: "kaogong", code: 3, userInfo: [NSLocalizedDescriptionKey: "分类索引为空，请重试"])
+                throw NSError(domain: "kaogong", code: 3, userInfo: [NSLocalizedDescriptionKey: "这一类暂时没题，请重试"])
             }
             var pool: [Question] = []
             var tried = Set<String>()
@@ -4347,13 +4426,13 @@ struct ToolsView: View {
                 }
             }
             Section(header: Text("离线")) {
-                Button("下载离线索引（分类/资料/素材/成语）") {
+                Button("下载离线资料（分类/资料/素材/成语）") {
                     Task {
                         var ok = 0
                         for f in ["fenbi-categories.json", "ziliaoku.json", "essay-materials.json", "ciyu.json"] {
                             if (try? await store.fetchData(f)) != nil { ok += 1 }
                         }
-                        offlineHint = "已缓存 \(ok)/4 个索引，题库分片刷到哪下到哪，之后离线可用。"
+                        offlineHint = "已存好 \(ok)/4 份资料，题目练到哪下到哪，之后离线可用。"
                     }
                 }.foregroundColor(kTeal)
                 if !offlineHint.isEmpty { Text(offlineHint).font(.caption).foregroundColor(.secondary) }
@@ -4549,7 +4628,7 @@ let kBiliGroups: [BiliGroup] = [
         .init(n: 21, bv: "BV1rBm8YLEAT", title: "挑战国考常识问答：3 分钟快问快答", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1rBm8YLEAT/", cat: "常识判断", summary: "3 分钟快问快答自测，98 万播放验证过的考前查漏，碎片时间就能测出常识盲区。"),
     ]),
     .init(name: "模块6 · 申论", goal: "先一口气学完框架，再大作文带写", items: [
-        .init(n: 22, bv: "BV1f8bH6AEjf", title: "2027凌霄申论 - 一口气学完系列课（超快！超干！超短！）", up: "凌霄申论", url: "https://www.bilibili.com/video/BV1f8bH6AEjf", cat: "", summary: "17集系列课，按题型分讲底层心法、问题类、对策类、问题对策类、意义类、经验启示类、原因类、综合分析类，以及公文概括、宣传、方案、短评，另有直播批改。通用方法：小题先按问题、原因、对策、意义等要素拆分材料要点，再按题干要求组织答案；大作文先立意后列提纲。易错点是抄材料不加工、要点遗漏。注意投稿者深耕广东申论，河南考生学小题方法通用，大作文注意结合本省考情。"),
+        .init(n: 22, bv: "BV1f8bH6AEjf", title: "2027凌霄申论 - 一口气学完系列课（超快！超干！超短！）", up: "凌霄申论", url: "https://www.bilibili.com/video/BV1f8bH6AEjf", cat: "", summary: "17集系列课，按题型分讲底层心法、问题类、对策类、问题对策类、意义类、经验启示类、原因类、综合分析类，以及公文概括、宣传、方案、短评，另有直播批改。通用方法：小题先按问题、原因、对策、意义等方面拆分材料要点，再按题干要求组织答案；大作文先立意后列提纲。易错点是抄材料不加工、要点遗漏。注意投稿者深耕广东申论，河南考生学小题方法通用，大作文注意结合本省考情。"),
         .init(n: 23, bv: "BV1g9pX64E7A", title: "申论大作文彻底学明白", up: "凌霄申论", url: "https://www.bilibili.com/video/BV1g9pX64E7A/", cat: "", summary: "补 17 集系列课缺的大作文专集：找准主题当下立意、中心论点、分论点、标题 + 开头 + 结尾、论证，全流程。"),
         .init(n: 24, bv: "BV1JbmyYUEpn", title: "2024年国考（行政执法）大作文带写", up: "公考学姐李悟gift", url: "https://www.bilibili.com/video/BV1JbmyYUEpn", cat: "", summary: "带写2024年国考行政执法卷大作文，题干与材料5全文附在简介中，围绕执法工作的“力、理、利”立意，1000至1200字。通用方法：大作文先从材料提炼核心立意，确立总论点与分论点，分论点之间讲清逻辑关系，每段做到论点、论据、分析齐全。易错点是偏离“力理利”这个题眼、空喊口号没有执法实例支撑。适合申论有基础后跟写一篇，再对照修改。"),
     ]),
@@ -4742,7 +4821,7 @@ let kShenlunTutorial: [ShenlunSection] = [
     .init(title: "3 归纳概括", body: "总起一句 + 分条写\n每条：提炼词 + 材料依据\n宁多勿少，同义合并"),
     .init(title: "4 综合分析", body: "先表态，再分条给理由\n词句：本义 → 深层含义 → 问题/意义 → 对策\n原因：直接 + 深层"),
     .init(title: "5 对策建议", body: "问题与对策一一对应\n每条：主体 + 手段 + 内容 + 目的\n不写空话「加强重视」"),
-    .init(title: "6 公文贯彻", body: "先分文种：通知/倡议/汇报/讲话稿\n骨架：标题+称谓+开头+主体分条+结尾+落款\n语言按对象切换"),
+    .init(title: "6 公文贯彻", body: "先分文种：通知/倡议/汇报/讲话稿\n照这个顺序写：标题+称谓+开头+主体分条+结尾+落款（例：先写标题，再写称谓）\n语言按对象切换"),
     .init(title: "7 大作文", body: "立意一句话写清\n3个分论点从材料提炼，不重叠\n每段：分论点+材料例子+分析；不编数据"),
     .init(title: "8 限时训练", body: "每天1小题：概括15′/分析20′/对策20′/公文25′\n每周1大作文60′\n复盘：数漏点→抄提炼词→隔3天重写"),
 ]
@@ -5339,10 +5418,10 @@ struct EssayView: View {
                 }
                 Section(header: Text("辅助 · 真题库（共 \(entries.count) 道）")) {
                 if loading {
-                    HStack(spacing: 10) { ProgressView(); Text("加载申论索引…").foregroundColor(.secondary)}
+                    HStack(spacing: 10) { ProgressView(); Text("正在加载申论题…").foregroundColor(.secondary)}
                 } else if loadFailed {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("申论索引加载失败，首次需联网").foregroundColor(.secondary)
+                        Text("申论题加载失败，第一次要联网").foregroundColor(.secondary)
                         Button("重试") { Task { await load(force: true)}}
                         .font(.subheadline.bold()).foregroundColor(kTeal)
                     }
@@ -5360,10 +5439,10 @@ struct EssayView: View {
                             }
                         }
                     }
-                    ForEach([("归纳概括","圈词分条，前置词拼字",["概括举措","概括综合","概括成效","概括问题","概括原因"]),
+                    ForEach([("归纳概括","圈词分条，每条先写小标题",["概括举措","概括综合","概括成效","概括问题","概括原因"]),
                     ("综合分析","表态理由对策，词句拆本义",["词句理解","分析综合","原因分析","启示分析","看法评价","变化分析","关系分析"]),
                     ("对策建议","问题对策一一对应",["对策建议","提出对策"]),
-                    ("贯彻执行","文种骨架，对象语气",["发言讲话","贯彻其他","宣传简报","汇报报告","书信类","方案计划","通知公告"]),
+                    ("贯彻执行","先看文种顺序，再看对象语气",["发言讲话","贯彻其他","宣传简报","汇报报告","书信类","方案计划","通知公告"]),
                     ("文章写作","立意分论点，材料论证",["大作文","短评评论","评论短文"])], id: \.0) { g in
                         DisclosureGroup("\(g.0) · \(g.1)") {
                         ForEach(g.2, id: \.self) { cat in
@@ -5397,7 +5476,7 @@ struct EssayView: View {
         Text("能力诊断").font(.caption.bold()).foregroundColor(kTeal)
         Text(d.cause).font(.subheadline)
         diagnosisAction(d)
-        Text("批改边界:智能批改只查漏、逐采分点核对,不判官方分、不代写;引用逐字校验,找不到标低置信。")
+        Text("批改边界:智能批改只查漏、逐条得分要点核对,不判官方分、不代写;引用逐字校验,找不到标低置信。")
         .font(.caption).foregroundColor(.secondary)
     }.padding(.vertical, 2)
 }
@@ -5434,13 +5513,13 @@ struct EssayView: View {
         }
     }
 }
-// 证据账本跨题汇总:逐采分点状态计数 + 最近漏点(点回原题);unknown 单列异常不算漏,
+// 批改依据跨题汇总:逐条得分要点状态计数 + 最近漏点(点回原题);unknown 单列异常不算漏,
 // hit/partial 但引用在作答中逐字找不到的计低置信,不冒充确定命中。
 @ViewBuilder private var evidenceLedgerSection: some View {
     let ledger = essayEvidenceLedger(store)
-    Section(header: Text("证据账本 · 逐采分点")) {
+    Section(header: Text("批改依据 · 逐条得分要点")) {
         if ledger.total == 0 {
-            Text("还没有批改记录。批改后这里按采分点汇总命中/漏点,每条结论可回原题看引用。")
+            Text("还没有批改记录。批改后这里按得分要点汇总命中/漏点,每条结论可回原题看引用。")
             .font(.subheadline).foregroundColor(.secondary)
         } else {
             HStack(spacing: 8) {
@@ -5496,7 +5575,7 @@ struct EssayView: View {
     }
 }
 
-// 证据账本聚合(纯只读):引用逐字校验在作答原文里找,找不到降为低置信,不渲染确定结论
+// 批改依据聚合(纯只读):引用逐字校验在作答原文里找,找不到降为低置信,不渲染确定结论
 struct EssayLedgerMiss { let essayId: String; let title: String; let point: String; let fix: String}
 struct EssayLedger {
     var hit = 0; var partial = 0; var miss = 0; var unknown = 0; var lowConfidence = 0
@@ -5566,7 +5645,7 @@ struct DailyEssayHomeCard: View {
                             .frame(height: 40, alignment: .topLeading)
                         Text(card.thesis).font(.caption).foregroundColor(.secondary).lineLimit(2)
                             .frame(height: 32, alignment: .topLeading)
-                        Text(statusText.isEmpty ? "先拆骨架带练，再看范文 ›" : "\(statusText) · 先拆骨架带练 ›")
+                        Text(statusText.isEmpty ? "先照这个样子拆一句，再看范文 ›" : "\(statusText) · 先照样子拆一句 ›")
                             .font(.caption).foregroundColor(kTeal).lineLimit(1)
                     }.padding(12)
                     .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
@@ -5577,7 +5656,7 @@ struct DailyEssayHomeCard: View {
                     Text("每日范文").font(.subheadline).bold().foregroundColor(kTeal)
                     Text("加载中…").font(.caption).foregroundColor(.secondary)
                     Spacer(minLength: 0)
-                    Text("先拆骨架带练，再看范文 ›").font(.caption).foregroundColor(kTeal)
+                    Text("先照这个样子拆一句，再看范文 ›").font(.caption).foregroundColor(kTeal)
                 }.padding(12)
                  .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
                  .v124Card()
@@ -5662,7 +5741,7 @@ struct DailyEssayDetailView: View {
                 Text("题目：\(card.prompt)")
                 Text("立意：\(card.thesis)")
                 ForEach(card.subPoints, id: \.self) { Text("分论点：\($0)") }
-                ForEach(card.scoringPoints, id: \.self) { Text("采分点：\($0)").font(.subheadline) }
+                ForEach(card.scoringPoints, id: \.self) { Text("得分要点：\($0)").font(.subheadline) }
                 Text("范文思路：\(card.modelIdea)")
                 Text("3个规范词：\(card.normWords.joined(separator: " · "))")
                 Text(card.note).font(.caption).foregroundColor(.secondary)
@@ -5680,7 +5759,7 @@ struct DailyEssayDetailView: View {
                 }
             }
             // 仿写放文末(全文→拆解→回看→仿写)
-            Section(header: Text("10分钟仿写（≥80字或勾满要素清单）")) {
+            Section(header: Text("10分钟仿写（写满80字，或勾满下面清单）")) {
                 Text(card.task).font(.subheadline)
                 TextEditor(text: $text).frame(minHeight: 120)
                 Text("\(text.filter { !$0.isWhitespace }.count) 字（下限 80 字）").font(.caption).foregroundColor(.secondary)
@@ -5767,7 +5846,7 @@ struct DailyEssayDetailView: View {
         } else {
             let allChecked = checks.count >= 6 && checks.allSatisfy { $0 }
             if st.chars < 80 && !allChecked {
-                note = "打卡≠学会：先仿写≥80字（当前\(st.chars)字），或勾满6项要素清单，才能标记已仿写。"
+                note = "点一下不算学会：先仿写满80字（当前\(st.chars)字），或勾满6项清单，才能标记已仿写。"
                 store.dailyEssay[dayKey] = st; store.saveAll(); return
             }
             st.imitated = st.updatedAt
@@ -5841,6 +5920,7 @@ struct MineView: View {
     @State private var keyHint = ""
     @State private var showSettings = false
     @State private var syncCodeInput = ""
+    @State private var showSyncCode = false // v129 同步码默认不明文显示,点按才看
     @State private var syncSharedInput = false
     @State private var cacheHint = ""
     @State private var showIsoImporter = false // v124 河南模拟题包导入兜底(高级设置,不占首页)
@@ -5911,10 +5991,13 @@ struct MineView: View {
                     HStack { Text("状态"); Spacer()
                         Text(store.syncStatus).foregroundColor(.secondary).font(.subheadline) }
                     HStack { Text("本机同步码"); Spacer()
-                        Text(store.syncCode).foregroundColor(kTeal).font(.subheadline).bold() }
-                    HStack { Text("云端行"); Spacer()
-                        Text(store.syncRowId).foregroundColor(.secondary).font(.caption) }
-                    TextField("改同步码（4-32位大写字母/数字/连字符）", text: $syncCodeInput)
+                        Text(showSyncCode ? store.syncCode : "••••••••")
+                            .foregroundColor(kTeal).font(.subheadline).bold()
+                        Button(showSyncCode ? "隐藏" : "显示") { showSyncCode.toggle() }
+                            .font(.caption.bold()).foregroundColor(kTeal) }
+                    Text("同步码默认不显示，截图前别点显示。改码在下面输入新码，留空不改。")
+                        .font(.caption).foregroundColor(.secondary)
+                    SecureField("改同步码（4-32位大写字母/数字/连字符，留空不改）", text: $syncCodeInput)
                         .autocapitalization(.allCharacters).disableAutocorrection(true)
                     Toggle("共行互通（与网页/其他设备同码共享）", isOn: $syncSharedInput)
                     Button("保存同步码") {
@@ -5923,18 +6006,18 @@ struct MineView: View {
                             ? "同步码已保存，正在同步…" : "同步码格式不对：4-32位大写字母/数字/连字符。"
                         if !syncCodeInput.isEmpty { syncCodeInput = "" }
                     }.foregroundColor(kTeal)
-                    Text("默认不勾共行：每台一条云端记录、默认隔离；勾选共行才与网页互通。题库说明：行测39276道，河南标注59道（覆盖有限、已标注不冒充全覆盖）；申论索引3562条＋内置原创4道＝3566道。")
+                    Text("默认不勾共行：每台设备各存一份、互不干扰；勾选共行才与网页互通。题库说明：行测共39802道（主库38946＋补充题856），计分38653道；申论3562条＋内置原创4道＝3566道。")
                         .font(.caption).foregroundColor(.secondary)
                     Text("题库审核（只读）").font(.subheadline).bold()
-                    Text("\(store.qualityAudit.summary) · 题库版本 \(store.bankManifestInfo) · 事件账本 \(store.attemptEvents.count) 条 · 间隔复习影子记录（只记录不改到期日） · 数据格式版本 \(store.schemaVersion) · 同步序号 \(store.revision) · 冲突记录 \(store.syncConflicts.count)")
+                    Text("\(store.qualityAudit.summary) · 题库 \(store.bankManifestInfo) · 答题记录 \(store.attemptEvents.count) 条 · 复习按1/3/7/14天到期")
                         .font(.caption).foregroundColor(.secondary)
                     Button("刷新题库缓存") {
                         let n = store.clearBankCache()
-                        cacheHint = "已清 \(n) 个缓存文件，正在重新拉取治理名单/题库版本（进度不受影响）。"
+                        cacheHint = "已清 \(n) 个缓存文件，正在重新更新题目（进度不受影响）。"
                         Task { // P0 设置刷新时更新 GATED 名单与 manifest 版本
                             await store.refreshQualityIndex(force: true)
                             await store.refreshBankManifest(force: true)
-                            cacheHint = "已清 \(n) 个缓存文件，治理名单：\(store.qualityAudit.summary)。"
+                            cacheHint = "已清 \(n) 个缓存文件。\(store.qualityAudit.summary)。"
                         }
                     }.foregroundColor(kTeal)
                     Text(store.snapshotInfo).font(.caption).foregroundColor(.secondary)
@@ -6511,7 +6594,7 @@ struct InstantQuizView: View {
                         }.padding().v124Card(radius: 16)
                     }
                     if isGatedQ(q.qid ?? q.key) {
-                        Text("题库治理隔离题（C/D/争议）：只供刷题参考，不计过关/掌握/模考分。")
+                        Text("这题答案有争议：只供刷题参考，不计过关和模考分。")
                             .font(.caption.bold()).foregroundColor(.orange)
                     } else if q.fallback == true {
                         Text("复测回退原题（看过答案）：本档不算独立掌握，答对只顺延明天。")
@@ -6559,7 +6642,7 @@ struct InstantQuizView: View {
                             }.padding().v124Card(radius: 16)
                         }
                         if !hideExplain && picked == q.answer && lastSecs > timeLimitSecs(q.module) {
-                            Text("⚠️ 答对但超时（\(lastSecs)秒），算「假会」：已排进 1/3/7/14 天复测。")
+                            Text("⚠️ 答对了但用了\(lastSecs)秒，太慢：已排进 1/3/7/14 天后再测一次，确认是真会。")
                                 .font(.subheadline).foregroundColor(kTeal)
                                 .padding().background(kTeal.opacity(0.12)).cornerRadius(16)
                         }
@@ -6719,8 +6802,21 @@ struct Lesson: Codable, Identifiable {
 }
 let kAdvLessons: Set<String> = ["L6","L8","L10","L14","L15","L16","L17","L18","L19","L21","L22"]
 let kLessons: [Lesson] = {
-    guard let data = Data(base64Encoded: kLessonsB64.joined()),
-          let v = try? JSONDecoder().decode([Lesson].self, from: data) else { return [] }
+    guard let data = Data(base64Encoded: kLessonsB64.joined()) else { return [] }
+    // v129 课内文案人话化:旧数据里的黑话在解码前换成具体动作+例子,不改题目/答案
+    var text = String(decoding: data, as: UTF8.self)
+    for (a, b) in [("地理的骨架是几条线和几级阶梯", "地理先记几条分界线和三级阶梯（例：秦岭—淮河线）"),
+                   ("把骨架记牢", "把这几条线记牢"),
+                   ("地理题先画骨架", "地理题先想三条线在哪"),
+                   ("先定位它在骨架的哪一侧", "先定位它在这条线的哪一侧"),
+                   ("地理靠三条分界线搭骨架", "地理靠三条分界线记位置"),
+                   ("先把这类题的骨架立住：总—分—总", "先按这个样子写：总—分—总（例：开头表态，中间分角度，结尾收束）"),
+                   ("答题骨架统一为", "答题就按这个顺序写："),
+                   ("综合分析骨架：", "综合分析按这个顺序写："),
+                   ("骨架", "顺序"), ("采样", "方法"), ("静音", ""), ("未看满", "")] {
+        text = text.replacingOccurrences(of: a, with: b)
+    }
+    guard let v = try? JSONDecoder().decode([Lesson].self, from: Data(text.utf8)) else { return [] }
     return v
 }()
 func lessonQuizTotal(_ l: Lesson) -> Int {
@@ -6767,9 +6863,80 @@ func lessonPracticeTargetFor(_ id: String) -> (String, String)? {
     case "L18": return ("数量关系/浓度与年龄", "浓度与年龄")
     case "L19": return ("资料分析/综合分析", "综合分析")
     case "L20": return ("政治理论", "政治理论 · 全部")
+    // v129 L23-L60 对口小类(与 kLessonSubcats 同源,学完直达同类题)
+    case "L23", "L24": return ("言语理解与表达/逻辑填空", "逻辑填空")
+    case "L25", "L26", "L30": return ("言语理解与表达/片段阅读", "片段阅读")
+    case "L27", "L28": return ("言语理解与表达/语句表达", "语句表达")
+    case "L29": return ("言语理解与表达/细节判断", "细节判断")
+    case "L31", "L32", "L33": return ("判断推理/图形推理", "图形推理")
+    case "L34": return ("判断推理/定义判断", "定义判断")
+    case "L35": return ("判断推理/类比推理", "类比推理")
+    case "L36", "L37": return ("判断推理/逻辑判断", "逻辑判断")
+    case "L38", "L39": return ("数量关系/方程与经济利润", "方程与经济利润")
+    case "L40", "L41": return ("数量关系/行程与工程", "行程与工程")
+    case "L42", "L43": return ("数量关系/排列组合与概率", "排列组合与概率")
+    case "L44": return ("数量关系/几何", "几何")
+    case "L45": return ("数量关系/数列", "数列")
+    case "L46": return ("数量关系/浓度与年龄", "浓度与年龄")
+    case "L47": return ("数量关系/最值与统筹", "最值与统筹")
+    case "L48", "L49": return ("资料分析/增长", "增长")
+    case "L50", "L51": return ("资料分析/比重与平均数", "比重与平均数")
+    case "L52": return ("资料分析/综合分析", "综合分析")
+    case "L53", "L54", "L55": return ("常识判断/法律常识", "法律常识")
+    case "L56": return ("政治理论", "政治理论 · 全部")
+    case "L57": return ("常识判断/经济常识", "经济常识")
+    case "L58": return ("常识判断/科技常识", "科技常识")
+    case "L59": return ("常识判断/人文常识", "人文常识")
+    case "L60": return ("常识判断/地理国情", "地理国情")
     default: return nil
     }
 }
+// v129 对口题池补38课(L23-L60):lesson-questions.json 只覆盖18课,其余38课按小类索引抽同类题
+// (图形课L31-L33走判断推理/图形推理,题在graphic分片,不再抽逻辑题冒充),再用题干关键词收窄到本课;
+// 关键词命中不足时退回同小类题(仍是同类,不标模块随机),小类也抽不到才退模块随机并如实标注。
+let kLessonSubcats: [String: [String]] = [
+    "L23": ["言语理解与表达/逻辑填空"], "L24": ["言语理解与表达/逻辑填空"],
+    "L25": ["言语理解与表达/片段阅读"], "L26": ["言语理解与表达/片段阅读"],
+    "L27": ["言语理解与表达/语句表达"], "L28": ["言语理解与表达/语句表达"],
+    "L29": ["言语理解与表达/细节判断"], "L30": ["言语理解与表达/片段阅读", "言语理解与表达/细节判断"],
+    "L31": ["判断推理/图形推理"], "L32": ["判断推理/图形推理"], "L33": ["判断推理/图形推理"],
+    "L34": ["判断推理/定义判断"], "L35": ["判断推理/类比推理"],
+    "L36": ["判断推理/逻辑判断"], "L37": ["判断推理/真假推理", "判断推理/逻辑判断"],
+    "L38": ["数量关系/方程与经济利润", "数量关系/其他"], "L39": ["数量关系/方程与经济利润"],
+    "L40": ["数量关系/行程与工程"], "L41": ["数量关系/行程与工程"],
+    "L42": ["数量关系/排列组合与概率"], "L43": ["数量关系/排列组合与概率"],
+    "L44": ["数量关系/几何"], "L45": ["数量关系/数列"],
+    "L46": ["数量关系/浓度与年龄"], "L47": ["数量关系/最值与统筹", "数量关系/其他"],
+    "L48": ["资料分析/增长"], "L49": ["资料分析/增长"],
+    "L50": ["资料分析/比重与平均数"], "L51": ["资料分析/比重与平均数", "资料分析/倍数"],
+    "L52": ["资料分析/综合分析"],
+    "L53": ["常识判断/法律常识"], "L54": ["常识判断/法律常识"], "L55": ["常识判断/法律常识"],
+    "L56": ["政治理论/马克思主义", "政治理论/新思想", "政治理论/时事政治", "政治理论/毛中特", "政治理论/其他政治"],
+    "L57": ["常识判断/经济常识"], "L58": ["常识判断/科技常识"],
+    "L59": ["常识判断/人文常识"], "L60": ["常识判断/地理国情", "常识判断/河南"]
+]
+// 本课关键词(题干/材料命中优先):只收窄排序,不改题不改答案
+let kLessonKeywords: [String: [String]] = [
+    "L23": ["填入画横线", "依次填入"], "L24": ["成语"],
+    "L25": ["主旨", "主要说明", "意在说明", "概括"], "L26": ["意图", "意在", "作者想", "接下来"],
+    "L27": ["排序", "顺序"], "L28": ["填入", "衔接", "横线"],
+    "L29": ["下列说法", "符合文意", "不正确", "正确的是"], "L30": ["标题", "词语", "指代", "理解"],
+    "L31": ["个数", "数量", "笔画", "封闭"], "L32": ["旋转", "翻转", "移动", "位置"],
+    "L33": ["样式", "构成", "相同", "不同"], "L34": ["定义", "属于", "不属于"],
+    "L35": ["之于", "相当于"], "L36": ["加强", "削弱", "质疑", "支持"],
+    "L37": ["如果", "只有", "真假", "说谎"], "L38": ["方程", "比例", "比"],
+    "L39": ["利润", "成本", "售价", "打折"], "L40": ["速度", "相遇", "追及", "路程"],
+    "L41": ["工程", "效率", "天完成", "合作"], "L42": ["排列", "组合", "选", "种"],
+    "L43": ["概率", "可能性"], "L44": ["面积", "周长", "三角形", "圆"],
+    "L45": ["数列", "下一项"], "L46": ["浓度", "溶液", "年龄", "周期"],
+    "L47": ["最大", "最小", "至少", "容斥"], "L48": ["增长率", "增长了", "同比"],
+    "L49": ["增长量", "基期", "现期"], "L50": ["比重", "占比", "占"],
+    "L51": ["平均", "倍"], "L52": ["综合", "下列说法"],
+    "L53": ["宪法", "全国人大", "公民"], "L54": ["民法", "合同", "侵权", "继承"],
+    "L55": ["刑法", "犯罪", "行政", "处罚"], "L56": ["中国特色社会主义", "习近平", "马克思", "党的"],
+    "L57": ["经济", "市场", "货币", "财政"], "L58": ["科技", "物理", "化学", "生物"],
+    "L59": ["历史", "朝代", "文学", "古代"], "L60": ["河南", "地理", "气候", "河流"]
+]
 func prevLessonInSequence(_ l: Lesson) -> Lesson? {
     let seq = lessonSequence()
     guard let i = seq.firstIndex(where: { $0.id == l.id }), i > 0 else { return nil }
@@ -6780,10 +6947,6 @@ let kZeroSteps = ["读懂概念(不懂的词先圈出来)", "记住方法步骤(
                   "例题先自己选,再看解析", "看易错点(想想自己会不会错)",
                   "随堂测过关(没过关就回看再测)"]
 
-struct LessonListView: View {
-    // 旧「66微课」入口并入学习进度页:总进度+模块节点全可点,不再维护第二套列表
-    var body: some View { LearningProgressView() }
-}
 
 // 诊断·先想一想:原苏格拉底好问题改点选(不用打字),并入微诊断;进度落 teach5.socratic 兼容旧数据
 struct DiagThinkCard: View {
@@ -6918,7 +7081,7 @@ struct LessonDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(lesson.title).font(.title2).bold()
-                    Text("\(lesson.mod) · 单课\(min(40, max(25, lesson.mins)))分钟 · 随堂测 \(lessonQuizTotal(lesson)) 道 · \(lessonPassLine(lesson)) 分过关 · 掌握度 \(store.masteryName(store.masteryLevel(lesson: lesson)))")
+                    Text("\(lesson.mod) · 单课\(min(40, max(25, lesson.mins)))分钟 · 随堂测 \(lessonQuizTotal(lesson)) 道 · \(lessonPassLine(lesson)) 分过关 · 学会程度 \(store.masteryName(store.masteryLevel(lesson: lesson)))")
                         .font(.caption).foregroundColor(.secondary)
                     if let r = store.lessonProg[lesson.id], r.attempts > 0 {
                         Text("第\(store.lessonRound)轮\(store.isRoundPassed(lesson.id) ? "本轮已过关" : r.passed ? "待轮回重学" : "未过关") · 已掌握\(store.passRounds(lesson.id))轮 · 上次 \(r.last)/\(r.total) · 最高 \(r.best)/\(r.total) · 测过 \(r.attempts) 次")
@@ -6932,7 +7095,7 @@ struct LessonDetailView: View {
                 Text("本课知识点 · 本课错题 \(store.wrong.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道 · 待复测 \(store.reviewQueue.filter { $0.kpId == kpIdForLesson(lesson.id) }.count) 道")
                     .font(.caption).foregroundColor(.secondary)
                 section("这节课学完能做到") {
-                    Text("单课25-40分钟：讲解10分钟→例题带做10分钟→出口检测随堂测\(lessonPassLine(lesson))/\(lessonQuizTotal(lesson))过关。出口检测四关：理解（能复述方法）→独立（不看解析做对）→变式（换数换问法）→同类错（错因清零）；未过不标掌握。答题前解析遮住，答对超时算假会进复测；错题必选错因并绑定1/3/7/14复测（固定档位）。")
+                    Text("一课25-40分钟：先学方法，再看例题，最后自己做随堂测，\(lessonPassLine(lesson))/\(lessonQuizTotal(lesson))过关。过关要做到：能说清方法、不看解析做对、换个问法也会、错过的同类题不再错。答对但太慢，过几天再测一次；错题按1/3/7/14天再测。")
                         .font(.subheadline)
                     if let prev = prevLessonInSequence(lesson),
                        !store.isRoundPassed(prev.id) {
@@ -7073,7 +7236,7 @@ struct LessonDetailView: View {
                 }
                 Text(lesson.mod == "申论"
                      ? "申论课用本课累计内置题（与网页版一致，L13 为 5 道）。"
-                     : "随堂测从本课对口题池抽 10 道（真题优先），首次需联网下载分片，之后离线。")
+                     : "随堂测抽本课同类题 10 道（真题优先），第一次要联网，之后离线也能做。")
                     .font(.caption).foregroundColor(.secondary)
             }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
              .frame(maxWidth: 860).frame(maxWidth: .infinity)
@@ -7167,7 +7330,7 @@ func drawLessonQuestions(_ lesson: Lesson, store: Store) async throws -> [QuizQ]
         return Array(all.shuffled().prefix(10))
     }
     let modId: String
-    if lesson.id == "L4" { modId = "graphic" }
+    if ["L4", "L31", "L32", "L33"].contains(lesson.id) { modId = "graphic" } // v129 图形课兜底也只抽图形分片
     else {
         modId = ["言语理解": "verbal", "判断推理": "logic", "数量关系": "math",
                  "资料分析": "data", "常识判断": "common"][lesson.mod] ?? "verbal"
@@ -7188,6 +7351,33 @@ func drawLessonQuestions(_ lesson: Lesson, store: Store) async throws -> [QuizQ]
             }
         }
     }
+    // v129 对口池补38课:lesson-questions.json 没这课时,按小类索引抽同类题+关键词收窄
+    if matched.isEmpty, let subcats = kLessonSubcats[lesson.id],
+       let data = try? await store.fetchData("fenbi-categories.json"),
+       let fenbi = try? JSONDecoder().decode(FenbiIndex.self, from: data) {
+        var byFile: [String: Set<Int>] = [:]
+        for sub in subcats {
+            for (file, ids) in fenbi.index[sub] ?? [:] { byFile[file, default: []].formUnion(ids) }
+        }
+        // 图形课只取graphic分片,杜绝逻辑题冒充图形题
+        if ["L31", "L32", "L33"].contains(lesson.id) {
+            byFile = byFile.filter { $0.key.hasPrefix("graphic") }
+        }
+        var subMatched: [BankQ] = []
+        for (file, want) in byFile {
+            if let d = try? await store.fetchData(file),
+               let arr = try? JSONDecoder().decode([BankQ].self, from: d) {
+                for q in arr where q.id != nil && want.contains(q.id!) { subMatched.append(q) }
+            }
+        }
+        subMatched = subMatched.filter { $0.o.count >= 2 && $0.a >= 0 && $0.a < $0.o.count && !$0.s.isEmpty && !isIsolatedQ($0.id) }
+        let kws = kLessonKeywords[lesson.id] ?? []
+        if !kws.isEmpty {
+            let hit = subMatched.filter { q in kws.contains { q.s.contains($0) || (q.d ?? "").contains($0) } }
+            if hit.count >= 10 { subMatched = hit } // 命中够才收窄,不足保留同小类(仍对口)
+        }
+        matched = Array(subMatched.shuffled().prefix(30))
+    }
     matched = matched.filter { $0.o.count >= 2 && $0.a >= 0 && $0.a < $0.o.count && !$0.s.isEmpty && !isIsolatedQ($0.id) }
     matched.sort { ($0.real == true ? 1 : 0) > ($1.real == true ? 1 : 0) }
     var out = Array(matched.prefix(10)).map { QuizQ(bank: $0, module: lesson.mod) }
@@ -7202,7 +7392,7 @@ func drawLessonQuestions(_ lesson: Lesson, store: Store) async throws -> [QuizQ]
                 && !have.contains($0.id ?? -1) && !isIsolatedQ($0.id) }.shuffled()
             for q in extra.prefix(10 - out.count) {
                 var qq = QuizQ(bank: q, module: lesson.mod)
-                qq.explain += "\n（本题为模块随机抽题，本课对口题不足。）"
+                qq.explain += "\n（这道是同模块随机抽的，本课同类题暂时不够，先练这道。）"
                 out.append(qq)
             }
         }
@@ -7228,7 +7418,9 @@ struct CoachNote: Codable { var note: String; var cause: String? = nil; var day:
 struct CoachSession: Codable {
     var lessonId: String
     var step: Int = 0                 // 0诊断 1讲解 2示范 3模仿 4变式 5独立 6纠错 7结课
-    var answers: [String: Int] = [:]  // diag/mimic/variant/ind0/ind1/ind2/redo -> 所选下标
+    var answers: [String: Int] = [:]  // diag/mimic/variant/ind0/ind1/ind2/redo -> 最终所选下标
+    var firstPicks: [String: Int]? = nil // v129 首答下标(计分只看首答,二次对不计独立;旧会话 nil)
+    var wrongOnce: [String: Int]? = nil  // v129 首答选错的下标(错1次强提示再选、不亮正解;旧会话 nil)
     var errTags: [String: String] = [:] // 计分题key -> 7类错因code
     var bankQs: [QuizQ] = []          // 独立段题库抽的2道(抽到即落盘,续学不换题)
     var indIdx: Int = 0               // 独立段当前第几题0-2
@@ -7406,8 +7598,8 @@ let kSampleStrongHints: [String] = [
     "更具体：满意是效果不是动作，满架里只留做法和数字。",
     "更具体：带「应该」的是还没做的对策，不进做法架。",
     "更具体：逐句问「这是已经做的事吗」，问题句和对策句排除。",
-    "更具体：先分两堆——线路票价一堆、设施服务一堆，再搭骨架。",
-    "更具体：分条写，每条先写总括词再写做法，带材料原词。例：一、优化线路票价：开通12条，票价2元。堆关键词不计分。"
+    "更具体：先分两堆——线路票价一堆、设施服务一堆，再一条一条写。例：一、线路票价：……二、设施服务：……",
+    "更具体：分条写，每条先写小标题再写做法，带材料原词。例：一、优化线路票价：开通12条，票价2元。堆关键词不计分。"
 ]
 // v119 申论方格答题卡镜像:逻辑文本与视觉格子分离,格子只做显示层;
 // 每行25格,数字/英文两个占一格,换行另起一行;至少显示100格(4行)全程可见,超出自动加行。
@@ -7445,7 +7637,7 @@ struct AnswerGridView: View {
             Text("方格答题卡（每行25格）· 输入\(chars)字 · 已占\(occupied)/100格")
                 .font(.caption.bold()).foregroundColor(occupied > 100 ? .red : kTeal)
             if occupied > 100 {
-                Text("已超100格（超\(occupied - 100)格）：删到100格内再提交，超限不判采分点。")
+                Text("已超100格（超\(occupied - 100)格）：删到100格内再提交，超限不判得分要点。")
                     .font(.caption.bold()).foregroundColor(.red)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 25), spacing: 2) {
@@ -7544,9 +7736,9 @@ struct SampleLessonView: View {
     private var toolScreens: [V115Screen] {
         switch kind {
         case "fanwen": return [
-            V115Screen(top: "范文1/3 现在做：拆结构，点选中心句。做完自动到：填关键句。", card: "结构公式：总论点一句 → 分论点三条（总括词+材料细节）→ 结尾回扣。范文句：完善公共服务，要在设施上补短板。设候车亭、开通预约乘车，让群众出行更方便。可迁移句式：「完善___，要在___上补短板。」", q: "哪句是中心句？", opts: ["完善公共服务，要在设施上补短板", "让群众出行更方便"], ans: 0, why: "中心句定方向，后面是材料原词细节。", hint: "中心句带总括词，效果句不是中心句。"),
-            V115Screen(top: "范文2/3 现在做：只挖1空填分论点。做完自动到：仿写自检。", card: "总论点：优化公共服务。分论点一：___。", q: "选填法", opts: ["完善设施：设候车亭、开通预约乘车", "要努力提升服务水平"], ans: 0, why: "有总括词又有材料细节。", hint: "「努力提升」是口号，找带总括词和具体做法的那句。"),
-            V115Screen(top: "范文3/3 现在做：仿写1句并自检3条。", card: "自检：①有总括词 ②有材料原词 ③只写做法。材料：村里设了候车亭，开通预约乘车，老人出门不用等。不提交不排名。", q: "仿写一句分论点（15字以上）：", opts: [], ans: 0, why: "", hint: "")
+            V115Screen(top: "范文1/3 现在做：拆结构，点选中心句。做完自动到：填关键句。", card: "结构公式：总论点一句 → 分论点三条（小标题+材料细节）→ 结尾回扣。范文句：完善公共服务，要在设施上补短板。设候车亭、开通预约乘车，让群众出行更方便。可迁移句式：「完善___，要在___上补短板。」", q: "哪句是中心句？", opts: ["完善公共服务，要在设施上补短板", "让群众出行更方便"], ans: 0, why: "中心句定方向，后面是材料原词细节。", hint: "中心句带小标题，效果句不是中心句。"),
+            V115Screen(top: "范文2/3 现在做：只挖1空填分论点。做完自动到：仿写自检。", card: "总论点：优化公共服务。分论点一：___。", q: "选填法", opts: ["完善设施：设候车亭、开通预约乘车", "要努力提升服务水平"], ans: 0, why: "有小标题又有材料细节。", hint: "「努力提升」是口号，找带小标题和具体做法的那句。"),
+            V115Screen(top: "范文3/3 现在做：仿写1句并自检3条。", card: "自检：①有小标题 ②有材料原词 ③只写做法。材料：村里设了候车亭，开通预约乘车，老人出门不用等。不提交不排名。", q: "仿写一句分论点（15字以上）：", opts: [], ans: 0, why: "", hint: "")
         ]
         case "shizheng": return [
             V115Screen(top: "时政1/2 现在做：本月主题3条结论+带练题。做完自动到：记忆卡。", card: "结论1：记「主题+可引用做法」不背原文。结论2：每条看出处与日期。结论3：做法对上材料原词才用得进申论。带练做法（练归类用，不是新闻条目）：开通城乡公交线路12条，票价降至2元，设候车亭并开通预约乘车。", q: "这条最适合用在哪类题？", opts: ["公共服务/民生保障类", "科技创新类"], ans: 0, why: "主题是公共服务，做法是开通线路、降票价、设候车亭。", hint: "先定主题：公交出行是公共服务。"),
@@ -7565,12 +7757,12 @@ struct SampleLessonView: View {
         V115Screen(top: "资料4/6 现在做：一种估算。做完自动到：独立新题。", card: "说法变了考点没变。估算（选项差距大时用）：156÷1.3，先想1.3×120=156。选项接近时老实精算。", q: "156÷1.3约等于？", opts: ["126", "120", "109"], ans: 1, why: "1.3×120=156，商就是120。", hint: "凑整乘回去验商。"),
         V115Screen(top: "资料5/6 现在做：独立新题，无提示。答对说理由。", card: "没提示，像考场一样做：收入90万元，比去年增长25%，求去年。", q: "基期是多少？", opts: ["72", "67.5", "112.5"], ans: 0, why: "90÷1.25=72。", hint: "基期比90小：90÷1.25再算一遍。"),
         V115Screen(top: "资料6/6 现在做：错因回炉，反过来求现期。做完自动到：申论。", card: "防方向用反：基期80，增长15%。", q: "现期是多少？", opts: ["92", "68", "95"], ans: 0, why: "现期=80×1.15=92。求基期除、求现期乘。", hint: "增长后比80大，先排除变小的。"),
-        V115Screen(top: "申论1/6 现在做：审题一句话。做完自动到：看满架成品。", card: "任务：概括该县推进县域公交的做法。采分点：只写材料里已经做的事，带原词和数字。", q: "这题只写什么？", opts: ["自己想的对策", "材料里已经做的做法"], ans: 1, why: "概括做法只写已做的事。", hint: "「应该」是还没做的对策，不写。"),
+        V115Screen(top: "申论1/6 现在做：审题一句话。做完自动到：看满架成品。", card: "任务：概括该县推进县域公交的做法。得分要点：只写材料里已经做的事，带原词和数字。", q: "这题只写什么？", opts: ["自己想的对策", "材料里已经做的做法"], ans: 1, why: "概括做法只写已做的事。", hint: "「应该」是还没做的对策，不写。"),
         V115Screen(top: "申论2/6 现在做：看写好的样子。做完自动到：照着填一半。", card: "写好的样子：一、优化线路票价：开通城乡线路12条，票价降至2元。（出处：开通线路12条，票价降至2元，老人很满意）二、完善设施服务：设候车亭，开通预约乘车。（出处：设候车亭、预约乘车，村民夸方便）删效果句。", q: "为什么删「老人很满意」？", opts: ["那是效果，不是做法", "那是做法要保留"], ans: 0, why: "满意是做完的效果，概括做法只留动作和数字。", hint: "问自己：做了什么，还是做完怎么样？"),
         V115Screen(top: "申论3/6 现在做：照着填一半，1句已放好。做完自动到：自己归类。", card: "写好一半：一、优化线路票价：开通线路12条，票价降至2元 ✓（已放好）二、完善设施服务：___、___（待归：设候车亭／开通预约乘车）。干扰句：「应该增开更多线路」。", q: "「应该增开更多线路」是问题还是对策？", opts: ["问题", "对策"], ans: 1, why: "「应该」是还没做的对策，不进做法架。", hint: "带「应该」就是建议，还没做。"),
         V115Screen(top: "申论4/6 现在做：点选做法句归类，选满2句自动判。做完自动到：对比差异。", card: "点选做法句放进下面的框，错给提示不亮正解。", q: "点选2句做法：", opts: [], ans: 0, why: "", hint: ""),
-        V115Screen(top: "申论5/6 现在做：只对比差异句。做完自动到：方格书写。", card: "差异句：「村民出行靠黑车」参考不放——是问题；「应该加大宣传」参考不放——是对策，分界词「应该」。骨架同类合并、先总括后细节。", q: "分条方式选哪个？", opts: ["按材料顺序逐条抄下来", "一、优化线路票价；二、完善设施服务"], ans: 1, why: "先归两类再分条，答案才清楚。", hint: "逐条抄是流水账，先并同类。"),
-        V115Screen(top: "申论6/6 现在做：方格书写，系统查采分点。", card: "新材料：村里建起农产品集散中心，统一收购村民的果蔬，再用冷链车配送到县城超市。分两条写，每条先写总括词再写做法。例：一、建集散中心统一收购；二、冷链配送进超市。堆关键词不计分。", q: "照上面的例子，分条写一句做法（20字以上）：", opts: [], ans: 0, why: "", hint: "")
+        V115Screen(top: "申论5/6 现在做：只对比差异句。做完自动到：方格书写。", card: "差异句：「村民出行靠黑车」是问题；「应该加大宣传」是对策，分界词「应该」。写的时候同类合并、先写小标题再写细节。例：一、优化线路：开通12条。", q: "分条方式选哪个？", opts: ["按材料顺序逐条抄下来", "一、优化线路票价；二、完善设施服务"], ans: 1, why: "先归两类再分条，答案才清楚。", hint: "逐条抄是流水账，先并同类。"),
+        V115Screen(top: "申论6/6 现在做：方格书写，系统查得分要点。", card: "新材料：村里建起农产品集散中心，统一收购村民的果蔬，再用冷链车配送到县城超市。分两条写，每条先写小标题再写做法。例：一、建集散中心统一收购；二、冷链配送进超市。堆关键词不计分。", q: "照上面的例子，分条写一句做法（20字以上）：", opts: [], ans: 0, why: "", hint: "")
     ] }
     private var reasonScreen: V115Screen {
         V115Screen(top: "现在做：说清为什么除。做完自动到：错因回炉。", card: "刚才：90÷1.25=72。", q: "为什么除以1.25？", opts: ["因为现期=基期×1.25，所以除1.25", "因为增长就减25%"], ans: 0, why: "现期是基期乘1.25得来的，所以除回去。", hint: "增长不是直接减百分数，想现期是怎么乘出来的。")
@@ -7723,7 +7915,7 @@ struct SampleLessonView: View {
             if !essayMsg.isEmpty {
                 Text(essayMsg).font(.subheadline).foregroundColor(.red)
             }
-            Button("提交，系统判采分点") { submitEssay() }
+            Button("提交，系统判得分要点") { submitEssay() }
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .background(kTeal).foregroundColor(.white).cornerRadius(14)
                 .buttonStyle(NoFlashButtonStyle())
@@ -7742,7 +7934,7 @@ struct SampleLessonView: View {
                 .font(.caption).foregroundColor(.secondary)
             AnswerGridView(text: essayText)
             if !essayMsg.isEmpty { Text(essayMsg).font(.subheadline).foregroundColor(.red) }
-            Button("提交仿写，系统判采分点") { submitFanwen() }
+            Button("提交仿写，系统判得分要点") { submitFanwen() }
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .background(kTeal).foregroundColor(.white).cornerRadius(14)
                 .buttonStyle(NoFlashButtonStyle())
@@ -7802,7 +7994,7 @@ struct SampleLessonView: View {
     private func noteWrong() {
         wrongAttempts += 1
         // v127 错因影子标签只内部记录不展示;资料步答错自动展开公式卡
-        UserDefaults.standard.set((!isTool && idx < 6) ? "方向/列式" : "要素归类",
+        UserDefaults.standard.set((!isTool && idx < 6) ? "方向/列式" : "句子归类",
                                   forKey: "v127.shadow.\(kind).\(idx)")
         if !isTool && idx < 6 { formulaShown = true }
         if !isTool { wrongThisRun.insert(idx); recordSampleWrong(step: idx) }
@@ -7873,11 +8065,11 @@ struct SampleLessonView: View {
     private func submitFanwen() {
         if isDuplicateSubmit("fanwen-" + essayText) { return }
         let text = essayText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if answerGridOccupied(text) > 100 { essayMsg = "已超100格，先删到100格内再提交，超限不判采分点。"; return }
-        if text.count < 15 { essayMsg = "再写一点，至少15字：总括词 + 材料细节。"; return }
+        if answerGridOccupied(text) > 100 { essayMsg = "已超100格，先删到100格内再提交，超限不判得分要点。"; return }
+        if text.count < 15 { essayMsg = "再写一点，至少15字：小标题 + 材料细节。"; return }
         essayTries += 1
         let groups: [(String, [String])] = [
-            ("总括词", ["完善", "优化", "提升服务", "设施服务"]),
+            ("小标题", ["完善", "优化", "提升服务", "设施服务"]),
             ("候车亭", ["候车亭"]),
             ("预约乘车", ["预约乘车", "预约"])
         ]
@@ -7885,7 +8077,7 @@ struct SampleLessonView: View {
         let hits = groups.count - missed.count
         if hits >= 2 {
             if essayTries == 1 { firstTryOK += 1 }
-            advance("仿写命中 \(hits)/3" + (missed.isEmpty ? "，总括词和材料细节都齐了。" : "，还漏「\(missed.joined(separator: "、"))」。") + "做完可去申论页看今日范文全文。")
+            advance("仿写命中 \(hits)/3" + (missed.isEmpty ? "，小标题和材料细节都齐了。" : "，还漏「\(missed.joined(separator: "、"))」。") + "做完可去申论页看今日范文全文。")
         } else if essayTries >= 2 {
             assisted = true
             advance("对照句：完善设施服务：设候车亭、开通预约乘车。明天同型再仿写一遍。")
@@ -7897,7 +8089,7 @@ struct SampleLessonView: View {
     private func submitEssay() {
         if isDuplicateSubmit("essay-" + essayText) { return }
         let text = essayText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if answerGridOccupied(text) > 100 { essayMsg = "已超100格，先删到100格内再提交，超限不判采分点。"; return }
+        if answerGridOccupied(text) > 100 { essayMsg = "已超100格，先删到100格内再提交，超限不判得分要点。"; return }
         if text.count < 20 { essayMsg = "再写一点，至少20字，把做法写完整。"; return }
         essayTries += 1
         let groups: [(String, [String])] = [
@@ -7916,7 +8108,7 @@ struct SampleLessonView: View {
         let hits = groups.count - missed.count
         if hits >= 2 {
             if essayTries == 1 { firstTryOK += 1 }
-            banner = "✓ 采分点命中 \(hits)/3" + (missed.isEmpty ? "，三条全齐。" : "，还漏「\(missed.joined(separator: "、"))」，复测时补齐。")
+            banner = "✓ 得分要点命中 \(hits)/3" + (missed.isEmpty ? "，三条全齐。" : "，还漏「\(missed.joined(separator: "、"))」，复测时补齐。")
             if !wrongThisRun.contains(idx) { clearSampleWrong(step: idx) }
             completedScreens.insert(idx); finished = true; persist()
         } else if essayTries >= 2 {
@@ -7940,7 +8132,7 @@ struct CoachPickerView: View {
     var body: some View {
         List {
             Section {
-                Text("一对一带练：诊断→讲解→示范→模仿→变式→独立→纠错→结课，错题排1/3/7/14天复测。")
+                Text("一对一带练：先试一题→学方法→看我做→照着做→换一道做→自己做→改错题→看结果。例：先选一题试试，选错正好知道补哪。错题过1/3/7/14天再测。")
                     .font(.caption).foregroundColor(.secondary).lineLimit(2)
             }
             Section(header: Text("今日一条线")) {
@@ -8027,10 +8219,10 @@ func coachDrill(_ id: String, _ seed: Int) -> CoachDrill? {
         return CoachDrill(title: "数量·工程三格", q: "工程题给了小时又给了分钟，第一步？（只限工程题）", o: ["直接列式算","先统一时间单位，再填总量/效率/时间三格列式","先猜整数答案","把提前完工时间当工作时间"], a: 1, why: "先统单位再列式，总量除时得效率；多主体效率相加。提前量不是工作时间。", wrong: "单位不统一、效率与总量比例倒置，是工程题两大坑。")
     case "L13","L14","L21","L22","L61","L62","L63","L64","L65","L66":
         let items = [
-            CoachDrill(title: "申论·总括词", q: "一段材料先列三条做法，最后一句「由此，社区服务更贴心了」。总括词先去哪找？", o: ["只看第一句","先看尾句总述，再回看前文三条是否真支撑它","挑出现次数最多的词就行","自己想一个大词概括"], a: 1, why: "分总结构总括先看尾，但位置只是线索：尾句要能罩住前文做法才算总括词，罩不住就组合材料原词。", wrong: "总括词不在哪一句，而在哪一层逻辑。首尾句都要验证是否真展开、真支撑。"),
+            CoachDrill(title: "申论·小标题", q: "一段材料先列三条做法，最后一句「由此，社区服务更贴心了」。小标题先去哪找？", o: ["只看第一句","先看尾句总述，再回看前文三条是否真支撑它","挑出现次数最多的词就行","自己想一个大词概括"], a: 1, why: "分总结构总括先看尾，但位置只是线索：尾句要能罩住前文做法才算小标题，罩不住就组合材料原词。", wrong: "小标题不在哪一句，而在哪一层逻辑。首尾句都要验证是否真展开、真支撑。"),
             CoachDrill(title: "申论·变化类", q: "题干问「概括改革以来的新变化」。你主要写哪部分？", o: ["改革前和改革后各一半","重点写改革之后的新状态，前后对比只在能衬托变化时带一句","只写改革的原因","只写下一步对策"], a: 1, why: "问「前后的变化」才前后都写；问「以来/之后的新变化」重点写之后。判错问法，找点全偏。", wrong: "变化类先圈时间词：前后、以来、之后、新变化，问什么写什么。"),
-            CoachDrill(title: "申论·动词句找做法", q: "材料里哪句是「做法」，不是问题也不是原因？", o: ["老旧小区停车位长期不足，居民投诉多", "车位不足主要因为建设时规划标准低", "社区新建了两处立体停车场，并推行错时共享", "停车难让居民出行幸福感下降"], a: 2, why: "动词句不等于对策：要结合主语、语境和题干——社区（主体）新建、推行（动作）才是做法；负面现状是问题，因为是原因，幸福感下降是影响。六类要素（问题/原因/影响/做法/内容/变化）只是分类工具，题干要哪类写哪类，不用找齐六类。", wrong: "分不清问题/原因/对策，先看句式与主语：负面现状=问题，因为/由于=原因，谁做了什么=做法。"),
-            CoachDrill(title: "申论·定任务单", q: "题干：假如你是社区工作人员，依据资料2写一份工作简报，只写主要做法和成效，不超过300字。动笔前任务单该定什么？", o: ["把资料1到4都写进去，越全越好", "身份是社区工作人员，只写做法+成效两部分，只用资料2，300字内先保两部分都全", "先写背景和问题，再自由发挥对策", "格式越完整越好，字数超一点没关系"], a: 1, why: "任务单四件事：我是谁（身份口吻）、写哪几部分（每部分是什么要素）、依据哪则材料、字数怎么分。只写题干要的部分，多写不加分还挤字数。", wrong: "只写哪几部分是硬限定，多写背景问题不但不加分，还挤占采分点字数。")]
+            CoachDrill(title: "申论·动词句找做法", q: "材料里哪句是「做法」，不是问题也不是原因？", o: ["老旧小区停车位长期不足，居民投诉多", "车位不足主要因为建设时规划标准低", "社区新建了两处立体停车场，并推行错时共享", "停车难让居民出行幸福感下降"], a: 2, why: "动词句不等于对策：要结合主语、语境和题干——社区（主体）新建、推行（动作）才是做法；负面现状是问题，因为是原因，幸福感下降是影响。六类句子（问题/原因/影响/做法/内容/变化）只是分类工具，题干要哪类写哪类，不用找齐六类。", wrong: "分不清问题/原因/对策，先看句式与主语：负面现状=问题，因为/由于=原因，谁做了什么=做法。"),
+            CoachDrill(title: "申论·定题目要求", q: "题干：假如你是社区工作人员，依据资料2写一份工作简报，只写主要做法和成效，不超过300字。动笔前题目要求该定什么？", o: ["把资料1到4都写进去，越全越好", "身份是社区工作人员，只写做法+成效两部分，只用资料2，300字内先保两部分都全", "先写背景和问题，再自由发挥对策", "格式越完整越好，字数超一点没关系"], a: 1, why: "题目要求四件事：我是谁（身份口吻）、写哪几部分（每部分写什么）、依据哪则材料、字数怎么分。只写题干要的部分，多写不加分还挤字数。", wrong: "只写哪几部分是硬限定，多写背景问题不但不加分，还挤占得分要点字数。")]
         return items[abs(seed) % items.count]
     default: return nil
     }
@@ -8039,7 +8231,7 @@ let kShentiTypes = ["问题/不足/表现","原因/成因","对策/建议/措施
 let kShentiExpect: [String: [Int]] = ["L13":[0,3],"L61":[0,3],"L14":[2,5],"L63":[2],"L64":[5,2],"L21":[4],"L62":[4],"L22":[5],"L65":[5],"L66":[5]]
 let kShentiFind = ["问题句：不足/困难/滞后/缺失/矛盾","原因句：因为/由于/根源/导致","对策句：应/要/建议/采取/建立","做法成效句：采取了…/实现/提升/改善","观点句：认为/说明/表明/评价","立意句：核心观点/分论点/对策落点"]
 let kShentiCmd = ["找负面词，一句一问题短语化；不写原因对策。","找因为/由于/根源，原因与问题分栏；不把表现当原因。","找应/要/建议，写谁+做什么；材料没对策就问题反推。","找主体+动作+效果连成链；不堆现象套话。","先表态/释义，再找依据，最后结论；不只抄材料。","先定立意分论点，材料只作论据；公文先看身份格式。"]
-let kShentiOutput = ["分条短语：每条前置词+材料原词，不写原因对策","分栏写：问题一栏、原因一栏，不混写","逐条对策：谁+做什么+效果，不空喊口号","做法成效链：主体+动作+效果分条","先表态/释义，再依据，最后结论","先身份格式/立意分论点，材料作论据"]
+let kShentiOutput = ["分条短语：每条先写小标题+材料原词，不写原因对策","分栏写：问题一栏、原因一栏，不混写","逐条对策：谁+做什么+效果，不空喊口号","做法成效链：主体+动作+效果分条","先表态/释义，再依据，最后结论","先身份格式/立意分论点，材料作论据"]
 let kShentiLimits = ["对象/主体：谁的事","材料范围：根据哪则","身份/读者：我是谁写给谁","文体/格式","字数/条数/分条"]
 // v88 材料加工五步:定位原文→提取意思→转化概括→合并同类→总括句+内容;3套原创材料按种子轮换(同步网页8696行附近)
 struct JiagongProduce { let ask: String; let need: [[String]]; let labels: [String]; let forbid: [String]; let model: String }
@@ -8051,43 +8243,43 @@ let kJiagong: [JiagongSet] = [
     JiagongSet(title: "老年助餐",
         mat: "某社区60岁以上老人占三成，不少独居老人做饭难。社区把闲置房改成助餐点，引入餐饮企业运营，每餐补贴3元；志愿者为行动不便的老人送餐上门。半年后，日均就餐老人从20人增至150人，满意度达95%。",
         demo: "示范加工一条：定位「把闲置房改成助餐点，引入餐饮企业运营」→提取意思：改造闲置房、企业来运营→转化概括：盘活闲置资源，引入社会力量运营→成句：盘活资源引入运营。改造闲置房为助餐点，引入餐饮企业运营。",
-        q1: CoachDrill(title: "加工练1·判要素", q: "材料里哪句是「成效」，不是做法？", o: ["独居老人做饭难", "每餐补贴3元", "日均就餐老人从20人增至150人", "志愿者送餐上门"], a: 2, why: "成效是结果变化（人数增、满意度高）；补贴、送餐是主体做的动作，是做法；做饭难是问题。结合主语语境判，不只看动词。", wrong: "做法=谁做了什么，成效=做完变成什么样。人数从20增至150是结果。"),
-        p1: JiagongProduce(ask: "亲手加工：把「每餐补贴3元」和「志愿者为行动不便老人送餐上门」写成一条采分点（总括词+具体内容，12-60字）。", need: [["补贴", "补助", "降低"], ["送餐", "上门"]], labels: ["补贴/降成本", "送餐上门"], forbid: [], model: "降低成本、便利特殊老人。每餐补贴3元，志愿者为行动不便老人送餐上门。"),
-        p2: JiagongProduce(ask: "合并成句：闲置房改助餐点、餐饮企业运营——只写做法采分点，不要把成效（150人/满意度）写进来（12-60字）。", need: [["闲置"], ["企业", "社会力量", "运营"]], labels: ["闲置资源", "企业/社会力量运营"], forbid: ["150", "满意度", "95%"], model: "盘活资源引入运营。改造闲置房为助餐点，引入餐饮企业运营。")),
+        q1: CoachDrill(title: "加工练1·分清句子", q: "材料里哪句是「成效」，不是做法？", o: ["独居老人做饭难", "每餐补贴3元", "日均就餐老人从20人增至150人", "志愿者送餐上门"], a: 2, why: "成效是结果变化（人数增、满意度高）；补贴、送餐是主体做的动作，是做法；做饭难是问题。结合主语语境判，不只看动词。", wrong: "做法=谁做了什么，成效=做完变成什么样。人数从20增至150是结果。"),
+        p1: JiagongProduce(ask: "亲手加工：把「每餐补贴3元」和「志愿者为行动不便老人送餐上门」写成一条得分要点（小标题+具体内容，12-60字）。", need: [["补贴", "补助", "降低"], ["送餐", "上门"]], labels: ["补贴/降成本", "送餐上门"], forbid: [], model: "降低成本、便利特殊老人。每餐补贴3元，志愿者为行动不便老人送餐上门。"),
+        p2: JiagongProduce(ask: "合并成句：闲置房改助餐点、餐饮企业运营——只写做法得分要点，不要把成效（150人/满意度）写进来（12-60字）。", need: [["闲置"], ["企业", "社会力量", "运营"]], labels: ["闲置资源", "企业/社会力量运营"], forbid: ["150", "满意度", "95%"], model: "盘活资源引入运营。改造闲置房为助餐点，引入餐饮企业运营。")),
     JiagongSet(title: "垃圾分类",
         mat: "某小区垃圾混投严重，桶边常堆满厨余垃圾，居民投诉多。物业撤掉楼道垃圾桶，在小区门口设分类投放站，安排督导员早晚值守指导；对正确分类的住户每月发积分换日用品。三个月后，分类准确率从35%升到82%，桶边堆积基本消失。",
         demo: "示范加工一条：定位「撤掉楼道垃圾桶，设分类投放站」→提取：撤桶、集中设站→转化：优化投放布局→成句：优化投放布局。撤除楼道垃圾桶，集中设置分类投放站。",
-        q1: CoachDrill(title: "加工练1·判要素", q: "材料里哪句是「问题」，不是原因也不是做法？", o: ["垃圾混投严重，桶边堆满厨余垃圾", "分类准确率从35%升到82%", "安排督导员早晚值守指导", "正确分类住户发积分换日用品"], a: 0, why: "问题是负面现状；准确率上升是成效；督导值守、积分激励是主体动作，是做法。", wrong: "先分清：负面现状=问题，结果变化=成效，谁做了什么=做法。"),
-        p1: JiagongProduce(ask: "亲手加工：把「督导员早晚值守指导」和「正确分类发积分换日用品」写成一条采分点（总括词+具体内容，12-60字）。", need: [["督导", "值守", "指导"], ["积分", "激励", "奖励"]], labels: ["督导指导", "积分激励"], forbid: [], model: "加强引导激励。安排督导员值守指导，对正确分类住户给予积分奖励。"),
+        q1: CoachDrill(title: "加工练1·分清句子", q: "材料里哪句是「问题」，不是原因也不是做法？", o: ["垃圾混投严重，桶边堆满厨余垃圾", "分类准确率从35%升到82%", "安排督导员早晚值守指导", "正确分类住户发积分换日用品"], a: 0, why: "问题是负面现状；准确率上升是成效；督导值守、积分激励是主体动作，是做法。", wrong: "先分清：负面现状=问题，结果变化=成效，谁做了什么=做法。"),
+        p1: JiagongProduce(ask: "亲手加工：把「督导员早晚值守指导」和「正确分类发积分换日用品」写成一条得分要点（小标题+具体内容，12-60字）。", need: [["督导", "值守", "指导"], ["积分", "激励", "奖励"]], labels: ["督导指导", "积分激励"], forbid: [], model: "加强引导激励。安排督导员值守指导，对正确分类住户给予积分奖励。"),
         p2: JiagongProduce(ask: "合并成句：撤楼道桶、门口设分类站——只写做法，不要把成效（82%/堆积消失）写进来（12-60字）。", need: [["撤", "取消"], ["投放站", "分类站", "集中"]], labels: ["撤桶", "集中设站"], forbid: ["82%", "准确率", "消失"], model: "优化投放布局。撤除楼道垃圾桶，集中设置分类投放站。")),
     JiagongSet(title: "县域公交",
         mat: "某县乡镇居民进城办事，班车一天只有两趟，错过就要等半天。县交通局加密班次到每30分钟一趟，开通手机查车小程序显示实时位置，并在乡镇集市口增设停靠站。运行两个月，客流量增长四成，群众投诉量下降六成。",
         demo: "示范加工一条：定位「加密班次到每30分钟一趟」→提取：增加班次密度→转化：加密班次缩短候车→成句：加密班次。班车加密至每30分钟一趟，缩短候车时间。",
-        q1: CoachDrill(title: "加工练1·判要素", q: "材料里哪句是「成效」？", o: ["班车一天只有两趟", "开通手机查车小程序", "客流量增长四成，投诉下降六成", "集市口增设停靠站"], a: 2, why: "客流增、投诉降是结果变化，是成效；加密班次、开小程序、增设站是做法；班车少是问题。", wrong: "成效看结果数字变化，做法看主体动作，别混。"),
-        p1: JiagongProduce(ask: "亲手加工：把「手机查车显示实时位置」和「集市口增设停靠站」写成一条采分点（总括词+具体内容，12-60字）。", need: [["查车", "实时", "小程序", "信息化"], ["停靠站", "站点", "增设"]], labels: ["信息化查车", "增设站点"], forbid: [], model: "便利乘车。开通手机实时查车，在乡镇集市口增设停靠站。"),
+        q1: CoachDrill(title: "加工练1·分清句子", q: "材料里哪句是「成效」？", o: ["班车一天只有两趟", "开通手机查车小程序", "客流量增长四成，投诉下降六成", "集市口增设停靠站"], a: 2, why: "客流增、投诉降是结果变化，是成效；加密班次、开小程序、增设站是做法；班车少是问题。", wrong: "成效看结果数字变化，做法看主体动作，别混。"),
+        p1: JiagongProduce(ask: "亲手加工：把「手机查车显示实时位置」和「集市口增设停靠站」写成一条得分要点（小标题+具体内容，12-60字）。", need: [["查车", "实时", "小程序", "信息化"], ["停靠站", "站点", "增设"]], labels: ["信息化查车", "增设站点"], forbid: [], model: "便利乘车。开通手机实时查车，在乡镇集市口增设停靠站。"),
         p2: JiagongProduce(ask: "合并成句：班次加密到30分钟一趟——只写做法，不要把成效（客流/投诉）写进来（12-60字）。", need: [["加密", "增加班次", "班次"], ["30分钟", "半小时", "候车"]], labels: ["加密班次", "间隔/候车"], forbid: ["客流", "投诉", "四成", "六成"], model: "加密班次。班车加密至每30分钟一趟，缩短候车时间。")),
 ]
 let kJiagongCauses: [(String, String)] = [
-    ("找不到", "回材料逐段定位：先找题干要素对应的原句，段首段尾先看。"),
+    ("找不到", "回材料逐段定位：先找题目要的那句话在材料哪一段，段首段尾先看。"),
     ("找错了", "结合主语语境重判：谁做了什么=做法，结果变化=成效，负面现状=问题。"),
-    ("不会概括", "先摘材料原词，再压缩：口语案例换规范词，总括词从材料上位词里提。"),
-    ("漏点", "对照任务单逐部分数采分点，缺哪部分回哪段找。"),
+    ("不会概括", "先摘材料原词，再压缩：口语案例换规范词，小标题从材料上位词里提。"),
+    ("漏点", "对照题目要求逐部分数得分要点，缺哪部分回哪段找。"),
     ("重复", "同义合并：意思相同的只留一条，删掉换说法重复的。"),
-    ("答非所问", "回任务单：只写题干要的部分，多写的整段删。"),
+    ("答非所问", "回题目要求：只写题干要的部分，多写的整段删。"),
 ]
 func jiagongSet(_ seed: Int) -> JiagongSet { kJiagong[abs(seed) % kJiagong.count] }
 func judgeProduce(_ txt0: String, _ prod: JiagongProduce) -> (Bool, String) {
     let txt = txt0.trimmingCharacters(in: .whitespacesAndNewlines)
-    if txt.count < 12 { return (false, "太短：写成总括词+具体内容，至少12字。") }
+    if txt.count < 12 { return (false, "太短：写成小标题+具体内容，至少12字。") }
     if txt.count > 80 { return (false, "太长：压缩到80字内，删口语和重复。") }
     let forb = prod.forbid.filter { txt.contains($0) }
-    if !forb.isEmpty { return (false, "要素错配：把成效「" + forb.joined(separator: "、") + "」写进做法了，删掉只写做法。") }
+    if !forb.isEmpty { return (false, "写串了：把成效「" + forb.joined(separator: "、") + "」写进做法了，删掉只写做法。") }
     var miss: [String] = []
     for (i, group) in prod.need.enumerated() where !group.contains(where: { txt.contains($0) }) {
         miss.append(prod.labels[i])
     }
-    if !miss.isEmpty { return (false, "还缺采分点：" + miss.joined(separator: "、") + "。回材料定位原句，提取意思再转化，别照抄整句。") }
-    return (true, "采分点齐了。")
+    if !miss.isEmpty { return (false, "还缺得分要点：" + miss.joined(separator: "、") + "。回材料定位原句，提取意思再转化，别照抄整句。") }
+    return (true, "得分要点齐了。")
 }
 
 // 六类信息辨析短训:问题/原因/对策/成效/影响/做法。判据:负面现状=问题,因为/由于=原因,
@@ -8160,7 +8352,7 @@ struct CoachView: View {
        @State private var mimicFillDone = false // 模仿填空半成品补全(样板课)
     @State private var coachNoteText = ""
     @State private var coachQStart: [String: Date] = [:] // v115 每题开始时间,系统判把握度/诊断深度
-    @State private var taskBarOpen = true // 限定/要点常驻任务单(可折叠)
+    @State private var taskBarOpen = true // 限定/要点常驻题目要求(可折叠)
     init(lesson: Lesson, segment: String? = nil) {
         self.lesson = lesson
         self.segment = segment
@@ -8253,7 +8445,9 @@ struct CoachView: View {
         isShenlun ? ["mimic", "variant"] : ["mimic", "variant", "ind0", "ind1", "ind2"]
     }
     private func isCorrect(_ key: String) -> Bool {
-        guard let q = question(forKey: key), let picked = session.answers[key] else { return false }
+        // v129 首答计分:有首答记录看首答,二次答对不算对(不计独立);旧会话退回 answers
+        guard let q = question(forKey: key),
+              let picked = session.firstPicks?[key] ?? session.answers[key] else { return false }
         if !coachValid(q) { return false } // 坏题隔离:不进计分(见validScoredKeys),不冒充答对
         return picked == q.answer
     }
@@ -8445,10 +8639,10 @@ struct CoachView: View {
 // v74 B站抖音静音采样原创改写卡(未看满18点;不抄原题原话)
 private func sampleCardText(_ id: String) -> String? {
     switch id {
-    case "L4","L31","L32","L33": return "采样改写卡·图推拆元素：先拆元素，再数关系。①圈独立小元素，嵌套也拆；②数种类个数，看位置朝向；③选项逐个对元素，缺一就排。易栽：整图数笔画漏小元素。"
-    case "L9","L10","L19","L48","L49","L50","L51","L52": return "采样改写卡·资料结构阅读：先看结构后找数。①扫标题段首尾分块；②圈时间指标分同比环比；③定位再列式，按选项差距定精度。易栽：逐字硬算混绝对相对。"
-    case "L13","L21","L61","L62","L63": return "采样改写卡·申论机制：主体—做法—结果连成链。①定任务对象；②划主体动词按事前事中事后排；③主体+动作+效果，逐采分查漏后二次重写。易栽：堆现象套话无流程。"
-    case "L1","L23","L24": return "采样改写卡·逻辑填空搭配：先锁搭配对象，再比轻重照应。①圈搭配与关联词定倾向；②排不搭再比轻重色彩；③代入读，卡顿即断裂。易栽：凭语感选高级词。"
+    case "L4","L31","L32","L33": return "方法卡·图形推理拆元素：先拆元素，再数关系。①圈独立小元素，嵌套也拆；②数种类个数，看位置朝向；③选项逐个对元素，缺一就排。易栽：整图数笔画漏小元素。"
+    case "L9","L10","L19","L48","L49","L50","L51","L52": return "方法卡·资料分析先看结构：先看结构后找数。①扫标题段首尾分块；②圈时间指标分同比环比；③定位再列式，按选项差距定精度。易栽：逐字硬算混绝对相对。"
+    case "L13","L21","L61","L62","L63": return "方法卡·申论找做法：主体—做法—结果连成链。①定任务对象；②划主体动词按事前事中事后排；③主体+动作+效果，逐采分查漏后二次重写。易栽：堆现象套话无流程。"
+    case "L1","L23","L24": return "方法卡·逻辑填空看搭配：先锁搭配对象，再比轻重照应。①圈搭配与关联词定倾向；②排不搭再比轻重色彩；③代入读，卡顿即断裂。易栽：凭语感选高级词。"
     default: return nil
     }
 }
@@ -8493,7 +8687,7 @@ private var stepTeach: some View {
                     RichText(html: sum)
                 }
                 if let sc = sampleCardText(lesson.id) {
-                    Text("采样改写卡（静音采样，未看满）").font(.caption.bold()).foregroundColor(kTeal)
+                    Text("方法卡（先看这一条，再看下面方法）").font(.caption.bold()).foregroundColor(kTeal)
                     Text(sc).font(.subheadline)
                 }
  if !lesson.method.isEmpty {
@@ -8666,15 +8860,22 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
     }
     private var stepIndependent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            coachLine("现在自己做 \(max(indepKeys.count, 1)) 题：不看提示先选，选完当场对答案。例：先圈限定、逐项排除，剩一个再选。卡住可点提示（用了提示答对不算自己会）。本步计分题共 \(indepKeys.count) 道，全部计分共 \(validTotal) 道。")
+            coachLine(indepKeys.isEmpty
+                ? "现在自己做：题目正在抽，抽好就做。例：先圈限定、逐项排除，剩一个再选。"
+                : "现在自己做 \(indepKeys.count) 题：不看提示先选。例：先圈限定、逐项排除，剩一个再选。选错先不告诉你答案，看提示再选一次。本步计分题共 \(indepKeys.count) 道，全部计分共 \(validTotal) 道。")
             if loadingBank {
                 HStack(spacing: 10) {
                     ProgressView()
                     Text("正在从题库抽本课对口题…").font(.subheadline).foregroundColor(.secondary)
                 }.padding()
             } else if session.bankQs.count < 2 {
+                // v129 题库题没抽够也不遮住已有的本课自己做题:先做 ind0,再重新抽
+                if let q0 = ind0Q, coachValid(q0) {
+                    questionCard(key: "ind0", q: q0, scored: true,
+                                 tag: "本课题 · \(lesson.title) · 自己做")
+                }
                 card {
-                    Text(bankError.isEmpty ? "自己做的题还没抽好，点下面重新抽；抽不到也不卡你，可以先去改错题，计分只算做到的题。" : bankError)
+                    Text(bankError.isEmpty ? "另外两道同类题还没抽好，点下面重新抽；抽不到也不卡你，可以先去改错题，计分只算做到的题。" : bankError)
                         .font(.subheadline).foregroundColor(.red)
                     Button("重新抽题") { Task { await drawBank() } }
                         .font(.subheadline.bold()).foregroundColor(kTeal)
@@ -8708,14 +8909,14 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
             }
         }
     }
-    // 申论独立段:初写 -> 逐采分自查(方法=采分点,traps=避坑项) -> 二次重写
+    // 申论独立段:初写 -> 逐采分自查(方法=得分要点,traps=避坑项) -> 二次重写
     private var essayCheckItems: [String] { // v88 查漏8项(含要素错配/字数合规)
-        ["审题卡对上了：题型没答偏、限定没丢",
-         "要素没错配：成效没误入做法、背景没混入、问题原因对策没串",
-         "核心采分点没漏：任务单每部分都写了",
+        ["题目看对了：题型没答偏、限定没丢",
+         "没写串：成效没误入做法、背景没混入、问题原因对策没串",
+         "核心得分要点没漏：题目要求每部分都写了",
          "每点有材料依据：摘了材料原词，没自编对策",
          "无同义重复：意思相同的只留一条",
-         "总括词+具体内容成句，前置词下有动词",
+         "每条先写小标题，再写具体做法（例：一、优化线路：开通12条）",
          "字数合规：没超字数，各部分分配合理",
          "表达规范、条理清楚：分条分段，身份口吻对"]
     }
@@ -8776,7 +8977,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                     session.shentiPhase = 2; persist()
                 }
             } else if shentiPhaseEff == 2 {
-                coachLine("审题第三步 · 分段找点：六类要素（问题/原因/影响/做法/内容/变化）是分类工具不是模板，题干要哪类找哪类，不用找齐六类。动词句不等于对策，结合主语、语境和题干判断：谁做了什么才是做法。带着任务读材料，先看段首段尾，案例只提炼，背景不写。按你刚判的题型，你先找哪类句？")
+                coachLine("审题第三步 · 分段找点：六类句子（问题/原因/影响/做法/内容/变化）是分类工具不是模板，题干要哪类找哪类，不用找齐六类。动词句不等于对策，结合主语、语境和题干判断：谁做了什么才是做法。带着任务读材料，先看段首段尾，案例只提炼，背景不写。按你刚判的题型，你先找哪类句？")
                 ForEach(Array(kShentiFind.enumerated()), id: \.offset) { i, t in
                     shentiOption("\(letter(i))  \(t)") {
                         if let ty = session.shentiType, i != ty {
@@ -8786,7 +8987,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                     }
                 }
             } else if shentiPhaseEff == 3 {
-                coachLine("审题第四步 · 定任务单：动笔前定四件事——写哪几部分、每部分是什么要素（问题/原因/做法/成效…）、我是谁写给谁（身份口吻）、字数怎么分给各部分。几问就分几部分，每部分分条写。按你判的题型，最后交哪种？")
+                coachLine("审题第四步 · 定题目要求：动笔前定四件事——写哪几部分、每部分写什么（问题/原因/做法/成效…）、我是谁写给谁（身份口吻）、字数怎么分给各部分。几问就分几部分，每部分分条写。按你判的题型，最后交哪种？")
                 ForEach(Array(kShentiOutput.enumerated()), id: \.offset) { i, t in
                     shentiOption("\(letter(i))  \(t)") {
                         if let ty = session.shentiType, i != ty {
@@ -8796,7 +8997,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                     }
                 }
             } else {
-                coachLine("审题收尾 · 复述任务单：合上材料，用一句话复述——写哪几部分、每部分什么要素、什么身份、字数怎么分。选对才进材料加工。")
+                coachLine("审题收尾 · 复述题目要求：合上材料，用一句话复述——写哪几部分、每部分写什么、什么身份、字数怎么分。选对才进材料加工。")
                 ForEach(Array(["要什么、不要什么、写成什么样","材料讲了什么就写什么","先想金句和事例再说"].enumerated()), id: \.offset) { i, t in
                     shentiOption("\(letter(i))  \(t)") {
                         if i != 0 { coachWarn = "复述要答清三件事：要什么、不要什么、写成什么样。再选。" }
@@ -8820,10 +9021,10 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                 card {
                     Text("示范加工").font(.caption.bold()).foregroundColor(kTeal)
                     Text(jiagong.demo).font(.subheadline)
-                    Text("记住：先定位原句，提取意思，转化成规范词，同类合并，最后总括词+具体内容成句。六类要素只是分类工具，题干要哪类写哪类。")
+                    Text("记住：先定位原句，提取意思，转化成规范词，同类合并，最后小标题+具体内容成句。六类句子只是分类工具，题干要哪类写哪类。")
                         .font(.caption).foregroundColor(.secondary)
                 }
-                nextButton("开始加工练1：判要素", enabled: true) {
+                nextButton("开始加工练1：分清句子", enabled: true) {
                     session.jiagongPhase = 1; persist()
                 }
             } else if jiagongPhaseEff == 1 {
@@ -8855,13 +9056,13 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                     Text(jiagongPhaseEff == 2 ? "加工练2·提取转化短写" : "加工练3·合并成句短写")
                         .font(.caption.bold()).foregroundColor(kTeal)
                     Text(prod.ask).font(.subheadline)
-                    essayEditor(text: jiagongBinding, placeholder: "在这里写采分点…")
+                    essayEditor(text: jiagongBinding, placeholder: "在这里写得分要点…")
                     if let msg = session.jiagongMsg, !msg.isEmpty {
                         Text(msg).font(.subheadline)
-                            .foregroundColor(msg.hasPrefix("采分点齐了") ? .green : .red)
+                            .foregroundColor(msg.hasPrefix("得分要点齐了") ? .green : .red)
                     }
                 }
-                nextButton("判定这条采分点", enabled: true) {
+                nextButton("判定这条得分要点", enabled: true) {
                     let txt = (jiagongPhaseEff == 2 ? session.jiagongText1 : session.jiagongText2) ?? ""
                     let (ok, msg) = judgeProduce(txt, prod)
                     session.jiagongMsg = msg
@@ -8870,8 +9071,8 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                         session.jiagongMsg = nil; coachWarn = ""
                     } else {
                         var arr = session.causes ?? []
-                        let cause = msg.contains("要素错配") ? "申论-找错了"
-                            : (msg.contains("缺采分点") ? "申论-漏点" : "申论-不会概括")
+                        let cause = msg.contains("写串了") ? "申论-找错了"
+                            : (msg.contains("缺得分要点") ? "申论-漏点" : "申论-不会概括")
                         arr.append(CoachCause(cause: cause, day: todayString()))
                         session.causes = arr
                     }
@@ -8897,7 +9098,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
     private var liuleiItems: [LiuleiItem] {
         liuleiPool(lessonId: lesson.id, seed: session.variantSeed ?? 1)
     }
-    // 限定/要点常驻任务单:审题后全程可见(题型/限定/找点/定输出/已标要点),可折叠不挡写作
+    // 限定/要点常驻题目要求:审题后全程可见(题型/限定/找点/定输出/已标要点),可折叠不挡写作
     private var essayTaskBar: some View {
         DisclosureGroup(isExpanded: $taskBarOpen) {
             VStack(alignment: .leading, spacing: 4) {
@@ -8910,7 +9111,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                     Text("定输出:\(kShentiOutput[min(max(session.shentiOutput ?? ty, 0), 5)])")
                         .font(.caption).foregroundColor(.secondary)
                 } else {
-                    Text("先判题型、圈限定,任务单会常驻在这里,写作时照着写别答偏。")
+                    Text("先判题型、圈限定,题目要求会常驻在这里,写作时照着写别答偏。")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 let marked = [session.jiagongText1, session.jiagongText2]
@@ -8926,7 +9127,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                 }
             }.padding(.top, 4)
         } label: {
-            Text("📌 任务单 · 限定与要点常驻").font(.caption.bold()).foregroundColor(kTeal)
+            Text("📌 题目要求 · 限定与要点常驻").font(.caption.bold()).foregroundColor(kTeal)
         }
         .tightCardPadding()
         .background(kTeal.opacity(0.08)).cornerRadius(14)
@@ -9035,24 +9236,24 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
             } else if jiagongPhaseEff < 4 {
                 stepJiagong
             } else {
-            coachLine("现在自己写：先看题要你交什么，再分条写材料里的做法。例：「一、优化线路票价：开通12条，票价2元」这样一条，总括词在前、做法在后。顺序：写第一遍→逐条查漏→改第二遍，计分 \(essayPos(0)) 到 \(essayPos(2)) 按完成计；写得好不好去申论页智能批改逐条查漏（只查漏、不判分）。")
+            coachLine("现在自己写：先看题要你交什么，再分条写材料里的做法。例：「一、优化线路票价：开通12条，票价2元」这样一条，小标题在前、做法在后。顺序：写第一遍→逐条查漏→改第二遍，计分 \(essayPos(0)) 到 \(essayPos(2)) 按完成计；写得好不好去申论页智能批改逐条查漏（只查漏、不判分）。")
             if session.essayPhase == 0 {
                 card {
                     Text("自己写第一遍 · 计分 \(essayPos(0))").font(.caption.bold()).foregroundColor(kTeal)
                     if let ty0 = session.shentiType {
                         let ty = min(max(ty0, 0), 5)
-                        Text("审题卡（照这个写，别答偏）：题型「\(kShentiTypes[ty])」· 限定：\((session.shentiLimits ?? []).joined(separator: "、"))。找点：\(kShentiCmd[ty]) 定输出：\(kShentiOutput[min(max(session.shentiOutput ?? ty, 0), 5)])。先摘材料原词保分，再安前置词，帽下必须有动词。")
+                        Text("照这个写，别答偏：题型「\(kShentiTypes[ty])」· 限定：\((session.shentiLimits ?? []).joined(separator: "、"))。找点：\(kShentiCmd[ty]) 定输出：\(kShentiOutput[min(max(session.shentiOutput ?? ty, 0), 5)])。先摘材料原词保分，每条先写小标题、再写谁做了什么。例：一、优化线路票价：开通12条。")
                             .font(.subheadline).foregroundColor(kTeal)
                     }
                     if let q = ind0Q {
                         if let m = q.material, !m.isEmpty { RichText(html: m, font: .subheadline) }
                         RichText(html: q.stem)
                     }
-                    Text("现在写：不看选项，分条写材料里的做法。例：「一、优化线路票价：开通12条，票价2元」这样一条。能得分的要点就叫采分点。")
+                    Text("现在写：不看选项，分条写材料里的做法。例：「一、优化线路票价：开通12条，票价2元」这样一条。每条这样写：小标题在前、做法在后。")
                         .font(.caption).foregroundColor(.secondary)
                     // 材料原句→要点句→成段 三格最小支架(只给走法,不代写)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("三格支架:①材料原句先定位摘原词 → ②要点句:总括词+主体动词+具体内容 → ③成段:同类合并分条,每条帽下有动词。")
+                        Text("分三小步写:①先在材料里找到原句、摘原词 → ②写成一句:小标题+谁做了什么 → ③同类合并分条。例：一、优化线路票价：开通12条，票价2元。")
                             .font(.caption).foregroundColor(kTeal)
                         Text("示范句:\(jiagong.p1.model)")
                             .font(.caption).foregroundColor(.secondary)
@@ -9061,7 +9262,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                     ForEach(writeTimeHints(session.essayDraft), id: \.self) { h in
                         Text(h).font(.caption).foregroundColor(.orange)
                     }
-                    Text("提交前检查:限定没丢 · 要素没串栏 · 每部分都写了 · 分条成句 · 字数合规。")
+                    Text("提交前检查:限定没丢 · 问题原因对策没串栏 · 每部分都写了 · 分条成句 · 字数合规。")
                         .font(.caption).foregroundColor(.secondary)
                     Text("\(session.essayDraft.trimmingCharacters(in: .whitespacesAndNewlines).count) 字（至少 20 字）")
                         .font(.caption).foregroundColor(.secondary)
@@ -9090,7 +9291,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                 if session.essayChecks.count >= essayCheckItems.count {
                     let missedN = session.essayChecks.values.filter { !$0 }.count
                     Text(missedN > 0 ? "系统判断：有 \(missedN) 个漏项，二次重写先补漏点。"
-                                     : "系统判断：采分点齐，二次重写压紧表述。")
+                                     : "系统判断：得分要点齐，二次重写压紧表述。")
                         .font(.caption.bold()).foregroundColor(kTeal)
                 }
                 nextButton("查漏完成，改第二遍",
@@ -9128,7 +9329,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                             Text("好句对照（加工练示范句）").font(.caption.bold()).foregroundColor(kTeal)
                             Text("你写的：" + mine).font(.caption)
                             Text("示范：" + jiagong.p1.model).font(.caption).foregroundColor(kTeal)
-                            Text("对照看：总括词有没有、采分点全不全、有没有自行发挥。")
+                            Text("对照看：小标题有没有、得分要点全不全、有没有自行发挥。")
                                 .font(.caption).foregroundColor(.secondary)
                         }
                     }
@@ -9188,7 +9389,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
             Text("审题四步回显：" + zip(labels, done).map { ($1 ? "☑ " : "☐ ") + $0 }.joined(separator: " · "))
                 .font(.caption.bold()).foregroundColor(kTeal)
             if done.contains(false) {
-                Text("未勾项改二稿时补上：先对审题卡，再改句子。")
+                Text("没勾的改第二遍时补上：先对照题目要求，再改句子。")
                     .font(.caption).foregroundColor(.secondary)
             }
         }
@@ -9421,8 +9622,23 @@ RichText(html: t, font: .subheadline)
         Binding(get: { session.errTags[key] },
                 set: { code in if let code = code { setErr(key: key, q: q, code: code) } })
     }
+    // v129 强提示(错1次后自动给):本课方法第一步+题干限定,不含正解选项原文、不复述解析
+    private func strongHint(_ q: QuizQ) -> String {
+        let plain: (String) -> String = { $0.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression) }
+        let ansText = q.options.indices.contains(q.answer) ? plain(q.options[q.answer]) : ""
+        var step = stageClean(lesson.method.first ?? "先圈题干限定，再逐项排除。")
+        if ansText.count >= 4 && plain(step).contains(ansText) {
+            step = "先圈题干限定，再逐项排除，说不出对上哪条条件的先排。"
+        }
+        let limiters = ["不", "最", "除", "只有", "必须", "不能"].filter { plain(q.stem).contains($0) }
+        let lim = limiters.isEmpty ? "题干最后一句到底问什么"
+            : "题干里的「" + limiters.prefix(3).joined(separator: "」「") + "」"
+        return "刚才那项和\(lim)对不上，已划掉。按本课第一步重走：\(step) 例：先排除和限定相反的一项，再在剩下的里面选。"
+    }
     private func questionCard(key: String, q: QuizQ, scored: Bool, tag: String) -> some View {
         let picked = session.answers[key]
+        let firstWrong = session.wrongOnce?[key]
+        let retrying = scored && picked == nil && firstWrong != nil // v129 错1次:强提示再选,不亮正解
         return card {
             Text(tag).font(.caption.bold()).foregroundColor(kTeal)
                 .onAppear { // v115 记本题开始时间(续学已答不记,重开已清)
@@ -9431,29 +9647,36 @@ RichText(html: t, font: .subheadline)
                     }
                 }
             if !coachValid(q) {
-                Text("这道题数据异常，已隔离，不计分。").font(.subheadline).foregroundColor(.red)
+                Text("这道题数据有问题，已跳过，不计分。").font(.subheadline).foregroundColor(.red)
             } else {
                 if let m = q.material, !m.isEmpty { RichText(html: m, font: .subheadline) }
                 RichText(html: q.stem)
-                if scored { // v115 把握度/理由不再让用户选,系统按用时判断;只留三级提示
-                    // 三级提示逐级展开(方向→方法→步骤),不给答案;用了提示答对不计独立掌握
+                if scored && !key.hasPrefix("ind") { // 自己做段不给手动提示,错后自动强提示
                     let hl = hintLevel(key)
                     if hl > 0 {
                         ForEach(Array(hintTexts.prefix(hl).enumerated()), id: \.offset) { _, t in
                             RichText(html: "提示：\(t)", font: .subheadline)
                         }
                     }
-                    if hl < 3 {
+                    if hl < 3 && picked == nil && !retrying {
                         Button("提示 \(hl)/3 · 下一级（\(["方向", "方法", "步骤"][hl])）") {
                             var m = session.hintLevels ?? [:]; m[key] = hl + 1
                             session.hintLevels = m
                             if key == "mimic" { session.hintUsed = true }
                             persist()
                         }.font(.subheadline.bold()).foregroundColor(kTeal)
-                         .buttonStyle(NoFlashButtonStyle()).allowsHitTesting(picked == nil)
+                         .buttonStyle(NoFlashButtonStyle())
                     }
-                } else {
+                } else if !scored {
                     Text(picked == nil ? "先自己选一个，选完当场批改 👇" : "已选，看下面解析 👇").font(.caption.bold()).foregroundColor(kTeal)
+                }
+                if retrying {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("选错了，先不告诉你答案。再选一次 👇").font(.subheadline.bold()).foregroundColor(.orange)
+                        Text(strongHint(q)).font(.subheadline)
+                        Text("这次对了也不算第一次就会，这题按第一次算。").font(.caption).foregroundColor(.secondary)
+                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                     .background(Color.orange.opacity(0.10)).cornerRadius(12)
                 }
                 MultiOptionTag(count: q.options.count)
                 ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
@@ -9463,40 +9686,46 @@ RichText(html: t, font: .subheadline)
                                 .frame(width: 30, height: 30)
                                 .background(picked != nil && i == q.answer ? Color.green
                                             : Color(.tertiarySystemBackground))
-                                .foregroundColor(picked != nil && i == q.answer ? .white : .primary)
+                                .foregroundColor(picked != nil && i == q.answer ? .white
+                                                 : (i == firstWrong ? .secondary : .primary))
                                 .clipShape(Circle())
                             RichText(html: opt)
                             Spacer()
                             if picked != nil && i == q.answer {
                                 Text("✓").bold().foregroundColor(.green)
+                            } else if i == firstWrong {
+                                Text(retrying ? "✗ 已划掉" : "✗").bold().foregroundColor(.red)
                             } else if picked == i {
                                 Text("✗").bold().foregroundColor(.red)
                             }
                         }.padding(.horizontal, 14).padding(.vertical, 12)
                          .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                          .background(picked != nil && i == q.answer ? Color.green.opacity(0.12)
-                                     : (picked == i ? Color.red.opacity(0.10) : Color(.systemBackground)))
+                                     : ((picked == i || i == firstWrong) ? Color.red.opacity(0.10) : Color(.systemBackground)))
                          .overlay(RoundedRectangle(cornerRadius: 14)
                             .stroke(picked != nil && i == q.answer ? Color.green
-                                    : (picked == i ? Color.red : Color(.separator)), lineWidth: 1.5))
+                                    : ((picked == i || i == firstWrong) ? Color.red : Color(.separator)), lineWidth: 1.5))
                          .cornerRadius(14)
                          .contentShape(Rectangle())
+                         .opacity(retrying && i == firstWrong ? 0.55 : 1)
                     }.buttonStyle(NoFlashButtonStyle())
-                     .disabled(picked != nil)
+                     .disabled(picked != nil || i == firstWrong)
                 }
                 if let pk = picked {
-                    Text(pk == q.answer ? "选对了 ✓" : "选错了 ✗ 看下面分步讲解错在哪一步")
+                    Text(pk == q.answer
+                         ? (firstWrong != nil ? "二次答对 ✓ 第一次选错，这题不算自己会，看解析错在哪一步" : "选对了 ✓")
+                         : (firstWrong != nil ? "又选错了 ✗ 正确答案是 \(letter(q.answer))，看下面讲解错在哪一步"
+                                              : "选错了 ✗ 看下面分步讲解错在哪一步"))
                         .bold().foregroundColor(pk == q.answer ? .green : .red)
-                    if scored && pk == q.answer && session.confidence?[key] == "蒙的" {
-                        Text("答得很快，已排复测确认是不是真掌握。")
+                    if scored && pk == q.answer && firstWrong == nil && session.confidence?[key] == "蒙的" {
+                        Text("答得很快，过几天再测一次确认是不是真会。")
                             .font(.caption.bold()).foregroundColor(.orange)
                     }
                     if scored && hintLevel(key) > 0 {
-                        Text("用了 \(hintLevel(key)) 级提示：已记录，不计独立掌握。")
+                        Text("用了 \(hintLevel(key)) 级提示：已记录，不算自己会。")
                             .font(.caption.bold()).foregroundColor(.orange)
                     }
-                    // v115 答错直接给分步讲解+系统错因,不再先选错因
-                    if scored && pk != q.answer {
+                    if scored && (session.firstPicks?[key] ?? pk) != q.answer {
                         ErrTagRow(selected: errBinding(key: key, q: q))
                         if let code = session.errTags[key] { ErrActionText(code: code) }
                     }
@@ -9559,15 +9788,16 @@ session.variantSeed = Int.random(in: 1...999999) // v112 每轮随机种子:示�
     }
     private func pick(key: String, q: QuizQ, idx: Int, scored: Bool) {
         guard session.answers[key] == nil, coachValid(q) else { return }
-        // v112 选项闪深挖:点击帧只改选中态(禁动画),计分记账延后下一 runloop 合并执行
+        if session.wrongOnce?[key] == idx { return } // 已划掉的选项不能再选
         let correct = idx == q.answer
+        let isRetry = scored && session.wrongOnce?[key] != nil
         let secs = coachQStart[key].map { max(0, Int(Date().timeIntervalSince($0))) }
         var tx = Transaction(); tx.disablesAnimations = true
         withTransaction(tx) {
-            if key == "diag" { // v115 诊断深度系统判断,不再自评
+            if key == "diag" { // 先试一题不给再选,保诊断真实
                 session.diagSelf = correct ? ((secs ?? 10) >= 4 ? "会" : "半会") : "不会"
             }
-            if scored { // v115 把握度/错因系统赋值(字段不变)
+            if scored && !isRetry { // 首答定把握度/错因,二次不覆盖
                 var m = session.confidence ?? [:]
                 m[key] = v115Confidence(correct: correct, secs: secs)
                 session.confidence = m
@@ -9579,11 +9809,18 @@ session.variantSeed = Int.random(in: 1...999999) // v112 每轮随机种子:示�
                     arr.append(CoachCause(cause: err, day: todayString()))
                     session.causes = arr
                 }
+                var fp = session.firstPicks ?? [:]; fp[key] = idx; session.firstPicks = fp
             }
-            session.answers[key] = idx
+            if scored && !correct && !isRetry {
+                // v129 错1次:记首答+划掉该项,强提示再选,不亮正解、不落 answers(下一步仍禁用)
+                var wo = session.wrongOnce ?? [:]; wo[key] = idx; session.wrongOnce = wo
+            } else {
+                session.answers[key] = idx // 首答对/二次作答/诊断:落最终答案,亮正解+解析
+            }
         }
         persist()
-        if scored {
+        if scored && !isRetry {
+            // 只记首答一次:首答计分不变,二次对不重复记账、不计独立
             var qq = q
             qq.kpId = kpIdForLesson(lesson.id)
             let conf = session.confidence?[key], hl = hintLevel(key)
@@ -9651,7 +9888,8 @@ session.variantSeed = Int.random(in: 1...999999) // v112 每轮随机种子:示�
         loadingBank = true; bankError = ""
         var pool: [QuizQ] = []
         if let drawn = try? await drawLessonQuestions(lesson, store: store) { pool = drawn }
-        var usedStems: Set<String> = [lesson.ex.s, mimicQ.stem]
+        var usedStems: Set<String> = [lesson.ex.s, mimicQ.stem, demoQ.stem]
+        if let ex2 = lesson.ex2 { usedStems.insert(ex2.s) }
         if let q = diagQ { usedStems.insert(q.stem) }
         if let q = variantQ { usedStems.insert(q.stem) }
         if let q = ind0Q { usedStems.insert(q.stem) }
@@ -10659,7 +10897,7 @@ func essayFiles(for id: String) -> [String] {
     }
 }
 
-// v92 二稿diff:按句切分+LCS,删红加绿;采分点增删对照
+// v92 二稿diff:按句切分+LCS,删红加绿;得分要点增删对照
 func splitSentences(_ text: String) -> [String] {
     var parts: [String] = []; var buf = ""
     for ch in text {
@@ -10764,7 +11002,7 @@ struct EssayDetailView: View {
                         ForEach(detailWriteHints(d), id: \.self) { h in
                             Text(h).font(.caption).foregroundColor(.orange)
                         }
-                        Text("提交前检查:限定没丢 · 要素没串栏 · 每部分都写了 · 分条成句 · 字数合规。")
+                        Text("提交前检查:限定没丢 · 问题原因对策没串栏 · 每部分都写了 · 分条成句 · 字数合规。")
                             .font(.caption).foregroundColor(.secondary)
                         AnswerGridView(text: draft)
                         Text("段首空 2 格、标题居中另占行，字数上限以题干要求为准。")
@@ -10987,7 +11225,7 @@ struct EssayDetailView: View {
                     .font(.caption).foregroundColor(.secondary)
                 if let g = store.essayGrades[entry.id], let pcs = g.pointsCheck {
                     let hit = pcs.filter { $0.status == "hit" || $0.status == "partial" }
-                    Text(hit.isEmpty ? "已标要点:批改未命中要点,看下方证据账本补漏。"
+                    Text(hit.isEmpty ? "已标要点:批改未命中要点,看下方批改依据补漏。"
                          : "已命中要点:\(hit.map { $0.point }.joined(separator: " / "))")
                         .font(.caption).foregroundColor(kTeal)
                 } else {
@@ -10996,12 +11234,12 @@ struct EssayDetailView: View {
                 }
             }.padding(.top, 4)
         } label: {
-            Text("📌 任务单 · 限定与要点常驻").font(.caption.bold()).foregroundColor(kTeal)
+            Text("📌 题目要求 · 限定与要点常驻").font(.caption.bold()).foregroundColor(kTeal)
         }
         .tightCardPadding()
         .background(kTeal.opacity(0.08)).cornerRadius(14)
     }
-    // D1 审题四步同屏紧凑条(任务单卡下,常显可勾选)+材料加工五步小字条;勾选存 teach5.shentiChecks[题目id]
+    // D1 审题四步同屏紧凑条(题目要求卡下,常显可勾选)+材料加工五步小字条;勾选存 teach5.shentiChecks[题目id]
     @ViewBuilder private var shentiCheckBar: some View {
         let checks = store.teach5.shentiChecks?[entry.id] ?? []
         VStack(alignment: .leading, spacing: 6) {
@@ -11059,7 +11297,7 @@ struct EssayDetailView: View {
             Text(draftStateText(rec)).font(.subheadline.bold()).foregroundColor(kTeal)
             Text("一稿 \(rec.draft1.count) 字\(hitSummary(rec.grade1)) · 二稿 \(rec.draft2.count) 字\(hitSummary(rec.grade2))")
                 .font(.caption).foregroundColor(.secondary)
-            Text("不显示伪精确总分:看下方逐采分点新增/仍缺,错因关闭须陌生题验证。")
+            Text("不显示伪精确总分:看下方逐条得分要点新增/仍缺,错因关闭须陌生题验证。")
                 .font(.caption).foregroundColor(.secondary)
             HStack(spacing: 12) {
                 Button("写二稿（隐藏一稿重写）") {
@@ -11131,7 +11369,7 @@ struct EssayDetailView: View {
                         Text("去做陌生复测 ›").font(.subheadline.bold()).foregroundColor(kTeal)
                     }
                 } else {
-                    Text("正在选同题型陌生题…(需联网拉索引,之后离线可用)")
+                    Text("正在选同题型新题…(第一次要联网,之后离线可用)")
                         .font(.caption).foregroundColor(.secondary)
                     Button("重新选陌生题") { Task { await loadStranger() } }
                         .font(.subheadline.bold()).foregroundColor(kTeal)
@@ -11155,9 +11393,9 @@ struct EssayDetailView: View {
     func pointsChangeView(_ rec: EssayDraftRec) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             if rec.state == "written" {
-                Text("采分点增删要批改二稿后才判定。").font(.caption).foregroundColor(.secondary)
+                Text("得分要点增删要批改二稿后才判定。").font(.caption).foregroundColor(.secondary)
             } else if let p1 = rec.grade1?.pointsCheck, let p2 = rec.grade2?.pointsCheck {
-                Text("采分点变化").font(.caption.bold()).foregroundColor(kTeal)
+                Text("得分要点变化").font(.caption.bold()).foregroundColor(kTeal)
                 ForEach(Array(p2.enumerated()), id: \.offset) { i, pc in
                     let before = p1.indices.contains(i) ? p1[i].status : "unknown"
                     let hitBefore = before == "hit" || before == "partial"
@@ -11186,7 +11424,7 @@ struct EssayDetailView: View {
         return "语言"
     }
     // 分层批改:机器可核层(字数/限定/要素覆盖,本地规则可复核)+深评层(AI逻辑结构判断,只作参考);
-    // 逐采分点证据账本:引用在作答/材料中逐字校验,找不到标未命中/低置信;不输出伪精确总分。
+    // 逐条得分要点批改依据:引用在作答/材料中逐字校验,找不到标未命中/低置信;不输出伪精确总分。
     func gradeView(_ g: EssayGrade) -> some View {
         let rec = store.essayDraftRecs[entry.id]
         let answerText = (rec?.state == "graded" ? rec?.draft2 : rec?.draft1)
@@ -11203,7 +11441,7 @@ struct EssayDetailView: View {
                 machineLayer(g, answerText: answerText)
                 // 深评层
                 Text("深评层（智能判断，只作参考）").bold().font(.subheadline).foregroundColor(kTeal)
-                Text("不给精确总分:分项为智能估分,看逐采分点命中/漏点和引用证据。\((g.missingScore ?? 0) > 0 ? "有 \(g.missingScore ?? 0) 项异常未给分,未默认零。" : "")")
+                Text("不给精确总分:分项为智能估分,看逐条得分要点命中/漏点和引用证据。\((g.missingScore ?? 0) > 0 ? "有 \(g.missingScore ?? 0) 项异常未给分,未默认零。" : "")")
                     .font(.caption).foregroundColor(.secondary)
                 ForEach(Array(scores.enumerated()), id: \.offset) { _, sc in
                     HStack {
@@ -11228,7 +11466,7 @@ struct EssayDetailView: View {
                     }
                 }
                 if let pcs = g.pointsCheck, !pcs.isEmpty {
-                    Text("证据账本 · 逐采分点（引用逐字校验）").bold().font(.subheadline)
+                    Text("批改依据 · 逐条得分要点（引用逐字校验）").bold().font(.subheadline)
                     ForEach(Array(pcs.enumerated()), id: \.offset) { _, pc in
                         pointLedgerRow(pc, answerText: answerText, matText: matText)
                     }
@@ -11270,7 +11508,7 @@ struct EssayDetailView: View {
                                     if let rec = store.essayDraftRecs[entry.id] {
                                         draft = rec.draft2
                                         draft2Hint = kind == "结构"
-                                            ? "隐藏一稿重写结构：先分部分再填采分点。"
+                                            ? "隐藏一稿重写结构：先分部分再填得分要点。"
                                             : "对照规范词改二稿：口语案例换材料原词/规范词。"
                                     }
                                 }.font(.caption.bold()).foregroundColor(kTeal)
@@ -11282,7 +11520,7 @@ struct EssayDetailView: View {
             } else if let pcs = g.pointsCheck, !pcs.isEmpty {
                 Text("机器可核层（本地规则）").bold().font(.subheadline).foregroundColor(kTeal)
                 machineLayer(g, answerText: answerText)
-                Text("证据账本 · 逐采分点（引用逐字校验）").bold().font(.subheadline)
+                Text("批改依据 · 逐条得分要点（引用逐字校验）").bold().font(.subheadline)
                 ForEach(Array(pcs.enumerated()), id: \.offset) { _, pc in
                     pointLedgerRow(pc, answerText: answerText, matText: matText)
                 }
@@ -11315,7 +11553,7 @@ struct EssayDetailView: View {
                     .font(.caption).foregroundColor(.secondary)
             }
             if !pcs.isEmpty {
-                Text("· 要素覆盖:命中\(hit) 部分\(partial) 漏\(miss)\(unknown > 0 ? " 未核对\(unknown)(异常,不算漏)" : "") / 共\(pcs.count)点。")
+                Text("· 要点覆盖:命中\(hit) 部分\(partial) 漏\(miss)\(unknown > 0 ? " 未核对\(unknown)(异常,不算漏)" : "") / 共\(pcs.count)点。")
                     .font(.caption).foregroundColor(.secondary)
             }
             if let d = detail,
@@ -11323,7 +11561,7 @@ struct EssayDetailView: View {
                 Text("· 材料范围:\(String(d.prompt[r])),超出范围的内容不加分。")
                     .font(.caption).foregroundColor(.secondary)
             }
-            Text("· 限定/身份/格式机器查不全:对照任务单自查对象、身份口吻、文体。")
+            Text("· 限定/身份/格式机器查不全:对照题目要求自查对象、身份口吻、文体。")
                 .font(.caption).foregroundColor(.secondary)
         }
     }
@@ -11461,7 +11699,7 @@ func filterEssayMaterials(prompt: String, mats: String) -> String {
 func deepseekGrade(detail d: EssayDetail, materials: String, answer: String, key: String) async throws -> EssayGrade {
     let rubricText = d.rubric.map { "\($0.name)（\(Int($0.max)) 分）：\($0.desc)"}.joined(separator: "\n")
     let pointsText = d.points.enumerated().map { "\($0.offset + 1). \($0.element)"}.joined(separator: "\n")
-    // v92 批改提示词规范:只评不代写/强制JSON/逐采分点材料依据
+    // v92 批改提示词规范:只评不代写/强制JSON/逐条得分要点材料依据
     let system = "你是一位公务员考试申论阅卷老师。按给定的参考要点和评分标准批改考生作答。只评不代写：不给整段改写范文，rewrite只给一句修改方向。只输出合法JSON，不要任何解释，不要markdown代码块。JSON结构：{\"scores\":[{\"name\":\"评分项名称\",\"score\":数字,\"max\":数字,\"comment\":\"一句话点评\"}],\"total\":数字,\"feedback\":\"总体点评：主要丢分原因\",\"rewrite\":\"一句修改方向\",\"pointsCheck\":[{\"point\":\"参考要点原文\",\"status\":\"hit或partial或miss\",\"materialEvidence\":\"材料原词或原句\",\"evidence\":\"考生原句或未写\",\"fix\":\"一句补法\"}],\"technique\":\"技巧点评\",\"missing\":[\"漏掉的要点\"],\"followUps\":[\"查漏追问\"]}。硬约束：scores每项必须齐全且name与评分标准一字不差，score不超过max，total等于各分项之和；pointsCheck条数与参考要点条数一致，point照抄参考要点原文，每点必须给材料依据materialEvidence且逐字引用材料原词原句,evidence必须逐字引用考生原句,找不到就写未写,禁止改写冒充引用；合理转述算hit，不要求措辞一致；空答或跑题给低分并在feedback说明；followUps只查漏不判分，最多2条。"
     let user = "题目：\(d.title)（\(d.type)）\n\n【给定材料】\n\(materials)\n\n【作答要求】\n\(d.prompt)\n\n【参考要点】\n\(pointsText)\n\n【评分标准】\n\(rubricText)\n\n【考生作答】\n\(answer)"
     let body: [String: Any] = [
@@ -11556,7 +11794,7 @@ func deepseekEssayFollow(detail d: EssayDetail, materials: String, answer: Strin
     return content
 }
 
-// v92 严格校验:score=null标异常不默认零,分项不超满分,每采分点有状态
+// v92 严格校验:score=null标异常不默认零,分项不超满分,每得分要点有状态
 func parseAiGrade(_ content: String, detail d: EssayDetail) -> EssayGrade {
     let maxTotal = d.rubric.reduce(0) { $0 + $1.max }
     let txt = content.replacingOccurrences(of: "```json", with: "")
@@ -11617,7 +11855,7 @@ func parseAiGrade(_ content: String, detail d: EssayDetail) -> EssayGrade {
                 ?? rawPC.first { fuzzy($0.point ?? "", point) }
                 ?? (rawPC.indices.contains(i) ? rawPC[i] : nil)
             guard let f = found else {
-                issues.append("采分点未逐条核对：" + String(point.prefix(20)))
+                issues.append("得分要点未逐条核对：" + String(point.prefix(20)))
                 pcs.append(PointCheck(point: point, status: "unknown", hit: nil,
                                       evidence: "智能批改未逐条核对（异常）",
                                       materialEvidence: "", fix: "对照材料原词自查"))
@@ -11628,11 +11866,11 @@ func parseAiGrade(_ content: String, detail d: EssayDetail) -> EssayGrade {
                 if let h = f.hit { status = h ? "hit" : "miss" }
                 else {
                     status = "unknown"
-                    issues.append("采分点状态异常：" + String(point.prefix(20)))
+                    issues.append("得分要点状态异常：" + String(point.prefix(20)))
                 }
             }
             if (f.materialEvidence ?? "").isEmpty {
-                issues.append("采分点缺材料依据：" + String(point.prefix(20)))
+                issues.append("得分要点缺材料依据：" + String(point.prefix(20)))
             }
             pcs.append(PointCheck(point: point, status: status,
                                   hit: status == "hit" ? true
@@ -12329,7 +12567,7 @@ extension Store {
             }
             attemptEvents.sort { $0.ts < $1.ts }
             if attemptEvents.count > 2000 {
-                recordSyncConflict(note: "事件账本超过2000条上限，已截断最旧 \(attemptEvents.count - 2000) 条（知识点状态聚合保留）",
+                recordSyncConflict(note: "答题记录超过2000条上限，已截断最旧 \(attemptEvents.count - 2000) 条（知识点状态聚合保留）",
                                    cloudRevision: cloudRev)
                 attemptEvents = Array(attemptEvents.suffix(2000))
             }
@@ -12662,7 +12900,7 @@ extension Store {
     }
 }
 
-// MARK: - 河南模拟题包「一次导入、其他端自动同步」(河南模拟 105 题+考点标注)
+// MARK: - 河南模拟题包「一次导入、其他端自动同步」(v6 共1196题/入池856+考点标注)
 // 题面明文只存本机 Documents/kg-isolation-pack.json,绝不进公开仓、绝不明文上云;
 // 云端 kaogong_progress 只存 AES-256-GCM 密文行(三端协议逐字一致,见下)。
 // 同步码取现有 store.syncCode(native.syncCode),不改共行逻辑:河南模拟行与共行无关,
@@ -12683,7 +12921,7 @@ struct IsoQuestion: Decodable, Identifiable {
     let module: String?
     let year: String?
     let qid: String // 标注 annotations 的键;包里可能是字符串或数字,统一转字符串
-    let pool: Bool? // v128 题包v5:pool=true(352)入刷题池;旧包无此字段 nil=不入池
+    let pool: Bool? // v129 题包v6:pool=true(856)入刷题池;旧包无此字段 nil=不入池
     let henan: Bool // v128 河南专项:包里有 henan 字段用它,没有按 qid hn- 前缀判
     private enum CodingKeys: String, CodingKey {
         case stem, options, answer, explanation, module, year, qid, pool, henan
@@ -12813,7 +13051,7 @@ extension Store {
             .sorted { $0.1 > $1.1 }
     }
     func isoWrongQuizQs() -> [QuizQ] { isoWrongQuizQsWithCount().map { $0.0 } }
-    // v128 河南专项组卷:hn- 且 pool=true 随机抽 60(池内61道)
+    // v129 河南专项组卷:hn- 且 pool=true 随机抽 60(v6池内约321道,旧包按实际数)
     func henanExamQuizQs() -> [QuizQ] {
         guard let pack = isoPack else { return [] }
         return pack.questions.filter { $0.henan && $0.pool == true }
@@ -13165,14 +13403,16 @@ struct IsoPracticeView: View {
                                                              questions: qs)
                             }
                         } label: {
-                            Text(store.henanPoolCount >= 60
-                                 ? "河南专项组卷（60题 · 河南题随机抽）"
-                                 : "河南专项组卷（河南入池题 \(store.henanPoolCount) 道）")
+                            Text(store.henanPoolCount == 0
+                                 ? "河南专项组卷（河南题还没加载好，先练下面补充题）"
+                                 : (store.henanPoolCount >= 60
+                                    ? "河南专项组卷（60题 · 从\(store.henanPoolCount)道河南题随机抽）"
+                                    : "河南专项组卷（河南题 \(store.henanPoolCount) 道）"))
                                 .font(.subheadline.bold())
                                 .frame(maxWidth: .infinity).padding(.vertical, 11)
                                 .background(kTeal).foregroundColor(.white).cornerRadius(12)
                                 .contentShape(Rectangle())
-                        }.buttonStyle(CardPressStyle())
+                        }.buttonStyle(CardPressStyle()).disabled(store.henanPoolCount == 0)
                     }.padding(14).frame(maxWidth: .infinity, alignment: .leading).v124Card()
                     if let q = current { questionCard(q, pack: pack) }
                 } else {

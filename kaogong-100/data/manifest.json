@@ -115,5 +115,5 @@
   "graphic_reasoning_analysis_images": "图形推理答案解析中的小插图未随题部署（只部署了题干图），解析文字保留。",
   "math_unmatched": "数量关系 2,199 道中 1,144 道的题干或解析含公式图；其余解析公式仍为空缺状态，未编造。"
  },
- "explained": 39276
+ "explained": 38941
 }
