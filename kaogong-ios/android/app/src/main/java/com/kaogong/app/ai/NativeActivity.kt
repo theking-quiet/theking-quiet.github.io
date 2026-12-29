@@ -252,7 +252,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v130" // v129 题包v6(1196题/计分856)+66课兜底+答错再选,首页与「我的」可见
+const val APP_VERSION = "v131" // v129 题包v6(1196题/计分856)+66课兜底+答错再选,首页与「我的」可见
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v130 计数口径(全端统一):展示总数41105=主库38946+题包v7入池2159;计分池38163=主库计分36004+题包2159;补充分布政治415/常识449/言语387/数量219/判断379/资料310
 // (主库计分37797 + 题包856)。题包未加载时按v6应有856计并在分类页注明,不再少306。
@@ -832,7 +832,7 @@ class Store(ctx: Context) {
     var isoVersion by mutableIntStateOf(isoInit.second)
     var isoStatus by mutableStateOf(if (isoInit.first > 0)
         "已导入 ${isoInit.first} 题（v${isoInit.second}）· 题面只存本机，云端只存密文"
-        else "河南模拟+补充题库题包正在自动加载…")
+        else "河南专项题包正在自动加载…")
     private val isoBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     private var isoBundleCheckedForVersion = -1 // v126:已比过随包bundle的本机版本,同版不重复读文件
     var doneVersion by mutableIntStateOf(0)
@@ -4928,7 +4928,7 @@ fun CategoryListView(store: Store, openQuiz: (String, String, Int) -> Unit) {
     val poolLoaded = remember(store.isoCount, store.isoVersion) { store.isoPoolLoaded() }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("行测共 $BANK_TOTAL 道（主库 $BANK_MAIN_TOTAL + 河南/补充计分题 $BANK_POOL_TOTAL），计分池 $BANK_SCORED_TOTAL 道。" +
-            if (poolLoaded) "补充题未分子类，展开大类后单列一行，子类相加与大类对齐。"
+            if (poolLoaded) "河南/补充计分题已并入各模块刷题池，不再单独列。"
             else "题包还在加载，补充题先按应有 $BANK_POOL_TOTAL 道计，加载好自动对齐。",
             fontSize = 12.sp, lineHeight = 17.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -8872,7 +8872,7 @@ fun IsoImportRow(store: Store) {
     }
     Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("高级：河南模拟+补充题库题包", fontWeight = FontWeight.Bold, color = Teal)
+        Text("高级：河南专项题包", fontWeight = FontWeight.Bold, color = Teal)
         Text(store.isoStatus, fontSize = 12.sp, lineHeight = 17.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = {
@@ -8880,7 +8880,7 @@ fun IsoImportRow(store: Store) {
                 "application/octet-stream"))
         }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(12.dp)) {
-            Text("手动导入河南模拟+补充题库题包", fontWeight = FontWeight.Bold, color = Teal)
+            Text("手动导入河南专项题包", fontWeight = FontWeight.Bold, color = Teal)
         }
     }
 }

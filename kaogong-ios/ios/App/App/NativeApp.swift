@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v130" // v129 用户面版本号（首页/我的小字）
+let kAppVersion = "v131" // v129 用户面版本号（首页/我的小字）
 // v130 计数口径(全端统一):展示总数41105=主库38946+题包v7入池2159;计分池38163=主库计分36004+题包2159;补充分布政治415/常识449/言语387/数量219/判断379/资料310
 let kBankTotalDisplay = 41105
 let kScoredPoolDisplay = 38163
@@ -584,12 +584,12 @@ struct FenbiCat: Identifiable { let id: String; let name: String; let icon: Stri
 // v129 小类为现存主库实数(已扣330道已删题),每大类末行「补充题」=题包入池数(未分小类,点开只练补充题),
 // v130 计数口径(全端统一):展示总数41105=主库38946+题包v7入池2159;计分池38163=主库计分36004+题包2159;补充分布政治415/常识449/言语387/数量219/判断379/资料310
 let kFenbiCats: [FenbiCat] = [
-    .init(id: "politics", name: "政治理论", icon: "flag", count: 1267, subs: [.init(name: "马克思主义", count: 102), .init(name: "新思想", count: 365), .init(name: "时事政治", count: 169), .init(name: "毛中特", count: 47), .init(name: "其他政治", count: 169), .init(name: "补充题", count: 415)]),
-    .init(id: "common", name: "常识判断", icon: "globe.asia.australia", count: 2919, subs: [.init(name: "法律常识", count: 750), .init(name: "科技常识", count: 360), .init(name: "人文常识", count: 582), .init(name: "地理国情", count: 114), .init(name: "经济常识", count: 150), .init(name: "河南", count: 40), .init(name: "其他", count: 474), .init(name: "补充题", count: 449)]),
-    .init(id: "verbal", name: "言语理解与表达", icon: "text.book.closed", count: 11583, subs: [.init(name: "逻辑填空", count: 4295), .init(name: "片段阅读", count: 4841), .init(name: "语句表达", count: 1458), .init(name: "细节判断", count: 272), .init(name: "其他", count: 330), .init(name: "补充题", count: 387)]),
-    .init(id: "math", name: "数量关系", icon: "function", count: 4233, subs: [.init(name: "方程与经济利润", count: 628), .init(name: "行程与工程", count: 300), .init(name: "排列组合与概率", count: 226), .init(name: "几何", count: 478), .init(name: "数列", count: 354), .init(name: "浓度与年龄", count: 199), .init(name: "最值与统筹", count: 50), .init(name: "其他", count: 1779), .init(name: "补充题", count: 219)]),
-    .init(id: "logic", name: "判断推理", icon: "puzzlepiece", count: 17120, subs: [.init(name: "图形推理", count: 1890), .init(name: "定义判断", count: 3975), .init(name: "类比推理", count: 1519), .init(name: "逻辑判断", count: 2251), .init(name: "分析推理", count: 812), .init(name: "真假推理", count: 79), .init(name: "其他", count: 6215), .init(name: "补充题", count: 379)]),
-    .init(id: "data", name: "资料分析", icon: "chart.bar", count: 3983, subs: [.init(name: "增长", count: 1267), .init(name: "比重与平均数", count: 1820), .init(name: "倍数", count: 135), .init(name: "综合分析", count: 451), .init(name: "补充题", count: 310)]),
+    .init(id: "politics", name: "政治理论", icon: "flag", count: 1267, subs: [.init(name: "马克思主义", count: 102), .init(name: "新思想", count: 365), .init(name: "时事政治", count: 169), .init(name: "毛中特", count: 47), .init(name: "其他政治", count: 169)]),
+    .init(id: "common", name: "常识判断", icon: "globe.asia.australia", count: 2919, subs: [.init(name: "法律常识", count: 750), .init(name: "科技常识", count: 360), .init(name: "人文常识", count: 582), .init(name: "地理国情", count: 114), .init(name: "经济常识", count: 150), .init(name: "河南", count: 40), .init(name: "其他", count: 474)]),
+    .init(id: "verbal", name: "言语理解与表达", icon: "text.book.closed", count: 11583, subs: [.init(name: "逻辑填空", count: 4295), .init(name: "片段阅读", count: 4841), .init(name: "语句表达", count: 1458), .init(name: "细节判断", count: 272), .init(name: "其他", count: 330)]),
+    .init(id: "math", name: "数量关系", icon: "function", count: 4233, subs: [.init(name: "方程与经济利润", count: 628), .init(name: "行程与工程", count: 300), .init(name: "排列组合与概率", count: 226), .init(name: "几何", count: 478), .init(name: "数列", count: 354), .init(name: "浓度与年龄", count: 199), .init(name: "最值与统筹", count: 50), .init(name: "其他", count: 1779)]),
+    .init(id: "logic", name: "判断推理", icon: "puzzlepiece", count: 17120, subs: [.init(name: "图形推理", count: 1890), .init(name: "定义判断", count: 3975), .init(name: "类比推理", count: 1519), .init(name: "逻辑判断", count: 2251), .init(name: "分析推理", count: 812), .init(name: "真假推理", count: 79), .init(name: "其他", count: 6215)]),
+    .init(id: "data", name: "资料分析", icon: "chart.bar", count: 3983, subs: [.init(name: "增长", count: 1267), .init(name: "比重与平均数", count: 1820), .init(name: "倍数", count: 135), .init(name: "综合分析", count: 451)]),
 ]
 struct FenbiIndex: Codable { let index: [String: [String: [Int]]] }
 
@@ -2962,7 +2962,7 @@ struct CourseSectionsView: View {
                         store.quizCover = QuizCover(title: "到期复测 · 含题包错题", questions: qs)
                     }
                 } label: {
-                    Text("开始复测（河南模拟+补充题库待复测 \(isoWrongUnique()) 道）")
+                    Text("开始复测（河南/补充题待复测 \(isoWrongUnique()) 道）")
                         .font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 11)
                         .background(kTeal.opacity(0.12)).foregroundColor(kTeal).cornerRadius(12)
                         .contentShape(Rectangle())
@@ -3807,7 +3807,7 @@ struct HomeView: View {
                          sub: "2026 年条目 + 刷题，先带练1题再看条目",
                          footer: store.szWrong.isEmpty ? "点开看时政 ›" : "时政错题 \(store.szWrong.count) 道 ›",
                          dest: ShizhengView().environmentObject(store))
-                toolCard(title: "河南模拟+补充题库", icon: "map",
+                toolCard(title: "河南专项组卷", icon: "map",
                          sub: henanSubText,
                          footer: isoWrongUnique() > 0 ? "待复测 \(isoWrongUnique()) 道 · 点开直接练 ›" : "点开直接练 ›",
                          dest: IsoPracticeView().environmentObject(store))
@@ -3820,9 +3820,9 @@ struct HomeView: View {
     }
     private var henanSubText: String {
         if let pack = store.isoPack {
-            return "河南模拟+补充题 \(pack.questions.count) 道，合进题库直接练 · 模拟·第三方参考"
+            return "河南专项组卷60题 · 补充计分题已并入各模块 · 模拟·第三方参考"
         }
-        return "河南模拟+补充题合进题库直接练，正在自动加载 · 模拟·第三方参考"
+        return "河南专项组卷 · 题包正在自动加载 · 模拟·第三方参考"
     }
     private func toolCard<D: View>(title: String, icon: String, sub: String,
                                    footer: String, dest: D) -> some View {
@@ -4074,7 +4074,7 @@ struct PracticeView: View {
                               alignment: .leading, spacing: 12) {
                         practiceLink("学习工具", "wrench.and.screwdriver", "每日一练/组卷/弱项/背题",
                                      ToolsView().environmentObject(store))
-                        practiceLink("河南模拟+补充题库", "map", "河南模拟+补充题合进题库直接练 · 模拟·第三方参考",
+                        practiceLink("河南专项组卷", "map", "河南题随机组60题 · 模拟·第三方参考",
                                      IsoPracticeView().environmentObject(store))
                         practiceLink("错题本", "xmark.circle",
                                      "错题 \(store.wrongUnique) 道 · 待复测 \(store.reviewPendingDisplay) 道",
@@ -4549,7 +4549,7 @@ struct ToolsView: View {
                     Label(dailyDay == todayString() ? "每日一练（今日已做 \(dailyScore)）" : "每日一练（10 道混合）", systemImage: "sun.max")
                 }
                 NavigationLink(destination: IsoPracticeView().environmentObject(store)) {
-                    Label("河南模拟+补充题库（合进题库直接练 · 模拟·第三方参考）", systemImage: "map")
+                    Label("河南专项组卷（河南题随机组60题 · 模拟·第三方参考）", systemImage: "map")
                 }
                 NavigationLink(destination: CustomQuizView().environmentObject(store)) {
                     Label("自定义组卷", systemImage: "slider.horizontal.3")
@@ -6133,7 +6133,7 @@ struct MineView: View {
                             Text("\(store.wrongUnique) 道 · 待复测 \(store.reviewPendingDisplay)").foregroundColor(.secondary) }
                     }
                     NavigationLink(destination: IsoPracticeView().environmentObject(store)) {
-                        HStack { Label("河南模拟+补充题库", systemImage: "map"); Spacer()
+                        HStack { Label("河南专项组卷", systemImage: "map"); Spacer()
                             Text(isoWrongUnique() > 0 ? "待复测 \(isoWrongUnique()) 道" : "直接练")
                                 .foregroundColor(.secondary) }
                     }
@@ -6261,11 +6261,11 @@ struct MineView: View {
                     if !keyHint.isEmpty {
                         Text(keyHint).font(.caption).foregroundColor(.secondary)
                     }
-                    Text("高级：河南模拟+补充题库题包").font(.subheadline).bold()
+                    Text("高级：河南专项题包").font(.subheadline).bold()
                     Text("河南模拟+补充题已随包自动加载，平时不用导入。只有题包更新或自动加载失败时，才在这里手动导入题包文件。")
                         .font(.caption).foregroundColor(.secondary)
                     Button { showIsoImporter = true } label: {
-                        Text("导入河南模拟+补充题库题包").font(.subheadline.bold())
+                        Text("导入河南专项题包").font(.subheadline.bold())
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(kTeal.opacity(0.12)).foregroundColor(kTeal).cornerRadius(12)
                             .contentShape(Rectangle())
@@ -6337,7 +6337,7 @@ struct WrongCategoryView: View {
                 }
                 if isoWrongUnique() > 0 {
                     NavigationLink(destination: IsoPracticeView().environmentObject(store)) {
-                        HStack { Label("河南模拟+补充题库待复测", systemImage: "map"); Spacer()
+                        HStack { Label("河南/补充题待复测", systemImage: "map"); Spacer()
                             Text("\(isoWrongUnique()) 道").foregroundColor(.secondary) }
                     }
                 }
@@ -13398,7 +13398,7 @@ extension Store {
               isoPack == nil || pack.version > isoPack!.version, // 内层 pack 不比本机新不覆盖
               saveIsoPackData(plain) else { return }
         isoPack = pack
-        isoStatus = "河南模拟+补充题库已就绪（\(pack.questions.count) 题），点「河南模拟+补充题库」直接练（不用导入）。"
+        isoStatus = "河南专项题包已就绪，补充计分题已并入各模块（不用导入）。"
     }
     func loadIsoPackIfNeeded() {
         guard isoPack == nil,
@@ -13639,11 +13639,11 @@ struct IsoPracticeView: View {
                 if let pack = store.isoPack, !pack.questions.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("河南模拟+补充题库").font(.headline)
+                            Text("河南专项组卷").font(.headline)
                             Spacer()
                             StatusBadge(text: "模拟·第三方参考", color: kTeal)
                         }
-                        Text("共 \(pack.questions.count) 题 · 本轮答对 \(rightCount)/\(doneCount) · 待复测 \(isoWrongUnique()) 道。答错进错题本待复测，答对清掉；成绩计入学习数据。")
+                        Text("河南计分题 \(store.henanPoolCount) 道随机组60题 · 待复测 \(isoWrongUnique()) 道。补充计分题已按模块并入刷题/教学池，不再单独列；未过审隔离题不计分、不出现。")
                             .font(.caption).foregroundColor(.secondary).lineSpacing(3)
                         Button {
                             let qs = store.henanExamQuizQs()
@@ -13653,7 +13653,7 @@ struct IsoPracticeView: View {
                             }
                         } label: {
                             Text(store.henanPoolCount == 0
-                                 ? "河南专项组卷（河南题还没加载好，先练下面补充题）"
+                                 ? "河南专项组卷（河南题还没加载好）"
                                  : (store.henanPoolCount >= 60
                                     ? "河南专项组卷（60题 · 从\(store.henanPoolCount)道河南题随机抽）"
                                     : "河南专项组卷（河南题 \(store.henanPoolCount) 道）"))
@@ -13663,11 +13663,11 @@ struct IsoPracticeView: View {
                                 .contentShape(Rectangle())
                         }.buttonStyle(CardPressStyle()).disabled(store.henanPoolCount == 0)
                     }.padding(14).frame(maxWidth: .infinity, alignment: .leading).v124Card()
-                    if let q = current { questionCard(q, pack: pack) }
+                    /* v131:不再顺序列全部题包题 */
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("河南模拟+补充题正在自动加载…").font(.subheadline.bold())
-                        Text("题包随应用自动加载，平时不用导入。若一直加载不到，去「我的 → 设置 → 高级：河南模拟+补充题库题包」手动导入一次。")
+                        Text("河南专项题包正在自动加载…").font(.subheadline.bold())
+                        Text("题包随应用自动加载，平时不用导入。若一直加载不到，去「我的 → 设置 → 高级：河南专项题包」手动导入一次。")
                             .font(.caption).foregroundColor(.secondary).lineSpacing(3)
                         Button { dismiss() } label: {
                             Text("返回").font(.subheadline.bold())
@@ -13680,7 +13680,7 @@ struct IsoPracticeView: View {
             }.padding(16).frame(maxWidth: 860).frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("河南模拟+补充题库")
+        .navigationTitle("河南专项组卷")
         .navigationBarTitleDisplayMode(.inline)
         .chineseBack()
         .hideTabBar()

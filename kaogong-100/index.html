@@ -2452,11 +2452,7 @@ function subcatListHtml(md, sidx) {
       '<span class="pr-chev">' + (open ? "▾" : "▸") + "</span></button>";
     if (open) h += subcatLearnHtml(key, sub);
   }
-  var _poolN = md.id === "graphic" ? 0 : (isoPoolByMod()[md.name] || []).length;
-  if (_poolN) h += '<button class="subcat-row" data-act="pool-quiz" data-arg="' + md.id + '">' +
-    '<span class="pr-main"><b>补充题（河南与补充题包）</b><span class="pr-lesson">题包里这一模块的计分题，点开练 10 道</span>' +
-    '<span class="pr-sub"><span class="pr-count">' + _poolN.toLocaleString() + ' 道</span></span></span>' +
-    '<span class="pr-chev">›</span></button>';
+  /* v131:补充计分题已并入各模块刷题池,不再单列补充题行 */
   return h + "</div>";
 }
 function startPoolQuiz(modId) {
@@ -9058,7 +9054,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         var body = $("settingsBody");
         if (!body) return;
         body.innerHTML =
-          '<div class="card"><h3>我的</h3><p class="set-note">当前版本 <b>v130</b></p><div class="hub-grid">' +
+          '<div class="card"><h3>我的</h3><p class="set-note">当前版本 <b>v131</b></p><div class="hub-grid">' +
           '<button class="hub-item" data-act="tab" data-arg="eval"><b>学习进度</b><span>已过关、待复测、先补的课与建议下一课</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="wrong"><b>错题本' + (kgCounts().wrong ? ' <span class="wb-badge">' + kgCounts().wrong + '</span>' : '') + '</b><span>答错自动收进来，重做答对就移出</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="fav"><b>收藏夹' + (S.fav.length ? ' <span class="wb-badge">' + S.fav.length + '</span>' : '') + '</b><span>收藏的好题与笔记，答对的题也能留</span></button>' +
