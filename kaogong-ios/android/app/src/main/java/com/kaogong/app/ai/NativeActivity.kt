@@ -6572,16 +6572,19 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
             .sortedByDescending { it.value }.map { it.key to it.value }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        TopBar("申论")
-        if (locked) {
+    if (locked) {
+        Column(Modifier.fillMaxSize()) {
+            TopBar("申论")
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 LockedCard("申论真题还没开",
                     "先看老师怎么做：首页前 9 屏就是申论带练（划整句、删字、排除钱变多），15 屏做完这里自动开，不用一上来空白写。",
                     "去做首页 15 屏", onGoSample)
             }
-            return
         }
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("申论")
         when {
             loading -> Column(Modifier.fillMaxWidth().padding(top = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -11286,16 +11289,19 @@ fun ReviewQuizView(store: Store, onBack: () -> Unit) {
 fun MockListView(store: Store, startMock: (MockInfo) -> Unit, resumeMock: () -> Unit,
                  openReview: () -> Unit, onBack: () -> Unit,
                  locked: Boolean = false, onGoLesson: () -> Unit = {}) {
-    Column(Modifier.fillMaxSize()) {
-        TopBar("模拟考试", onBack)
-        if (locked) {
+    if (locked) {
+        Column(Modifier.fillMaxSize()) {
+            TopBar("模拟考试", onBack)
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 LockedCard("模拟考试还没开",
                     "整卷最后练：先一课一课学会，过关 12 课后这里自动开。没学会就整卷，只会越做越糊涂。",
                     "去学下一课", onGoLesson)
             }
-            return
         }
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("模拟考试", onBack)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
@@ -12085,6 +12091,7 @@ fun EssayScaffoldCard(points: List<String>, onAssemble: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EssayDetailView(entry: EssayEntry, store: Store, onBack: () -> Unit,
                     openCoach: (Lesson) -> Unit = {}) {
