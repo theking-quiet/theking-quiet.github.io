@@ -4238,6 +4238,7 @@ struct QuizView: View {
     @State var pendingErr: [Int: String] = [:]
     @State var pickedErr: String? = nil
     @State var explainOpen = false
+    @State private var hintTier: [Int: Int] = [:] // v130 三档提示
     @State var seenIds: Set<Int> = [] // v90 打开解析标记
 
     var body: some View {
@@ -4311,13 +4312,13 @@ struct QuizView: View {
                              .foregroundColor(.primary)
                              .contentShape(Rectangle())
                         }.buttonStyle(NoFlashButtonStyle()) // v112 主刷题选项无闪(原默认样式按压变暗)
-                         .disabled(picked != nil || (idx < 2 && routeCount < 6 && routePick[idx] == nil && (q.module == "资料分析" || q.module == "数量关系") && !hideExplain))
+                         .disabled(picked != nil)
                     }
                     if picked == nil {
                         Button("题目有误，标记并跳过") { reportBad(q) }
                             .font(.caption).foregroundColor(.secondary)
                     }
-                    if picked == nil && !hideExplain {
+                    if picked == nil {
                         let tier = hintTier[idx] ?? 0
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(0..<min(tier, 3), id: \.self) { i in

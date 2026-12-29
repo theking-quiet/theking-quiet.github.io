@@ -5123,6 +5123,8 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
     var reportedFinish by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var showExplain by remember { mutableStateOf(false) }
+    var routePick by remember { mutableStateOf(mapOf<Int, String>()) } // v130 速算选招
+    var routeCount by remember { mutableIntStateOf(store.routeCount130()) }
     val picks = remember { mutableStateListOf<Int>() }
     val sessionKey = quizSessionKey(catKey, title, count, excludeKey)
     // 独立验收/变式验收：答题中无提示、无解析、不自动下一题，交卷后到错题本复盘
