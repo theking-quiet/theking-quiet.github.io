@@ -13732,7 +13732,7 @@ struct IsoPracticeView: View {
                         Text("解析：" + cleanIsoText(exp)).font(.subheadline).lineSpacing(3)
                     }
                     let kadian = pack.annotations?[q.qid]?.kadian ?? ""
-                    Text("考点：" + (kadian.isEmpty ? "河南模拟+补充题库" : cleanIsoText(kadian)))
+                    Text("考点：" + (kadian.isEmpty ? "河南专项" : cleanIsoText(kadian)))
                         .font(.subheadline).lineSpacing(3).foregroundColor(kTeal)
                     Button { nextQuestion() } label: {
                         Text("下一题").font(.headline)
