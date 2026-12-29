@@ -1266,9 +1266,9 @@
           <div id="wrongReviewCard"></div>
           <div class="card kg-tools-card"><h3>工具</h3><p class="set-note">按需点一张卡就行，不用逐个点完。</p>
             <div class="kg-tool-grid">
-              <div id="dailyEssayHome"><button type="button" class="card kg-tool" data-act="daily-essay-home"><h3>每日范文</h3><p class="duo-title">看范文 → 拆结构 → 仿写一句</p><p class="set-note duo-sub">先看骨架再仿写，不一进去就写</p><p class="set-note duo-foot">点开看范文 ›</p></button></div>
+              <div id="dailyEssayHome"><button type="button" class="card kg-tool" data-act="daily-essay-home"><h3>每日范文</h3><p class="duo-title">看范文 → 拆结构 → 仿写一句</p><p class="set-note duo-sub">先看例子怎么分段，再照着写一句，不一进去就写</p><p class="set-note duo-foot">点开看范文 ›</p></button></div>
               <button type="button" class="card kg-tool" data-act="tab" data-arg="shizheng"><h3>每月时政</h3><p class="duo-title">2026 年条目 + 刷题</p><p class="set-note duo-sub">按月分组 · 先看条目再刷题巩固</p><p class="set-note duo-foot">点开看时政 ›</p></button>
-              <button type="button" class="card kg-tool" data-henan-open="1"><h3>河南模拟+补充题库</h3><p class="duo-title">河南真题风格模拟 + 补充题</p><p class="set-note duo-sub">模拟 · 第三方参考</p><p class="set-note duo-foot" id="kgHenanNote">题包自动加载，点开直接练 ›</p></button>
+              <button type="button" class="card kg-tool" data-henan-open="1"><h3>河南专项组卷</h3><p class="duo-title">河南年份题组卷 60 题</p><p class="set-note duo-sub">第三方参考答案非官方</p><p class="set-note duo-foot" id="kgHenanNote">题包自动加载，点开直接组卷 ›</p></button>
               <button type="button" class="card kg-tool" data-sample-open="bili"><h3>看课方法</h3><p class="duo-title">先总结，再看视频</p><p class="set-note duo-sub">记方法一句话，做对同类题才算会</p><p class="set-note duo-foot">开始带练 ›</p></button>
             </div>
           </div>
@@ -1458,7 +1458,8 @@
          旧进度没有 round 时，用已过关课程初始化第 1 轮，
          错题／复测／收藏原样保留。S.passed 仍是「累计过关」，
          本轮进度看 S.round.passed；开新一轮只清本轮，不清累计与错题。 */
-      var REPEAT_METHOD = "全部课程 · 66课";
+      var REPEAT_METHOD = "全部课程"; /* v128 课数文案动态拼 LESSONS.length,不写死 */
+      function repeatMethodTxt() { return REPEAT_METHOD + " · " + ((typeof LESSONS !== "undefined" && LESSONS.length) || 66) + "课"; }
       function ensureRound() {
         if (!S.round || typeof S.round !== "object") S.round = { n: 1, passed: {}, startedAt: todayKey(), history: [] };
         var r = S.round;
@@ -2101,6 +2102,78 @@ function modName(mod) {
   return { verbal: "言语理解", logic: "判断推理", math: "数量关系", common: "常识判断", data: "资料分析", graphic: "图形推理" }[mod] || mod;
 }
 
+/* v128 题包v5入池:446题中 pool=true 的352题进计分池(pool=false的94题隔离不抽),
+   按 module 分组转统一 item;政治并入常识判断(常识含政治理论),图形练习借判断池。
+   明文只在本机题包,落盘/同步只存 qid(见 isoStoreItem/scrubIsoState)。 */
+var ISO_MOD_LONG = { "言语": "言语理解", "判断": "判断推理", "数量": "数量关系", "资料": "资料分析",
+  "常识": "常识判断", "政治": "常识判断", "图形": "判断推理",
+  "言语理解": "言语理解", "判断推理": "判断推理", "数量关系": "数量关系",
+  "资料分析": "资料分析", "常识判断": "常识判断", "图形推理": "判断推理" };
+function isoModLong(m) { return ISO_MOD_LONG[m] || m || "综合"; }
+function isoPackRead() { try { return JSON.parse(localStorage.getItem("kg-isolation-pack") || "null"); } catch (e) { return null; } }
+function isoItem(q) {
+  if (!q || q.pool !== true || q.qid == null || !q.stem || !Array.isArray(q.options) || q.options.length < 2) return null;
+  if (typeof q.answer !== "number" || q.answer < 0 || q.answer >= q.options.length) return null;
+  return { s: q.stem, o: q.options.slice(), a: q.answer, w: q.explanation || "",
+    mod: isoModLong(q.module), qid: q.qid, isoOnly: true, year: q.year || null,
+    henan: /^hn-/.test(String(q.qid)) };
+}
+function isoPoolByMod() {
+  var pack = isoPackRead(), out = {};
+  if (!pack || !Array.isArray(pack.questions)) return out;
+  pack.questions.forEach(function (q) {
+    var it = isoItem(q);
+    if (it) (out[it.mod] = out[it.mod] || []).push(it);
+  });
+  return out;
+}
+/* 槽位:每10题组2道题包题,5题组1道(不足5不注入);替换等量原题,总数不变,洗牌 */
+function isoSlotCount(n) { return n >= 10 ? Math.floor(n / 10) * 2 : (n >= 5 ? 1 : 0); }
+function isoInject(items, modLong, n, used) {
+  var k = isoSlotCount(n);
+  if (!k || !items || !items.length) return items;
+  used = used || {};
+  var pool = shuffleArr((isoPoolByMod()[modLong] || []).filter(function (it) { return !used[it.qid]; }));
+  k = Math.min(k, pool.length, items.length);
+  if (!k) return items;
+  pool.slice(0, k).forEach(function (it) { used[it.qid] = 1; });
+  return shuffleArr(items.slice(0, items.length - k).concat(pool.slice(0, k)));
+}
+function isoStoreItem(it) { /* 落盘白名单:isoOnly 只存 qid 与元数据,题面/选项/答案/解析一律不存 */
+  if (!it || !it.isoOnly) return it;
+  return { isoOnly: true, qid: it.qid != null ? it.qid : null, mod: isoModLong(it.mod),
+    year: it.year || null, henan: !!it.henan || /^hn-/.test(String(it.qid || "")),
+    kpId: it.kpId || null, errTag: it.errTag || null, exp: it.exp || "",
+    key: it.key || null, _key: it._key || null, step: it.step,
+    legacyKey: it.legacyKey || null, src: it.src || "" };
+}
+function isoStoreItems(items) { return (items || []).map(isoStoreItem); }
+function isoRestoreItems(items) { /* 恢复时按 qid 从本机题包回填题面;题包不在则占位不崩 */
+  return (items || []).map(function (it) {
+    if (!it || !it.isoOnly || it.s) return it;
+    var r = (typeof isoResolve === "function") ? isoResolve(it) : null;
+    if (!r) return { s: "河南专项 · 题号 " + it.qid + "（题包未加载，联网刷新后可看）", o: ["知道了"], a: 0,
+      w: "题面只在本机题包里。", mod: isoModLong(it.mod), qid: it.qid, isoOnly: true,
+      year: it.year || null, henan: !!it.henan, kpId: it.kpId || null, errTag: it.errTag || null,
+      exp: it.exp || "", key: it.key || null, _key: it._key || null, step: it.step, legacyKey: it.legacyKey || null };
+    var out = {}; for (var f in it) out[f] = it[f];
+    out.s = r.s; out.o = r.o; out.a = r.a; out.w = r.w; out.mod = isoModLong(r.mod || it.mod);
+    out.qid = r.qid != null ? r.qid : it.qid; out.year = r.year || it.year || null;
+    out.henan = !!it.henan || /^hn-/.test(String(out.qid || ""));
+    return out;
+  });
+}
+function startHenanSpecial() { /* 河南专项组卷:hn- 入池题随机组60题,走统一答题链(错题/复测/已做同源) */
+  var by = isoPoolByMod(), pool = [];
+  Object.keys(by).forEach(function (m) { by[m].forEach(function (it) { if (it.henan) pool.push(it); }); });
+  if (!pool.length) { alert("河南题包还没加载好，联网刷新一次再组卷。"); return; }
+  var items = shuffleArr(pool).slice(0, 60);
+  currentTab = "practice";
+  startQuiz({ kind: "practice", id: "HENAN-SPECIAL",
+    title: "河南专项组卷 · " + items.length + " 道（河南年份题 · 第三方参考答案非官方）",
+    mod: null, items: items, mode: "instant" });
+}
+
 /* ---- 刷题视图 ---- */
 var PRACTICE_MODS = [
   { id: "verbal", name: "言语理解", desc: "逻辑填空、片段阅读、语句表达" },
@@ -2170,9 +2243,9 @@ function renderPractice() {
   var _kcP = kgCounts(), overallTxt;
   if (_kcP.doneDisplay) overallTxt = "已做 " + _kcP.doneDisplay + " 道 · 正确率 " + (_kcP.accuracy === null ? "—" : _kcP.accuracy + "%") + " · 错题 " + _kcP.wrong + " 道";
   else overallTxt = "还没有答题记录，先学一课再来检验";
-  var head = '<div class="card prac-head"><div><b>题库 39,276 道 · 按知识点练</b><span class="muted">先学课，再练 10 道检验学会了没有。点开大类看小类，点开小类看学什么、去上课；答错自动进错题本。</span></div>' +
+  var head = '<div class="card prac-head"><div><b>题库 39,298 道 · 按知识点练</b><span class="muted">先学课，再练 10 道检验学会了没有。点开大类看小类，点开小类看学什么、去上课；答错自动进错题本。</span></div>' +
     '<div class="prac-overall">' + overallTxt + "</div></div>" +
-    '<button type="button" class="card kg-wide-card" data-henan-open="1"><span class="kg-wide-main"><b>河南模拟+补充题库</b><span>河南真题风格模拟 + 补充题 · 模拟 · 第三方参考 · 答错进错题本和复测</span></span><span aria-hidden="true">›</span></button>';
+    '<button type="button" class="card kg-wide-card" data-henan-open="1"><span class="kg-wide-main"><b>河南专项组卷</b><span>河南年份题组卷 60 题 · 第三方参考答案非官方 · 答错进错题本和复测</span></span><span aria-hidden="true">›</span></button>';
   box.innerHTML = head + '<div class="card"><p class="muted">正在加载题库清单……</p></div>' + customPickerHtml();
   bankManifest(function (m) {
     loadSubcatIndex(function (sidx) {
@@ -2304,6 +2377,7 @@ function startPractice(mod, n) {
   if (box) box.innerHTML = '<div class="card"><p>正在加载' + modName(mod) + '题库分片……</p></div>';
   bankSample(mod, n, function (items, err) {
     if (err) { alert(err); renderPractice(); return; }
+    items = isoInject(items, isoModLong(modName(mod)), n, {}); /* v128:10题含2道/5题含1道该模块题包题 */
     startQuiz({ kind: "practice", id: "PRAC-" + mod.toUpperCase(), title: modName(mod) + " · 随机 " + items.length + " 道", mod: modName(mod), items: items, mode: "instant" });
   });
 }
@@ -2384,11 +2458,11 @@ function startCustomMock(mods, n, mins, id, title) {
   if (!plan) { alert("至少选一个模块。"); return; }
   var box = $("mockList");
   if (box) box.innerHTML = '<div class="card"><p>正在按你的配置组卷……</p></div>';
-  var items = [], pending = plan.length, failed = false;
+  var items = [], pending = plan.length, failed = false, isoUsed = {};
   plan.forEach(function (p) {
     bankSampleScored(p[0], p[1], function (got, err) {
       if (err || !got) failed = true;
-      else items = items.concat(got);
+      else items = items.concat(isoInject(got, isoModLong(modName(p[0])), p[1], isoUsed)); /* v128 槽位注入,全卷 qid 去重 */
       if (--pending === 0) {
         if (failed || items.length < Math.min(n, 10)) { alert("组卷抽题失败，请联网后重试"); renderMockList(); return; }
         startQuiz({ kind: "fullexam", id: id || ("CUSTOM-" + todayKey() + "-" + n), title: title || ("完整模拟考 · 行测（自定义 " + n + " 题）"), items: shuffleArr(items), mode: "exam", seconds: mins * 60 });
@@ -2400,11 +2474,11 @@ function startRealMock() {
   var box = $("mockList");
   if (box) box.innerHTML = '<div class="card"><p>正在拼真题卷……</p></div>';
   var plan = [["common", 20], ["verbal", 35], ["math", 15], ["logic", 20], ["graphic", 10], ["data", 20]];
-  var items = [], pending = plan.length, failed = false;
+  var items = [], pending = plan.length, failed = false, isoUsed = {};
   plan.forEach(function (p) {
     bankSampleScored(p[0], p[1], function (got, err) {
       if (err || !got) failed = true;
-      else items = items.concat(got);
+      else items = items.concat(isoInject(got, isoModLong(modName(p[0])), p[1], isoUsed)); /* v128 槽位注入,全卷 qid 去重 */
       if (--pending === 0) {
         if (failed || items.length < 120) { alert("真题卷抽题失败，请联网后重试"); renderMockList(); return; }
         startQuiz({ kind: "fullexam", id: "REALMOCK", title: "完整模拟考 · 行测（真题卷）", items: shuffleArr(items), mode: "exam", seconds: 120 * 60 });
@@ -2515,7 +2589,7 @@ function startReviewQuiz() {
       var _iq = en.isoOnly && typeof isoResolve === "function" ? isoResolve(en) : null;
       var fallback=multiComboItem({ s:_iq?_iq.s:en.s,o:_iq?_iq.o:(en.o||[]).slice(),a:_iq?_iq.a:en.a,w:_iq?_iq.w:en.w,f:en.f||null,d:en.d||null,mod:en.mod,src:en.src||"",key:en.key,step:en.step,qid:_iq&&_iq.qid!=null?_iq.qid:(en.qid||null),legacyKey:en.key||null,kpId:en.kpId||null,errTag:en.errTag||null,exp:en.exp||"",real:en.real===true,year:en.year||null,region:en.region||null,isoOnly:!!en.isoOnly,_fallback:true,_seenAnswer:!!en.seenAnswer });
       var subcat = en.subcat || (en.qid && SUBCAT_BY_ID && SUBCAT_BY_ID[en.qid]) || (en.kpId && en.kpId.indexOf("kp-sub-")===0 ? en.kpId.slice(7) : null);
-      if(en.isoOnly && !_iq){ doneOne(i,{s:"河南模拟 · 题号 "+en.qid+"（题包未加载，联网刷新后复测）",o:["知道了"],a:0,w:"题面只在本机题包里。",mod:en.mod,src:en.src||"",key:en.key,step:en.step,qid:en.qid,isoOnly:true,_fallback:true},"fallback-iso-nopack"); return; }
+      if(en.isoOnly && !_iq){ doneOne(i,{s:"河南专项 · 题号 "+en.qid+"（题包未加载，联网刷新后复测）",o:["知道了"],a:0,w:"题面只在本机题包里。",mod:en.mod,src:en.src||"",key:en.key,step:en.step,qid:en.qid,isoOnly:true,_fallback:true},"fallback-iso-nopack"); return; }
       if(!sidx || !sidx.index || !subcat || /其他/.test(subcat) || !sidx.index[subcat]){ doneOne(i,fallback,"fallback-no-subcat"); return; }
       var mod=subcat.split("/")[0], pairs=[];
       var pool=sidx.index[subcat];
@@ -2574,7 +2648,7 @@ function loadLessonIndex(cb) {
 /* v17：小类清单（data/subcategories.json）：{version,total,modules:{mod:{total,subs:[{name,count,lessons}]}},index:{key:{file:[ids]}}}。
    教学优先：每个小类挂对应课（lessons），小类题池优先从对应课的对口题池出。 */
 var SUBCAT_QIDX = null, SUBCAT_QIDX_LOADING = false, SUBCAT_QIDX_WAIT = [];
-var SUBCAT_BY_ID = null; // v17：题 id -> 小类键（相关讲解用；题库 39,276 道各属唯一小类）
+var SUBCAT_BY_ID = null; // v17：题 id -> 小类键（相关讲解用；题库 39,298 道（38,946+352入池））
 function buildSubcatById(d) {
   SUBCAT_BY_ID = {};
   if (!d || !d.index) return;
@@ -3200,7 +3274,7 @@ function renderGuide() {
     '<div class="card" style="margin-top:16px;"><h3>错题本与一句话经验</h3><p class="set-note">随堂测、强化、练习、模考里答错的题自动收进来。每道错题选一个错因，再写一条一句话经验（下次看到什么、先做什么），会记在对应知识点下，重复的自动合并；错题重做答对移出后，经验仍保留。错题≥2 道或正确率低于 60% 的知识点会红标，先攻红标。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>打卡</h3><p class="set-note">完成一次随堂测、强化训练或模拟考试后可以打卡；在「我的」→「今日打卡」里打卡，显示连续打卡天数与近 7 天打卡。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>离线与图片</h3><p class="set-note">课程、错题与进度已内置在页面里；刷题分片与模考卷首次打开需联网加载，之后由浏览器缓存；图片首次加载走你自己的云存储（Supabase），之后缓存在手机里离线可用。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>数据来源</h3><p class="set-note">题库 39,276 道：言语 / 判断 / 数量 / 常识来自「没钱考什么公」（ERRRC/kaogong-shuati），已筛掉无答案、坏选项与重复题；资料分析 3,673 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版）；仅限个人学习。全部带官方解析；其中 1,013 道资料分析题与 135 道图形推理题带原库“疑点待复核”标注，原样保留。数量关系原库 2,199 道中 1,144 道的题干或解析带公式图，其余公式仍为空缺，未编造；资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>数据来源</h3><p class="set-note">题库 39,298 道（基础题库 38,946 道 + 题包入池 352 道）：言语 / 判断 / 数量 / 常识来自「没钱考什么公」（ERRRC/kaogong-shuati），已筛掉无答案、坏选项与重复题；资料分析 3,673 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版）；仅限个人学习。全部带官方解析；其中 1,013 道资料分析题与 135 道图形推理题带原库“疑点待复核”标注，原样保留。数量关系原库 2,199 道中 1,144 道的题干或解析带公式图，其余公式仍为空缺，未编造；资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>申论 智能批改</h3><p class="set-note">写完申论点「智能批改」，AI 会按评分标准逐项打分、指出丢分原因并给改写建议。用 DeepSeek 大模型批改（约 1 分钱一篇）。先在「我的」→「智能批改密钥」里粘贴你的密钥（Key，只存在这台设备上，不进进度备份）；离线时批改不可用。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>字体大小</h3><p class="set-note">「我的」→「字体大小」三档可调：标准 / 大 / 特大，点一下即时生效，题目、选项、解析、教学、资料库、时政、申论写作的字都会跟着变大；选择只存在这台设备上。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>薄弱点与强化</h3><p class="set-note">「我的」→「薄弱点」按模块算正确率，列出最弱的 3 个模块；点「开始薄弱强化」抽 10 道题（最弱模块 6 道、其他模块随机 4 道），练对了，这个模块的正确率上去、权重就下来。</p></div>' +
@@ -3380,10 +3454,12 @@ function weakStats() {
   if (S.fullExamReview && S.fullExamReview.items) {
     var it = S.fullExamReview.items, pk = S.fullExamReview.picked || [];
     for (i = 0; i < it.length; i++) {
-      var mid = WEAK_NAME_TO_ID[it[i].mod];
+      var _it = it[i].isoOnly ? isoRestoreItems([it[i]])[0] : it[i]; /* v128 只存 qid 时回填答案判分,题包不在则跳过不误判 */
+      if (it[i].isoOnly && (!_it.o || _it.o.length < 2)) continue;
+      var mid = WEAK_NAME_TO_ID[it[i].isoOnly ? isoModLong(_it.mod) : _it.mod];
       if (!mid) continue;
       agg[mid].t++;
-      if (pk[i] === it[i].a) agg[mid].s++;
+      if (pk[i] === _it.a) agg[mid].s++;
     }
   }
   for (i = 0; i < S.wrong.length; i++) {
@@ -3484,7 +3560,7 @@ function reviewQueueAdd(en, reset) {
     return;
   }
   if (en.isoOnly) { S.reviewQueue.push({ key: en.key, s: "", o: [], a: null, w: "", f: null, d: null, isoOnly: true,
-    mod: en.mod, src: en.src || "", step: 0, next: addDaysStr(todayKey(), 1),
+    mod: isoModLong(en.mod), src: en.src || "", step: 0, next: addDaysStr(todayKey(), 1),
     qid: en.qid != null ? en.qid : null, real: false, year: en.year || null, region: null,
     errTag: en.errTag || null, kpId: en.kpId || null, exp: en.exp || "", seenAnswer: false, subcat: null,
     fsrs: {s:1,d:5,last:todayKey(),due:null,reps:0,lapses:0,state:"shadow",shadowGrade:null} }); return; }
@@ -4387,12 +4463,14 @@ function deleteAiGrade(id) { stampTomb("aiGradeDeleted", id); if (S.aiGrades) de
 /* schema 迁移：任意旧版 -> v6。只补缺省/规范化，不编造时间（无 updatedAt 保持0，防旧条目压过墓碑）。 */
 /* v123:河南模拟错题只存题号——识别河南模拟条目并删题面明文字段(s/o/a/w/f/d),
    本地迁移、云同步合并、快照导出共用同一清洗,已同步的明文在下次推送时被清洗版覆盖。 */
-function isIsoEntry(en) { return !!(en && (en.isoOnly || String(en.key || "").indexOf("iso-") === 0 || String(en.src || "").indexOf("河南模拟") >= 0)); }
+function isIsoEntry(en) { return !!(en && (en.isoOnly || String(en.key || "").indexOf("iso-") === 0 || String(en._key || "").indexOf("iso-") === 0 || /河南模拟|河南专项|河南题包/.test(String(en.src || "")) || /^(hn|sup)-/.test(String(en.qid || "")))); }
 function scrubIsoEntry(en) {
   if (!isIsoEntry(en)) return en;
   if (en.qid != null) en.key = "iso-" + en.qid;
   en.isoOnly = true; en.s = ""; en.o = []; en.a = null; en.w = ""; en.f = null; en.d = null;
-  delete en.topic;
+  if (typeof isoModLong === "function") en.mod = isoModLong(en.mod);
+  en.henan = !!en.henan || /^hn-/.test(String(en.qid || ""));
+  delete en.topic; delete en._orig; delete en._combos;
   return en;
 }
 function scrubIsoState(st) {
@@ -4412,6 +4490,21 @@ function scrubIsoState(st) {
       map[k] = en; out.push(en);
     });
     st[f] = out;
+  });
+  /* v128:会话/模考进度/全卷回看里的题包题只留 qid,明文不落盘不同步 */
+  ["quizSession", "mockProgress", "fullExamReview"].forEach(function (f) {
+    var box = st[f];
+    if (!box || !Array.isArray(box.items)) return;
+    box.items = box.items.map(function (it) {
+      if (!it || !isIsoEntry(it)) return it;
+      var keep = { isoOnly: true, qid: it.qid != null ? it.qid : null,
+        mod: (typeof isoModLong === "function") ? isoModLong(it.mod) : (it.mod || "综合"),
+        year: it.year || null, henan: !!it.henan || /^hn-/.test(String(it.qid || "")),
+        kpId: it.kpId || null, errTag: it.errTag || null, exp: it.exp || "",
+        key: it.key || null, _key: it._key || null, step: it.step,
+        legacyKey: it.legacyKey || null, src: it.src || "" };
+      return keep;
+    });
   });
   return st;
 }
@@ -6307,6 +6400,7 @@ function renderMaterials() {
         for (var i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
         return "q" + (h >>> 0).toString(36);
       }
+      function qKeyOf(q) { return (q && q.isoOnly) ? ("iso-" + q.qid) : qKey(q); } /* v128:题包题统一 iso-qid 键,防指纹键双计/错题找不到 */
       function findWrong(key) { for (var i = 0; i < S.wrong.length; i++) if (S.wrong[i].key === key) return S.wrong[i]; return null; }
       function removeWrong(key) {
         stampTomb("wrongDeleted", key);
@@ -6329,12 +6423,12 @@ function renderMaterials() {
           var pack = JSON.parse(localStorage.getItem("kg-isolation-pack") || "null");
           if (!pack || !pack.questions || !en || en.qid == null) return null;
           for (var i = 0; i < pack.questions.length; i++) { var q = pack.questions[i];
-            if (q.qid != null && String(q.qid) === String(en.qid)) return { s: q.stem, o: q.options, a: q.answer, w: q.explanation || "", mod: q.module || en.mod || "综合", qid: q.qid, year: q.year || null, isoOnly: true }; }
+            if (q.qid != null && String(q.qid) === String(en.qid)) return { s: q.stem, o: q.options, a: q.answer, w: q.explanation || "", mod: isoModLong(q.module || en.mod), qid: q.qid, year: q.year || null, isoOnly: true, henan: /^hn-/.test(String(q.qid)) }; }
           /* v126:旧版错题 qid 存的是题包下标(河南题 qid 当时为 null),按下标兜底取题,旧错题不丢;
              河南 105 题在新包中顺序不变、补充题追加在后,下标仍对得上 */
           var _li = (typeof en.qid === "number") ? en.qid : (/^\d+$/.test(String(en.qid)) ? +en.qid : -1);
           if (_li >= 0 && _li < pack.questions.length) { var lq = pack.questions[_li];
-            return { s: lq.stem, o: lq.options, a: lq.answer, w: lq.explanation || "", mod: lq.module || en.mod || "综合", qid: lq.qid != null ? lq.qid : en.qid, year: lq.year || null, isoOnly: true }; }
+            return { s: lq.stem, o: lq.options, a: lq.answer, w: lq.explanation || "", mod: isoModLong(lq.module || en.mod), qid: lq.qid != null ? lq.qid : en.qid, year: lq.year || null, isoOnly: true, henan: /^hn-/.test(String(lq.qid || "")) }; }
         } catch (e) {}
         return null;
       }
@@ -6370,8 +6464,8 @@ function renderMaterials() {
         if (en) {
           en.wrongCount++;
           en.lastPicked = Array.isArray(picked) ? picked.slice() : picked;
-          if (q.isoOnly) scrubIsoEntry(en);
-          if (Array.isArray(q.a)) en.a = q.a.slice();
+          if (q.isoOnly) { scrubIsoEntry(en); en.mod = isoModLong(q.mod || en.mod); }
+          if (Array.isArray(q.a) && !q.isoOnly) en.a = q.a.slice();
           en.lastDay = todayKey();
           en.src = srcTitle;
           if (q.errTag) en.errTag = q.errTag;
@@ -6382,7 +6476,7 @@ function renderMaterials() {
         }
         if (q.isoOnly) { /* v123:河南模拟只存题号+勾选,不存题面/选项/解析/答案 */
           var isoEn = { key: key, s: "", o: [], a: null, w: "", f: null, d: null, isoOnly: true,
-            mod: q.mod || modFallback || "综合", src: srcTitle, wrongCount: 1,
+            mod: isoModLong(q.mod || modFallback), src: srcTitle, wrongCount: 1,
             lastPicked: Array.isArray(picked) ? picked.slice() : picked, lastDay: todayKey(),
             qid: q.qid != null ? q.qid : null, real: false, year: q.year || null, region: null,
             errTag: null, kpId: q.kpId || null, subcat: null, seenAnswer: false, exp: "", expDay: "" };
@@ -6428,13 +6522,13 @@ function renderMaterials() {
           }
           items.push(multiComboItem({ s: e.s, o: e.o, a: e.a, w: e.w, f: e.f, d: e.d, _key: e.key, mod: e.mod, kpId: e.kpId || null, errTag: e.errTag || null, exp: e.exp || "", real: e.real === true, year: e.year || null, region: e.region || null }));
         }
-        if (!items.length) { if (typeof showQToast === "function") showQToast("河南模拟题包还没加载好，联网刷新一次再重做。", 3500); return; }
+        if (!items.length) { if (typeof showQToast === "function") showQToast("河南题包还没加载好，联网刷新一次再重做。", 3500); return; }
         currentTab = "wrong";
         startQuiz({ kind: "wrongbook", id: "WRONGBOOK", title: "错题本 · 重做", items: items, mode: "instant" });
       }
       function wbDetailHtml(en) {
         if (en.isoOnly) { var iq2 = isoResolve(en);
-          if (!iq2) return '<div class="rev-ans">河南模拟 · 题号 ' + esc(String(en.qid)) + '（题面只在本机题包里，题包加载后可看解析）· 你上次选的：<b class="bad">' + (en.lastPicked >= 0 ? optLetter(en.lastPicked) : "未作答") + '</b></div>';
+          if (!iq2) return '<div class="rev-ans">河南专项 · 题号 ' + esc(String(en.qid)) + '（题面只在本机题包里，题包加载后可看解析）· 你上次选的：<b class="bad">' + (en.lastPicked >= 0 ? optLetter(en.lastPicked) : "未作答") + '</b></div>';
           en = { o: iq2.o, a: iq2.a, w: iq2.w, lastPicked: en.lastPicked, errTag: en.errTag, kpId: en.kpId, exp: en.exp };
         }
         var ansArr = Array.isArray(en.a) ? en.a : [en.a];
@@ -6456,11 +6550,11 @@ function renderMaterials() {
       /* ================= v16：收藏/笔记/背题/答题卡/用时/错题考点 ================= */
       function favFind(key) { for (var i = 0; i < S.fav.length; i++) if (S.fav[i].key === key) return S.fav[i]; return null; }
       function favAdd(q, srcTitle) {
-        var key = qKey(q);
+        var key = qKeyOf(q); /* v128:题包题收藏只存 qid,不存明文 */
         if (favFind(key)) return null;
         if(S.favDeleted[key]){var _ft2=tombNorm(S.favDeleted[key]); if(_ft2.seq>(S.tombSeq||0))S.tombSeq=_ft2.seq; delete S.favDeleted[key];}
-        var en = { key: key, s: q.s, o: (q.o || []).slice(), a: q.a, w: q.w, f: q.f || null,
-          d: q.d || null, mod: q.mod || "综合", src: srcTitle || "", note: "", day: todayKey(), qid: q.qid || null, updatedAt: Date.now(),
+        var en = { key: key, s: q.isoOnly ? "" : q.s, o: q.isoOnly ? [] : (q.o || []).slice(), a: q.isoOnly ? null : q.a, w: q.isoOnly ? "" : q.w, f: q.isoOnly ? null : (q.f || null),
+          d: q.isoOnly ? null : (q.d || null), isoOnly: !!q.isoOnly, henan: !!q.henan, mod: q.isoOnly ? isoModLong(q.mod) : (q.mod || "综合"), src: srcTitle || "", note: "", day: todayKey(), qid: q.qid != null ? q.qid : null, updatedAt: Date.now(),
           real: q.real === true, year: q.year || null, region: q.region || null,
           kpId: q.kpId || null, errTag: q.errTag || null, exp: q.exp || "" }; // v17 真题标记；v45 知识点/错因/经验
         stampEntry(en); S.fav.push(en); saveState(); return en;
@@ -6618,7 +6712,7 @@ function renderMaterials() {
           for (var k = 0; k < gr.items.length; k++) {
             var en = gr.items[k];
             var dataHtml = en.d ? '<div class="qdata">' + en.d + "</div>" : "";
-            var stemShow = en.isoOnly ? ("河南模拟 · 题号 " + esc(String(en.qid)) + "（题面在本机题包，点「看解析」或重做查看）") : (realBadge(en) + stemHtml(en));
+            var stemShow = en.isoOnly ? ("河南专项 · 题号 " + esc(String(en.qid)) + "（题面在本机题包，点「看解析」或重做查看）") : (realBadge(en) + stemHtml(en));
             html += '<div class="card wb-item">' +
               '<div class="wb-meta"><span class="chip gold">' + esc(en.mod) + '</span><span>来自：' + esc(en.src || "") + '</span><span>错 ' + en.wrongCount + ' 次</span><span>最近 ' + esc(en.lastDay || "") + '</span>' +
               (en.wrongCount >= 2 ? '<span class="chip red">反复错</span>' : "") + '</div>' +
@@ -6641,6 +6735,7 @@ function renderMaterials() {
 
       /* ================= v16：收藏夹 ================= */
       function favDetailHtml(en) {
+        if (en.isoOnly) en = isoRestoreItems([en])[0];
         var opts = "";
         for (var i = 0; i < en.o.length; i++) {
           var cls = "rev-opt", otag = "";
@@ -6676,7 +6771,7 @@ function renderMaterials() {
             var dataHtml = en.d ? '<div class="qdata">' + en.d + "</div>" : "";
             h += '<div class="card wb-item">' +
               '<div class="wb-meta"><span class="chip gold">' + esc(en.mod) + "</span><span>来自：" + esc(en.src || "") + "</span><span>" + esc(en.day || "") + "</span></div>" +
-              '<div class="qstem">' + realBadge(en) + stemHtml(en) + "</div>" + dataHtml + figsHtml(en) +
+              '<div class="qstem">' + realBadge(en) + (en.isoOnly ? esc(isoRestoreItems([en])[0].s) : stemHtml(en)) + "</div>" + dataHtml + (en.isoOnly ? "" : figsHtml(en)) +
               (en.note ? '<div class="fav-note">我的笔记：' + esc(en.note) + "</div>" : "") +
               '<div class="quiz-foot">' +
               '<button class="btn ghost sm" data-act="fav-toggle-detail" data-arg="' + en.key + '">看解析</button>' +
@@ -6692,6 +6787,7 @@ function renderMaterials() {
         body.innerHTML = h;
       }
       function favToItem(en) {
+        if (en.isoOnly) { var _fr = isoRestoreItems([en])[0]; _fr._key = en.key; return _fr; }
         return { s: en.s, o: en.o, a: en.a, w: en.w, f: en.f, d: en.d, mod: en.mod, qid: en.qid || null, _key: en.key,
           kpId: en.kpId || null, errTag: en.errTag || null, exp: en.exp || "", real: en.real === true, year: en.year || null, region: en.region || null };
       }
@@ -6810,14 +6906,14 @@ function renderMaterials() {
       /* ---- v16 答题页：收藏切换 / 笔记编辑 / 答题卡 ---- */
       function favToggleCurrent() {
         if (!Q || !Q.items || !Q.items[Q.idx]) return;
-        var q = Q.items[Q.idx], key = qKey(q);
+        var q = Q.items[Q.idx], key = qKeyOf(q);
         if (favFind(key)) favRemove(key); else favAdd(q, Q.title);
         renderQuestion(true);
       }
       function openNoteEditor(key) {
         var en = null, q = null;
         if (key) en = favFind(key);
-        else if (Q && Q.items && Q.items[Q.idx]) { q = Q.items[Q.idx]; en = favFind(qKey(q)); }
+        else if (Q && Q.items && Q.items[Q.idx]) { q = Q.items[Q.idx]; en = favFind(qKeyOf(q)); }
         if (!en && q) en = favAdd(q, Q ? Q.title : "");
         if (!en) return;
         openSheet('<h3>记笔记</h3><p class="sheet-sub">笔记会随学习进度一起同步，做题时会在解析下面显示。</p>' +
@@ -6837,7 +6933,7 @@ function renderMaterials() {
         var en = key ? favFind(key) : null;
         if (en && ta) { en.note = ta.value; en.updatedAt = Date.now(); delete S.favDeleted[en.key]; saveState(); }
         closeSheet();
-        if (Q && Q.items && Q.items[Q.idx] && key && qKey(Q.items[Q.idx]) === key) renderQuestion(true);
+        if (Q && Q.items && Q.items[Q.idx] && key && qKeyOf(Q.items[Q.idx]) === key) renderQuestion(true);
         else if ($("view-fav") && $("view-fav").classList.contains("on")) renderFav();
       }
       function openCardSheet() {
@@ -6966,7 +7062,7 @@ function renderMaterials() {
       function renderToday() {
         var d = new Date();
         var wk = ["日", "一", "二", "三", "四", "五", "六"][d.getDay()];
-        $("todayDate").textContent = (d.getMonth() + 1) + "月" + d.getDate() + "日 · 星期" + wk + " · " + REPEAT_METHOD;
+        $("todayDate").textContent = (d.getMonth() + 1) + "月" + d.getDate() + "日 · 星期" + wk + " · " + repeatMethodTxt();
         renderLoopToday();
         renderRepeatToday();
         renderDailyCard();
@@ -7000,7 +7096,7 @@ function renderMaterials() {
         var topErr = null, topN = 0;
         var ERR_CN = { ERR_CONCEPT: "概念不清", ERR_READ: "审题漏条件", ERR_STEP: "步骤漏一步", ERR_CALC: "计算错", ERR_TRAP: "选项陷阱", ERR_TIME: "时间不够", ERR_GUESS: "蒙的/没思路" };
         if (S.errTags) for (var ek in S.errTags) if (S.errTags[ek] > topN) { topN = S.errTags[ek]; topErr = ek; }
-        box.innerHTML = '<details class="more-stages card"><summary><span class="ms-title">' + REPEAT_METHOD + ' · 打法</span>' +
+        box.innerHTML = '<details class="more-stages card"><summary><span class="ms-title">' + repeatMethodTxt() + ' · 打法</span>' +
           (topErr ? '<span class="ms-sub">最常错因「' + (ERR_CN[topErr] || topErr) + '」' + topN + ' 次</span>' : '') +
           '<span class="ms-chev">▸</span></summary>' +
           '<div class="loop-steps"><span>摸底定位弱项</span><span>一课一概念</span><span>错题写一句话经验</span><span>1/3/7/14 天空白重做</span><span>红标先攻</span><span>模考只练节奏</span></div>' +
@@ -7148,7 +7244,7 @@ function renderMaterials() {
         if (Q.mode === "exam") syncExamClock();
         S.quizSession = {
           sessionId: Q._sessionId, kind: Q.kind, id: Q.id, title: Q.title, mod: Q.mod,
-          items: Q.items, data: Q.data, idx: Q.idx, picked: Q.picked.slice(),
+          items: isoStoreItems(Q.items), data: Q.data, idx: Q.idx, picked: Q.picked.slice(), /* v128 isoOnly 只存 qid */
           revealed: Q.revealed.slice(), marked: (Q.marked || []).slice(), confidence: (Q.confidence || []).slice(),
           causeSelf: (Q._causeSelf || []).slice(), confidenceReason: (Q.confidenceReason || []).slice(),
           qTimes: (Q.qTimes || []).slice(), mode: Q.mode, seconds: Q.seconds || 0,
@@ -7164,7 +7260,7 @@ function renderMaterials() {
         if (!ss || !ss.items || !ss.items.length || ss.kind === "fullexam") return false;
         if (ss.mode === "exam" && ss.kind !== "dailycheck" && ss.seconds != null && ss.seconds <= 0) { clearQuizSession(); saveState(); return false; } /* v66 验收无计时,seconds=0可续 */
         currentTab = ss.tab || "learn";
-        startQuiz({ kind: ss.kind, id: ss.id, title: ss.title, mod: ss.mod, items: ss.items, data: ss.data,
+        startQuiz({ kind: ss.kind, id: ss.id, title: ss.title, mod: ss.mod, items: isoRestoreItems(ss.items), data: ss.data, /* v128 按 qid 回填 */
           mode: ss.mode, seconds: ss.seconds || 0, idx: Math.min(ss.idx || 0, ss.items.length - 1),
           picked: ss.picked, revealed: ss.revealed, marked: ss.marked, confidence: ss.confidence, causeSelf: ss.causeSelf, confidenceReason: ss.confidenceReason, qTimes: ss.qTimes,
           subcat: ss.subcat, topic: ss.topic, nextLesson: ss.nextLesson, sessionId: ss.sessionId });
@@ -7223,7 +7319,7 @@ function renderMaterials() {
         for (var i = 0; i < Q.picked.length; i++) if (Q.picked[i] >= 0) answered++;
         var markedAny = Q.marked && Q.marked.some(Boolean);
         if (!answered && !markedAny && Q.idx === 0) { S.mockProgress = null; return; } // 刚开考、一个没答没标记，不存
-        S.mockProgress = { id: Q.id, title: Q.title, idx: Q.idx, picked: Q.picked.slice(), seconds: Q.seconds, items: Q.items, marked: Q.marked.slice(), confidence: (Q.confidence||[]).slice(), confidenceReason: (Q.confidenceReason||[]).slice(), qTimes: Q.qTimes.slice() };
+        S.mockProgress = { id: Q.id, title: Q.title, idx: Q.idx, picked: Q.picked.slice(), seconds: Q.seconds, items: isoStoreItems(Q.items), /* v128 isoOnly 只存 qid */ marked: Q.marked.slice(), confidence: (Q.confidence||[]).slice(), confidenceReason: (Q.confidenceReason||[]).slice(), qTimes: Q.qTimes.slice() };
         saveState();
       }
       window.addEventListener("pagehide", function () { try { saveMockProgress(); saveQuizSession(true); } catch (e) {} });
@@ -7233,7 +7329,7 @@ function renderMaterials() {
         if (!p || !p.items || !p.items.length) return;
         if (!p.seconds || p.seconds <= 0) { S.mockProgress = null; saveState(); alert("上次模考剩余时间已用完，进度已清除，请重新开始。"); renderExamIntro(); return; }
         currentTab = "exam";
-        startQuiz({ kind: "fullexam", id: p.id, title: p.title, items: p.items, mode: "exam", seconds: p.seconds, idx: p.idx, picked: p.picked, marked: p.marked, confidence: p.confidence, confidenceReason: p.confidenceReason, qTimes: p.qTimes });
+        startQuiz({ kind: "fullexam", id: p.id, title: p.title, items: isoRestoreItems(p.items), mode: "exam", seconds: p.seconds, /* v128 按 qid 回填 */ idx: p.idx, picked: p.picked, marked: p.marked, confidence: p.confidence, confidenceReason: p.confidenceReason, qTimes: p.qTimes });
       }
       function renderQuestion(keepScroll) {
         if (Q && Q.qTimes && !(Q.qClosed && Q.qClosed[Q.idx])) stampTime(); // v16：结算当前题已看的时间
@@ -7274,7 +7370,7 @@ function renderMaterials() {
           why = '<div class="why show"><div class="verdict good">正确答案 ' + optLetter(q.a) + "</div>" + q.w + "</div>";
         } else if (Q.mode === "instant" && Q.revealed[Q.idx]) {
           var right = Q.picked[Q.idx] === q.a;
-          var qk2 = qKey(q), wen2 = findWrong(qk2);
+          var qk2 = qKeyOf(q), wen2 = findWrong(qk2);
           var _selfCause = Q._causeSelf && Q._causeSelf[Q.idx];
           if (false) {
           } else { /* v115 直接展开解析,错因系统记录 */
@@ -7305,7 +7401,7 @@ function renderMaterials() {
           }
         }
         foot += "</div>";
-        var favEn = favFind(qKey(q));
+        var favEn = favFind(qKeyOf(q));
         var noteHtml = (favEn && favEn.note) ? '<div class="fav-note">我的笔记：' + esc(favEn.note) + "</div>" : "";
         var qReport = '<div class="q-report">' +
           '<button class="btn ghost sm' + (favEn ? " faved" : "") + '" data-act="fav-toggle">' + (favEn ? "★ 已收藏" : "☆ 收藏") + "</button>" +
@@ -7320,7 +7416,7 @@ function renderMaterials() {
         var relatedBox = why ? '<div class="related-box" id="relatedBox"></div>' : "";
         var siyiluBox = why ? '<div class="siyilu-box" id="siyiluBox"></div>' : "";
         $("playerBody").innerHTML = head + '<div class="qcard">' + disputedBadge(q) + qualityBadge(q) + multiOptBadge(q) + (q._fallback ? '<div class="fake-warn">⚠️ 复测回退原题'+(q._seenAnswer?'（看过答案）':'')+'：本档不算独立掌握，答对只顺延明天。</div>' : q._reviewNew ? '<div class="fake-warn">独立复测新题：同知识点未见题，无提示作答。</div>' : "") + '<div class="qstem">' + realBadge(q) + stemHtml(q) + "</div>" + dataHtml + figsHtml(q) + '<div class="opts">' + opts + "</div>" + why + siyiluBox + relatedBox + noteHtml + foot + qReport + "</div>";
-        if (why) { var _wen=findWrong(qKey(q)); if(_wen && !_wen.seenAnswer){_wen.seenAnswer=true; saveState();} fillSiyiluBox(); fillRelatedBox(); }
+        if (why) { var _wen=findWrong(qKeyOf(q)); if(_wen && !_wen.seenAnswer){_wen.seenAnswer=true; saveState();} fillSiyiluBox(); fillRelatedBox(); }
         // §21：答完保持在原位看解析，不跳回顶部；换题/开题时才回顶部
         if (Q && !Q.paused && !(Q.qClosed && Q.qClosed[Q.idx])) Q.qStart = Date.now(); // v16：新一题重新计时
         if (!keepScroll) window.scrollTo(0, 0);
@@ -7383,7 +7479,7 @@ function renderMaterials() {
           '<div class="rev-opts">' + opts + "</div>" +
           '<div class="rev-ans">你的答案：<b class="' + (right ? "ok" : "bad") + '">' + (my >= 0 ? optLetter(my) : "未作答") + '</b> · 正确答案：<b class="ok">' + optLetter(q.a) + "</b></div>" +
           '<div class="rev-why"><b>解析</b>' + q.w + "</div>" +
-          (!right && my >= 0 ? errRowHtml(qKey(q), (findWrong(qKey(q)) || {}).errTag || q.errTag) : "") +
+          (!right && my >= 0 ? errRowHtml(qKeyOf(q), (findWrong(qKeyOf(q)) || {}).errTag || q.errTag) : "") +
           siyiluHtml(q) + "</div>");
       }
       function buildReviewHtml(items, picked, sharedData, times) {
@@ -7405,7 +7501,7 @@ function renderMaterials() {
           var ok=Q.picked[i]===q.a, un=Q.picked[i]<0, to=isFakeMastery(q,Q,secs);
           if(conf==="guess")guessN++; if(conf==="unknown")unknownN++; if(un)unansweredN++; if(ok&&to)timeoutN++;
           var subcat=(q.qid&&typeof SUBCAT_BY_ID!=="undefined"&&SUBCAT_BY_ID&&SUBCAT_BY_ID[q.qid])||null;
-          items.push({key:qKey(q),qid:q.qid||null,kpId:q.kpId||null,subcat:subcat,ok:ok,unanswered:un,confidence:conf,marked:!!(Q.marked&&Q.marked[i]),secs:secs,timeout:!!(ok&&to)});
+          items.push({key:qKeyOf(q),qid:q.qid||null,kpId:q.kpId||null,subcat:subcat,ok:ok,unanswered:un,confidence:conf,marked:!!(Q.marked&&Q.marked[i]),secs:secs,timeout:!!(ok&&to)});
           var bad=!ok||conf==="guess"||conf==="unknown"||(ok&&to);
           if(!bad) continue;
           var kp=q.kpId||"kp-general";
@@ -7469,7 +7565,7 @@ function renderMaterials() {
             } else {
               if (!rq._reviewNew) reviewQueueRemove(rq.key);
               recordWrong(rq, quiz.picked[ri], quiz.title, quiz.mod, quiz.data);
-              var _wenR = findWrong(qKey(rq)); if (_wenR) _wenR.step = rq.step;
+              var _wenR = findWrong(qKeyOf(rq)); if (_wenR) _wenR.step = rq.step;
               reviewQueueAdd(_wenR, true); if (_wenR) delete _wenR.step;
             }
           });
@@ -7477,18 +7573,18 @@ function renderMaterials() {
           answered.forEach(function (ci) {
             var cq = quiz.items[ci]; if (isDisputedQ(cq)) return;
             if (quiz.picked[ci] === cq.a) {
-              var wenC = findWrong(qKey(cq)), wasWrong = !!wenC;
-              removeWrong(qKey(cq));
+              var wenC = findWrong(qKeyOf(cq)), wasWrong = !!wenC;
+              removeWrong(qKeyOf(cq));
               if (wasWrong || isFakeMastery(cq, quiz, quiz.qTimes ? quiz.qTimes[ci] : null) || (quiz.kind === "dailycheck" && quiz._reasons && quiz._reasons[ci] === "guess") || (quiz.confidence && (quiz.confidence[ci] === "guess" || quiz.confidence[ci] === "unknown"))) {
-                reviewQueueAdd({ key: qKey(cq), s: cq.s, o: cq.o, a: cq.a, w: cq.w, f: cq.f || null, d: cq.d || quiz.data || null,
-                  mod: cq.mod || quiz.mod || "综合", src: quiz.title, qid: cq.qid || null,
+                reviewQueueAdd({ key: qKeyOf(cq), isoOnly: !!cq.isoOnly, henan: !!cq.henan, s: cq.isoOnly ? "" : cq.s, o: cq.isoOnly ? [] : cq.o, a: cq.isoOnly ? null : cq.a, w: cq.isoOnly ? "" : cq.w, f: cq.isoOnly ? null : (cq.f || null), d: cq.isoOnly ? null : (cq.d || quiz.data || null),
+                  mod: cq.isoOnly ? isoModLong(cq.mod) : (cq.mod || quiz.mod || "综合"), src: quiz.title, qid: cq.qid != null ? cq.qid : null,
                   kpId: cq.kpId || (wenC && wenC.kpId) || null, errTag: cq.errTag || (wenC && wenC.errTag) || null,
                   exp: cq.exp || (wenC && wenC.exp) || "", real: cq.real === true, year: cq.year || null, region: cq.region || null });
               }
             } else {
               if (quiz.confidence && quiz.confidence[ci] === "guess" && !cq.errTag) cq.errTag = "ERR_GUESS";
               recordWrong(cq, quiz.picked[ci], quiz.title, quiz.mod, quiz.data);
-              reviewQueueAdd(findWrong(qKey(cq)), true);
+              reviewQueueAdd(findWrong(qKeyOf(cq)), true);
             }
           });
         }
@@ -7499,9 +7595,9 @@ function renderMaterials() {
           answered.forEach(function (i) {
             var q = quiz.items[i];
             if (isDisputedQ(q)) return;
-            var mod = (quiz.kind === "exam" || quiz.kind === "fullexam") ? (q.mod || "综合") : quiz.mod;
+            var mod = q.isoOnly ? isoModLong(q.mod) : ((quiz.kind === "exam" || quiz.kind === "fullexam") ? (q.mod || "综合") : quiz.mod); /* v128 doneByMod 长名 */
             if (mod) S.doneByMod[mod] = (S.doneByMod[mod] || 0) + 1;
-            var sub = quiz.subcat || q.subcat || (q.qid && typeof SUBCAT_BY_ID !== "undefined" && SUBCAT_BY_ID ? SUBCAT_BY_ID[q.qid] : null);
+            var sub = q.isoOnly ? null : (quiz.subcat || q.subcat || (q.qid && typeof SUBCAT_BY_ID !== "undefined" && SUBCAT_BY_ID ? SUBCAT_BY_ID[q.qid] : null));
             if (sub) {
               var sc = S.doneBySubcat[sub] || { done: 0, correct: 0 };
               sc.done += 1; if (quiz.picked[i] === q.a) sc.correct += 1; sc.lastDay = todayKey();
@@ -7601,7 +7697,7 @@ function renderMaterials() {
               var _rqPicked = rq._combos ? rq._combos[Q.picked[ri]].slice() : Q.picked[ri];
               if (rq._reviewNew) {
                 recordWrong(_rqOrig, _rqPicked, Q.title, Q.mod, Q.data);
-                reviewQueueAdd(findWrong(qKey(_rqOrig)), true);
+                reviewQueueAdd(findWrong(qKeyOf(_rqOrig)), true);
               } else {
                 reviewQueueRemove(rq.key);
                 var _wenF = recordWrong(_rqOrig, _rqPicked, Q.title, Q.mod, Q.data);
@@ -7647,13 +7743,13 @@ function renderMaterials() {
           for (var ci = 0; ci < Q.items.length; ci++) {
             var cq = Q.items[ci]; if (isDisputedQ(cq)) continue; /* v84争议题不进错题/复测 */
             if (Q.picked[ci] === cq.a) {
-              var wenC = findWrong(qKey(cq)), wasWrong = !!wenC;
-              removeWrong(qKey(cq));
+              var wenC = findWrong(qKeyOf(cq)), wasWrong = !!wenC;
+              removeWrong(qKeyOf(cq));
               /* v38 对错×耗时：答对超时=假会、错题改对，都进1/3/7/14/14复测队列 */
               if (wasWrong || isFakeMastery(cq, Q, Q.qTimes ? Q.qTimes[ci] : null) || (Q.kind === "dailycheck" && Q._reasons && Q._reasons[ci] === "guess") || (Q.confidence && (Q.confidence[ci]==="guess"||Q.confidence[ci]==="unknown"))) { /* v66 蒙对排复测 */
                 if (!wasWrong) Q._fakeCount++;
-                reviewQueueAdd({ key: qKey(cq), s: cq.s, o: cq.o, a: cq.a, w: cq.w, f: cq.f || null, d: cq.d || Q.data || null,
-                  mod: cq.mod || Q.mod || "综合", src: Q.title, qid: cq.qid || null,
+                reviewQueueAdd({ key: qKeyOf(cq), isoOnly: !!cq.isoOnly, henan: !!cq.henan, s: cq.isoOnly ? "" : cq.s, o: cq.isoOnly ? [] : cq.o, a: cq.isoOnly ? null : cq.a, w: cq.isoOnly ? "" : cq.w, f: cq.isoOnly ? null : (cq.f || null), d: cq.isoOnly ? null : (cq.d || Q.data || null),
+                  mod: cq.isoOnly ? isoModLong(cq.mod) : (cq.mod || Q.mod || "综合"), src: Q.title, qid: cq.qid != null ? cq.qid : null,
                   kpId: cq.kpId || (wenC && wenC.kpId) || null, errTag: cq.errTag || (wenC && wenC.errTag) || null,
                   exp: cq.exp || (wenC && wenC.exp) || "", // v45 改对进复测时经验跟着走，不丢
                   real: cq.real === true, year: cq.year || null, region: cq.region || null });
@@ -7665,7 +7761,7 @@ function renderMaterials() {
               recordWrong(cq, Q.picked[ci], Q.title, Q.mod, Q.data);
               /* v45：首错（及再错）立即进 1/3/7/14 复测队列，明天到期空白重做；
                  原来只进错题本、改对后才排复测，没改对就永远不复测 */
-              reviewQueueAdd(findWrong(qKey(cq)), true);
+              reviewQueueAdd(findWrong(qKeyOf(cq)), true);
             }
           }
         }
@@ -7677,7 +7773,8 @@ function renderMaterials() {
           var fItems = [];
           for (var fi = 0; fi < Q.items.length; fi++) {
             var fq = Q.items[fi];
-            fItems.push({ s: fq.s, o: fq.o, a: fq.a, w: fq.w, f: fq.f || null, d: fq.d || null, mod: fq.mod || "综合", real: fq.real === true, year: fq.year || null, region: fq.region || null,
+            if (fq.isoOnly) fItems.push(isoStoreItem(fq)); /* v128 全卷回看题包题只存 qid,回看时回填 */
+            else fItems.push({ s: fq.s, o: fq.o, a: fq.a, w: fq.w, f: fq.f || null, d: fq.d || null, mod: fq.mod || "综合", real: fq.real === true, year: fq.year || null, region: fq.region || null,
               qid: fq.qid || null, kpId: fq.kpId || null, errTag: fq.errTag || null, exp: fq.exp || "" }); // v17 真题标记；v45 qid/知识点/错因/经验
           }
           S.fullExamReview = { id: Q.id, title: Q.title, picked: Q.picked.slice(), items: fItems, score: score, total: total, day: todayKey(), marked:(Q.marked||[]).slice(), confidence:(Q.confidence||[]).slice(), qTimes:(Q.qTimes||[]).slice() }; // v31：存卷型 id，回看页「重新考试」才知道重开哪套
@@ -7723,9 +7820,9 @@ function renderMaterials() {
             var dq2 = Q.items[dci];
             if (isDisputedQ(dq2)) continue;
             if ((Q.kind === "exam" || Q.kind === "fullexam") && Q.picked[dci] < 0) continue;
-            var dmod = (Q.kind === "exam" || Q.kind === "fullexam") ? (dq2.mod || "综合") : Q.mod;
+            var dmod = dq2.isoOnly ? isoModLong(dq2.mod) : ((Q.kind === "exam" || Q.kind === "fullexam") ? (dq2.mod || "综合") : Q.mod); /* v128 doneByMod 长名,河南组卷 mod=null 也按题模块计 */
             if (dmod) S.doneByMod[dmod] = (S.doneByMod[dmod] || 0) + 1;
-            var dsub = Q.subcat || dq2.subcat || (dq2.qid && typeof SUBCAT_BY_ID !== "undefined" && SUBCAT_BY_ID ? SUBCAT_BY_ID[dq2.qid] : null);
+            var dsub = dq2.isoOnly ? null : (Q.subcat || dq2.subcat || (dq2.qid && typeof SUBCAT_BY_ID !== "undefined" && SUBCAT_BY_ID ? SUBCAT_BY_ID[dq2.qid] : null));
             if (dsub) {
               var sc = S.doneBySubcat[dsub] || { done: 0, correct: 0 };
               sc.done += 1; if (Q.picked[dci] === dq2.a) sc.correct += 1;
@@ -7740,7 +7837,7 @@ function renderMaterials() {
 
         var verdict, advice;
         if (isLesson) {
-          if (passed && everPassedCount() >= LESSONS.length) { verdict = "🎉 66 课已全部过关"; advice = "接下来只做待复测、红标错题和模考自检；错题、复测、收藏都保留。"; }
+          if (passed && everPassedCount() >= LESSONS.length) { verdict = "🎉 " + LESSONS.length + " 课已全部过关"; advice = "接下来只做待复测、红标错题和模考自检；错题、复测、收藏都保留。"; }
           else if (passed) { verdict = "过关！这一课掌握了"; advice = "已记过关（还剩 " + (LESSONS.length - everPassedCount()) + " 课未过关）。错的那几道写一条一句话经验，明天学新课前再回想一遍。"; }
           else { verdict = "还差一点，未过关"; advice = "先别急着重测：回到本课教学，把错题对应的知识点再看一遍，想通了再测。连错两次的题，就是你的薄弱点，记下来。"; }
           if (Q._pilot) advice += "【试点】模仿 " + Q._pilot.mimic[0] + "/2 · 变式 " + Q._pilot.variant[0] + "/3 · 独立 " + Q._pilot.indep[0] + "/5 · 耗时达标 " + Q._pilot.timeOk + "/5 · 掌握度 M=" + Q._pilot.M + (Q._pilot.gate ? "，达试点门禁（独立≥4/5且M≥80）；1/3/7/14复测仍对才算稳。" : "，未达门禁（独立≥4/5且M≥80），错题已排1/3/7/14/14复测，先攻错因再重走35分钟。");
@@ -8636,17 +8733,18 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         var rev = S.fullExamReview;
         if (!rev || !rev.items || !rev.items.length) { showView("exam"); return; }
         currentTab = "exam";
+        var revItems = isoRestoreItems(rev.items); /* v128 题包题按 qid 回填题面 */
         var passed = rev.score >= Math.ceil(rev.total / 2); // v31：自定义卷按题量一半，120 题仍 60
         $("playerBody").innerHTML =
           '<div class="crumb"><button class="back" data-act="tab" data-arg="exam">‹ 返回模拟考试</button><span class="where">完整模拟考 · 行测 · 上次解析回看</span></div>' +
           '<div class="qcard result"><div class="score">' + rev.score + "<small> / " + rev.total + '</small></div>' +
           '<div class="verdict-t ' + (passed ? "pass" : "fail") + '">' + (passed ? "上次已过关" : "上次未过关") + "</div>" +
           "<p>" + rev.day + " 交卷 · 下面是那次考试的全部题目、你的作答和逐题解析，只是回看，不用重新作答。申论部分在「模拟考试」页单独进入。</p>" +
-          modSummaryHtml(rev.items, rev.picked) +
+          modSummaryHtml(revItems, rev.picked) +
           '<div class="acts">' + mockRestartBtn(rev.id, "重新考试") +
           '<button class="btn" data-act="open-essay" data-arg="EXAMESSAY">做申论部分</button>' +
           '<button class="btn ghost" data-act="tab" data-arg="learn">学习</button></div>' +
-          buildReviewHtml(rev.items, rev.picked, null) + "</div>";
+          buildReviewHtml(revItems, rev.picked, null) + "</div>";
         showView("player");
       }
 
@@ -8655,7 +8753,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         var body = $("settingsBody");
         if (!body) return;
         body.innerHTML =
-          '<div class="card"><h3>我的</h3><p class="set-note">当前版本 <b>v127</b></p><div class="hub-grid">' +
+          '<div class="card"><h3>我的</h3><p class="set-note">当前版本 <b>v128</b></p><div class="hub-grid">' +
           '<button class="hub-item" data-act="tab" data-arg="eval"><b>学习进度</b><span>已过关、待复测、先补的课与建议下一课</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="wrong"><b>错题本' + (kgCounts().wrong ? ' <span class="wb-badge">' + kgCounts().wrong + '</span>' : '') + '</b><span>答错自动收进来，重做答对就移出</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="fav"><b>收藏夹' + (S.fav.length ? ' <span class="wb-badge">' + S.fav.length + '</span>' : '') + '</b><span>收藏的好题与笔记，答对的题也能留</span></button>' +
@@ -8689,7 +8787,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<p class="set-note">导入/清空前自动备份，可撤销。</p>' +
           '<p class="set-note" id="backupNote" style="margin-top:10px;"></p>' +
           '<p class="set-note" style="margin-top:14px;"><b>云同步</b></p>' +
-          '<p class="set-note">同步到你自己的云数据库（Supabase），在线自动拉取/上传，离线用本机进度。河南模拟题面不进云同步，错题只同步题号。</p>' +
+          '<p class="set-note">同步到你自己的云数据库（Supabase），在线自动拉取/上传，离线用本机进度。河南专项与题包题面不进云同步，错题只同步题号。</p>' +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;"><button class="btn" data-act="sync-now">立即同步</button><span class="set-note" id="syncState">未同步</span></div>' +
           '<p class="set-note" id="syncNote" style="margin-top:10px;"></p>' +
           '<details class="more-stages" style="margin-top:12px;"><summary><span class="ms-title">高级设置（一般不用动）</span><span class="ms-chev">▸</span></summary>' +
@@ -8697,11 +8795,11 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<form onsubmit="return false" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="text" id="syncCodeInput" value="' + syncCode() + '" style="flex:1;min-width:140px;" autocomplete="off" /><label class="set-note"><input type="checkbox" id="syncSharedInput"' + (syncShared() ? ' checked' : '') + ' /> 共行互通</label><button type="button" class="btn" data-act="sync-code-save">保存同步码</button><button type="button" class="btn ghost" data-act="cache-refresh">刷新题库缓存</button></form>' +
           '<p class="set-note" style="margin-top:10px;">云同步密钥（Supabase anon public key，eyJ 开头）：一般已内置，不用填。</p>' +
           '<form onsubmit="return false" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><input type="password" id="sbKeyInput" placeholder="粘贴云同步密钥（eyJ 开头）" style="flex:1;min-width:200px;" autocomplete="off" /><button type="button" class="btn" data-act="sb-key-save">保存并同步</button></form>' +
-          '<p class="set-note" style="margin-top:14px;"><b>河南模拟+补充题库题包</b></p>' +
-          '<p class="set-note">题包随 App 自动加载，一般不用动。只有自动加载失败时，才在这里手动导入河南模拟+补充题库题包。</p>' +
-          '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><label class="btn ghost" style="display:inline-flex;align-items:center;cursor:pointer;">导入河南模拟+补充题库题包<input type="file" id="kgIsoFileSettings" accept=".json,application/json" style="display:none"></label></div>' +
+          '<p class="set-note" style="margin-top:14px;"><b>河南专项组卷题包</b></p>' +
+          '<p class="set-note">题包随 App 自动加载，一般不用动。只有自动加载失败时，才在这里手动导入河南专项组卷题包。</p>' +
+          '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><label class="btn ghost" style="display:inline-flex;align-items:center;cursor:pointer;">导入河南专项组卷题包<input type="file" id="kgIsoFileSettings" accept=".json,application/json" style="display:none"></label></div>' +
           '<p class="set-note" id="kgIsoSettingsNote" style="margin-top:8px;"></p>' +
-          qualityAuditHtml() + '<p class="set-note">本机进度约 ' + Math.round(JSON.stringify(snapshotState()).length/1024) + ' KB · 数据版本 v' + (S.schemaVersion||4) + ' · 同步序号 ' + (S.revision||0) + (S.syncConflicts&&S.syncConflicts.length ? ' · 同步冲突已合并 ' + S.syncConflicts.length + ' 次' : '') + ' · 当前版本 v126</p>' +
+          qualityAuditHtml() + '<p class="set-note">本机进度约 ' + Math.round(JSON.stringify(snapshotState()).length/1024) + ' KB · 数据版本 v' + (S.schemaVersion||4) + ' · 同步序号 ' + (S.revision||0) + (S.syncConflicts&&S.syncConflicts.length ? ' · 同步冲突已合并 ' + S.syncConflicts.length + ' 次' : '') + ' · 当前版本 v128</p>' +
           syncSnapshotsHtml() + '</details></div>' +
           '<div class="card" style="margin-top:16px;"><h3>学习设置</h3><p class="set-note"><b>智能批改密钥</b></p>' +
           '<p class="set-note">智能批改用 DeepSeek 大模型，密钥（Key）只存本机，不进备份。没填密钥时智能批改不可用。</p>' +
@@ -8829,7 +8927,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         var qid = unifiedQid(cfg, q, idx), kp = kpIdForQuiz(cfg, q), ok = picked === q.a;
         var prev = S.attempts[qid];
         S.attempts[qid] = { picked: picked, correct: ok, secs: secs == null ? null : Math.round(secs),
-          errTag: prev ? prev.errTag : (q.errTag || null), ts: Date.now(), kpId: kp, qkey: qKey(q),
+          errTag: prev ? prev.errTag : (q.errTag || null), ts: Date.now(), kpId: kp, qkey: qKeyOf(q),
           confidence: (cfg && cfg.confidence && typeof cfg.confidence === "object") ? (cfg.confidence[idx] || null) : null,
           confidenceReason: (cfg && cfg.confidenceReason && typeof cfg.confidenceReason === "object") ? (cfg.confidenceReason[idx] || null) : null,
           tries: ((prev && prev.tries) || 0) + 1 };
@@ -9523,7 +9621,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           try {
             if (!q || (!q.o && !q.isoOnly)) return null;
             if (q.qid != null && typeof GATED_SET !== "undefined" && GATED_SET[q.qid]) return (typeof kgCounts === "function") ? kgCounts() : null; /* v124:质检核对中不计 */
-            var mod = q.mod || "综合";
+            var mod = q.isoOnly ? isoModLong(q.mod) : (q.mod || "综合"); /* v128 doneByMod 长名 */
             if (!S.doneByMod) S.doneByMod = {};
             S.doneByMod[mod] = (S.doneByMod[mod] || 0) + 1;
             var rid = "oneline-" + todayKey();
@@ -9805,9 +9903,9 @@ function hero(){
  if(host.dataset.sig===sig&&host.querySelector("#coachOpenBtn"))return;
  host.dataset.sig=sig;
  host.innerHTML='<div class="card kg-course-card"><h3>学习课程</h3>'
-  +'<p class="set-note">一对一带练是老师带着学，全部课程是 66 课目录自己挑课学。学的是同一套 66 课，选一种方式就行。</p>'
+  +'<p class="set-note">一对一带练是老师带着学，全部课程是 '+lessons().length+' 课目录自己挑课学。学的是同一套 '+lessons().length+' 课，选一种方式就行。</p>'
   +'<button type="button" class="kg-course-row" id="coachOpenBtn"><span class="kg-cr-main"><b>一对一带练</b><span class="kg-cr-sub">今天学：'+escH(l.id+" "+l.title)+' · '+escH(t.why)+(due?' · 到期复测 '+due+' 课':'')+' · 老师一步步带，约20分钟，可暂停续学</span></span><span aria-hidden="true">›</span></button>'
-  +'<button type="button" class="kg-course-row" data-act="learn-sub" data-arg="course"><span class="kg-cr-main"><b>全部课程 · 66课</b><span class="kg-cr-sub">按模块看全部 66 课，正在学、接下来学都标好了，点任意一课直接学</span></span><span aria-hidden="true">›</span></button>'
+  +'<button type="button" class="kg-course-row" data-act="learn-sub" data-arg="course"><span class="kg-cr-main"><b>全部课程 · '+lessons().length+'课</b><span class="kg-cr-sub">按模块看全部 '+lessons().length+' 课，正在学、接下来学都标好了，点任意一课直接学</span></span><span aria-hidden="true">›</span></button>'
   +(essayDueN?'<p class="set-note" style="margin-top:10px;"><b>申论二稿到期 '+essayDueN+' 篇</b>：去申论页一对一带练首屏重写，诊断动作也在那里。</p>':"")
   +'</div>';
  var btn=host.querySelector("#coachOpenBtn");
@@ -9950,7 +10048,7 @@ function coachTaskBarHtml(st){
  var typeTxt=sh.type!==undefined?SHENTI_TYPES[sh.type]:"待判题型";
  var limitTxt=(sh.limits&&sh.limits.length)?sh.limits.join("、"):"限定待圈（对象+材料范围不能丢）";
  var pointTxt=sh.output!==undefined?SHENTI_OUTPUT[sh.output]:(cur.scaffold&&cur.scaffold.point?cur.scaffold.point:"要点待标（先定位原句再压缩）");
- return '<div class="coach-taskbar"><b>任务单常驻</b> 题型：'+escH(typeTxt)+' · 限定：'+escH(limitTxt)+'<br>要点：'+escH(pointTxt)
+ return '<div class="coach-taskbar"><b>这道题要写什么</b> 题型：'+escH(typeTxt)+' · 限定：'+escH(limitTxt)+'<br>要点：'+escH(pointTxt)
   +'<details><summary>材料（'+escH(jg.title)+'）展开/收起</summary><p>'+escH(jg.mat)+'</p></details></div>';
 }
 function coachWriteHint(text){
@@ -10005,8 +10103,8 @@ function buildSteps(l,bankQs,seed){
  if(variantQq)steps.push(qStep("⑤ 变式 · 第2题",variantQ(variantQq,seed,"variant"),{score:true,hint:(l.method&&l.method[1])||"",src:"quiz",material:l.data||""}));
  if(l.mod==="申论"){
   /* v80 申论审题第一步(写前三问,一次一问):判题型->圈限定->分段找点;审题卡带入初写。老板没思路看材料不知道干什么,先判交什么再读材料 */
-  steps.push({tag:"⑥ 审题第一步 · 判题型",kind:"shenti",phase:1,say:"先别读材料。只看题干最后一句：它到底要你交什么？点一个最像的。\n口诀：问问题找负面，问原因找因为，问对策找要/应。"});
-  steps.push({tag:"⑥ 审题第二步 · 圈限定",kind:"shenti",phase:2,say:"题干里必须圈住的限定，点你要圈的（至少3个，对象和材料范围不能丢）。\n对象=谁的事；范围=根据哪则材料；身份/文体/字数有就圈。"});
+  steps.push({tag:"⑥ 审题第一步 · 判题型",kind:"shenti",phase:1,say:"先别读材料。只看题干最后一句：它到底要你写什么？点一个最像的。\n例子：题干说「概括做法」，就只写已经做的事；说「提出对策」，才写应该怎么做。"});
+  steps.push({tag:"⑥ 审题第二步 · 圈限定",kind:"shenti",phase:2,say:"题干里有几个不能丢的要求，点你要圈住的（至少3个）。\n例子：「你是社区工作人员，根据材料2，只写做法，不超过300字」——身份、材料范围、只写做法、字数，都要圈。"});
   steps.push({tag:"⑥ 审题第三步 · 分段找点",kind:"shenti",phase:3,say:"现在带着任务读材料：六类要素（问题/原因/影响/做法/内容/变化）只是分类工具，一段可有多种，题干要哪类先找哪类，不用找齐六类。按你刚判的题型，你先找哪类句？\n动词句不等于对策：结合主语、语境、题干判（谁做了什么才是做法）；案例只提炼做法/结果，背景过渡不写。"});
   steps.push({tag:"⑥ 审题第四步 · 定输出",kind:"shenti",phase:4,say:"最后定任务单：写哪几部分、每部分是什么要素、我是谁（身份口吻）、字数怎么分。只写题干要的部分，多写不加分还挤字数。按你判的题型，最后交哪种？\n动词解码：概括=摘原词分条；分析=表态+依据+结论；对策=谁+做什么；公文文章=先格式立意。字数内先保题干要的要素类型全，不搞宁多勿漏，也不机械凑六类。"});
   var jg=jiagongSet(seed);
@@ -10014,10 +10112,10 @@ function buildSteps(l,bankQs,seed){
   steps.push({tag:"⑥ 加工练1 · 定位判要素",kind:"drill",drill:jg.q1,say:"先定位判要素（点错纠偏）：\n"+jg.q1.q});
   steps.push({tag:"⑥ 六类辨析短训 1/2",kind:"liulei",n:0,say:"六类短训：依题干问法裁剪，只练本题相关类别。下面这句是哪一类？选完看依据，错了当场纠偏并记错因。"});
   steps.push({tag:"⑥ 六类辨析短训 2/2",kind:"liulei",n:1,say:"再来一句。先判：负面现状=问题，因为=原因，应/建议=对策，结果变化=成效，后果=影响，谁做了什么=做法。"});
-  steps.push({tag:"⑥ 加工支架 · 原句→要点句→成段",kind:"scaffold",say:"动手加工一条：先摘材料原句，再压缩成要点句，最后展开成段。三格都写，初写时要点常驻在任务单上。"});
+  steps.push({tag:"⑥ 照例子写一条",kind:"scaffold",say:"你来写一条，分三小步：①抄一句材料原话 ②把它缩短成一句话 ③再写成完整的一句。例子：原话「开通城乡线路12条，票价降至2元」→缩短「优化线路票价」→成句「一、优化线路票价：开通城乡线路12条，票价降至2元。」三格都写。"});
   steps.push({tag:"⑥ 加工练2 · 提取转化短写",kind:"produce",produce:jg.p1,say:jg.p1.ask});
   steps.push({tag:"⑥ 加工练3 · 合并成句短写",kind:"produce",produce:jg.p2,say:jg.p2.ask});
-  steps.push({tag:"⑥ 独立 · 初写",kind:"write",say:"独立写一段（不用长，抓住要点）：按任务单和加工五步，写你的答案。写完我陪你逐采分点查漏，再二次重写。",field:"draft1"});
+  steps.push({tag:"⑥ 独立 · 初写",kind:"write",say:"现在你自己写一段（不用长）：照上面两类各写一句，先写一句总的，再分条写。例子：「完善销售渠道：建集散中心，统一收购，冷链配送。」写完我陪你逐条查漏，再改一遍。",field:"draft1"});
   steps.push({tag:"⑥ 逐采分点查漏",kind:"checklist",items:["审题卡对上了：题型没答偏、限定没丢","要素没错配：只写题干要的部分，成效没误入做法","核心采分点没漏：对照任务单逐部分数过","每点有材料依据：无材料不支持的自行发挥","无同义重复：同类已合并","总括词+具体内容成句，前置词下有动词","字数合规：先保要的要素类型全，再删次要点","表达规范、条理清楚"],say:"逐项标：已写 / 未写 / 不适用。未写的，二次重写必须补；查漏不判分。需要 AI 逐采分点批改：去申论页点「智能批改」（DeepSeek，只查漏标原词）。"});
   steps.push({tag:"⑥ 错因自查",kind:"jcause",say:"查漏结果我已帮你对应错因，确认主因一个（选了给你补练提示，再去重写）。别都归审题错误。"});
   steps.push({tag:"⑦ 二次重写",kind:"write",say:"现在二次重写一遍：补漏点、换材料原词、删重复。重写完对比初稿，看自己进步在哪。",field:"draft2"});
@@ -10029,6 +10127,10 @@ function buildSteps(l,bankQs,seed){
   var indepPool=quiz.filter(function(q){return q&&!broken(q)&&!usedStems[String(q.s||"").replace(/[\s，。；：、？！（）()]/g,"")]});
   var ioff=indepPool.length?seed%indepPool.length:0;
   var indepRot=indepPool.map(function(_,i){return indepPool[(ioff+i)%indepPool.length]});
+  /* v128 ind0兜底:课内题全被前段用掉时,从本课题池轮换补独立题(选项洗牌防背字母),独立步不缺席 */
+  if(!indepRot.length){var _fbPool=quiz.filter(function(q){return q&&!broken(q)});if(!_fbPool.length)_fbPool=front.slice();
+   var _foff=_fbPool.length?seed%_fbPool.length:0;
+   indepRot=_fbPool.map(function(_,i){return _fbPool[(_foff+i)%_fbPool.length]});}
   if(indepRot[0])steps.push(qStep("⑥ 独立 · 第3题（无提示）",variantQ(indepRot[0],seed,"ind0"),{score:true,indep:true,src:"quiz",material:l.data||""}));
   (bankQs||[]).slice(0,2).forEach(function(q,i){
    steps.push(qStep("⑥ 独立 · 第"+(4+i)+"题（题库抽题）",variantQ(q,seed,"bank"+i),{score:true,indep:true,bank:true,src:"bank"}));
@@ -10063,7 +10165,7 @@ function coachSegmentIndex(steps,segment){var kind=segment==="essay"?"shenti":se
 function openCoach(id,segment){
  var l=byId(id);if(!l)return;
  var ov=document.getElementById("coachOverlay");ov.classList.add("on");
- ov.innerHTML='<div class="coach-wrap"><div class="coach-top"><span>AI 一对一带练 · '+escH(l.mod)+'</span><span><button id="coachDirBtn">选课(66)</button> <button id="coachPause">暂停，回 App</button></span></div><div class="coach-bar"><i id="coachBar" style="width:0%"></i></div><div id="coachApp"><div class="coach-bubble">老师正在从题库 39,276 道里给你挑对口题…</div></div><p class="coach-small" style="margin-top:26px">题库是老师的题目池 · 刷题保留为二级入口</p></div>';
+ ov.innerHTML='<div class="coach-wrap"><div class="coach-top"><span>AI 一对一带练 · '+escH(l.mod)+'</span><span><button id="coachDirBtn">选课('+lessons().length+')</button> <button id="coachPause">暂停，回 App</button></span></div><div class="coach-bar"><i id="coachBar" style="width:0%"></i></div><div id="coachApp"><div class="coach-bubble">老师正在从题库 39,298 道里给你挑对口题…</div></div><p class="coach-small" style="margin-top:26px">题库是老师的题目池 · 刷题保留为二级入口</p></div>';
  document.getElementById("coachPause").onclick=closeCoach;
  document.getElementById("coachDirBtn").onclick=showDir;
  function start(bankQs){
@@ -10112,7 +10214,7 @@ function persist(){
 function showDir(){
  var app=document.getElementById("coachApp");if(!app)return;
  var mods={},L=lessons();L.forEach(function(l){(mods[l.mod]=mods[l.mod]||[]).push(l)});
- var h='<div class="coach-dir"><div class="coach-teacher"><div class="coach-avatar">师</div><div class="coach-bubble">66课都在这，点哪课我带哪课。刷题在 App 二级入口保留，不删。</div></div>';
+ var h='<div class="coach-dir"><div class="coach-teacher"><div class="coach-avatar">师</div><div class="coach-bubble">'+lessons().length+'课都在这，点哪课我带哪课。刷题在 App 二级入口保留，不删。</div></div>';
  for(var m in mods){h+="<h4>"+escH(m)+"</h4>";mods[m].forEach(function(l){
   var r=DB.lessons[l.id];var st=r&&r.done?" · 已结课":(r&&r.step>0?" · 学到第"+(r.step+1)+"步":"");
   h+='<button data-coach-lesson="'+l.id+'">'+l.id+" "+escH(l.title)+escH(st)+"</button>";});}
@@ -10121,7 +10223,7 @@ function showDir(){
 }
 function tagsHtml(st){
  if(!st.bank)return"";
- return '<div><span class="coach-tag">题库 39,276</span><span class="coach-tag">知识点：'+escH(cur.lesson.title)+'</span><span class="coach-tag">用途：独立</span><span class="coach-tag">难度：'+diffEst(st.q)+'</span>'+(st.q.qid?'<span class="coach-tag">题号 '+st.q.qid+'</span>':"")+"</div>";
+ return '<div><span class="coach-tag">题库 39,298</span><span class="coach-tag">知识点：'+escH(cur.lesson.title)+'</span><span class="coach-tag">用途：独立</span><span class="coach-tag">难度：'+diffEst(st.q)+'</span>'+(st.q.qid?'<span class="coach-tag">题号 '+st.q.qid+'</span>':"")+"</div>";
 }
 function render(){
  var app=document.getElementById("coachApp");if(!app||!cur)return;
@@ -10589,12 +10691,12 @@ var LESSONS={
   {name:'错因回炉',now:'反过来求现期，防方向用反',cards:['基期80，增长15%。求现期往前乘。'],q:'现期是多少？',o:['68','95','92'],a:2,why:'80×1.15=92。求基期除、求现期乘，方向别反。',formula:'现期 = 基期 × (1+增长率)'}
  ]},
  essay:{title:'申论 L13 · 概括做法',steps:[
-  {name:'审题一句话',now:'先审题：任务句+采分点各1行',cards:['任务：<b>概括</b>该县推进县域公交的<b>做法</b>。','采分点：只写材料里<b>已经做的事</b>，带原词和数字。'],q:'这题只写什么？',o:['自己想的对策','材料里已经做的做法'],a:1,why:'概括做法只写已做的事，不自己想对策。'},
-  {name:'看满架成品',now:'看满架示例：原句与架同色，点句看出处',cards:['<span style="color:var(--accent,#0284c7)"><b>一、优化线路票价</b>：开通城乡线路12条，票价降至2元。</span>（出处：材料「开通线路12条，票价降至2元，老人很满意」）','<span style="color:#b45309"><b>二、完善设施服务</b>：设候车亭，开通预约乘车。</span>（出处：材料「村口设了候车亭，还开通预约乘车，村民夸方便」）','删：老人很满意、村民夸方便（效果，不是做法）。'],q:'为什么删“老人很满意”？',o:['那是效果，不是做法','那是做法，要保留'],a:0,why:'概括做法只留做法，效果和夸奖删掉。'},
-  {name:'半空仿填',now:'半空仿填：1句已放好，只归剩下2句',cards:['架：一、优化线路票价：开通线路12条，票价降至2元 ✓（已放好）','二、完善设施服务：___、___（待归：设候车亭／开通预约乘车）','干扰句：「应该增开更多线路」——先判它是什么。'],q:'「应该增开更多线路」是问题还是对策？',o:['问题','对策'],a:1,why:'「应该」是还没做的对策，不进概括做法的架。'},
-  {name:'空架归类',now:'空架点句归类：点选做法句，错给1次提示不亮正解',cards:['下面4句，点选<b>做法句</b>放进空架。'],multi:true,q:'选2句做法',o:['开通城乡线路12条，票价降至2元','村民出行靠黑车，贵且不安全','设候车亭，开通预约乘车','应该加大宣传力度'],a:[0,2],why:'做法句是第1、3句；第2句是问题，第4句是对策。'},
-  {name:'对比差异',now:'只对比差异句：你放哪、参考放哪、分界词是什么',cards:['差异句「村民出行靠黑车」：参考不放进做法架——它是<b>问题</b>。','差异句「应该加大宣传」：参考不放——它是<b>对策</b>，分界词是「应该」。','骨架：一、优化线路票价；二、完善设施服务（同类合并，先总括后细节）。'],q:'骨架怎么搭？',o:['按材料顺序逐条抄','一、优化线路票价；二、完善设施服务'],a:1,why:'同类合并加总括词，不逐条抄。'},
-  {name:'方格书写',now:'换材料自己写，系统查采分点（堆词不计分）',cards:['材料：某镇建农产品集散中心，统一收购农产品，冷链配送到县城，农户收入增加。','按骨架写：总括句 + 分条做法。只写做法，不写效果；采分点要用连接词连成句，堆关键词不计分。'],write:true,q:'写你的概括（20字以上）',
+  {name:'审题一句话',now:'先看清要写什么：只写已经做的做法',cards:['题目要你写：<b>概括</b>该县推进县域公交的<b>做法</b>。','只写材料里<b>已经做的事</b>，带原词和数字。例子：「开通城乡线路12条」是做法，要写；「应该多开线路」是建议，不写。'],q:'这题只写什么？',o:['自己想的对策','材料里已经做的做法'],a:1,why:'概括做法只写已做的事，不自己想对策。'},
+  {name:'看写好的例子',now:'先看例子怎么写：每类一句，照着这个样子写',cards:['<span style="color:var(--accent,#0284c7)"><b>一、优化线路票价</b>：开通城乡线路12条，票价降至2元。</span>（出处：材料「开通线路12条，票价降至2元，老人很满意」）','<span style="color:#b45309"><b>二、完善设施服务</b>：设候车亭，开通预约乘车。</span>（出处：材料「村口设了候车亭，还开通预约乘车，村民夸方便」）','删：老人很满意、村民夸方便（效果，不是做法）。'],q:'为什么删“老人很满意”？',o:['那是效果，不是做法','那是做法，要保留'],a:0,why:'概括做法只留做法，效果和夸奖删掉。'},
+  {name:'照例子补一句',now:'第一类已写好，你把剩下两句放进第二类',cards:['一、优化线路票价：开通线路12条，票价降至2元 ✓（已写好）','二、完善设施服务：___、___（把「设候车亭」「开通预约乘车」放进来）','干扰句：「应该增开更多线路」——先判它是什么。'],q:'「应该增开更多线路」是问题还是对策？',o:['问题','对策'],a:1,why:'「应该」是还没做的对策，不进概括做法的架。'},
+  {name:'把句子分两类',now:'点出下面4句里已经做的做法句',cards:['下面4句，点选<b>已经做的做法句</b>（比如「开通线路12条」这种）。'],multi:true,q:'选2句做法',o:['开通城乡线路12条，票价降至2元','村民出行靠黑车，贵且不安全','设候车亭，开通预约乘车','应该加大宣传力度'],a:[0,2],why:'做法句是第1、3句；第2句是问题，第4句是对策。'},
+  {name:'对比差异',now:'只对比差异句：你放哪、参考放哪、分界词是什么',cards:['「村民出行靠黑车」不要写——它是<b>问题</b>，不是已经做的做法。','「应该加大宣传」不要写——它是<b>建议</b>，看到「应该」就分出来。','照上面两类各写一句：一、优化线路票价；二、完善设施服务。'],q:'应该怎么写？',o:['按材料顺序逐条抄','一、优化线路票价；二、完善设施服务'],a:1,why:'同类合并加总括词，不逐条抄。'},
+  {name:'自己写一段',now:'换一段材料，你自己写，写完系统帮你查漏',cards:['材料：某镇建农产品集散中心，统一收购农产品，冷链配送到县城，农户收入增加。','照上面两类各写一句：先写一句总的，再分条写做法。例子：「完善销售渠道：建集散中心，统一收购，冷链配送。」你照这个样子写这段材料。只写做法，不写效果；把词连成句子，别堆关键词。'],write:true,q:'写你的概括（20字以上）',
    points:[['集散中心'],['统一收购','收购'],['冷链配送','冷链']],pointNames:['建集散中心','统一收购','冷链配送'],
    why:'参考：完善销售渠道：建农产品集散中心，统一收购，冷链配送。'}
  ]},
@@ -10623,14 +10725,14 @@ function judgeWrite(v,g){var segs=v.split(/[，。；：、,.;:和与及\n]/);va
 function isDuplicateSubmit(key){var now=Date.now();if(key===lastSubmitKey&&now-lastSubmitAt<300)return true;lastSubmitKey=key;lastSubmitAt=now;return false}
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function isMain(){return cur==='quantity'||cur==='essay'}
-function save(){try{if(cur&&isMain())localStorage.setItem('slice115',JSON.stringify({cur:cur,gate:gate,chain:chain,stats:stats,wrong:wrong,sel:sel,picked:picked,writeTry:writeTry,banner:banner,completed:completed,screenId:cur+'-'+gate,updatedAt:Date.now(),contentVersion:'v127',schemaVersion:1,date:new Date().toISOString().slice(0,10),hintCount:stats?stats.retry:0,writeText:(document.getElementById('sliceWrite')||{}).value||''}));else if(!cur&&chain===false&&window.__kgClearSlice){localStorage.removeItem('slice115');window.__kgClearSlice=false}}catch(_){}}
+function save(){try{if(cur&&isMain())localStorage.setItem('slice115',JSON.stringify({cur:cur,gate:gate,chain:chain,stats:stats,wrong:wrong,sel:sel,picked:picked,writeTry:writeTry,banner:banner,completed:completed,screenId:cur+'-'+gate,updatedAt:Date.now(),contentVersion:'v128',schemaVersion:1,date:new Date().toISOString().slice(0,10),hintCount:stats?stats.retry:0,writeText:(document.getElementById('sliceWrite')||{}).value||''}));else if(!cur&&chain===false&&window.__kgClearSlice){localStorage.removeItem('slice115');window.__kgClearSlice=false}}catch(_){}}
 function unified(q,pickedIdx,firstOk){try{if(window.__kgUnified&&isMain())return window.__kgUnified.record({s:q.q,o:q.o,a:Array.isArray(q.a)?q.a.slice():q.a,w:q.why,mod:cur==='quantity'?'资料分析':'申论',kpId:cur==='quantity'?'kp-l9':'kp-l13'},Array.isArray(pickedIdx)?pickedIdx.slice():pickedIdx,firstOk,'今日一条线')}catch(_){}return null}
 function newStats(){return{first:0,total:0,retry:0,fast:0}}
 function judgeText(){if(!stats||!stats.total)return'已完成';var r=stats.first/stats.total;if(r>=0.85&&!stats.fast)return'系统判断：独立掌握（答错的已排1/3/7/14复测）';if(r>=0.6)return'系统判断：疑似掌握，答错的已排复测确认';return'系统判断：辅助完成，答错的已排复测，下次先回示范再练';}
 function render(keepScroll){
  var ov=document.getElementById('sampleOverlay');if(!cur){ov.className='';ov.innerHTML='';return}
  var L=LESSONS[cur],g=L.steps[gate];
- var totalStep=chain?((cur==='essay'?6:0)+gate+1):(gate+1), totalAll=chain?12:L.steps.length;
+ var _qN=LESSONS.quantity.steps.length,totalStep=chain?((cur==='essay'?_qN:0)+gate+1):(gate+1), totalAll=chain?(_qN+LESSONS.essay.steps.length):L.steps.length; /* v128 步数按实际 steps 动态算 */
  var segTxt=chain?('（'+(cur==='essay'?'申论':'资料')+'第'+(gate+1)+'/'+L.steps.length+'步）'):'';
  var doneTxt=completed.length?(' · ✓已完成'+completed.length+'/'+totalAll+'步'):'';
  var h='<div class="sample-wrap"><div class="sample-top"><button data-s="close">‹ 返回</button><span class="sample-tag">'+esc(g.name)+' · 第'+totalStep+'/'+totalAll+'步'+segTxt+doneTxt+'</span></div>';
@@ -10659,7 +10761,7 @@ function render(keepScroll){
  h+='</div>';ov.innerHTML=h;ov.className='on';if(!keepScroll)ov.scrollTop=0;save();
 }
 function advance(why){
- var cid=(chain&&cur==='essay'?6:0)+gate;if(completed.indexOf(cid)<0)completed.push(cid);
+ var cid=(chain&&cur==='essay'?LESSONS.quantity.steps.length:0)+gate;if(completed.indexOf(cid)<0)completed.push(cid);
  banner='✓ '+why;
  var L=LESSONS[cur];
  if(gate>=L.steps.length-1){
@@ -10667,7 +10769,7 @@ function advance(why){
   try{localStorage.setItem('sampleDone.'+cur,new Date().toISOString().slice(0,10));localStorage.setItem('slice115judge',judgeText());if(window.__kgUnified&&(cur==='quantity'||cur==='essay'))window.__kgUnified.passLesson(cur==='quantity'?'L9':'L13')}catch(_){}
   var ov=document.getElementById('sampleOverlay');
   var isMainDone=(cur==='quantity'||cur==='essay');
-  doneTitle=isMainDone?'✓ 今日一条线完成（12/12步）':('✓ '+L.title+' 完成');
+  doneTitle=isMainDone?('✓ 今日一条线完成（'+(LESSONS.quantity.steps.length+LESSONS.essay.steps.length)+'/'+(LESSONS.quantity.steps.length+LESSONS.essay.steps.length)+'步）'):('✓ '+L.title+' 完成');
   ov.innerHTML='<div class="sample-wrap"><h2>'+esc(doneTitle)+'</h2><div class="sample-card"><p>'+esc(banner)+'</p>'+(isMainDone?'<p><b>'+esc(judgeText())+'</b></p><p>不用打卡。答错的已排进复测队列，按1/3/7/14天复测；完成标识保留在首页。</p>':'<p>这组带练做完了。</p>'+(cur==='bili'?'<p>带练完成，现在可以去看原课（链接不替代总结带练）：<a href="https://www.bilibili.com/video/BV1Jm6eYgEdf/" target="_blank" rel="noopener">去B站看原课 ›</a></p>':''))+'</div><button class="sample-btn" data-s="close">完成</button></div>';
   ov.className='on';if(cur==='quantity'||cur==='essay')window.__kgClearSlice=true;cur=null;chain=false;save();return;
  }
@@ -10740,7 +10842,7 @@ function isoKey(){return crypto.subtle.importKey('raw',new TextEncoder().encode(
 function isoSbHeaders(key,extra){var h={'apikey':key,'Authorization':'Bearer '+key,'Accept':'application/json'};if(extra)for(var k in extra)h[k]=extra[k];return h}
 function isoUpload(pack,note){
  var key=(typeof syncKey==='function')?syncKey():'';
- if(!key||!window.crypto||!crypto.subtle){if(note)note.textContent='河南模拟题包已导入本机；云同步未配置，其他端需各自导入一次。';return}
+ if(!key||!window.crypto||!crypto.subtle){if(note)note.textContent='河南题包已导入本机；云同步未配置，其他端需各自导入一次。';return}
  var iv=crypto.getRandomValues(new Uint8Array(12));
  Promise.all([isoRowId(),isoKey()]).then(function(r){
   return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},r[1],new TextEncoder().encode(JSON.stringify(pack))).then(function(ct){
@@ -10751,10 +10853,10 @@ function isoUpload(pack,note){
      ?fetch(SYNC_CFG.url+'/rest/v1/kaogong_progress?id=eq.'+encodeURIComponent(r[0]),{method:'PATCH',headers:isoSbHeaders(key,{'Content-Type':'application/json','Prefer':'return=minimal'}),body:body})
      :fetch(SYNC_CFG.url+'/rest/v1/kaogong_progress',{method:'POST',headers:isoSbHeaders(key,{'Content-Type':'application/json','Prefer':'return=minimal'}),body:body});
     return req.then(function(res){if(!res.ok)throw new Error('http '+res.status);
-     if(note)note.textContent='河南模拟题包已加密同步：其他端设同一同步码（不必开共行）打开 App 自动拉取，不用再导入。';});
+     if(note)note.textContent='河南题包已加密同步：其他端设同一同步码（不必开共行）打开 App 自动拉取，不用再导入。';});
    });
   });
- }).catch(function(){if(note)note.textContent='河南模拟题包已导入本机；加密同步没成功（网络问题），联网后重新导入一次即可补传。'});
+ }).catch(function(){if(note)note.textContent='河南题包已导入本机；加密同步没成功（网络问题），联网后重新导入一次即可补传。'});
 }
 /* v121 河南模拟题包随 App 分发(零操作):密文包 data/iso-bundle.json 压缩+AES-GCM 混淆加密,
    打开自动解密存本机,不用导入不用设同步码。混淆密钥为代码内派生常量(非用户同步码),
@@ -10785,9 +10887,9 @@ function isoBundleLoad(note,done){
   if(!pack.questions)throw new Error('bad pack');
   var cur=isoPack();
   if(!cur||(pack.version||1)>(cur.version||1))localStorage.setItem('kg-isolation-pack',text);
-  if(note)note.textContent='河南模拟+补充题库已就绪：'+pack.questions.length+' 题 · 考点标注 '+Object.keys(pack.annotations||{}).length+' 条，点「河南模拟+补充题库」直接练（不用导入）。';
+  if(note)note.textContent='河南专项组卷已就绪：题包 '+pack.questions.length+' 题 · 考点标注 '+Object.keys(pack.annotations||{}).length+' 条，点「河南专项组卷」组 60 题（不用导入）。';
   if(done)done(isoPack());
- }).catch(function(){if(note&&!isoPack())note.textContent='河南模拟+补充题库题包加载没成功，联网刷新一次即可；也可在「我的」→高级设置手动导入题包。';if(done)done(isoPack())});
+ }).catch(function(){if(note&&!isoPack())note.textContent='河南专项组卷题包加载没成功，联网刷新一次即可；也可在「我的」→高级设置手动导入题包。';if(done)done(isoPack())});
 }
 var isoPulled=false;
 function isoPull(note){
@@ -10803,13 +10905,15 @@ function isoPull(note){
     var pack=JSON.parse(new TextDecoder().decode(pt));
     if(!pack.questions)throw new Error('bad');
     localStorage.setItem('kg-isolation-pack',JSON.stringify(pack));
-    if(note)note.textContent='题包已自动同步：河南模拟+补充题库 '+pack.questions.length+' 题 · 考点标注 '+Object.keys(pack.annotations||{}).length+' 条（明文只存本机）。';
+    if(note)note.textContent='题包已自动同步：河南专项组卷 '+pack.questions.length+' 题 · 考点标注 '+Object.keys(pack.annotations||{}).length+' 条（明文只存本机）。';
    });
   });
  }).catch(function(){/* 解密失败/无密文静默保留本地包，不刷屏；note 已有同码提示 */});
 }
 function henanNoteText(pack){
- return pack?('河南模拟+补充题库已就绪：'+(pack.questions||[]).length+' 题 · 点开直接练 ›'):'题包正在自动加载…';
+ if(!pack)return '题包正在自动加载…';
+ var hn=(pack.questions||[]).filter(function(q){return q&&q.pool===true&&/^hn-/.test(String(q.qid||''))}).length;
+ return '河南题 '+hn+' 道入池 · 点开组 60 题 ›';
 }
 function bindHenan(){
  var note=document.getElementById('kgHenanNote'),pack=isoPack();
@@ -10825,28 +10929,29 @@ document.addEventListener('change',function(e){
  var note=document.getElementById('kgIsoSettingsNote');
  var f=file.files&&file.files[0];if(!f)return;
  var r=new FileReader();
- r.onload=function(){try{var pack2=JSON.parse(r.result);if(!pack2.questions)throw new Error('bad');localStorage.setItem('kg-isolation-pack',JSON.stringify(pack2));if(note)note.textContent='题包已导入：河南模拟+补充题库 '+pack2.questions.length+' 题 · 考点标注 '+Object.keys(pack2.annotations||{}).length+' 条，正在加密同步…';isoUpload(pack2,note);var hn=document.getElementById('kgHenanNote');if(hn)hn.textContent=henanNoteText(pack2)}catch(err){if(note)note.textContent='导入失败：文件不是河南模拟题包格式。'}};
+ r.onload=function(){try{var pack2=JSON.parse(r.result);if(!pack2.questions)throw new Error('bad');localStorage.setItem('kg-isolation-pack',JSON.stringify(pack2));if(note)note.textContent='题包已导入：河南专项组卷 '+pack2.questions.length+' 题 · 考点标注 '+Object.keys(pack2.annotations||{}).length+' 条，正在加密同步…';isoUpload(pack2,note);var hn=document.getElementById('kgHenanNote');if(hn)hn.textContent=henanNoteText(pack2)}catch(err){if(note)note.textContent='导入失败：文件不是河南题包格式。'}};
  r.readAsText(f);
 });
 var isoIdx=0,isoPicked=-1,isoDone=false;
-function openIsolationPractice(){
+function openIsolationPractice(){ /* v128:河南入口改专项组卷60题,走统一答题链,不再单题 overlay */
  var pack=isoPack(),ov=document.getElementById('sampleOverlay');
- if(!pack||!(pack.questions||[]).length){ov.innerHTML='<div class="sample-wrap"><h2>河南模拟+补充题库</h2><div class="sample-card"><p>题包正在自动加载，稍等一下…</p></div><button class="sample-btn" data-s="close">返回</button></div>';ov.className='on';
-  isoBundleTried=false;isoBundleLoad(null,function(p2){if(p2&&(p2.questions||[]).length&&ov.className==='on')openIsolationPractice()});return}
- isoIdx=Math.floor(Math.random()*pack.questions.length);isoPicked=-1;isoDone=false;renderIsolation(pack);
+ if(!pack||!(pack.questions||[]).length){ov.innerHTML='<div class="sample-wrap"><h2>河南专项组卷</h2><div class="sample-card"><p>题包正在自动加载，稍等一下…</p></div><button class="sample-btn" data-s="close">返回</button></div>';ov.className='on';
+  isoBundleTried=false;isoBundleLoad(null,function(p2){if(p2&&(p2.questions||[]).length&&ov.className==='on'){ov.className='';ov.innerHTML='';openIsolationPractice()}});return}
+ if(window.startHenanSpecial){startHenanSpecial();return}
+ isoIdx=Math.floor(Math.random()*pack.questions.length);isoPicked=-1;isoDone=false;renderIsolation(pack); /* 兜底:统一链不可用时旧单题 */
 }
 function cleanMdImg(t){return String(t||'').replace(/!\[[^\]]*\]\([^)]*\)/g,'[图]').replace(/\[([^\]]+)\]\((?:https?:\/\/)[^)]*\)/g,'$1')}
 function renderIsolation(pack){
  var q=pack.questions[isoIdx],ov=document.getElementById('sampleOverlay');
  var ann=(pack.annotations||{})[String(q.qid||'')]||null;
  var kadian=(ann&&(ann.kadian||ann.point||ann.topic))||q.module||'';
- var h='<div class="sample-wrap"><div class="sample-top"><button data-s="close">‹ 返回</button><span class="sample-tag">河南模拟+补充题库 · 第'+(isoIdx+1)+'/'+pack.questions.length+'题 · '+(q.year||'')+' · 第三方参考答案非官方</span></div>';
+ var h='<div class="sample-wrap"><div class="sample-top"><button data-s="close">‹ 返回</button><span class="sample-tag">河南专项组卷 · 第'+(isoIdx+1)+'/'+pack.questions.length+'题 · '+(q.year||'')+' · 第三方参考答案非官方</span></div>';
  h+='<div class="sample-card"><p class="sample-tag">第'+(isoIdx+1)+'/'+pack.questions.length+'题 · 考点：'+esc(kadian||'暂无考点标注，按解析复盘')+'</p><p><b>'+esc(cleanMdImg(q.stem))+'</b></p>';
  q.options.forEach(function(o,i){var cls=isoDone?(i===q.answer?' ok':(i===isoPicked?' bad':'')):'';h+='<button class="sample-opt'+cls+'" data-iso="'+i+'">'+'ABCD'[i]+'. '+esc(cleanMdImg(o))+'</button>'});
  if(isoDone){h+='<div class="sample-why">'+(isoPicked===q.answer?'✓ 对了。':'✗ 不对，已记错题本并排进复测队列'+(window.__kgIsoCounts?'（错题共'+window.__kgIsoCounts.wrong+'道 · 复测队列共'+window.__kgIsoCounts.queue+'道，明天到期）':'')+'。')+esc(cleanMdImg(q.explanation||'暂无解析，按考点复盘。'))+'<br>考点：'+esc(kadian||'暂无考点标注，按解析复盘')+'</div><button class="sample-btn" id="kgIsoNext">下一题</button>'}
  h+='</div></div>';ov.innerHTML=h;ov.className='on';ov.scrollTop=0;
  ov.querySelectorAll('[data-iso]').forEach(function(b){b.onclick=function(){if(isoDone)return;isoPicked=+b.getAttribute('data-iso');isoDone=true;
-   try{if(window.__kgUnified)window.__kgIsoCounts=window.__kgUnified.record({isoOnly:true,qid:q.qid!=null&&q.qid!==''?q.qid:isoIdx,legacyKey:'iso-'+isoIdx,mod:q.module||'综合',year:q.year||null},isoPicked,isoPicked===q.answer,'河南模拟+补充题库')}catch(_){}
+   try{if(window.__kgUnified)window.__kgIsoCounts=window.__kgUnified.record({isoOnly:true,qid:q.qid!=null&&q.qid!==''?q.qid:isoIdx,legacyKey:'iso-'+isoIdx,mod:q.module||'综合',year:q.year||null},isoPicked,isoPicked===q.answer,'河南专项组卷')}catch(_){}
    renderIsolation(pack)}});
  var nx=document.getElementById('kgIsoNext');if(nx)nx.onclick=function(){isoIdx=(isoIdx+1)%pack.questions.length;isoPicked=-1;isoDone=false;renderIsolation(pack)};
 }
@@ -10854,9 +10959,10 @@ function inject(){
  var host=document.getElementById('todayMainCard');if(!host)return;
  var rs=null;try{rs=JSON.parse(localStorage.getItem('slice115')||'null')}catch(_){}
  var doneToday=false;try{doneToday=localStorage.getItem('sampleDone.essay')===new Date().toISOString().slice(0,10)}catch(_){}
- var step=rs?((rs.cur==='essay'?6:0)+rs.gate+1):(doneToday?12:0);
- var progTxt=rs?('第'+step+'/12步 · '+(rs.cur==='essay'?'申论第'+(rs.gate+1)+'/6步':'资料第'+(rs.gate+1)+'/6步'))
-   :(doneToday?'已完成 12/12步':'还没开始 · 共12步');
+  var _qN2=LESSONS.quantity.steps.length,_allN=_qN2+LESSONS.essay.steps.length;
+  var step=rs?((rs.cur==='essay'?_qN2:0)+rs.gate+1):(doneToday?_allN:0);
+ var progTxt=rs?('第'+step+'/'+_allN+'步 · '+(rs.cur==='essay'?'申论第'+(rs.gate+1)+'/'+LESSONS.essay.steps.length+'步':'资料第'+(rs.gate+1)+'/'+_qN2+'步'))
+   :(doneToday?('已完成 '+_allN+'/'+_allN+'步'):('还没开始 · 共'+_allN+'步'));
  var btnTxt=rs?'继续今天的学习':(doneToday?'今日已完成 · 再练一遍':'开始今天的学习');
  var sig=progTxt+'|'+btnTxt;
  if(host.dataset.sig!==sig||!host.querySelector('#sliceStart')){
