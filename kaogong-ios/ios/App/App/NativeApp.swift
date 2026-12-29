@@ -4322,7 +4322,7 @@ struct QuizView: View {
                         let tier = hintTier[idx] ?? 0
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(0..<min(tier, 3), id: \.self) { i in
-                                Text("提示\(i + 1)：\(t130Hints(q.module)[i])").font(.caption)
+                                Text("提示\(i + 1)：\(t130Hints(String(catKey.split(separator: "/").first ?? ""))[i])").font(.caption)
                             }
                             if tier < 3 {
                                 Button("卡住了，给个提示（第\(tier + 1)档/共3档）") { hintTier[idx] = tier + 1 }
@@ -11674,7 +11674,7 @@ struct EssayDetailView: View {
             filterEssayMaterials(prompt: $0.prompt, mats: materials)
         } ?? materials
         return VStack(alignment:.leading, spacing: 8) {
-            Text("申论智能批改 · \(g.day) · 只查漏不判官方分、不代写")
+            Text("申论智能批改 · \(g.day) · 只查漏不判官方分、不代写").font(.caption).foregroundColor(.secondary)
             if let scores = g.scores {
                 let tot = scores.compactMap { $0.score }.reduce(0, +)
                 let mx = scores.filter { $0.score != nil }.map { $0.max }.reduce(0, +)
@@ -11684,7 +11684,6 @@ struct EssayDetailView: View {
                         .font(.subheadline.bold()).foregroundColor(kTeal)
                 }
             }
-                .font(.caption).foregroundColor(.secondary)
             if let scores = g.scores {
                 // 机器可核层
                 Text("机器可核层（本地规则）").bold().font(.subheadline).foregroundColor(kTeal)
