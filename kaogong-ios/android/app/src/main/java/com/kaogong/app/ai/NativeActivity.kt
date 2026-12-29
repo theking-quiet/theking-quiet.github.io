@@ -1078,7 +1078,7 @@ class Store(ctx: Context) {
             reviewQueue.map { if (it.key == key) it.copy(step = 0, next = addDaysStr(1),
                 errTag = tag.ifEmpty { it.errTag }, kpId = kp,
                 exp = xp.ifEmpty { it.exp }, seenAnswer = it.seenAnswer || q.seenAnswer,
-                subcat = q.subcat.ifEmpty { it.subcat }, updatedAt = System.currentTimeMillis()) else it }
+                subcat = q.subcat.ifEmpty { it.subcat }) else it }
         } else {
             reviewQueue + ReviewItem(key, q.id, module, q.s, q.o, q.a, q.w, q.d,
                 0, addDaysStr(1), tag, kp, xp, q.seenAnswer, q.subcat)
@@ -1113,7 +1113,7 @@ class Store(ctx: Context) {
         } else {
             val nextStep = curStep + 1
             reviewQueue.map { if (it.key == key)
-                it.copy(step = nextStep, next = addDaysStr(t130NextDays(nextStep))) // v130 单调度取早 else it }
+                it.copy(step = nextStep, next = addDaysStr(t130NextDays(nextStep))) else it } // v130 单调度取早
         }
         saveReview(); markDirty()
     }
@@ -5331,7 +5331,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                         fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Teal)
                     T130Bar("选一个最像的答案，点一下就行", "先排掉明显不对的，再在剩下两项里选", title)
                     Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp)) { RichText(q.s) }
-                    val mod130 = moduleOf(q)
+                    val mod130 = q.mod.ifEmpty { catKey }.substringBefore("/")
                     if (picked == null && idx < 2 && routeCount < 6 && (mod130 == "资料分析" || mod130 == "数量关系")) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("先选打法，再动笔：选项差很多就估算，差一点点就精算",
@@ -5364,7 +5364,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                             .background(bg)
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                            .clickable(enabled = p == null && !(idx < 2 && routeCount < 6 && routePick[idx] == null && (moduleOf(q) == "资料分析" || moduleOf(q) == "数量关系")), interactionSource = MutableInteractionSource(), indication = null) { // v112 主刷题选项无闪
+                            .clickable(enabled = p == null && !(idx < 2 && routeCount < 6 && routePick[idx] == null && (mod130 == "资料分析" || mod130 == "数量关系")), interactionSource = MutableInteractionSource(), indication = null) { // v112 主刷题选项无闪
                                 if (picked != null) return@clickable
                                 picked = i
                                 val ok = i == q.a
@@ -7885,7 +7885,6 @@ fun DiagThinkCard(lesson: Lesson, store: Store) {
     }
 }
 
-@Composable
 
 // v130 教学P0(与Web/iOS同规格):动作条/三档提示/选招/随机/单调度
 @Composable
@@ -7918,6 +7917,7 @@ fun t130NextDays(step: Int, lapses: Int = 0, reps: Int = 0): Int {
 fun t130QOk(q: Question): Boolean =
     q.s.length >= 4 && q.o.size >= 4 && q.a in q.o.indices && q.w.length >= 4
 
+@Composable
 fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                      openQuiz: (String, String, Int) -> Unit, onBack: () -> Unit) {
     val total = if (lesson.mod == "申论") {
