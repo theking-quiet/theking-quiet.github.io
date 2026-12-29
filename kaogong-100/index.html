@@ -1275,7 +1275,7 @@
           <div id="wrongReviewCard"></div>
           <div class="card kg-tools-card"><h3>工具</h3><p class="set-note">按需点一张卡就行，不用逐个点完。</p>
             <div class="kg-tool-grid">
-              <div id="dailyEssayHome"><button type="button" class="card kg-tool" data-act="daily-essay-home"><h3>每日范文</h3><p class="duo-title">看范文 → 拆结构 → 仿写一句</p><p class="set-note duo-sub">先看例子怎么分段，再照着写一句，不一进去就写</p><p class="set-note duo-foot">点开看范文 ›</p></button></div>
+              <div id="dailyEssayHome"><button type="button" class="card kg-tool" data-act="daily-essay-home"><h3>每日范文</h3><p class="duo-title">看范文 → 拆结构 → 点选仿写</p><p class="set-note duo-sub">先看例子怎么分段，再点选仿写对的一句，不空白写</p><p class="set-note duo-foot">点开看范文 ›</p></button></div>
               <button type="button" class="card kg-tool" data-act="tab" data-arg="shizheng"><h3>每月时政</h3><p class="duo-title">2026 年条目 + 刷题</p><p class="set-note duo-sub">按月分组 · 先看条目再刷题巩固</p><p class="set-note duo-foot">点开看时政 ›</p></button>
               <button type="button" class="card kg-tool" data-henan-open="1"><h3>河南专项组卷</h3><p class="duo-title">河南年份题组卷 60 题</p><p class="set-note duo-sub">第三方参考答案非官方</p><p class="set-note duo-foot" id="kgHenanNote">题包自动加载，点开直接组卷 ›</p></button>
               <button type="button" class="card kg-tool" data-sample-open="bili"><h3>看课方法</h3><p class="duo-title">先总结，再看视频</p><p class="set-note duo-sub">记方法一句话，做对同类题才算会</p><p class="set-note duo-foot">开始带练 ›</p></button>
@@ -1286,7 +1286,7 @@
           <div id="dailyCard"></div>
           <div id="loopTodayCard"></div>
           <details class="more-stages card"><summary><span class="ms-title">🎯 目标65–70分 · 资料言语判断是基本盘（点开看拆解）</span><span class="ms-chev">▸</span></summary><p class="set-note">60%正确率不够（约55–60分）。65分需对约80–83/120题（估算）：资料80–85%（16–17/20，第一优先）·判断70–75%·言语72–75%·数量只保基础题约4题、难题放弃·常识55–60%。每天120分（v81四方审查改）：行测70（资料25+判断15+言语15+错题复盘10+数量/常识隔日轮换5）+申论50（审题找点15+小题书写20+逐点查漏二次重写15）。申论最卡，先练审题找点再书写；数量常识不每天硬挤。验收：基础期独立题言语/判断≥65%、资料≥70%；强化期资料≥80%、判断/言语≥70%；冲刺模考两次均分行测≥63再冲65、申论≥60。未达线只回炉错题复测，不赶新课。每周一次同结构验收（题库抽题），蒙对/提示题强制回流复测不计掌握，例题曝光多次自动换题洗牌防背。分数为估算不保证，以模考为准。</p></details>
-          <details class="more-stages card"><summary><span class="ms-title">今天不用选：点开始一条线走完（点开看2小时安排）</span><span class="ms-chev">▸</span></summary><p class="set-note">0–10分 每日范文三步（看范文→拆结构→仿写一句）· 10–70分 微课一课（课前2题摸底→学方法→随堂新题）· 70–100分 对口新题限时练 · 100–115分 错题复测（3天变式新题、7天回测）· 115–120分 记一句话经验收尾。题目有问题点「题目有误」，这题就不再出现。</p></details>
+          <details class="more-stages card"><summary><span class="ms-title">今天不用选：点开始一条线走完（点开看2小时安排）</span><span class="ms-chev">▸</span></summary><p class="set-note">0–10分 每日范文三步（看范文→拆结构→点选仿写）· 10–70分 微课一课（课前2题摸底→学方法→随堂新题）· 70–100分 对口新题限时练 · 100–115分 错题复测（3天变式新题、7天回测）· 115–120分 记一句话经验收尾。题目有问题点「题目有误」，这题就不再出现。</p></details>
         </div>
         <div class="learn-panel" id="learnPanel-course">
           <div id="courseFilterBar"></div>
@@ -8628,12 +8628,13 @@ function renderDailyEssay() {
         '<p><b>采分点</b></p><ul>' + scoring + "</ul>" +
         '<p><b>范文思路</b>：' + esc(card.modelIdea) + "</p>" +
         '<p><b>3个规范词（分论点总括语）</b>：' + card.normWords.map(esc).join(" · ") + "</p>" +
-        '<p><b>10分钟仿写</b>：' + esc(card.task) + "</p>" +
-        '<textarea class="essay-area" id="dailyEssayText" placeholder="在这里仿写一段，≥80字后可标记已仿写（或勾满要素清单）">' +
-          esc(st.text || "") + "</textarea>" +
-        '<div class="essay-count"><span id="dailyEssayCount">' + (st.text ? st.text.length : 0) + "</span> 字（下限 80 字）</div>" +
-        '<p><b>要素清单</b>（勾满也可标记）</p>' + checks +
-        '<p><b>自评量规</b>（四项，仿写后自打）</p>' + rub +
+        '<p><b>点选仿写</b>（不用空白写）：' + esc(card.task) + "</p>" +
+        '<p class="set-note">点选仿写得对的一句，点对自动标记已仿写；点错会提示，不锁。</p>' +
+        '<button type="button" class="btn ghost" style="display:block;width:100%;text-align:left;margin:8px 0;min-height:52px" data-act="daily-essay-pick" data-arg="0">A. 用规范词「' + esc((card.normWords && card.normWords[0]) || "完善") + '」带分论点：' + esc((card.subPoints && card.subPoints[0]) || card.thesis) + "</button>" +
+        '<button type="button" class="btn ghost" style="display:block;width:100%;text-align:left;margin:8px 0;min-height:52px" data-act="daily-essay-pick" data-arg="1">B. 只写口号：要努力提升水平，越努力越好。</button>' +
+        '<button type="button" class="btn ghost" style="display:block;width:100%;text-align:left;margin:8px 0;min-height:52px" data-act="daily-essay-pick" data-arg="2">C. 把材料里的效果和夸奖抄下来，不写做法。</button>' +
+        '<p><b>要素清单</b>（对照自检，勾满也可标记）</p>' + checks +
+        '<p><b>自评量规</b>（四项，点选仿写后自打）</p>' + rub +
         '<p class="set-note">' + esc(card.note) + "</p></div>";
     }
     b.innerHTML = '<div class="card" style="margin-bottom:16px;"><h3>每日范文 · ' + today.key + "</h3>" +
@@ -8643,7 +8644,7 @@ function renderDailyEssay() {
       (st.imitated ? " · ✓ 今日已仿写" : st.seen ? " · ✓ 今日已看" : "") + "</p>" +
       dailyEssayFullCard(card, "today") +
       '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">' +
-      '<button type="button" class="btn accent" data-act="daily-essay-toggle">' + (DAILY_ESSAY_OPEN ? "收起拆解＋仿写" : "展开拆解＋仿写") + "</button>" +
+      '<button type="button" class="btn accent" data-act="daily-essay-toggle">' + (DAILY_ESSAY_OPEN ? "收起拆解＋点选仿写" : "展开拆解＋点选仿写") + "</button>" +
       '<button type="button" class="btn ghost" data-act="daily-essay-seen">标记已看</button>' +
       '<button type="button" class="btn ghost" data-act="daily-essay-imitate">标记已仿写</button></div>' +
       '<p class="note-line" id="dailyEssayNote"></p>' + detail +
@@ -8670,6 +8671,16 @@ function dailyEssayCollect() {
   st.updatedAt = Date.now();
   return st;
 }
+function dailyEssayPickImitate(i) {
+  var note = $("dailyEssayNote");
+  if (i !== 0) {
+    if (note) note.textContent = i === 1 ? "还没对：只写口号没有总括词带材料细节。选 A 那种规范词＋分论点的句式。" : "还没对：效果和夸奖不是做法。选 A 那种规范词＋分论点的句式。";
+    return;
+  }
+  var st = dailyEssayCollect();
+  st.imitated = Date.now(); if (!st.seen) st.seen = st.imitated;
+  saveState(); renderDailyEssay();
+}
 function dailyEssayMarkSeen() {
   var st = dailyEssayCollect(); if (!st.seen) st.seen = Date.now();
   saveState(); renderDailyEssay();
@@ -8679,7 +8690,7 @@ function dailyEssayMarkImitated() {
   var allChecked = st.checks && st.checks.length >= 6 && st.checks.every(Boolean);
   if ((st.chars || 0) < 80 && !allChecked) {
     var note = $("dailyEssayNote");
-    if (note) note.textContent = "打卡≠学会：先展开拆解仿写≥80字（当前" + (st.chars || 0) + "字），或勾满6项要素清单，才能标记已仿写。";
+    if (note) note.textContent = "打卡≠学会：先展开拆解，点选仿写得对的一句（点对自动标记），或勾满6项要素清单，才能标记已仿写。";
     if (!DAILY_ESSAY_OPEN) { DAILY_ESSAY_OPEN = true; renderDailyEssay(); }
     saveState(); return;
   }
@@ -9054,7 +9065,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         var body = $("settingsBody");
         if (!body) return;
         body.innerHTML =
-          '<div class="card"><h3>我的</h3><p class="set-note">当前版本 <b>v131</b></p><div class="hub-grid">' +
+          '<div class="card"><h3>我的</h3><p class="set-note">当前版本 <b>v132</b></p><div class="hub-grid">' +
           '<button class="hub-item" data-act="tab" data-arg="eval"><b>学习进度</b><span>已过关、待复测、先补的课与建议下一课</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="wrong"><b>错题本' + (kgCounts().wrong ? ' <span class="wb-badge">' + kgCounts().wrong + '</span>' : '') + '</b><span>答错自动收进来，重做答对就移出</span></button>' +
           '<button class="hub-item" data-act="tab" data-arg="fav"><b>收藏夹' + (S.fav.length ? ' <span class="wb-badge">' + S.fav.length + '</span>' : '') + '</b><span>收藏的好题与笔记，答对的题也能留</span></button>' +
@@ -9733,6 +9744,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "daily-essay-home") { DAILY_ESSAY_OPEN = true; showView("essay"); var _aux = document.getElementById("essayAux"); if (_aux) _aux.open = true; renderDailyEssay(); setTimeout(function(){ var _de = document.getElementById("dailyEssay"); if (_de) _de.scrollIntoView({block:"start"}); }, 80); }
         else if (act === "daily-essay-seen") dailyEssayMarkSeen();
         else if (act === "daily-essay-imitate") dailyEssayMarkImitated();
+        else if (act === "daily-essay-pick") dailyEssayPickImitate(parseInt(arg, 10) || 0);
         else if (act === "daily-essay-hist") { var hi = parseInt(arg, 10); DAILY_ESSAY_HIST = (DAILY_ESSAY_HIST === hi ? 0 : hi); DAILY_ESSAY_HIST_FULL_OPEN = false; renderDailyEssay(); }
         else if (act === "daily-essay-full-toggle") { if (arg === "hist") DAILY_ESSAY_HIST_FULL_OPEN = !DAILY_ESSAY_HIST_FULL_OPEN; else DAILY_ESSAY_FULL_OPEN = !DAILY_ESSAY_FULL_OPEN; renderDailyEssay(); }
         else if (act === "daily-essay-toggle") { DAILY_ESSAY_OPEN = !DAILY_ESSAY_OPEN; renderDailyEssay(); }
@@ -11022,31 +11034,30 @@ img{max-width:100%;height:auto}
 (function(){
 /* v117:答对自动推进只推进一次(重复提交幂等,无固定全局锁,点选立即反馈);答错READY→WRONG→READY立即重试;会话级进度(屏ID/已完成/尝试/草稿/更新时间/内容版本)每步立即落盘。 */
 var LESSONS={
- quantity:{title:'资料 · 增长率与基期量',steps:[
-  {name:'圈问法',now:'今天只学一件事：求基期。看到「比上年增长」，就先圈问法',cards:['题：2025年收入120万元，比上年增长20%。求2024年收入。','<b>比谁，谁是基期。</b>拿2024年当尺子，现期=基期×(1+增长率)。'],q:'这题求的是？',o:['现期（2025年）','基期（2024年）'],a:1,why:'问2024年，就是求基期。',formula:'基期 = 现期 ÷ (1+增长率)；现期 = 基期 × (1+增长率)'},
-  {name:'定位数据',now:'看我做一遍，每步旁边写为什么，只看不用答',cards:['定位：现期120万元，增长率20%。','为什么先标量：公式方向才不会用反。'],q:'第一步先干什么？',o:['先猜基期约140','先标：现期120，增长率20%'],a:1,why:'先标已知量，公式才不会用反。',formula:'基期 = 现期 ÷ (1+增长率)'},
-  {name:'列式',now:'照样子做，只改模板里1处：先想，再揭示',cards:['已标：现期120，增长率20%。先在心里列式，再点。','模仿：现期180、增长25%，基期=180÷(1+0.25)。'],q:'列式选哪个？',o:['120 ÷ 1.2 = 100万元','120 × 1.2 = 144万元'],a:0,why:'基期=现期÷(1+20%)，得100万元。',formula:'基期 = 现期 ÷ (1+增长率)，增长率先化小数'},
-  {name:'一种估算',now:'说法变了考点没变，先找藏起来的信号',cards:['估算（选项差距大时用）：156÷1.3，先想1.3×120=156，商约120。','适用：选项相差明显；选项很接近时老实精算。'],q:'156÷1.3约等于？',o:['126','120','109'],a:1,why:'1.3×120=156，商就是120。',formula:'估算：先凑整乘回去验商，选项接近时精算'},
-  {name:'独立新题',now:'没提示，像考场一样做，对错我判',cards:['某店今年收入90万元，比去年增长25%。'],q:'去年收入是多少万元？',o:['72','67.5','112.5'],a:0,why:'90÷1.25=72。',formula:'基期 = 现期 ÷ (1+增长率)',
-   reason:{q:'为什么用除法？',o:['增长了就减25%','现期=基期×1.25，求基期要除回去'],a:1,why:'理由对：公式反推用除。'}},
-  {name:'错因回炉',now:'反过来求现期，防方向用反',cards:['基期80，增长15%。求现期往前乘。'],q:'现期是多少？',o:['68','95','92'],a:2,why:'80×1.15=92。求基期除、求现期乘，方向别反。',formula:'现期 = 基期 × (1+增长率)'}
+ essay:{title:'申论 · 零基础样板（9屏）',steps:[
+  {name:'申1 只看老师做',now:'今天不用写。盯住老师画哪句、删哪几个字',watch:true,cards:['材料句：「村里投资建设了集散中心，村民收入增加。」','老师画出这一整句：<mark>村里投资建设了集散中心</mark>，再删掉「村里、投资、了」，答案只剩「建设集散中心」。','「村民收入增加」老师不画——那是钱变多了，不是村里动手干的事。'],q:'盯住老师画哪句、删哪几个字了吗？',o:['看老师做一遍'],a:0,why:'记住这个动作：先画整句，再删字。'},
+  {name:'申2 题目说人话',now:'这题问村里干了哪些事。例：建仓库是事，收入变多不是事',watch:true,cards:['题目原话是「概括该村的做法」，说人话就是：<b>村里动手干了哪些事，只写这些。</b>','建仓库——是事，要写。收入变多——不是事，不写。'],q:'这题只找村里动手干的事，明白了吗？',o:['知道了'],a:0,why:'只找动手干的事，钱变多的不写。'},
+  {name:'申3 带任务读',now:'读的时候，遇到建、修、设、办这类动作词停一下',watch:true,cards:['短材料：某村投资<b>建设</b>了农产品集散中心，<b>修建</b>了仓库，统一收购农产品，村民收入增加。','读到「建设」「修建」停一下——动作词后面就是村里干的事。'],q:'读完了吗？',o:['读完了'],a:0,why:'材料里两个动作：建设集散中心、修建仓库。'},
+  {name:'申4 照着点',now:'点老师划黄的这一整句，不要只点一个词',cards:['老师划黄的是这一整句：<mark>村里投资建设了集散中心</mark>。','下面点出和划黄一模一样的<b>整句</b>。'],q:'点老师划黄的整句',o:['村里投资建设了集散中心','集散中心','村民收入增加'],a:0,why:'对，就是这一整句。先整句画出来，下一步再删字。',hints:['','只点一个词不够，要点完整的一整句：村里投资建设了集散中心。','「收入增加」是钱变多了，老师没划它。点划黄的整句。']},
+  {name:'申5 删字（先看例子）',now:'先看例子，再点这句里被删的词',cards:['例子：「村里投资建设了集散中心」删掉「村里、投资、了」，剩「<b>建设集散中心</b>」，意思没变。','记住：<b>删掉后意思不变才删，答案只留动作＋对象。</b>','现在看新句：「村里修建了仓库」，哪一组词该删？'],q:'点出被删的那组词',o:['村里、了','修建、仓库','村里、仓库'],a:0,why:'删掉「村里、了」，剩「修建仓库」，意思没变。',hints:['','「修建」是动作、「仓库」是对象，删了就不知道干了啥，不能删。只删意思不变的词。','「仓库」是对象不能删。想想例子里删的是哪类词。']},
+  {name:'申6 动作还是钱变多',now:'哪个是村里动手干的？钱变多的不写进答案',cards:['两个候选：「建了仓库」和「收入增加」。','问自己：哪个是村里动手干的，哪个是钱变多了？'],q:'哪个能写进答案？',o:['建了仓库','收入增加'],a:0,why:'「建了仓库」是动手干的，写；「收入增加」是钱变多了，不写。',hints:['','「收入增加」是钱变多了，不是村里动手干的事，不写进答案。再选。']},
+  {name:'申7 第二条跟做',now:'还按三小步：找动作句 → 删字 → 排除钱变多。老师划完，你点对不对',cards:['第二条材料：「村里修建了仓库，村民收入增加。」','老师这样做：划「村里修建了仓库」→ 删「村里、了」→ 剩「修建仓库」；「收入增加」不写。'],q:'老师这样划对吗？',o:['对','不对'],a:0,why:'对。三小步走完，第二条答案是「修建仓库」。',hints:['','再看一遍：划的是动作句，删的是意思不变的词，钱变多的没写——这样是对的。']},
+  {name:'申8 完整答案＋三步',now:'答案就三步：划出来 → 删一删 → 排除钱变多',watch:true,cards:['完整答案：<b>建设集散中心、修建仓库。</b>','三步回看：划出来（第4屏）→ 删一删（第5屏）→ 排除钱变多（第6屏）。'],q:'三步看懂了吗？',o:['看懂了'],a:0,why:'申论样板走完。最后一屏判断一句，选错会再讲一遍。'},
+  {name:'申9 热身判断',now:'「修建仓库」能写进答案吗？选错会再讲一遍，不锁进度',backTo:5,cards:['后面填空课我们把答案挖空让你填。先判断这一句。','「修建仓库」——是村里动手干的，还是钱变多了？'],q:'「修建仓库」能写进答案吗？',o:['能，是村里动手干的','不能，是钱变多了'],a:0,why:'能写。申论9屏完成，接下来资料6屏。'}
  ]},
- essay:{title:'申论 L13 · 概括做法',steps:[
-  {name:'审题一句话',now:'先看清要写什么：只写已经做的做法',cards:['题目要你写：<b>概括</b>该县推进县域公交的<b>做法</b>。','只写材料里<b>已经做的事</b>，带原词和数字。例子：「开通城乡线路12条」是做法，要写；「应该多开线路」是建议，不写。'],q:'这题只写什么？',o:['自己想的对策','材料里已经做的做法'],a:1,why:'概括做法只写已做的事，不自己想对策。'},
-  {name:'看写好的例子',now:'先看例子怎么写：每类一句，照着这个样子写',cards:['<span style="color:var(--accent,#0284c7)"><b>一、优化线路票价</b>：开通城乡线路12条，票价降至2元。</span>（出处：材料「开通线路12条，票价降至2元，老人很满意」）','<span style="color:#b45309"><b>二、完善设施服务</b>：设候车亭，开通预约乘车。</span>（出处：材料「村口设了候车亭，还开通预约乘车，村民夸方便」）','删：老人很满意、村民夸方便（效果，不是做法）。'],q:'为什么删“老人很满意”？',o:['那是效果，不是做法','那是做法，要保留'],a:0,why:'概括做法只留做法，效果和夸奖删掉。'},
-  {name:'把例子扩成完整句',now:'第一类已写好，你把第二类两条扩成完整句写出来：二、完善设施服务：设候车亭，开通预约乘车。可照抄句式：二、___：___，___。',cards:['一、优化线路票价：开通线路12条，票价降至2元 ✓（已写好）','二、完善设施服务：___、___（把「设候车亭」「开通预约乘车」放进来）','干扰句：「应该增开更多线路」——先判它是什么。'],q:'「应该增开更多线路」是问题还是对策？',o:['问题','对策'],a:1,why:'「应该」是还没做的对策，不进概括做法的架。'},
-  {name:'把句子分两类',now:'点出下面4句里已经做的做法句',cards:['下面4句，点选<b>已经做的做法句</b>（比如「开通线路12条」这种）。'],multi:true,q:'选2句做法',o:['开通城乡线路12条，票价降至2元','村民出行靠黑车，贵且不安全','设候车亭，开通预约乘车','应该加大宣传力度'],a:[0,2],why:'做法句是第1、3句；第2句是问题，第4句是对策。'},
-  {name:'对比差异',now:'只对比差异句：你放哪、参考放哪、分界词是什么',cards:['「村民出行靠黑车」不要写——它是<b>问题</b>，不是已经做的做法。','「应该加大宣传」不要写——它是<b>建议</b>，看到「应该」就分出来。','照上面两类各写一句：一、优化线路票价；二、完善设施服务。'],q:'应该怎么写？',o:['按材料顺序逐条抄','一、优化线路票价；二、完善设施服务'],a:1,why:'同类合并加总括词，不逐条抄。'},
-  {name:'自己写一段',now:'换一段材料，你自己写，写完系统帮你查漏',cards:['材料：某镇建农产品集散中心，统一收购农产品，冷链配送到县城，农户收入增加。','照上面两类各写一句：先写一句总的，再分条写做法。例子：「完善销售渠道：建集散中心，统一收购，冷链配送。」你照这个样子写这段材料。只写做法，不写效果；把词连成句子，别堆关键词。'],write:true,q:'写你的概括（20字以上）',
-   points:[['集散中心'],['统一收购','收购'],['冷链配送','冷链']],pointNames:['建集散中心','统一收购','冷链配送'],
-   why:'参考：完善销售渠道：建农产品集散中心，统一收购，冷链配送。'}
+ quantity:{title:'资料 · 零基础样板（6屏）',steps:[
+  {name:'资1 先圈问法',now:'先别算、别看选项。圈出题目问的「增加多少」',cards:['题：某村今年收入120万元，去年收入100万元。今年比去年<b>增加多少</b>万元？','先只圈问法，不算。'],q:'点出题目问的问法',o:['增加多少','今年收入120万元','去年收入100万元'],a:0,why:'问的是「增加多少」，就是今年比去年多多少。',hints:['','那是今年的数，不是问法。题目问的是「增加多少」。','那是去年的数，不是问法。题目问的是「增加多少」。']},
+  {name:'资2 老师示范',now:'找今年的数、去年的数，写成：今年数 − 去年数。只看',watch:true,cards:['今年的数：<b style="color:#b45309">120万元</b>；去年的数：<b style="color:#0284c7">100万元</b>。','写成：<b>今年数 − 去年数</b>，就是 120 − 100。'],q:'看懂今年数减去年数了吗？',o:['看懂了'],a:0,why:'先找今年、去年两个数，再相减。'},
+  {name:'资3 半成品填空＋对照',now:'把两个数填进去：今年□ − 去年□。填完马上对：今年、去年找对没',cards:['今年□ − 去年□（今年120万元，去年100万元）','检查一句：「120 − 100」是还没算完的式子，「20」是算出来的得数，别混。'],q:'今年□ − 去年□，填哪一组？',o:['今年120 − 去年100','今年100 − 去年120','今年120 + 去年100'],a:0,why:'今年120、去年100，找对了。120 − 100 = 20，今年比去年多20万元。',hints:['','填反了：100是去年的数。今年的数120要填在前面。','问增加多少是相减，不是相加。今年120减去年100。']},
+  {name:'资4 换数据只列式',now:'换一组数，只找今年、去年并写出没算的式子，先不算得数',cards:['新题：某店今年收入90万元，去年收入75万元。今年比去年增加多少？','只列式，先不算。'],q:'没算的式子选哪个？',o:['今年90 − 去年75','今年75 − 去年90','今年90 + 去年75'],a:0,why:'式子对：今年90减去年75。先不算得数。',hints:['','填反了：75是去年的数，今年90在前面。','增加多少用减法：今年90减去年75。']},
+  {name:'资5 独立1题',now:'自己找今年、去年，写式子；式子对了再算出得数选答案',cards:['某村今年收入150万元，去年收入110万元。今年比去年增加多少万元？'],q:'先选式子：今年数 − 去年数',o:['150 − 110','110 − 150','150 + 110'],a:0,why:'式子对：今年150减去年110。',hints:['','填反了：110是去年的数，今年150在前面。','增加多少用减法，不是相加。'],
+   reason:{q:'式子对了，再算得数：150 − 110 等于多少？',o:['40万元','260万元','30万元'],a:0,why:'150 − 110 = 40，今年比去年多40万元。独立做对了。',hints:['','260是相加的得数。150减110，再算一遍。','再算一遍：150 − 110，个位0、十位4，是40。']}},
+  {name:'资6 最后给名字',now:'你刚才做的叫「增长量」。以后见「增加多少」或「增长量」，都是今年比去年多多少',watch:true,cards:['<b>增长量 ＝ 今年数 − 去年数。</b>','以后题目问「增加多少」或者「增长量」，都是同一件事：今年比去年多多少。'],q:'记住了吗？',o:['记住了'],a:0,why:'15屏走完：申论找动作句删字，资料今年减去年。'}
  ]},
- fanwen:{title:'每日范文 · 拆填仿',steps:[
+ fanwen:{title:'每日范文 · 拆结构点选仿写',steps:[
   {name:'拆结构',now:'先拆：结构公式+分论点，点选中心句',cards:['结构公式：总论点一句 → 分论点三条（总括词+材料细节）→ 结尾回扣。','范文句：<b>完善公共服务，要在设施上补短板。</b>设候车亭、开通预约乘车，让群众出行更方便。','可迁移句式：「完善___，要在___上补短板。」'],q:'哪句是这段的中心句？',o:['完善公共服务，要在设施上补短板','让群众出行更方便'],a:0,why:'中心句定方向，后面是材料原词细节。'},
-  {name:'填关键句',now:'只挖1空：填一句分论点',cards:['总论点：优化公共服务。分论点一：___。'],q:'选填法',o:['完善设施：设候车亭、开通预约乘车','要努力提升服务水平'],a:0,why:'有总括词又有材料细节。'},
-  {name:'仿写自检',now:'仿写1句，本地对照3条自检',cards:['材料：某镇建农产品集散中心，统一收购，冷链配送到县城。','自检3条：①有总括词 ②有材料原词 ③只写做法不写效果。写20字以上、100格以内，不提交不排名。'],write:true,q:'写你的仿写句（20字以上）',
-    points:[['完善','优化','健全','提升'],['集散中心'],['统一收购','收购','冷链配送','冷链']],pointNames:['总括词','集散中心','统一收购/冷链配送'],
-    why:'参考：完善销售渠道：建农产品集散中心，统一收购，冷链配送。做完可去申论页看今日范文全文。'}
+  {name:'填关键句',now:'只挖1空：点选填一句分论点',cards:['总论点：优化公共服务。分论点一：___。'],q:'选填法',o:['完善设施：设候车亭、开通预约乘车','要努力提升服务水平'],a:0,why:'有总括词又有材料细节。'},
+  {name:'仿写点选',now:'不用空白写，点选仿写得对的一句',cards:['材料：某镇建农产品集散中心，统一收购，冷链配送到县城。','自检3条：①有总括词 ②有材料原词 ③只写做法不写效果。下面哪句三条都占？'],q:'哪句仿写对？',o:['完善销售渠道：建农产品集散中心，统一收购，冷链配送。','村民收入增加，日子越过越好。','应该多建几个集散中心。'],a:0,why:'这句有总括词「完善销售渠道」，有材料原词，只写做法。做完可去申论页看今日范文全文。',hints:['','那是效果（收入增加），不是做法。选有总括词＋材料原词的那句。','「应该」是还没做的建议，不是仿写的做法句。']}
  ]},
  shizheng:{title:'每月时政 · 总结带练',steps:[
   {name:'本月主题',now:'先看结论：3条主题+1道带练题',cards:['结论1：时政记「主题+可引用做法」，不背条目原文。','结论2：每条看出处与日期（新华社/中国政府网/河南省政府工作报告等）。','结论3：做法要能对上材料原词，才用得进申论。','带练做法（练归类用，不是新闻条目）：某地开通城乡公交线路12条，票价降至2元，设候车亭并开通预约乘车。'],q:'这条最适合用在哪类题？',o:['公共服务/民生保障类','科技创新类'],a:0,why:'主题是公共服务，做法是开通线路、降票价、设候车亭。'},
@@ -11060,25 +11071,25 @@ var LESSONS={
 var cur=null,gate=0,chain=false,picked={},wrong={},sel=[],banner='',stats=null,stepAt=0,timer=null,writeTry=0,reasonDone=false,doneTitle='',completed=[],lastSubmitKey='',lastSubmitAt=0,formulaShown=false,remedy=false,remedyDone=false;
 /* v127 错因影子标签:只内部记录调度,不对用户展示;补救环:回30秒微课→变式1题→原位续走 */
 function shadowTag(tag){try{var m=JSON.parse(localStorage.getItem('kg-shadow-cause')||'{}');var k=cur+'-'+gate;m[k]={tag:tag,day:new Date().toISOString().slice(0,10),n:((m[k]||{}).n||0)+1};localStorage.setItem('kg-shadow-cause',JSON.stringify(m))}catch(_){}}
-function remedyQ(){return cur==='quantity'?{q:'变式：现期150，增长50%，基期是多少？',o:['100','75'],a:0,why:'150÷1.5=100。回到原题再选。'}:{q:'变式：「设候车亭」是问题、做法还是对策？',o:['做法','对策'],a:0,why:'已经设了，是做法。回到原题再选。'}}
+function remedyQ(){return cur==='quantity'?{q:'变式：今年80万元，去年60万元，式子选哪个？',o:['今年80 − 去年60','今年60 − 去年80'],a:0,why:'今年80在前面，减去年60。回到原题再选。'}:{q:'变式：「修建仓库」是村里动手干的，还是钱变多了？',o:['动手干的，能写','钱变多了，不写'],a:0,why:'修建仓库是动手干的，能写。回到原题再选。'}}
 /* v127 反堆词:连续≥3采分关键词无连接词的词串不计分,只剔无源词串不清零已命中 */
 function judgeWrite(v,g){var segs=v.split(/[，。；：、,.;:和与及\n]/);var stuffed=[];segs.forEach(function(seg){var hitKw=[];g.points.forEach(function(grp){grp.forEach(function(k){if(seg.indexOf(k)>=0&&hitKw.indexOf(k)<0)hitKw.push(k)})});var kwLen=hitKw.join('').length;if(hitKw.length>=3&&seg.replace(/\s/g,'').length<=kwLen+2)stuffed=stuffed.concat(hitKw)});var hits=[],miss=[];g.points.forEach(function(grp,idx){var hit=grp.some(function(k){return v.indexOf(k)>=0&&stuffed.indexOf(k)<0});(hit?hits:miss).push(g.pointNames[idx])});return{hits:hits,miss:miss,stuffed:stuffed}}
 function isDuplicateSubmit(key){var now=Date.now();if(key===lastSubmitKey&&now-lastSubmitAt<300)return true;lastSubmitKey=key;lastSubmitAt=now;return false}
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function isMain(){return cur==='quantity'||cur==='essay'}
-function save(){try{if(cur&&isMain())localStorage.setItem('slice115',JSON.stringify({cur:cur,gate:gate,chain:chain,stats:stats,wrong:wrong,sel:sel,picked:picked,writeTry:writeTry,banner:banner,completed:completed,screenId:cur+'-'+gate,updatedAt:Date.now(),contentVersion:'v128',schemaVersion:1,date:new Date().toISOString().slice(0,10),hintCount:stats?stats.retry:0,writeText:(document.getElementById('sliceWrite')||{}).value||''}));else if(!cur&&chain===false&&window.__kgClearSlice){localStorage.removeItem('slice115');window.__kgClearSlice=false}}catch(_){}}
+function save(){try{if(cur&&isMain())localStorage.setItem('slice115',JSON.stringify({cur:cur,gate:gate,chain:chain,stats:stats,wrong:wrong,sel:sel,picked:picked,writeTry:writeTry,banner:banner,completed:completed,screenId:cur+'-'+gate,updatedAt:Date.now(),contentVersion:'v132',schemaVersion:1,date:new Date().toISOString().slice(0,10),hintCount:stats?stats.retry:0,writeText:(document.getElementById('sliceWrite')||{}).value||''}));else if(!cur&&chain===false&&window.__kgClearSlice){localStorage.removeItem('slice115');window.__kgClearSlice=false}}catch(_){}}
 function unified(q,pickedIdx,firstOk){try{if(window.__kgUnified&&isMain())return window.__kgUnified.record({s:q.q,o:q.o,a:Array.isArray(q.a)?q.a.slice():q.a,w:q.why,mod:cur==='quantity'?'资料分析':'申论',kpId:cur==='quantity'?'kp-l9':'kp-l13'},Array.isArray(pickedIdx)?pickedIdx.slice():pickedIdx,firstOk,'今日一条线')}catch(_){}return null}
 function newStats(){return{first:0,total:0,retry:0,fast:0}}
 function judgeText(){if(!stats||!stats.total)return'已完成';var r=stats.first/stats.total;if(r>=0.85&&!stats.fast)return'系统判断：独立掌握（答错的已排1/3/7/14复测）';if(r>=0.6)return'系统判断：疑似掌握，答错的已排复测确认';return'系统判断：辅助完成，答错的已排复测，下次先回示范再练';}
 function render(keepScroll){
  var ov=document.getElementById('sampleOverlay');if(!cur){ov.className='';ov.innerHTML='';return}
  var L=LESSONS[cur],g=L.steps[gate];
- var _qN=LESSONS.quantity.steps.length,totalStep=chain?((cur==='essay'?_qN:0)+gate+1):(gate+1), totalAll=chain?(_qN+LESSONS.essay.steps.length):L.steps.length; /* v128 步数按实际 steps 动态算 */
- var segTxt=chain?('（'+(cur==='essay'?'申论':'资料')+'第'+(gate+1)+'/'+L.steps.length+'步）'):'';
- var doneTxt=completed.length?(' · ✓已完成'+completed.length+'/'+totalAll+'步'):'';
- var h='<div class="sample-wrap"><div class="sample-top"><button data-s="close">‹ 返回</button><span class="sample-tag">'+esc(g.name)+' · 第'+totalStep+'/'+totalAll+'步'+segTxt+doneTxt+'</span></div>';
+ var _eN=LESSONS.essay.steps.length,totalStep=chain?((cur==='quantity'?_eN:0)+gate+1):(gate+1), totalAll=chain?(_eN+LESSONS.quantity.steps.length):L.steps.length; /* v132 申论9+资料6=15屏,步数按实际 steps 动态算 */
+ var segTxt=chain?('（'+(cur==='essay'?'申论':'资料')+'第'+(gate+1)+'/'+L.steps.length+'屏）'):'';
+ var doneTxt=completed.length?(' · ✓已完成'+completed.length+'/'+totalAll+'屏'):'';
+ var h='<div class="sample-wrap"><div class="sample-top"><button data-s="close">‹ 返回</button><span class="sample-tag">'+esc(g.name)+' · 第'+totalStep+'/'+totalAll+'屏'+segTxt+doneTxt+'</span></div>';
  h+='<div class="sample-bar"><i style="width:'+Math.round(totalStep/totalAll*100)+'%"></i></div><h2>'+esc(L.title)+'</h2>';
- h+='<p class="sample-tag">▶ '+esc(g.now)+'。点对自动到下一步，点错标红重选。</p>';
+ h+='<p class="sample-tag">▶ '+esc(g.now)+'。点选往下走，点错标红重选。</p>';
  if(banner)h+='<div class="sample-why">'+esc(banner)+'</div>';
  h+='<div class="sample-card">'+g.cards.map(function(c){return '<p>'+c+'</p>'}).join('')+'</div>';
  if(g.write){
@@ -11095,22 +11106,22 @@ function render(keepScroll){
   });
   if(picked.hint)h+='<div class="sample-why">'+esc(picked.hint)+((picked.wrongN||0)>=2?' <button class="btn" data-s="skip" style="margin-top:8px">先跳过这步（已记错题本）</button>':'')+'</div>';
   if(formulaShown&&g.formula)h+='<div class="sample-why"><b>公式卡</b>：'+esc(g.formula)+' <button class="btn" data-s="formula-close" style="margin-top:8px">收起</button></div>';
-  if(remedy){var rq=remedyQ();h+='<div class="sample-card"><p><b>回30秒微课</b>：'+(cur==='quantity'?'求基期除、求现期乘；先标现期和增长率，再列式。':'概括做法只写已做的事；「应该」是对策，难处是问题，都不写。')+'</p><p><b>'+esc(rq.q)+'</b></p>'+rq.o.map(function(o,i){return '<button class="sample-opt" data-s="remedy-pick" data-i="'+i+'">'+'AB'[i]+'. '+esc(o)+'</button>'}).join('')+'</div>'}
+  if(remedy){var rq=remedyQ();h+='<div class="sample-card"><p><b>回30秒微课</b>：'+(cur==='quantity'?'先找今年的数、去年的数，写成今年数 − 去年数，今年的数在前面。':'只写村里动手干的事；钱变多的、还没做的「应该」，都不写。')+'</p><p><b>'+esc(rq.q)+'</b></p>'+rq.o.map(function(o,i){return '<button class="sample-opt" data-s="remedy-pick" data-i="'+i+'">'+'AB'[i]+'. '+esc(o)+'</button>'}).join('')+'</div>'}
   else if((picked.wrongN||0)>=2&&!remedyDone)h+='<button class="sample-btn" data-s="remedy">回30秒微课</button>';
   h+='</div>';
  }
  h+='</div>';ov.innerHTML=h;ov.className='on';if(!keepScroll)ov.scrollTop=0;save();
 }
 function advance(why){
- var cid=(chain&&cur==='essay'?LESSONS.quantity.steps.length:0)+gate;if(completed.indexOf(cid)<0)completed.push(cid);
+ var cid=(chain&&cur==='quantity'?LESSONS.essay.steps.length:0)+gate;if(completed.indexOf(cid)<0)completed.push(cid);
  banner='✓ '+why;
  var L=LESSONS[cur];
  if(gate>=L.steps.length-1){
-  if(chain&&cur==='quantity'){cur='essay';gate=0;resetStep();render();return}
+  if(chain&&cur==='essay'){try{localStorage.setItem('sampleDone.essay',new Date().toISOString().slice(0,10));if(window.__kgUnified)window.__kgUnified.passLesson('L13')}catch(_){}cur='quantity';gate=0;resetStep();render();return}
   try{localStorage.setItem('sampleDone.'+cur,new Date().toISOString().slice(0,10));localStorage.setItem('slice115judge',judgeText());if(window.__kgUnified&&(cur==='quantity'||cur==='essay'))window.__kgUnified.passLesson(cur==='quantity'?'L9':'L13')}catch(_){}
   var ov=document.getElementById('sampleOverlay');
   var isMainDone=(cur==='quantity'||cur==='essay');
-  doneTitle=isMainDone?('✓ 今日一条线完成（'+(LESSONS.quantity.steps.length+LESSONS.essay.steps.length)+'/'+(LESSONS.quantity.steps.length+LESSONS.essay.steps.length)+'步）'):('✓ '+L.title+' 完成');
+  doneTitle=isMainDone?('✓ 零基础样板15屏完成（'+(LESSONS.essay.steps.length+LESSONS.quantity.steps.length)+'/'+(LESSONS.essay.steps.length+LESSONS.quantity.steps.length)+'屏）'):('✓ '+L.title+' 完成');
   ov.innerHTML='<div class="sample-wrap"><h2>'+esc(doneTitle)+'</h2><div class="sample-card"><p>'+esc(banner)+'</p>'+(isMainDone?'<p><b>'+esc(judgeText())+'</b></p><p>不用打卡。答错的已排进复测队列，按1/3/7/14天复测；完成标识保留在首页。</p>':'<p>这组带练做完了。</p>'+(cur==='bili'?'<p>带练完成，现在可以去看原课（链接不替代总结带练）：<a href="https://www.bilibili.com/video/BV1Jm6eYgEdf/" target="_blank" rel="noopener">去B站看原课 ›</a></p>':''))+'</div><button class="sample-btn" data-s="close">完成</button></div>';
   ov.className='on';if(cur==='quantity'||cur==='essay')window.__kgClearSlice=true;cur=null;chain=false;save();return;
  }
@@ -11138,6 +11149,7 @@ document.addEventListener('click',function(e){
    else{stats.retry++;if(!picked.tried)unified(g,sel.slice().sort(),false);picked.tried=1;picked.wrongN=(picked.wrongN||0)+1;shadowTag('要素归类');wrong={};sel.forEach(function(j){if(g.a.indexOf(j)<0)wrong[j]=1});picked.hint=picked.wrongN>=2?'还没对，给你缩小范围：做法句都有主体+动作（开通/设/统一/冷链），红的是问题或对策。换掉红的再选，或先跳过。':'还没对：红的是问题或对策，不是做法。换掉红的再选。';sel=sel.filter(function(j){return g.a.indexOf(j)>=0});render(true)}
    return;
   }
+  if(g.watch){advance(g.why);return}
   var qq=(g.reason&&picked.ok&&!reasonDone)?g.reason:g;
   if(i===qq.a){
    if(g.reason&&!picked.ok){picked.ok=1;wrong={};picked.hint='✓ '+g.why+' 再说理由：';render(true);return}
@@ -11145,7 +11157,8 @@ document.addEventListener('click',function(e){
    advance(qq.why);
   }else{
    if(!picked.tried){stats.retry++;unified(qq,i,false)}
-   picked.tried=1;picked.wrongN=(picked.wrongN||0)+1;wrong[i]=1;shadowTag(cur==='quantity'?'方向/列式':'要素归类');if(g.formula)formulaShown=true;picked.hint=picked.wrongN>=2?'还没对，正解不亮。缩小范围：回看上面卡片里加粗的那句规则，只剩两个候选时逐个对规则排除；实在卡住可先跳过，已记错题本。':'还没对，正解不亮。回看上面那句规则，换一个再选。';render(true);
+   if(g.backTo!=null&&!picked.ok){banner='还没对，不锁进度：回第'+(g.backTo+1)+'屏再讲一遍，然后再判断。';gate=g.backTo;resetStep();render();return}
+   picked.tried=1;picked.wrongN=(picked.wrongN||0)+1;wrong[i]=1;shadowTag(cur==='quantity'?'方向/列式':'要素归类');if(g.formula)formulaShown=true;picked.hint=((qq.hints&&qq.hints[i])?qq.hints[i]:(picked.wrongN>=2?'还没对，正解不亮。缩小范围：回看上面卡片里加粗的那句规则，只剩两个候选时逐个对规则排除。':'还没对，正解不亮。回看上面那句规则，换一个再选。'))+(picked.wrongN>=2?' 实在卡住可先跳过，已记错题本。':'');render(true);
   }
  }
  if(act==='formula-close'){formulaShown=false;render(true);return}
@@ -11299,23 +11312,24 @@ function renderIsolation(pack){
 function inject(){
  var host=document.getElementById('todayMainCard');if(!host)return;
  var rs=null;try{rs=JSON.parse(localStorage.getItem('slice115')||'null')}catch(_){}
- var doneToday=false;try{doneToday=localStorage.getItem('sampleDone.essay')===new Date().toISOString().slice(0,10)}catch(_){}
-  var _qN2=LESSONS.quantity.steps.length,_allN=_qN2+LESSONS.essay.steps.length;
-  var step=rs?((rs.cur==='essay'?_qN2:0)+rs.gate+1):(doneToday?_allN:0);
- var progTxt=rs?('第'+step+'/'+_allN+'步 · '+(rs.cur==='essay'?'申论第'+(rs.gate+1)+'/'+LESSONS.essay.steps.length+'步':'资料第'+(rs.gate+1)+'/'+_qN2+'步'))
-   :(doneToday?('已完成 '+_allN+'/'+_allN+'步'):('还没开始 · 共'+_allN+'步'));
- var btnTxt=rs?'继续今天的学习':(doneToday?'今日已完成 · 再练一遍':'开始今天的学习');
+ if(rs&&rs.contentVersion!=='v132')rs=null; /* v132 屏序已换,旧续学不落错屏 */
+ var doneToday=false;try{doneToday=localStorage.getItem('sampleDone.quantity')===new Date().toISOString().slice(0,10)}catch(_){}
+  var _eN2=LESSONS.essay.steps.length,_allN=_eN2+LESSONS.quantity.steps.length;
+  var step=rs?((rs.cur==='quantity'?_eN2:0)+rs.gate+1):(doneToday?_allN:0);
+ var progTxt=rs?('第'+step+'/'+_allN+'屏 · '+(rs.cur==='essay'?'申论第'+(rs.gate+1)+'/'+_eN2+'屏':'资料第'+(rs.gate+1)+'/'+LESSONS.quantity.steps.length+'屏'))
+   :(doneToday?('已完成 '+_allN+'/'+_allN+'屏'):('还没开始 · 共'+_allN+'屏'));
+ var btnTxt=rs?'继续零基础样板':(doneToday?'样板已完成 · 再练一遍15屏':'开始零基础样板 · 15屏');
  var sig=progTxt+'|'+btnTxt;
  if(host.dataset.sig!==sig||!host.querySelector('#sliceStart')){
   host.dataset.sig=sig;
-  host.innerHTML='<div class="card kg-main-card"><h3>今日学习</h3>'
-   +'<p class="set-note">今天先学：资料 · 增长率 → 申论概括。一步接一步，不用打卡、不用选。</p>'
+  host.innerHTML='<div class="card kg-main-card"><h3>零基础样板 · 15屏</h3>'
+   +'<p class="set-note">申论9屏 → 资料6屏，一屏接一屏点选，不用空白写、不用打卡、不用选课。</p>'
    +'<p class="kg-main-prog">'+progTxt+'</p>'
-   +'<div class="kg-main-bar"><i style="width:'+Math.round(step/12*100)+'%"></i></div>'
+   +'<div class="kg-main-bar"><i style="width:'+Math.round(step/_allN*100)+'%"></i></div>'
    +'<button type="button" class="btn accent kg-main-btn" id="sliceStart">'+btnTxt+'</button></div>';
  }
  var btn=host.querySelector('#sliceStart');
- if(btn)btn.onclick=function(){if(rs){chain=!!rs.chain;open(rs.cur,rs.gate,rs.stats,rs)}else{chain=true;completed=[];open('quantity')}};
+ if(btn)btn.onclick=function(){if(rs){chain=!!rs.chain;open(rs.cur,rs.gate,rs.stats,rs)}else{chain=true;completed=[];open('essay')}};
  bindHenan();
 }
 document.addEventListener('visibilitychange',function(){if(document.hidden)save()});window.addEventListener('pagehide',save);
