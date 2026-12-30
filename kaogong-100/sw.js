@@ -1,5 +1,5 @@
 /* 考公学习 · 反复学 — offline cache */
-var CACHE = 'kaogong100-v135'; /* v135:删词提交制/洗牌perm兜底/锁定统一选修不计毕业考不绕/出口陌生标注/拼装预选可改选/查漏默认已写/申论减点击/图片分档限高放大/首屏批改毕业考次级入口/题包v9计数41104-38094-2158/GATED2580/课内字母改写164 */
+var CACHE = 'kaogong100-v135'; /* v135:删词提交制/洗牌perm兜底/锁定统一选修不计毕业考不绕/出口陌生标注/拼装预选可改选/查漏默认已写/申论减点击/图片分档限高放大/首屏批改毕业考次级入口/题包v9计数41104-38094-2158/GATED2580/课内字母改写164/CI重跑 */
 var PRECACHE = ['index.html', 'data/manifest.json', 'data/iso-bundle.json']; /* 题包首开离线可用(按模块混入主题库) */
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all(PRECACHE.map(function (u) { return c.add(u).catch(function () {}); })); }).catch(function () {})); /* 逐个预缓存:单个失败不拖垮整包 */
