@@ -9612,7 +9612,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                             persist()
                         }
                     }, enabled = e3Picked.size == needDel && !e3Submitted,
-                        Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Teal,
                             disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -10103,7 +10103,7 @@ fun AssemblePick(options: List<Pair<String, Boolean>>, done: Boolean,
                 }
             }
         }, enabled = need > 0 && picked.size == need && !submitted,
-            Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Teal,
                 disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
