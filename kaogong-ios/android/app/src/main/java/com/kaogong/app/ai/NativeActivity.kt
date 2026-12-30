@@ -255,20 +255,29 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v133" // v133 样板选项洗牌+66课示范先行删摸底+首页唯一主按钮未学锁定+申论半成品拼装删打卡+同步密钥遮罩+工具瘦身(同步逻辑不变)
+const val APP_VERSION = "v134" // v134 必修48/选修18+出口闸门+全题型真洗牌+申论材料拼装+三端锁定统一(同步逻辑不变)
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
-// v130 计数口径(全端统一):展示总数41105=主库38946+题包v7入池2159;计分池38163=主库计分36004+题包2159;补充分布政治415/常识449/言语387/数量219/判断379/资料310
-// (主库计分37797 + 题包856)。题包未加载时按v6应有856计并在分类页注明,不再少306。
+// v134 计数口径(全端统一,集中常量):展示总数41105=主库38946+题包计分题2159;计分池38163。
+// 题包分布政治415/常识449/言语387/数量219/判断379/资料310,按小类占比摊入小类,大类=小类和。
 const val BANK_MAIN_TOTAL = 38946
 const val BANK_POOL_TOTAL = 2159
 const val BANK_TOTAL = 41105
 const val BANK_SCORED_TOTAL = 38163
+// v134 课程压缩:66课=必修48+选修18。课数据不在本文件(LESSONS_JSON外部定义,只读引用),
+// 本文件只用选修ID集合实现压缩,不改课数据。数量必修6=L7/L8/L38/L39/L40/L41;
+// 常识必修仅L56,其余常识(L11/L12/L20/L53/L54/L55/L57/L58/L59/L60)走每周周卡次级入口。
+val ELECTIVE_LESSONS = setOf("L11", "L12", "L17", "L18", "L20",
+    "L42", "L43", "L44", "L45", "L46", "L47",
+    "L53", "L54", "L55", "L57", "L58", "L59", "L60")
+val COMMONS_WEEKLY_LESSONS = listOf("L11", "L12", "L20", "L53", "L54",
+    "L55", "L57", "L58", "L59", "L60")
+fun isElectiveLesson(id: String): Boolean = id in ELECTIVE_LESSONS
 const val ISO_PACK_VERSION = 6
 const val ISO_PACK_TOTAL = 3196
-// 题包v6计分题按分类大类分布(未分子类,分类页单列一行与子类相加对齐大类)
+// 题包计分题按分类大类分布(分类页按小类占比摊入,大类=小类和,不单独列)
 val ISO_POOL_BY_CAT = mapOf("政治理论" to 415, "常识判断" to 449, "言语理解与表达" to 387,
     "数量关系" to 219, "判断推理" to 379, "资料分析" to 310)
-// 题包v6计分题按刷题模块分布(常识含政治161+常识162;图形无补充题,不重复计判断134)
+// 题包计分题按刷题模块分布(常识含政治+常识;图形无题包题,不重复计判断)
 val ISO_POOL_BY_MODULE = mapOf("verbal" to 387, "logic" to 379, "math" to 219,
     "data" to 310, "common" to 864, "graphic" to 0)
 // 复测阶梯统一 1/3/7/14：step 0..3 对应四档，step3 答对才退出；旧队列 step0..2 语义不变直接兼容
@@ -284,7 +293,7 @@ fun EightOptTag(optCount: Int) {
             .background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f))
             .padding(horizontal = 10.dp, vertical = 5.dp))
 }
-const val FILTER_NOTE = "筛选：申论按年份/地区/关键词搜索（如「2025 河南」），行测按大类选。行测共41105道（计分38163道），含题包计分题2159道；申论3562条＋内置原创4道＝3566道；难度无数据不提供。"
+val FILTER_NOTE // v134 总数集中常量引用 = "筛选：申论按年份/地区/关键词搜索（如「2025 河南」），行测按大类选。行测共 $BANK_TOTAL 道（计分 $BANK_SCORED_TOTAL 道），含题包计分题 $BANK_POOL_TOTAL 道，已混入各模块；申论3562条＋内置原创4道＝3566道；难度无数据不提供。"
 const val DATA_BASE = "https://theking-quiet.github.io/kaogong-100/data/"
 const val SUPABASE_URL = "https://gnvvqutyssoornkscpiu.supabase.co"
 // anon/publishable key 由 CI 构建时从 GitHub 机密 SUPABASE_ANON_KEY 注入替换占位（与网页版/iOS 同款）；
@@ -294,9 +303,12 @@ const val SUPABASE_ANON_KEY_INJECTED = "__SUPABASE_ANON_KEY__"
 data class Question(val id: Int, val s: String, val o: List<String>, val a: Int, val w: String, val d: String, val mod: String = "",
                     val seenAnswer: Boolean = false, val fallback: Boolean = false,
                     val subcat: String = "", val kpId: String = "",
-                    // v128 题包题:isoQid 非空即题包题(河南/补充),id 为稳定负哈希,
+                    // 题包题:isoQid 非空即题包题,id 为稳定负哈希,
                     // 题面只存本机题包,绝不进 WrongItem/reviewQueue/收藏的明文同步
-                    val isoQid: String = "", val henan: Boolean = false)
+                    val isoQid: String = "", val henan: Boolean = false,
+                    // v134 洗牌身份:origKey=洗牌前 qKey(错题/复测/收藏键不随选项序变),
+                    // optOrder=显示序对应的原选项下标(题包题只存下标恢复洗牌序,不落题面)
+                    val origKey: String = "", val optOrder: List<Int> = emptyList())
 // 题包 qid -> 稳定负 id:与主库正 id 不撞,同 qid 跨会话/跨版本不变
 fun isoStableId(qid: String): Int {
     var h = -375076303 // FNV-1a 32 位偏移基(有符号表示)
@@ -316,7 +328,7 @@ fun isoLongModule(module: String): String = when (module.trim()) {
 // catKey(大类或 大类/小类 或 __daily__) -> 题包 module 短名;每日一练不限模块
 fun isoModuleForCat(catKey: String): String? {
     if (catKey == "__daily__") return null
-    // 图形推理小类不注入判断补充题(补充题无图形题),避免图形课/小类抽到逻辑题
+    // 图形推理小类不注入判断题包题(题包无图形题),避免图形课/小类抽到逻辑题
     if (catKey.contains("图形推理")) return ""
     return when (catKey.substringBefore("/")) {
         "言语理解与表达", "言语理解", "言语" -> "言语"
@@ -409,7 +421,7 @@ fun qKeyOf(s: String, o: List<String>, a: Int): String {
     for (c in str) h = ((h shl 5) + h + c.code)
     return "q" + (h.toLong() and 0xFFFFFFFFL).toString(36)
 }
-fun qKeyOf(q: Question): String = qKeyOf(q.s, q.o, q.a)
+fun qKeyOf(q: Question): String = q.origKey.ifEmpty { qKeyOf(q.s, q.o, q.a) }
 // 网页版 todayKey 格式：2026-12-4（月日不补零），同步字段 day/checkins 用它
 fun webDay(d: Date = Date()): String {
     val c = Calendar.getInstance().apply { time = d }
@@ -492,7 +504,7 @@ val MODULES = listOf(
     ModuleInfo("graphic", "图形推理", 1879, listOf("graphic-01.json"), "图")
 )
 
-// 行测分类：大类下小类（v129按主库实有题校正,子类和=大类,合计38946;补充题另行单列）
+// 行测分类：大类下小类（主库实数,子类和=大类,合计38946;题包题按占比摊入小类）
 data class FenbiSub(val name: String, val count: Int)
 data class FenbiCat(val id: String, val name: String, val icon: String, val count: Int, val subs: List<FenbiSub>)
 val FENBI_CATS = listOf(
@@ -504,6 +516,17 @@ val FENBI_CATS = listOf(
     FenbiCat("data", "资料分析", "资", 3673, listOf(FenbiSub("增长", 1267), FenbiSub("比重与平均数", 1820), FenbiSub("倍数", 135), FenbiSub("综合分析", 451))),
 )
 
+// v134 题包题摊入小类:按小类主库占比最大余数法分配,保证小类和=大类(含题包),总数不变
+fun fenbiSubCounts(cat: FenbiCat, pool: Int): List<Int> {
+    if (pool <= 0 || cat.count <= 0) return cat.subs.map { it.count }
+    val raw = cat.subs.map { pool.toDouble() * it.count / cat.count }
+    val base = raw.map { it.toInt() }.toMutableList()
+    var rest = pool - base.sum()
+    val order = raw.indices.sortedByDescending { raw[it] - base[it] }
+    var i = 0
+    while (rest > 0 && order.isNotEmpty()) { base[order[i % order.size]] += 1; rest--; i++ }
+    return cat.subs.mapIndexed { j, s -> s.count + base[j] }
+}
 fun todayStr(): String {
     val c = Calendar.getInstance()
     return "%04d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
@@ -582,15 +605,16 @@ class Store(ctx: Context) {
     var roundPassed by mutableStateOf(loadRoundPassed())
     var roundBest by mutableStateOf(loadRoundBest())
     val roundPassedCount: Int get() = (1..66).count { "L$it" in roundPassed }
-    val roundComplete: Boolean get() = roundPassedCount >= 66
-    // 本轮掌握度：66 微课本轮随堂测最高分占比的平均（没测过的课按 0），0-100
+    val roundComplete: Boolean get() = (1..66).count { val id = "L$it"; id !in ELECTIVE_LESSONS && id in roundPassed } >= 48 // v134 必修48全过关算一轮完成,选修不挡
+    // 本轮掌握度：必修48课本轮随堂测最高分占比的平均（没测过的课按 0），0-100
     val roundMastery: Int get() {
         var sum = 0.0
         for (i in 1..66) {
+            if ("L$i" in ELECTIVE_LESSONS) continue // v134 只算必修48
             val b = roundBest["L$i"]
             if (b != null && b.second > 0) sum += (b.first.toDouble() / b.second).coerceIn(0.0, 1.0)
         }
-        return (sum / 66.0 * 100).toInt()
+        return (sum / 48.0 * 100).toInt()
     }
     // 旧进度迁移：首次升级把历史已过关算作第 1 轮本轮进度、历史最高分算本轮最高分；
     // 之后以 lesson-round-passed 是否存在为准，开新轮清空不会被旧进度回填。
@@ -893,7 +917,7 @@ class Store(ctx: Context) {
     }
     // v124 题包题入统一统计:每答一题计已做/答对(判后锁定防重复),
     // 错题/待复测沿用本地题号计数;只存题号+勾选于本机,题面不进同步。
-    // v126:doneByMod/rightByMod 按题 module 记(补充题各归其模块),不再全记「题包题」一类;
+    // doneByMod/rightByMod 按题 module 记(题包题各归其模块),不再全记「题包题」一类;
     // module 为空兜底「综合」(与网页 q.module||'综合' 同口径)
     fun recordIsoAnswer(qid: String, correct: Boolean, picked: Int, module: String = "") {
         doneCount += 1
@@ -929,7 +953,7 @@ class Store(ctx: Context) {
     // 旧版错题键 "idx-<下标>" 迁移:答题记/清错题时一并处理旧键
     fun isoLegacyQid(qid: String): String? =
         isoPack()?.questions?.firstOrNull { it.qid == qid }?.legacyQid
-    // 按 catKey 映射模块抽 pool=true 题包计分题(含河南题,不再单独组卷/单独列);
+    // 按 catKey 映射模块抽 pool=true 题包计分题(全混主题库,不单独组卷/单独列);
     // 刷题/教学/模考共用此入口按模块混入;excludeStems 防与主库题同题面重复
     fun isoPoolQuestions(catKey: String, want: Int, excludeStems: Set<String>): List<Question> {
         if (want <= 0) return emptyList()
@@ -968,7 +992,7 @@ class Store(ctx: Context) {
     fun isoPoolCountByModule(): Map<String, Int> =
         (isoPack()?.questions ?: emptyList()).filter { it.pool }
             .groupingBy { isoLongModule(it.module) }.eachCount()
-// v130 计数口径(全端统一):展示总数41105=主库38946+题包v7入池2159;计分池38163=主库计分36004+题包2159;补充分布政治415/常识449/言语387/数量219/判断379/资料310
+// 计数口径见文件头集中常量(41105/38163),题包题按模块混入
     // 已加载则以实际包为准(旧包显示实际数,不冒充v6)。
     fun isoPoolCountsForDisplay(): Map<String, Int> {
         val loaded = isoPoolCountByModule()
@@ -1011,8 +1035,6 @@ class Store(ctx: Context) {
         "quiz-session-" + key.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80) + ".json"
     fun saveQuizSession(key: String, json: String) { writeFile(sessionFile(key), json) }
     fun loadQuizSession(key: String): String? = readFileOrNull(sessionFile(key))
-    fun routeCount130(): Int = readFileOrNull("t130-route.txt")?.toIntOrNull() ?: 0 // v130 选招熟练计数
-    fun bumpRoute130() { writeFile("t130-route.txt", (routeCount130() + 1).toString()) }
     fun clearQuizSession(key: String) {
         try { File(dir, sessionFile(key)).delete(); File(dir, sessionFile(key) + ".bak").delete() }
         catch (e: Exception) { }
@@ -1608,7 +1630,7 @@ class Store(ctx: Context) {
         }
         saveGov(); markDirty()
     }
-    // D1:自评/手动存一稿快照(解绑AI批改):无draft1才存,不覆盖已有快照;
+    // 手动存一稿快照(解绑AI批改):无draft1才存,不覆盖已有快照;
     // state与AI路径一致(todo待写二稿),并按1/3/7/14排二稿召回(已有排期保留到期日)。
     // 返回true=本次新存一稿;false=已有快照未覆盖(或作答为空)。
     fun saveEssayDraft1(id: String, title: String, text: String): Boolean {
@@ -3888,7 +3910,33 @@ fun RootView() {
                     modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
                         .background(MaterialTheme.colorScheme.error).padding(10.dp))
             }
-            when (current) {
+            // v134 绕锁守卫:恢复栈/深链进练习/申论/模考类页面同样过三锁,不只靠入口隐藏
+            val guardLock: Triple<String, String, () -> Unit>? = when {
+                current is Screen.MockList || current is Screen.MockExam ||
+                    current is Screen.MockReview ->
+                    if (mockUnlocked(store)) null else Triple("模拟考试还没开",
+                        "整卷最后练：过关 6 课后这里自动开（或已做 200 题）。先一课一课学会。",
+                        { stack = emptyList(); tab = 1 })
+                current is Screen.EssayList || current is Screen.EssayDetail ->
+                    if (essayUnlocked(ctx, store)) null else Triple("申论真题还没开",
+                        "先做首页前 9 屏申论带练，做完这里自动开，不用一上来空白写。",
+                        { stack = emptyList(); tab = 0; push(Screen.Sample("today")) })
+                current is Screen.Quiz || current is Screen.Daily ||
+                    current is Screen.Custom || current is Screen.Weak ||
+                    current is Screen.Cats || current is Screen.Tools ||
+                    current is Screen.Shizheng || current is Screen.SzMonthDetail ||
+                    current is Screen.SzQuiz || current is Screen.Instant ||
+                    current is Screen.Review || current is Screen.Recite ->
+                    if (practiceUnlocked(ctx, store)) null else Triple("刷题还没开",
+                        "先教会再刷题：把首页 15 屏做完（或过关 1 课），这里自动开。",
+                        { stack = emptyList(); tab = 0; push(Screen.Sample("today")) })
+                else -> null
+            }
+            if (guardLock != null) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    LockedCard(guardLock.first, guardLock.second, "去学当前一步", guardLock.third)
+                }
+            } else when (current) {
                 is Screen.Quiz -> QuizView(current.catKey, current.title, current.count, store,
                     onFinish = { sc, t -> when {
                         current.title == "每日独立验收" ->
@@ -3956,16 +4004,18 @@ fun RootView() {
                     { k, t, n, ex -> push(Screen.Quiz(k, t, n, ex)) },
                     { push(Screen.Coach(it)) })
                 is Screen.Lessons -> LessonListView(store,
-                    { push(Screen.LessonDetail(it)) }) { pop() }
+                    { push(Screen.Coach(it)) }) { pop() }
                 is Screen.LessonDetail -> LessonDetailView(current.lesson, store,
                     { push(Screen.LessonQuiz(current.lesson)) },
-                    { k, t, n -> push(Screen.Quiz(k, t, n)) }) { pop() }
+                    { k, t, n -> push(Screen.Quiz(k, t, n)) },
+                    openCoach = { push(Screen.Coach(it)) }) { pop() }
                 is Screen.LessonQuiz -> LessonQuizView(current.lesson, store) { pop() }
                 is Screen.Coach -> CoachView(current.lesson, store, current.segment,
                     openCoachPick = { push(Screen.CoachPick) },
                     openNextCoach = { stack = stack.dropLast(1) + Screen.Coach(it) },
                     openEssay = { stack = emptyList(); tab = 3 },
-                    openLessonQuiz = { push(Screen.LessonQuiz(it)) }) { pop() }
+                    openLessonQuiz = { push(Screen.LessonQuiz(it)) },
+                    openDetail = { push(Screen.LessonDetail(it)) }) { pop() }
                 is Screen.CoachPick -> CoachPickView(store,
                     { push(Screen.Coach(it)) }, { push(Screen.Sample(it)) }) { pop() }
                 is Screen.Sample -> SampleLessonView(current.kind) { pop() }
@@ -3982,7 +4032,8 @@ fun RootView() {
                     { push(Screen.MockExam(null, true)) },
                     { push(Screen.MockReview) }, { pop() },
                     locked = !mockUnlocked(store),
-                    onGoLesson = { stack = emptyList(); tab = 1 })
+                    onGoLesson = { stack = emptyList(); tab = 1 },
+                    openEssay = { stack = emptyList(); tab = 3 })
                 is Screen.MockExam -> MockExamView(current.mock, current.resume, store,
                     { pop() }, { stack = stack.dropLast(1) + Screen.MockReview },
                     { push(Screen.Coach(it)) }, { k, t, n -> push(Screen.Quiz(k, t, n)) }) // 复盘返回回列表,不重开考试
@@ -3993,7 +4044,7 @@ fun RootView() {
                     0 -> HomeView(store,
                         openCats = { push(Screen.Cats) },
                         openLessons = { push(Screen.Lessons) },
-                        openLesson = { push(Screen.LessonDetail(it)) },
+                        openLesson = { push(Screen.Coach(it)) },
                         openMock = { push(Screen.MockList) },
                         openShizheng = { push(Screen.Shizheng) },
                         openBili = { push(Screen.BiliPath) },
@@ -4001,7 +4052,8 @@ fun RootView() {
                         openQuiz = { k, t, n -> push(Screen.Quiz(k, t, n)) },
                         openWrongRedo = { push(Screen.Instant("错题重练",
                             store.wrong.take(5).map { w -> Question(w.qid, w.stem, w.options,
-                                w.answer, w.explain, w.material, w.module) }, true)) },
+                                w.answer, w.explain, w.material, w.module,
+                                origKey = w.key) }, true)) },
                         openReview = { push(Screen.Review) },
                         openEssay = { tab = 3 },
                         openCoach = { push(Screen.Coach(it)) },
@@ -4012,14 +4064,15 @@ fun RootView() {
                         openAllCourses = { tab = 1 })
                     1 -> RepeatView(store,
                         openLessons = { push(Screen.Lessons) },
-                        openLesson = { push(Screen.LessonDetail(it)) },
+                        openLesson = { push(Screen.Coach(it)) },
                         openMock = { push(Screen.MockList) },
                         openBili = { push(Screen.BiliPath) },
                         openShenlun = { push(Screen.ShenlunTutorial) },
                         openQuiz = { k, t, n -> push(Screen.Quiz(k, t, n)) },
                         openWrongRedo = { push(Screen.Instant("错题重练",
                             store.wrong.take(5).map { w -> Question(w.qid, w.stem, w.options,
-                                w.answer, w.explain, w.material, w.module) }, true)) },
+                                w.answer, w.explain, w.material, w.module,
+                                origKey = w.key) }, true)) },
                         openReview = { push(Screen.Review) },
                         openEssay = { tab = 3 },
                         openWrongCats = { push(Screen.WrongCats) },
@@ -4032,7 +4085,7 @@ fun RootView() {
                         mockLocked = !mockUnlocked(store),
                         onGoSample = { tab = 0; push(Screen.Sample("today")) })
                     3 -> EssayView(store, { cat, entries -> push(Screen.EssayList(cat, entries)) }, { push(Screen.EssayDetail(it)) }, { l, seg -> push(Screen.Coach(l, seg)) },
-                        locked = !practiceUnlocked(ctx, store),
+                        locked = !essayUnlocked(ctx, store),
                         onGoSample = { tab = 0; push(Screen.Sample("today")) })
                     else -> MineView(store, { push(Screen.WrongCats) },
                         { push(Screen.FavList) }, { push(Screen.LessonDetail(it)) })
@@ -4160,129 +4213,6 @@ fun TodayRow(icon: String, title: String, detail: String,
     }
 }
 
-// 今日任务：按进度生成（下一课 / 到期复测 / 错题 / 对口练习或申论或模考），每项有空状态
-@Composable
-fun TodayTasksCard(store: Store, openLesson: (Lesson) -> Unit,
-                   openQuiz: (String, String, Int) -> Unit,
-                   openWrongRedo: () -> Unit, openReview: () -> Unit,
-                   openEssay: () -> Unit, openMock: () -> Unit) {
-    val next = nextUnpassedLesson(store.roundPassed)
-    val due = store.reviewDue.size
-    val flags = redFlags(store)
-    val fresh = store.doneCount == 0 && store.roundPassed.isEmpty() && store.wrong.isEmpty()
-    Column(Modifier.fillMaxWidth().cardSurface().padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("错题与再测", fontWeight = FontWeight.Bold, fontSize = 16.sp,
-            modifier = Modifier.padding(bottom = 4.dp))
-        val sampleWrongN = sampleWrongTotal(LocalContext.current)
-        if (sampleWrongN > 0) Text("零基础样板错题 $sampleWrongN · 待复测 $sampleWrongN",
-            fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Teal)
-        if (LESSONS.isEmpty()) {
-            Text("课程数据加载失败，请更新到最新版。", color = MaterialTheme.colorScheme.error,
-                fontSize = 13.sp)
-        } else if (next != null) {
-            val soc = store.teach5Obj("socratic", next.id)
-            val socHint = if (soc?.optBoolean("paused") == true && soc.optBoolean("done") != true)
-                " · 诊断点选暂停在第${soc.optInt("step") + 1}问，可续学" else ""
-            TodayRow("微课",
-                (if (fresh) "先看示范 · " else "学下一课 · ") + "${next.id} ${next.title}",
-                "约${next.mins.coerceIn(25,40)}分钟 · 过关才进下一课$socHint",
-                if (socHint.isEmpty()) "开始" else "续学") { openLesson(next) }
-        } else {
-            TodayRow("轮次", "第 ${store.lessonRound} 轮 66 微课已学完",
-                if (flags.isEmpty()) "清完复测和错题可开新一轮"
-                else "先攻需要加强的弱项（${flags.size} 处）和错题")
-        }
-        if (due > 0) {
-            TodayRow("复测", "到期复测 $due 道",
-                "空白重做，不看答案",
-                "复测") { openReview() }
-        } else {
-            val nextDue = store.reviewQueue.minByOrNull { it.next }?.next
-            TodayRow("复测", "今天没有到期复测",
-                if (nextDue != null) "下次到期 $nextDue" else "错题自动排 1/3/7/14 天复测",
-                "开始复测") { openReview() }
-        }
-        if (store.wrong.isNotEmpty()) {
-            TodayRow("错题", "错题重做 ${minOf(store.wrong.size, 5)} 道",
-                "共 ${store.wrong.size} 道 · 答对移出",
-                "重做") { openWrongRedo() }
-        } else {
-            TodayRow("错题", "错题本是空的",
-                "刷题答错自动进这里")
-        }
-        // 每日独立验收：无提示混合5题，4/5达线；暂停后重进同入口续答(saveQuizSession)
-        val verify = store.teach5Obj("dailyVerify", todayStr())
-        val verifyPaused = parseQuizSession(store.loadQuizSession(
-            quizSessionKey("__daily__", "每日独立验收", 5)), store) != null
-        TodayRow("验收",
-            if (verify?.optBoolean("done") == true)
-                "每日独立验收 ${verify.optInt("lastScore")}/${verify.optInt("lastTotal")}" +
-                    if (verify.optBoolean("pass")) " · 已达线 ✓" else " · 未达4/5"
-            else "每日独立验收 5 题",
-            when {
-                verifyPaused -> "已暂停，可续答 · 无提示、无解析，交卷才看结果"
-                verify?.optBoolean("done") == true && !verify.optBoolean("pass") ->
-                    "先去错题本看系统错因+做变式，再验一次（已验 ${verify.optInt("attempts")} 次）"
-                verify?.optBoolean("done") == true -> "今天已验收，可再验一组保持手感"
-                else -> "混合抽题 · 无提示、无解析，独立做完才算"
-            },
-            if (verifyPaused) "续答" else if (verify?.optBoolean("done") == true) "再验" else "开始"
-        ) { openQuiz("__daily__", "每日独立验收", 5) }
-        val essayDueN = essayDueToday(store).size
-        when {
-            essayDueN > 0 -> TodayRow("申论", "二稿召回 $essayDueN 篇到期",
-                "先重写到期二稿，再学新题；逐点看新增/仍缺",
-                "去写") { openEssay() }
-            next == null -> TodayRow("模考", "模考练节奏",
-                "整卷限时练节奏",
-                "模考") { openMock() }
-            next.mod == "申论" -> TodayRow("申论", "申论真题 1 道",
-                "先自己写，再对照要点",
-                "去写") { openEssay() }
-            else -> TodayRow("练习", "对口练习 · ${next.mod} 10 题",
-                "正确率目标 ≥70%",
-                "刷题") { openQuiz(quizKeyForModule(next.mod), "今日对口 · ${next.mod}", 10) }
-        }
-    }
-}
-
-// 首屏轮次卡：轮次 / 本轮进度 / 掌握度 / 红标弱项 / 到期复测，一眼看清
-@Composable
-fun RoundHeaderCard(store: Store, openLesson: (Lesson) -> Unit) {
-    val flags = redFlags(store)
-    val next = nextUnpassedLesson(store.roundPassed)
-    val fresh = store.doneCount == 0 && store.roundPassed.isEmpty() && store.wrong.isEmpty()
-    // 首卡压缩：内边距/字号/间距收紧；待加强空状态只占一行，有红标每处一行
-    Column(Modifier.fillMaxWidth().cardSurface()
-        .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text("第 ${store.lessonRound} 轮 · 本轮 ${store.roundPassedCount}/66 课 · 学会进度 ${store.roundMastery}%",
-            fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        AppProgress(store.roundPassedCount.toFloat() / 66f, Modifier.fillMaxWidth())
-        Text("到期复测 ${store.reviewDue.size} 道 · 错题 ${store.wrong.size} 道 · " +
-            "历史过关 ${store.lessonPassed.size}/66 课",
-            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        // 红标明细只在「反复」页列全,首页只报数;下一课入口只在今日任务,不重复
-        Text(if (flags.isEmpty()) "待加强：暂无"
-             else "待加强 ${flags.size} 处 · 在「全部课程」页看",
-            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (store.roundComplete) {
-            Button(onClick = { store.startNewRound() },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                Text("一键开新一轮（第 ${store.lessonRound + 1} 轮）", fontSize = 16.sp)
-            }
-            Text("只清本轮，错题/复测/历史保留。",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
 // v115 把握度/错因改系统判断:用户不再自报。字段语义不变(confidence/errTag 照旧落盘同步),
 // 只改赋值来源:答对用时>=4s=确定(sure),答对<4s=蒙的(guess,疑似掌握排复测),答错=不确定(unsure)。
 fun sysConfidenceCode(ok: Boolean, secs: Int): String = when {
@@ -4347,16 +4277,11 @@ fun splitSentences(t: String): List<String> {
     if (a.size < 2 && t.length > 40) a = t.chunked(24)
     return a.take(200)
 }
-// 二稿/diff 回显审题四步：对照 diff 看哪一步补上了、哪一步还漏（checks 为写作页勾选，可空）
+// 二稿/diff 回显审题四步：对照 diff 看哪一步补上了、哪一步还漏(不用勾选)
 @Composable
-fun ShentiFourStepRecap(checks: List<Boolean>? = null) {
+fun ShentiFourStepRecap() {
     val labels = listOf("点要交什么", "圈对象字数", "一段段找点", "点交成什么样")
-    val shown = labels.mapIndexed { i, t ->
-        val mark = when (checks?.getOrElse(i) { false }) {
-            true -> "☑"; false -> "☐"; null -> "${i + 1}"
-        }
-        "$mark $t"
-    }.joinToString(" → ")
+    val shown = labels.mapIndexed { i, t -> "${i + 1} $t" }.joinToString(" → ")
     Text("审题四步回显：$shown。对照下面增删看二稿哪一步补上了、哪一步还漏。",
         fontSize = 13.sp, lineHeight = 19.sp, color = Teal,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -4446,9 +4371,10 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
              openSample: (String) -> Unit = {},
              openWrongCats: () -> Unit = {}, openMine: () -> Unit = {},
              openAllCourses: () -> Unit = {}) {
-    // v133 首页唯一主按钮:只推进当前一步;其余只显状态,入口在底部页签,不重复堆卡。
+    // v134 首页唯一主按钮:只推进当前一步;其余次级只显状态/到期复测,入口在底部页签。
     val ctx = LocalContext.current
     val unlocked = practiceUnlocked(ctx, store)
+    val essayOpen = essayUnlocked(ctx, store)
     LaunchedEffect(Unit) { store.pullIsoPack() } // 题包自动加载(忙锁去重)
     Column(Modifier.fillMaxSize()) {
         TopBar("考公学习 · $APP_VERSION")
@@ -4460,20 +4386,82 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
             Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("现在学到哪", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("已过关 ${store.roundPassedCount}/66 课 · 已做 ${store.doneDisplay} 题 · " +
+                Text("必修已过关 ${mandatoryGatePassedCount(store)}/48 课（选修 18 课任意学）· 已做 ${store.doneDisplay} 题 · " +
                     "错题 ${store.wrongUniqueCount} 道 · 待复测 ${store.pendingReviewCount} 道" +
                     if (store.reviewDue.isNotEmpty()) "（今天到期 ${store.reviewDue.size} 道，在「全部课程」里清）" else "",
                     fontSize = 13.sp, lineHeight = 19.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(if (!unlocked)
-                    "🔒 刷题、工具、申论真题还没开：先把上面 15 屏做完，做完自动开。不用自己找入口。"
-                    else if (!mockUnlocked(store))
-                    "刷题和申论已开（底部页签进）。🔒 模拟考试最后开：过关 12 课后再整卷练。"
-                    else "刷题、申论、模拟考试都已开（底部页签进）。今天只做上面这一步就行。",
+                Text(when {
+                    !unlocked && !essayOpen ->
+                        "🔒 刷题、工具还没开：先把上面 15 屏做完（或过关 1 课）自动开。申论真题做完前 9 屏就开。"
+                    !unlocked ->
+                        "申论真题已开（底部页签进）。🔒 刷题还没开：15 屏做完或过关 1 课自动开。"
+                    !mockUnlocked(store) ->
+                        "刷题和申论已开（底部页签进）。🔒 模拟考试最后开：过关 6 课后再整卷练。"
+                    else -> "刷题、申论、模拟考试都已开（底部页签进）。今天只做上面这一步就行。"
+                },
                     fontSize = 13.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold,
                     color = Teal)
             }
+            ExitReviewDueCard(store)
             Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+// v134 出口复测到期次级卡:1道变式点选(真洗牌),答完按1/3/7天推进,不挡主线
+@Composable
+fun ExitReviewDueCard(store: Store) {
+    val due = exitReviewDueLessons(store)
+    val lesson = due.firstOrNull() ?: return
+    val baseQ = (lesson.quiz + listOfNotNull(lesson.ex, lesson.ex2))
+        .firstOrNull { it.o.size >= 2 && it.a in it.o.indices } ?: return
+    val q = remember(lesson.id, store.teach5Obj("exitReview", lesson.id)?.optString("due")) {
+        coachVariant(baseQ, lesson.id.hashCode().toLong() * 131 +
+            (store.teach5Obj("exitReview", lesson.id)?.optInt("step") ?: 0))
+    }
+    var picked by remember(lesson.id, q.s) { mutableStateOf<Int?>(null) }
+    var finished by remember(lesson.id) { mutableStateOf(false) }
+    if (finished) return
+    Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("到期复测 · ${lesson.id} ${lesson.title}（1 道变式，不挡主线）",
+            fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+        RichText(q.s, 15)
+        q.o.forEachIndexed { i, opt ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .background(when {
+                    picked != null && i == q.a -> correctColor().copy(alpha = 0.18f)
+                    picked == i -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                })
+                .clickable(enabled = picked == null, role = Role.Button) {
+                    picked = i
+                    store.record(lesson.mod, q, i == q.a, i, "出口复测·${lesson.title}",
+                        kpId = kpIdForLesson(lesson.id), stage = "review")
+                }.padding(horizontal = 12.dp, vertical = 10.dp)
+                .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.Top) {
+                Text(optLetter(i), fontWeight = FontWeight.Bold, color = Teal,
+                    modifier = Modifier.width(28.dp))
+                Box(Modifier.weight(1f)) { RichText(opt, 15) }
+                if (picked != null && i == q.a)
+                    Text("✓", fontWeight = FontWeight.Bold, color = correctColor())
+            }
+        }
+        if (picked != null) {
+            Text(if (picked == q.a) "答对了 ✓ 这课还记着。" else "答错了 ✗ 明天再复测一次，先看解析。",
+                fontWeight = FontWeight.Bold,
+                color = if (picked == q.a) correctColor()
+                    else MaterialTheme.colorScheme.error)
+            if (q.w.isNotEmpty()) RichText(stripExplainLetters(q.w), 14)
+            OutlinedButton(onClick = {
+                advanceExitReview(store, lesson.id, picked == q.a)
+                finished = true
+            }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp)) {
+                Text("完成这次复测", color = Teal, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -4518,7 +4506,7 @@ fun ModuleRow(m: ModuleInfo, store: Store, onClick: () -> Unit) {
                 .background(MaterialTheme.colorScheme.primaryContainer).padding(top = 8.dp))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(m.name, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            // v129 模块题量=主库实数+补充题;图形不重复计判断补充题,常识含政治补充题
+            // 模块题量=主库实数+题包计分题;图形不重复计判断题包题,常识含政治题包题
             val poolN = if (store.isoPoolLoaded()) when (m.id) {
                 "common" -> (store.isoPoolCountByModule()["常识判断"] ?: 0) +
                     (store.isoPoolCountByModule()["政治理论"] ?: 0)
@@ -4568,13 +4556,14 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                openWrongRedo: () -> Unit = {}, openReview: () -> Unit = {},
                openEssay: () -> Unit = {}, openWrongCats: () -> Unit = {},
                openSample: (String) -> Unit = {}) {
-    // v124 全部课程三段卡片:学习进度/正在学习/接下来学习/全部课程(按模块)
+    // v134 全部课程:必修48主线 + 选修18任意学 + 常识每周周卡(次级,无打卡)
     val flags = redFlags(store)
     val flagLessonIds = flags.mapNotNull { it.lesson?.id }.toSet()
     val dueN = store.reviewDue.size
     val ctx = LocalContext.current
     val sampleWrongN = sampleWrongTotal(ctx)
     var reviewEmptyMsg by remember { mutableStateOf("") }
+    var lockMsg by remember { mutableStateOf("") }
     // 正在学习:需要加强未清 > 待复测到期 > 顺序第一个未过关
     val suggested: Pair<Lesson, String>? =
         flags.firstOrNull { it.lesson != null }?.let { it.lesson!! to "需要加强" }
@@ -4582,11 +4571,13 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                 LESSONS.firstOrNull { kpIdForLesson(it.id) == r.kpId } }
                 ?.let { it to "待复测到期" }
             ?: nextUnpassedLesson(store.roundPassed)?.let { it to "继续下一课" }
-    val upcoming = lessonSequence()
-        .filter { it.id !in store.roundPassed && it.id != suggested?.first?.id }.take(3)
-    val groups = lessonSequence().groupBy { it.mod }
+    val upcoming = mandatorySequence()
+        .filter { !lessonGatePassed(store, it) && it.id != suggested?.first?.id }.take(3)
+    val groups = mandatorySequence().groupBy { it.mod }
+    val electives = electiveSequence()
+    val weekly = commonsWeeklyLesson()
     Column(Modifier.fillMaxSize()) {
-        TopBar("全部课程（66课）")
+        TopBar("全部课程（必修48 · 选修18）")
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -4594,10 +4585,10 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                 Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("学习进度", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("已过关 ${store.roundPassedCount}/66 课 · 待复测 ${store.pendingReviewCount} 道" +
+                    Text("必修已过关 ${mandatoryGatePassedCount(store)}/48 课 · 待复测 ${store.pendingReviewCount} 道" +
                         "（今天到期 $dueN 道）· 需要加强 ${flags.size} 处",
                         fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
-                    AppProgress(store.roundPassedCount.toFloat() / 66f, Modifier.fillMaxWidth())
+                    AppProgress(mandatoryGatePassedCount(store).toFloat() / 48f, Modifier.fillMaxWidth())
                     Button(onClick = {
                         when {
                             dueN > 0 -> openReview()
@@ -4649,7 +4640,7 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                             Text("去学 ›", color = Teal, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }
                     } else {
-                        Text("66 课已过关：清复测和错题，或去模考练节奏。",
+                        Text("必修 48 课已过关：清复测和错题，或去整卷毕业考练节奏。选修任意学。",
                             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedButton(onClick = { openMock() },
                             Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -4669,11 +4660,14 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else upcoming.forEach { l ->
                         val (main, sub) = lessonProgressStatus(store, l, flagLessonIds)
-                        val unlockedL = lessonUnlocked(store, l)
+                        val unlockedL = lessonUnlocked(store, l, ctx)
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                            .clickable(enabled = unlockedL, role = Role.Button) { openLesson(l) }
+                            .clickable(role = Role.Button) {
+                                if (unlockedL) { lockMsg = ""; openLesson(l) }
+                                else lockMsg = lessonLockMessage(store, l)
+                            }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
@@ -4694,9 +4688,13 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
             }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("全部课程", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("按顺序学：已学和下一课能点，后面的课先锁定，过关一课开一课", fontSize = 12.sp,
+                    Text("必修 48 课（主线）", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text("按顺序学：已学和必修下一课能点，后面的课先锁定，过关一课开一课。点锁定课会说明怎么开。", fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (lockMsg.isNotEmpty()) Text(lockMsg, fontSize = 13.sp,
+                        lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = Teal,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(Teal.copy(alpha = 0.10f)).padding(12.dp))
                 }
             }
             if (LESSONS.isEmpty()) {
@@ -4724,9 +4722,12 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                 }
                 items(lessons, key = { it.id }) { l ->
                     val (main, sub) = lessonProgressStatus(store, l, flagLessonIds)
-                    val unlockedL = lessonUnlocked(store, l)
+                    val unlockedL = lessonUnlocked(store, l, ctx)
                     Row(Modifier.fillMaxWidth().cardSurface(12.dp)
-                        .clickable(enabled = unlockedL, role = Role.Button) { openLesson(l) }
+                        .clickable(role = Role.Button) {
+                            if (unlockedL) { lockMsg = ""; openLesson(l) }
+                            else lockMsg = lessonLockMessage(store, l)
+                        }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
@@ -4741,6 +4742,59 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                         StatusBadge(if (unlockedL) main else "🔒 未学锁定", danger = unlockedL && main == "需要加强")
                         Text(if (unlockedL) " ›" else "", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                     }
+                }
+            }
+            if (weekly != null) {
+                item {
+                    Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("常识每周周卡 · 约 5 分钟（不用打卡）",
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal)
+                        Text("常识必修只有 L56，其余常识每周轮换一课慢慢看。本周：${weekly.id} ${weekly.title}。" +
+                            (weekly.sum.ifEmpty { weekly.intro.firstOrNull() ?: "" }),
+                            fontSize = 13.sp, lineHeight = 20.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val weeklyUnlocked = lessonUnlocked(store, weekly, ctx)
+                        OutlinedButton(onClick = {
+                            if (weeklyUnlocked) { lockMsg = ""; openLesson(weekly) }
+                            else lockMsg = lessonLockMessage(store, weekly)
+                        }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp)) {
+                            Text("看本周常识卡 · ${weekly.id} ${weekly.title}",
+                                color = Teal, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("选修 18 课（任意学）", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text("刷题开了就能任意学选修，不挡必修主线和解锁。数量选修和常识选修都在这里。", fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            items(electives, key = { "ele-" + it.id }) { l ->
+                val (main, sub) = lessonProgressStatus(store, l, flagLessonIds)
+                val unlockedL = lessonUnlocked(store, l, ctx)
+                Row(Modifier.fillMaxWidth().cardSurface(12.dp)
+                    .clickable(role = Role.Button) {
+                        if (unlockedL) { lockMsg = ""; openLesson(l) }
+                        else lockMsg = lessonLockMessage(store, l)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
+                        modifier = Modifier.width(40.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(l.title, fontSize = 15.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                        Text("${l.mod} · 选修 · ${l.mins} 分钟 · $sub", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    StatusBadge(if (unlockedL) "选修 · $main" else "🔒 选修未开",
+                        danger = unlockedL && main == "需要加强")
+                    Text(if (unlockedL) " ›" else "", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                 }
             }
             item { Spacer(Modifier.height(4.dp)) }
@@ -4760,12 +4814,12 @@ fun PracticeView(store: Store, openQuiz: (String, String, Int) -> Unit, openLess
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (locked) {
                 LockedCard("刷题还没开",
-                    "先教会再刷题：把首页 15 屏做完（申论 9 屏 + 资料 6 屏，全点选不用写），这里自动开。",
+                    "先教会再刷题：把首页 15 屏做完（申论 9 屏 + 资料 6 屏，全点选不用写），或过关 1 课，这里自动开。",
                     "去做首页 15 屏", onGoSample)
             } else {
-                EntryRow("题", "题库 41,105 道", "行测分类刷题，计分 38,163 道，点开选大类小类") { openCats() }
+                EntryRow("题", "题库 $BANK_TOTAL 道", "行测分类刷题，计分 $BANK_SCORED_TOTAL 道，点开选大类小类") { openCats() }
                 if (mockLocked) EntryRow("锁", "模拟考试（还没开）",
-                    "过关 12 课后再整卷练，先一课一课学") { openLessons() }
+                    "过关 6 课后再整卷练，先一课一课学") { openLessons() }
                 else EntryRow("考", "模拟考试", "6 套 · 120 题整卷限时") { openMock() }
                 EntryRow("具", "学习工具", "时政 / 范文 / 资料都在里面") { openTools() }
             }
@@ -4796,7 +4850,7 @@ fun CategoryListView(store: Store, openQuiz: (String, String, Int) -> Unit) {
     val doneByCat = remember(store.doneVersion) {
         FENBI_CATS.associate { it.name to store.doneOfCat(it.name) }
     }
-    // v129 题量含补充题:大类 = 主库实数 + 补充题;未加载按v6应有856计并注明
+    // v134 题量:大类 = 主库实数 + 题包计分题;小类按占比摊入,大类=小类和
     val poolByCat = remember(store.isoCount, store.isoVersion) {
         store.isoPoolCountsForDisplay()
     }
@@ -4844,12 +4898,13 @@ fun CategoryListView(store: Store, openQuiz: (String, String, Int) -> Unit) {
                         cat.count + (poolByCat[cat.name] ?: 0), true, store.rightOfCat(cat.name), store) {
                         openQuiz(cat.name, cat.name, 10)
                     }
-                    cat.subs.forEach { sub ->
+                    val subCounts = fenbiSubCounts(cat, poolByCat[cat.name] ?: 0)
+                    cat.subs.forEachIndexed { subIdx, sub ->
                         val key = cat.name + "/" + sub.name
                         val done = store.doneOf(key)
                         val right = store.rightOf(key)
                         val expanded = openSub == key
-                        SubCatRow(sub.name, done, sub.count, false, right, store, expanded) {
+                        SubCatRow(sub.name, done, subCounts[subIdx], false, right, store, expanded) {
                             openSub = if (expanded) "" else key
                         }
                         if (expanded) {
@@ -4886,7 +4941,7 @@ fun CategoryListView(store: Store, openQuiz: (String, String, Int) -> Unit) {
                             }
                         }
                     }
-                    // 题包计分题未分子类:已含在大类总数里按模块混入刷题,不再单列一行
+                    // 题包计分题已按占比摊入各小类计数并按模块混入刷题,不单独列
                     Spacer(Modifier.height(6.dp))
                 }
             }
@@ -4930,16 +4985,19 @@ fun SubCatRow(name: String, done: Int, count: Int, bold: Boolean, right: Int = 0
 
 // 逐题会话 JSON:题目+idx+score+picks(每题已选,-1未答)+times;恢复后 picked 非空禁用重选,防重复计分
 fun questionToJson(q: Question): JSONObject =
-    // v128 题包题会话只存 qid(+河南标记/模块),恢复时回本机题包取题面,不落题面明文
+    // 题包题会话只存 qid(+模块/洗牌下标),恢复时回本机题包取题面,不落题面明文
     if (q.isoQid.isNotEmpty()) JSONObject().put("isoQid", q.isoQid)
         .put("henan", q.henan).put("mod", q.mod)
+        .put("ord", JSONArray(q.optOrder)).put("origKey", q.origKey)
     else JSONObject().put("id", q.id).put("s", q.s)
         .put("o", JSONArray(q.o)).put("a", q.a).put("w", q.w).put("d", q.d).put("mod", q.mod)
+        .put("ord", JSONArray(q.optOrder)).put("origKey", q.origKey)
 fun questionFromJson(o: JSONObject): Question {
     val opts = o.optJSONArray("o") ?: JSONArray()
     return Question(o.optInt("id"), o.optString("s"),
         (0 until opts.length()).map { opts.optString(it) },
-        o.optInt("a", -1), o.optString("w"), o.optString("d"), o.optString("mod"))
+        o.optInt("a", -1), o.optString("w"), o.optString("d"), o.optString("mod"),
+        origKey = o.optString("origKey"), optOrder = optOrderFromJson(o))
 }
 fun quizSessionKey(catKey: String, title: String, count: Int, excludeKey: String = ""): String =
     "quiz-" + catKey + "-" + title + "-" + count +
@@ -4963,7 +5021,8 @@ fun parseQuizSession(json: String?, store: Store? = null): RestoredSession? {
         val raw = (0 until qa.length()).map { i ->
             val q = qa.optJSONObject(i) ?: return null
             val isoQid = q.optString("isoQid")
-            if (isoQid.isNotEmpty()) store?.isoQuestionByQid(isoQid) ?: return null
+            if (isoQid.isNotEmpty()) store?.isoQuestionByQid(isoQid)
+                ?.let { applyOptOrder(it, optOrderFromJson(q)) } ?: return null
             else questionFromJson(q)
         }
         val qs = raw.filter { it.o.size >= 2 && it.a in it.o.indices }
@@ -4992,8 +5051,6 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
     var reportedFinish by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var showExplain by remember { mutableStateOf(false) }
-    var routePick by remember { mutableStateOf(mapOf<Int, String>()) } // v130 速算选招
-    var routeCount by remember { mutableIntStateOf(store.routeCount130()) }
     val picks = remember { mutableStateListOf<Int>() }
     val sessionKey = quizSessionKey(catKey, title, count, excludeKey)
     // 独立验收/变式验收：答题中无提示、无解析、不自动下一题，交卷后到错题本复盘
@@ -5099,7 +5156,11 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                     out.take(count)
                 }
                 if (picked10.isEmpty()) throw Exception("该分类暂无可用题目，请重试")
-                questions = picked10; loading = false
+                // v134 练习真洗牌(含题包题):新组新种子,会话存洗牌序续答不变
+                val shuffleSeed = System.nanoTime()
+                questions = picked10.mapIndexed { i, q ->
+                    coachVariant(q, shuffleSeed + i * 1000003L) }
+                loading = false
                 picks.clear(); repeat(picked10.size) { picks.add(-1) }; saveSession()
                 store.preload(byChunk.keys.filter { !store.cached(it) }.take(2)) // 预加载下一组分片
             } catch (e: Exception) {
@@ -5147,7 +5208,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                     Text("$score / ${questions.size}", fontSize = 36.sp,
                         fontWeight = FontWeight.Bold, color = Teal)
                     if (isVerify) Text(
-                        if (score >= 4) "验收达线 ✓（4/5）" else "验收未达线（需 4/5）：去错题本看系统错因+写经验，再做变式",
+                        if (score >= 4) "验收达线 ✓（4/5）" else "验收未达线（需 4/5）：去错题本看系统错因+点选拼经验，再做变式",
                         fontSize = 15.sp, fontWeight = FontWeight.Bold,
                         color = if (score >= 4) correctColor() else MaterialTheme.colorScheme.error)
                     Text("练后小报告：正确率 ${if (questions.isEmpty()) 0 else score * 100 / questions.size}% · " +
@@ -5200,28 +5261,6 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                         fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Teal)
                     T130Bar("选一个最像的答案，点一下就行", "先排掉明显不对的，再在剩下两项里选", title)
                     Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp)) { RichText(q.s) }
-                    val mod130 = q.mod.ifEmpty { catKey }.substringBefore("/")
-                    if (picked == null && idx < 2 && routeCount < 6 && (mod130 == "资料分析" || mod130 == "数量关系")) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("先选打法，再动笔：选项差很多就估算，差一点点就精算",
-                                fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                (if (mod130 == "资料分析") listOf("估算", "精算", "先定位")
-                                 else listOf("代入", "列方程", "估算排除")).forEach { r ->
-                                    Text(r, color = if (routePick[idx] == r) MaterialTheme.colorScheme.onPrimary else Teal,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                                            .background(if (routePick[idx] == r) Teal else Teal.copy(alpha = 0.12f))
-                                            .clickable {
-                                                if (routePick[idx] == null) { routeCount++; store.bumpRoute130() }
-                                                routePick = routePick + (idx to r)
-                                            }.padding(horizontal = 12.dp, vertical = 8.dp))
-                                }
-                            }
-                            if (routePick[idx] == null) Text("先点一个打法，下面的选项才能选。熟练后不再弹。",
-                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
                     q.o.forEachIndexed { i, opt ->
                         val p = picked
                         val bg = when {
@@ -5233,7 +5272,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                             .background(bg)
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                            .clickable(enabled = p == null && !(idx < 2 && routeCount < 6 && routePick[idx] == null && (mod130 == "资料分析" || mod130 == "数量关系")), interactionSource = MutableInteractionSource(), indication = null) { // v112 主刷题选项无闪
+                            .clickable(enabled = p == null, interactionSource = MutableInteractionSource(), indication = null) { // 主刷题选项无闪;v134 无选招前置,直接点选项
                                 if (picked != null) return@clickable
                                 picked = i
                                 val ok = i == q.a
@@ -5279,7 +5318,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                     }
                     if (picked != null) {
                         if (isVerify) {
-                            Text("验收中不看解析：错题已自动进错题本并排 1/3/7/14 复测，交卷后去错题本看系统错因+写经验。",
+                            Text("验收中不看解析：错题已自动进错题本并排 1/3/7/14 复测，交卷后去错题本看系统错因+点选拼经验。",
                                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp))
@@ -5300,7 +5339,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(if (showExplain) "解析 ⌃" else "解析（点开看）⌄", fontWeight = FontWeight.Bold, color = Teal,
                                     modifier = Modifier.clickable { showExplain = !showExplain }.padding(4.dp))
-                                if (showExplain) RichText(q.w, 15)
+                                if (showExplain) RichText(stripExplainLetters(q.w), 15)
                             }
                         }
                         if (!isVerify && q.isoQid.isEmpty()) FavNoteBar(store, if (catKey == "__daily__") "每日一练" else catKey, q, title + "练习")
@@ -5412,9 +5451,9 @@ fun TargetExportRow(store: Store) {
         Text("导出进度摘要（复制）", color = Teal, fontWeight = FontWeight.Bold,
             modifier = Modifier.clip(RoundedCornerShape(8.dp))
                 .clickable(role = Role.Button) {
-                    val text = "考公学习 第${store.lessonRound}轮 本轮${store.roundPassedCount}/66课 学会进度${store.roundMastery}% 已做${store.doneDisplay}题 正确率${store.accuracyText()} " +
+                    val text = "考公学习 第${store.lessonRound}轮 必修${mandatoryGatePassedCount(store)}/48课 学会进度${store.roundMastery}% 已做${store.doneDisplay}题 正确率${store.accuracyText()} " +
                         "错题${store.wrongUniqueCount} 收藏${store.favs.size} " +
-                        "历史过关${store.lessonPassed.size}/66 模考${store.mockHistory.size}次 目标行测$xz/申论$sl"
+                        "历史过关${passedCountForUnlock(store)}课 模考${store.mockHistory.size}次 目标行测$xz/申论$sl"
                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE)
                         as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("kaogong", text))
@@ -5435,7 +5474,7 @@ fun ToolsView(store: Store, push: (Screen) -> Unit, onBack: () -> Unit,
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (locked) {
-                LockedCard("工具还没开", "先把首页 15 屏做完，工具自动开。", "去做首页 15 屏", onGoSample)
+                LockedCard("工具还没开", "先把首页 15 屏做完（或过关 1 课），工具自动开。", "去做首页 15 屏", onGoSample)
             } else {
             Text("练", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             EntryRow("日", "每日一练",
@@ -5553,8 +5592,8 @@ fun WeakView(store: Store, openQuiz: (String, String) -> Unit, onBack: () -> Uni
 @Composable
 fun ReciteView(store: Store, onBack: () -> Unit) {
     val pool = remember {
-        store.wrong.filter { !isIsolatedQ(it.qid) }.map { Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module) } +
-        store.favs.filter { !isIsolatedQ(it.qid) }.map { Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module) }
+        store.wrong.filter { !isIsolatedQ(it.qid) }.map { Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module, origKey = it.key) } +
+        store.favs.filter { !isIsolatedQ(it.qid) }.map { Question(it.qid, it.stem, it.options, it.answer, it.explain, it.material, it.module, origKey = it.key) }
     }
     var idx by remember { mutableIntStateOf(0) }
     var revealed by remember { mutableStateOf(false) }
@@ -5595,7 +5634,7 @@ fun ReciteView(store: Store, onBack: () -> Unit) {
                         .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("解析", fontWeight = FontWeight.Bold, color = Teal)
-                        RichText(q.w, 15)
+                        RichText(stripExplainLetters(q.w), 15)
                     }
                 }
                 Button(onClick = {
@@ -6367,14 +6406,14 @@ fun DailyFullText(store: Store, essayId: String, onOpenEntry: (() -> Unit)? = nu
                 .padding(vertical = 8.dp))
     }
 }
-// 每日范文详情:收起时整卡唯一点击展开(无内嵌按钮);展开后先全文→再拆解→点选仿写在文末(v132无空白书写)。
+// 每日范文详情:收起时整卡唯一点击展开;展开后先全文→再拆解→点选仿写在文末(无空白书写)。
 // 官方卡全文区为整卡点开原文(DailyOriginalCard)。
 @Composable
 fun DailyEssayFullCard(store: Store, entries: List<EssayEntry>, openEntry: (EssayEntry) -> Unit) {
     var cards by remember { mutableStateOf<List<DailyCard>>(emptyList()) }
     var expanded by remember { mutableStateOf(store.dailyEssayOpen) }
     var text by remember { mutableStateOf("") }
-    var fanwenPick by remember { mutableStateOf(-1) } // v132 范文仿写点选(无空白书写)
+    var fanwenPick by remember { mutableStateOf(-1) } // 范文仿写点选(无空白书写)
     var fanwenPickMsg by remember { mutableStateOf("") }
     var checks by remember { mutableStateOf<List<Boolean>>(emptyList()) }
     var rubricText by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -6455,7 +6494,7 @@ fun DailyEssayFullCard(store: Store, entries: List<EssayEntry>, openEntry: (Essa
             Text("范文思路：" + card.modelIdea, fontSize = 13.sp, lineHeight = 19.sp)
             Text("规范词：" + card.normWords.joinToString(" · ") + " · 锚定" + card.materialAnchor,
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            // ③ 仿写在文末(v132 点选仿写,无空白书写):点选一句有分论点说法+材料细节、只写做法的仿写句
+            // ③ 仿写在文末(点选仿写,无空白书写):点选一句有分论点说法+材料细节、只写做法的仿写句
             Text("点选仿写（不用自己写）", fontWeight = FontWeight.Bold, color = Teal, fontSize = 15.sp,
                 modifier = Modifier.padding(top = 6.dp))
             Text(card.task, fontSize = 13.sp, lineHeight = 19.sp)
@@ -6468,9 +6507,9 @@ fun DailyEssayFullCard(store: Store, entries: List<EssayEntry>, openEntry: (Essa
                     rightSentence to true,
                     (card.thesis.ifBlank { "完善公共服务" } + "，群众很满意，出行更方便了。") to false,
                     "要努力提升服务水平，让群众满意。" to false)
-                // 按日期轮换顺序,正解不固定在第一项
-                val rot = ((dayKey.hashCode() % 3) + 3) % 3
-                val opts = baseOpts.drop(rot) + baseOpts.take(rot)
+                // v134 真洗牌:正解位置不固定
+                val opts = shuffledIndices(dayKey.hashCode().toLong(), baseOpts.size)
+                    .map { baseOpts[it] }
                 val pickedRight = fanwenPick in opts.indices && opts[fanwenPick].second
                 opts.forEachIndexed { i, (opt, isRight) ->
                     val bg = when {
@@ -6577,8 +6616,8 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
             TopBar("申论")
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 LockedCard("申论真题还没开",
-                    "先看老师怎么做：首页前 9 屏就是申论带练（划整句、删字、排除钱变多），15 屏做完这里自动开，不用一上来空白写。",
-                    "去做首页 15 屏", onGoSample)
+                    "先看老师怎么做：首页前 9 屏就是申论带练（划整句、删字、排除钱变多），9 屏做完这里自动开，不用一上来空白写。",
+                    "去做首页前 9 屏", onGoSample)
             }
         }
         return
@@ -7137,7 +7176,7 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
             }
             if (item.explain.isNotEmpty()) {
                 Text("解析", fontWeight = FontWeight.Bold, color = Teal)
-                RichText(item.explain, 15)
+                RichText(stripExplainLetters(item.explain), 15)
             }
             curErr?.let { code -> SysErrNote(code) }
             if (item.kpId.isNotEmpty()) {
@@ -7149,17 +7188,54 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
             var expText by remember(item.key) {
                 mutableStateOf(store.wrong.firstOrNull { it.key == item.key }?.exp ?: item.exp)
             }
-            Text("一句话经验（独立保留，不依附收藏）", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            OutlinedTextField(expText, { expText = it }, Modifier.fillMaxWidth(),
-                placeholder = { Text("例：下次先圈问法，再逐个排除，别凭眼熟选。") }, singleLine = false)
-            Button(onClick = { store.saveExp(item.key, expText) },
-                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                Text("保存经验")
+            // v134 点选拼经验:信号+动作各点一个拼成一句,不空白写、不挡变式
+            var expSignal by remember(item.key) { mutableStateOf("") }
+            var expAction by remember(item.key) { mutableStateOf("") }
+            Text("点选拼一句话经验（不用空白写）", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("先点信号：下次看到什么要警惕？例：看到「不能推出」先圈问法。",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val expSignals = listOf("看到问法/限定词", "看到材料原词对不上", "看到选项很像", "看到数字/时间")
+            val expActions = listOf("先圈问法再逐个排除", "回材料找原句依据", "逐项对条件再选", "先定位再列式估算")
+            // 选项真洗牌:按错题key种子稳定,正解概念不存在固定位
+            shuffledIndices(item.key.hashCode().toLong(), expSignals.size).forEach { si ->
+                val s = expSignals[si]
+                Text((if (expSignal == s) "✓ " else "") + s, fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (expSignal == s) MaterialTheme.colorScheme.onPrimary else Teal,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(if (expSignal == s) Teal else Teal.copy(alpha = 0.10f))
+                        .clickable(role = Role.Button) { expSignal = s }
+                        .padding(horizontal = 12.dp, vertical = 10.dp))
+            }
+            Text("再点动作：下次先干什么？", fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            shuffledIndices(item.key.hashCode().toLong() + 7, expActions.size).forEach { ai ->
+                val a = expActions[ai]
+                Text((if (expAction == a) "✓ " else "") + a, fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (expAction == a) MaterialTheme.colorScheme.onPrimary else Teal,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(if (expAction == a) Teal else Teal.copy(alpha = 0.10f))
+                        .clickable(role = Role.Button) { expAction = a }
+                        .padding(horizontal = 12.dp, vertical = 10.dp))
+            }
+            if (expSignal.isNotEmpty() && expAction.isNotEmpty()) {
+                val assembledExp = "下次$expSignal，$expAction，别凭感觉猜。"
+                Text("拼好的经验：$assembledExp", fontSize = 14.sp, lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold, color = Teal)
+                Button(onClick = {
+                    expText = assembledExp; store.saveExp(item.key, assembledExp)
+                }, colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                    Text("保存这句经验")
+                }
+            } else if (expText.isNotBlank()) {
+                Text("已保存经验：$expText", fontSize = 13.sp, lineHeight = 19.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             FavNoteBar(store, item.module,
                 Question(item.qid, item.stem, item.options, item.answer,
-                    item.explain, item.material, item.module), item.src)
-            // 错因+变式：先标错因、写一句话经验，再做5道同类变式(排除原题,无提示验收,4/5达线)
+                    item.explain, item.material, item.module, origKey = item.key), item.src)
+            // 错因+变式：系统错因+点选拼经验，再做5道同类变式(排除原题,无提示验收,4/5达线)
             val head = item.module.substringBefore("/")
             val similarCat = if (head == "图形推理") "判断推理"
             else FENBI_CATS.firstOrNull {
@@ -7181,7 +7257,7 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
                         if (similarCat != null) openQuiz(similarCat, "练同类题 · $similarCat", 10, item.key)
                     })
                 Text("系统错因：${curErr?.let { errName(it) } ?: "判定中"} · " +
-                    "经验：${if (expText.isNotBlank()) "已写" else "未写（先在上面写一句）"}",
+                    "经验：${if (expText.isNotBlank()) "已拼好" else "未拼（上面点选拼一句，也可直接做变式）"}",
                     fontSize = 13.sp, lineHeight = 19.sp)
                 if (reviewItem != null) {
                     Text("复测：第 ${reviewItem.step + 1} 档 · ${reviewItem.next} 到期" +
@@ -7202,10 +7278,10 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
                     Button(onClick = {
                         when {
                             curErr == null -> variantMsg = "系统错因判定中，稍等一下再点。"
-                            expText.isBlank() -> variantMsg = "先写一句话经验：下次先检查什么？"
                             else -> {
+                                // v134 经验不挡变式:拼好了就存,没拼也直接做变式
                                 variantMsg = null
-                                store.saveExp(item.key, expText)
+                                if (expText.isNotBlank()) store.saveExp(item.key, expText)
                                 openQuiz(similarCat, vTitle, 5, item.key)
                             }
                         }
@@ -7217,7 +7293,7 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
                     Text("无提示、无解析，4/5 达线；可暂停，回来续答。变式还错说明错因没真改掉。",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    Text("这类题暂无对口分类，先把错因和经验写好，等 1/3/7/14 复测。",
+                    Text("这类题暂无对口分类，先点选拼好经验，等 1/3/7/14 复测。",
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -7226,49 +7302,128 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
     }
 }
 
-// ================= 66 微课讲解 + 随堂测 =================
+// ================= 微课讲解(回看) + 随堂测 =================
 val ADV_LESSONS = setOf("L6", "L8", "L10", "L14", "L15", "L16", "L17", "L18", "L19", "L21", "L22")
 fun lessonPassLine(lesson: Lesson, total: Int): Int =
     kotlin.math.ceil(total * if (lesson.id in ADV_LESSONS) 0.8 else 0.7).toInt()
 
-// 66 微课一律按编号自然序 L1..L66（列表/下一课/上一课同序,不再分层跳号）
-// 基础/进阶只作行内标签与过关线区分,不改变顺序
+// 微课按编号自然序 L1..L66;v134 主线只走必修48,选修18不挡主线与解锁
 fun lessonNum(id: String): Int = id.removePrefix("L").toIntOrNull() ?: Int.MAX_VALUE
 fun lessonSequence(): List<Lesson> = LESSONS.sortedBy { lessonNum(it.id) }
+fun mandatorySequence(): List<Lesson> = lessonSequence().filter { !isElectiveLesson(it.id) }
+fun electiveSequence(): List<Lesson> = lessonSequence().filter { isElectiveLesson(it.id) }
 fun nextUnpassedLesson(passed: Set<String>): Lesson? =
-    lessonSequence().firstOrNull { it.id !in passed }
+    mandatorySequence().firstOrNull { it.id !in passed }
 fun prevLessonInSequence(lesson: Lesson): Lesson? {
-    val seq = lessonSequence()
+    val seq = mandatorySequence()
     val i = seq.indexOfFirst { it.id == lesson.id }
     return if (i > 0) seq[i - 1] else null
 }
 val ZERO_STEPS = listOf("只看老师做一遍", "照着老师的方法点一题",
     "记住一句话方法", "换一道自己点", "自己做完再看结果")
-// v133 未学线性锁定:样板15屏做完(或已有学习进度)才开刷题/工具/申论真题;
-// 模考最后解锁;66课只开已学/进行中/顺序下一课,其余锁定只显状态。
+// v134 三端统一锁定(已有进度不回锁):
+// 练习=样板15屏完成 或 过关>=1 或 已做>=20
+// 申论真题=申论9屏完成 或 申论课过关 或 已有草稿/批改(独立锁,不再共用练习锁)
+// 模考=过关>=6 或 已有模考记录 或 已做>=200
 fun sampleDone(ctx: Context): Boolean =
     ctx.getSharedPreferences("kaogong-sample", Context.MODE_PRIVATE)
         .getBoolean("v132.today.done", false)
-fun hasLearningProgress(store: Store): Boolean =
-    store.roundPassed.isNotEmpty() || store.lessonPassed.isNotEmpty() ||
-        store.doneDisplay > 0 || store.mockHistory.isNotEmpty() ||
-        store.essayDrafts.isNotEmpty()
+fun sampleEssayDone(ctx: Context): Boolean {
+    val prefs = ctx.getSharedPreferences("kaogong-sample", Context.MODE_PRIVATE)
+    return prefs.getBoolean("v132.today.done", false) ||
+        prefs.getInt("v132.today.screen", 0) >= 9
+}
+fun passedLessonIds(store: Store): Set<String> =
+    (store.roundPassed + store.lessonPassed)
+        .filter { it.matches(Regex("L([1-9]|[1-5][0-9]|6[0-6])")) }.toSet()
+fun passedCountForUnlock(store: Store): Int = passedLessonIds(store).size
+fun lessonGatePassed(store: Store, lesson: Lesson): Boolean =
+    lesson.id in passedLessonIds(store) ||
+        (lesson.mod == "申论" && coachObj(store, lesson.id)?.optBoolean("done") == true &&
+            coachObj(store, lesson.id)?.optBoolean("pass") == true)
+fun mandatoryGatePassedCount(store: Store): Int =
+    mandatorySequence().count { lessonGatePassed(store, it) }
 fun practiceUnlocked(ctx: Context, store: Store): Boolean =
-    sampleDone(ctx) || hasLearningProgress(store)
+    sampleDone(ctx) || passedCountForUnlock(store) >= 1 || store.doneDisplay >= 20
+fun essayUnlocked(ctx: Context, store: Store): Boolean =
+    sampleEssayDone(ctx) ||
+        LESSONS.any { it.mod == "申论" && lessonGatePassed(store, it) } ||
+        store.essayDrafts.values.any { it.isNotBlank() } ||
+        store.aiGrades.isNotEmpty() || store.essayDraftRecs.length() > 0
 fun mockUnlocked(store: Store): Boolean =
-    store.mockHistory.isNotEmpty() || store.mockProgressJson != null ||
-        store.roundPassedCount >= 12 || store.lessonPassed.size >= 12 ||
-        store.doneDisplay >= 200
+    passedCountForUnlock(store) >= 6 || store.mockHistory.isNotEmpty() ||
+        store.mockProgressJson != null || store.doneDisplay >= 200
+// 整卷毕业考:必修48全过关 或 已有整卷记录才开
+fun graduationUnlocked(store: Store): Boolean =
+    mandatoryGatePassedCount(store) >= 48 || store.mockHistory.isNotEmpty() ||
+        store.mockProgressJson != null
 fun lessonDoneForUnlock(store: Store, lesson: Lesson): Boolean =
-    lesson.id in store.roundPassed || lesson.id in store.lessonPassed ||
+    lessonGatePassed(store, lesson) ||
         coachObj(store, lesson.id)?.optBoolean("done") == true
-fun lessonUnlocked(store: Store, lesson: Lesson): Boolean {
-    if (lessonDoneForUnlock(store, lesson)) return true
+fun lessonInProgress(store: Store, lesson: Lesson): Boolean {
     val o = coachObj(store, lesson.id)
-    if (o != null && (o.optInt("step") > 0 || o.has("demoPick") ||
-            (o.optJSONObject("answered")?.length() ?: 0) > 0)) return true
-    val next = lessonSequence().firstOrNull { !lessonDoneForUnlock(store, it) }
+    return o != null && (o.optInt("step") > 0 || o.has("demoPick") ||
+        (o.optJSONObject("answered")?.length() ?: 0) > 0)
+}
+fun lessonUnlocked(store: Store, lesson: Lesson, ctx: Context? = null): Boolean {
+    if (lessonDoneForUnlock(store, lesson) || lessonInProgress(store, lesson)) return true
+    if (isElectiveLesson(lesson.id)) {
+        // 选修:练习解锁后任意学,不挡主线;无 ctx 时按过关/已做兜底判定
+        return if (ctx != null) practiceUnlocked(ctx, store)
+            else passedCountForUnlock(store) >= 1 || store.doneDisplay >= 20
+    }
+    val next = mandatorySequence().firstOrNull { !lessonDoneForUnlock(store, it) }
     return next?.id == lesson.id
+}
+fun lessonLockMessage(store: Store, lesson: Lesson): String =
+    if (isElectiveLesson(lesson.id))
+        "这是选修课：先把首页 15 屏做完（或过关 1 课），刷题开了就能任意学选修，不挡主线。"
+    else {
+        val next = mandatorySequence().firstOrNull { !lessonDoneForUnlock(store, it) }
+        "这课还没开：先学必修下一课" +
+            (next?.let { " ${it.id}「${it.title}」" } ?: "") +
+            "，过关后按顺序开。跳着学容易越学越糊涂。"
+    }
+// 常识每周周卡:按周轮换一门常识选修,次级入口约5分钟,无打卡
+fun commonsWeeklyLesson(): Lesson? {
+    val pool = COMMONS_WEEKLY_LESSONS.mapNotNull { id ->
+        LESSONS.firstOrNull { it.id == id } }
+    if (pool.isEmpty()) return null
+    val week = (System.currentTimeMillis() / (7L * 86400000L)).toInt()
+    return pool[((week % pool.size) + pool.size) % pool.size]
+}
+// v134 出口复测状态:teach5.exitReview[课id]={step:0/1/2对应1/3/7天,due:日期,lastOk}
+fun exitReviewDueLessons(store: Store): List<Lesson> {
+    val sec = store.teach5.optJSONObject("exitReview") ?: return emptyList()
+    return sec.keys().asSequence().mapNotNull { id ->
+        val o = sec.optJSONObject(id) ?: return@mapNotNull null
+        if (o.optBoolean("done")) return@mapNotNull null
+        val due = o.optString("due")
+        fun dayNum(s: String): Int {
+            val a = s.split("-").mapNotNull { it.toIntOrNull() }
+            return if (a.size == 3) a[0] * 10000 + a[1] * 100 + a[2] else Int.MAX_VALUE
+        }
+        if (due.isEmpty() || dayNum(due) > dayNum(webDay())) return@mapNotNull null
+        LESSONS.firstOrNull { it.id == id }
+    }.toList()
+}
+fun scheduleExitReview(store: Store, lessonId: String) {
+    val cur = store.teach5Obj("exitReview", lessonId)
+    if (cur != null && !cur.optBoolean("done")) return // 已在复测队列不重置档位
+    val o = JSONObject().put("step", 0).put("due", addDaysStr(1)).put("done", false)
+    store.putTeach5("exitReview", lessonId, o)
+}
+fun advanceExitReview(store: Store, lessonId: String, ok: Boolean) {
+    val cur = store.teach5Obj("exitReview", lessonId)
+    val step = cur?.optInt("step") ?: 0
+    val o = when {
+        !ok -> JSONObject().put("step", 0).put("due", addDaysStr(1)).put("done", false)
+        step >= 2 -> JSONObject().put("step", 3).put("due", "").put("done", true)
+        else -> JSONObject().put("step", step + 1)
+            .put("due", addDaysStr(if (step == 0) 3 else 7)).put("done", false)
+    }
+    o.put("lastOk", ok)
+    store.putTeach5("exitReview", lessonId, o)
 }
 @Composable
 fun LockedCard(title: String, desc: String, buttonText: String, onClick: () -> Unit) {
@@ -7373,12 +7528,17 @@ fun InstantQuizView(
 ) {
     val groupKey = title + questions.map { it.s }.hashCode()
     val sessKey = sessionKey.ifEmpty { "instant-" + groupKey }
+    // v134 即时测/随堂测/复测/时政真洗牌(含题包题):同会话种子稳定,续答顺序不变
+    val qs = remember(sessKey, groupKey) {
+        questions.mapIndexed { i, q ->
+            coachVariant(q, sessKey.hashCode().toLong() * 31 + i * 1000003L) }
+    }
     // 会话文件恢复(非rememberSaveable):idx/score/picks 一起恢复,已答题禁用重选防重复计分;
     // 完成时清会话,同组重进不会停在完成页。题目不一致的旧会话丢弃。
     val restored = remember(sessKey) {
         parseQuizSession(store.loadQuizSession(sessKey), store)?.takeIf { r ->
-            r.questions.size == questions.size &&
-                r.questions.indices.all { qKeyOf(r.questions[it]) == qKeyOf(questions[it]) }
+            r.questions.size == qs.size &&
+                r.questions.indices.all { qKeyOf(r.questions[it]) == qKeyOf(qs[it]) }
         }
     }
     var idx by remember(sessKey) { mutableIntStateOf(restored?.idx ?: 0) }
@@ -7389,18 +7549,16 @@ fun InstantQuizView(
     var finished by remember(sessKey) { mutableStateOf(false) }
     var startAt by remember(sessKey) { mutableLongStateOf(System.currentTimeMillis()) }
     var lastSecs by remember(sessKey) { mutableIntStateOf(0) }
-    var hintTier by remember(sessKey) { mutableStateOf(mapOf<Int, Int>()) } // v130
-    var routePick by remember(sessKey) { mutableStateOf(mapOf<Int, String>()) } // v130
-    var routeCount by remember { mutableIntStateOf(store.routeCount130()) }
+    var hintTier by remember(sessKey) { mutableStateOf(mapOf<Int, Int>()) }
     val picks = remember(sessKey) {
         mutableStateListOf<Int>().apply {
             if (restored != null) addAll(restored.picks)
-            else repeat(questions.size) { add(-1) }
+            else repeat(qs.size) { add(-1) }
         }
     }
     fun saveSession() {
-        if (questions.isNotEmpty() && !finished)
-            store.saveQuizSession(sessKey, quizSessionJson(questions, idx, score,
+        if (qs.isNotEmpty() && !finished)
+            store.saveQuizSession(sessKey, quizSessionJson(qs, idx, score,
                 picks.toList(), emptyList()))
     }
     val scrollState = rememberScrollState()
@@ -7410,7 +7568,7 @@ fun InstantQuizView(
         Column(Modifier.weight(1f).verticalScroll(scrollState).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when {
-                questions.isEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                qs.isEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("这里暂时没有题目。先去刷题积累错题/收藏，答错会自动进来。",
                         fontSize = 15.sp, lineHeight = 23.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -7423,9 +7581,9 @@ fun InstantQuizView(
                 finished -> Column(Modifier.fillMaxWidth().padding(top = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(finishTitle(score, questions.size), fontSize = 22.sp,
+                    Text(finishTitle(score, qs.size), fontSize = 22.sp,
                         fontWeight = FontWeight.Bold)
-                    Text("$score / ${questions.size}", fontSize = 36.sp,
+                    Text("$score / ${qs.size}", fontSize = 36.sp,
                         fontWeight = FontWeight.Bold, color = Teal)
                     Button(onClick = onBack, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         shape = RoundedCornerShape(16.dp),
@@ -7433,11 +7591,11 @@ fun InstantQuizView(
                         Text("返回", fontSize = 16.sp)
                     }
                 }
-                idx < questions.size -> {
-                    val q = questions[idx]
+                idx < qs.size -> {
+                    val q = qs[idx]
                     val reveal = picked != null // v115 答后直接给解析+系统错因
                     Row(Modifier.fillMaxWidth()) {
-                        Text("${idx + 1}/${questions.size}", fontSize = 12.sp,
+                        Text("${idx + 1}/${qs.size}", fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f))
                         Text("已对 $score", fontSize = 12.sp, color = Teal)
@@ -7445,7 +7603,7 @@ fun InstantQuizView(
                             modifier = Modifier.clickable { saveSession(); onBack() }.padding(4.dp))
                     }
                     AppProgress((idx + if (picked == null) 0 else 1).toFloat() /
-                        questions.size.coerceAtLeast(1), Modifier.fillMaxWidth())
+                        qs.size.coerceAtLeast(1), Modifier.fillMaxWidth())
                     if (q.d.isNotEmpty()) {
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 14.dp, vertical = 12.dp),
@@ -7541,7 +7699,7 @@ fun InstantQuizView(
                                 .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("解析", fontWeight = FontWeight.Bold, color = Teal)
-                                RichText(q.w, 15)
+                                RichText(stripExplainLetters(q.w), 15)
                             }
                         }
                         if (recordMain && q.isoQid.isEmpty()) FavNoteBar(store, moduleOf(q), q, src)
@@ -7549,14 +7707,14 @@ fun InstantQuizView(
                             if (picked == null || finished) return@Button
                             picked = null; lastSecs = 0
                             startAt = System.currentTimeMillis()
-                            if (idx + 1 >= questions.size) {
-                                finished = true; onFinish(score, questions.size)
+                            if (idx + 1 >= qs.size) {
+                                finished = true; onFinish(score, qs.size)
                                 store.clearQuizSession(sessKey)
                             } else { idx += 1; saveSession() }
                         }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                            Text(if (idx + 1 >= questions.size) "看结果" else "下一题", fontSize = 16.sp)
+                            Text(if (idx + 1 >= qs.size) "看结果" else "下一题", fontSize = 16.sp)
                         }
                     }
                 }
@@ -7568,19 +7726,21 @@ fun InstantQuizView(
 
 @Composable
 fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Unit) {
-    val passedCount = store.roundPassedCount
+    val passedCount = mandatoryGatePassedCount(store)
     val nextLesson = nextUnpassedLesson(store.roundPassed)
+    val ctx = LocalContext.current
+    var lockMsg by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
-        TopBar("66 微课", onBack)
+        TopBar("微课（必修48 · 选修18）", onBack)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("第 ${store.lessonRound} 轮 · 本轮 $passedCount/66 · 学会进度 ${store.roundMastery}%",
+                    Text("第 ${store.lessonRound} 轮 · 必修 $passedCount/48 · 学会进度 ${store.roundMastery}%（选修任意学）",
                         fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal)
-                    AppProgress(passedCount.toFloat() / 66f, Modifier.fillMaxWidth())
-                    Text("按编号 L1–L66 顺序学，过关再进下一课（基础答对七成 · 进阶答对八成）。",
+                    AppProgress(passedCount.toFloat() / 48f, Modifier.fillMaxWidth())
+                    Text("必修按顺序学，过关再进下一课；选修刷题开了任意学，不挡主线。点课直接进一对一带练。",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (nextLesson != null) {
                         Button(onClick = { openLesson(nextLesson) },
@@ -7591,7 +7751,7 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                                 fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }
                     } else if (LESSONS.isNotEmpty()) {
-                        Text("本轮 66 课全部过关，先攻需要加强的课和错题，再开新一轮。",
+                        Text("必修 48 课全部过关，先攻需要加强的课和错题，再开新一轮。选修任意学。",
                             fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Teal)
                     }
                     if (store.roundComplete) {
@@ -7607,13 +7767,25 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
             if (LESSONS.isEmpty()) {
                 item { Text("课程数据加载失败，请更新到最新版。", color = MaterialTheme.colorScheme.error) }
             }
-            items(lessonSequence(), key = { it.id }) { l ->
+            if (lockMsg.isNotEmpty()) {
+                item {
+                    Text(lockMsg, fontSize = 13.sp, lineHeight = 19.sp,
+                        fontWeight = FontWeight.SemiBold, color = Teal,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(Teal.copy(alpha = 0.10f)).padding(12.dp))
+                }
+            }
+            item { Text("必修 48 课", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal) }
+            items(mandatorySequence(), key = { it.id }) { l ->
                 val passed = l.id in store.roundPassed
                 val everPassed = l.id in store.lessonPassed
                 val best = store.roundBest[l.id]
-                val unlockedL = lessonUnlocked(store, l)
+                val unlockedL = lessonUnlocked(store, l, ctx)
                 Row(Modifier.fillMaxWidth().cardSurface(12.dp)
-                    .clickable(enabled = unlockedL, role = Role.Button) { openLesson(l) }
+                    .clickable(role = Role.Button) {
+                        if (unlockedL) { lockMsg = ""; openLesson(l) }
+                        else lockMsg = lessonLockMessage(store, l)
+                    }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
@@ -7638,14 +7810,43 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                         fontSize = if (passed || everPassed) 13.sp else 20.sp)
                 }
             }
-            item { Spacer(Modifier.height(8.dp)) }
+            item { Text("选修 18 课（任意学）", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal) }
+            items(electiveSequence(), key = { "ele-" + it.id }) { l ->
+                val passed = l.id in store.roundPassed
+                val unlockedL = lessonUnlocked(store, l, ctx)
+                Row(Modifier.fillMaxWidth().cardSurface(12.dp)
+                    .clickable(role = Role.Button) {
+                        if (unlockedL) { lockMsg = ""; openLesson(l) }
+                        else lockMsg = lessonLockMessage(store, l)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
+                        modifier = Modifier.width(40.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(l.title, fontSize = 15.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                        Text("${l.mod} · 选修 · ${l.mins} 分钟", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(when {
+                        passed -> "选修 · 已过关 ✓"
+                        !unlockedL -> "🔒 选修未开"
+                        else -> "选修 ›"
+                    }, color = if (passed) Teal
+                        else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                }
+            }
         }
     }
 }
 
 @Composable
-fun LessonExample(q: Question, label: String, demoOnly: Boolean = false) {
-    // v133 示范题只看老师做(demoOnly直接展开答案解析);照着做题才先选再看
+fun LessonExample(q0: Question, label: String, demoOnly: Boolean = false) {
+    // v134 示范先行+真洗牌:只看老师做直接展开;照着做先选再看,选项位置不固定
+    val q = remember(q0.s, label) {
+        coachVariant(q0, (q0.s + label).hashCode().toLong()) }
     var picked by rememberSaveable(q.s, demoOnly) { mutableIntStateOf(if (demoOnly) -1 else -2) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 14.dp, vertical = 12.dp),
@@ -7679,12 +7880,12 @@ fun LessonExample(q: Question, label: String, demoOnly: Boolean = false) {
         }
         if (picked != -2) {
             Text(when {
-                picked < 0 -> "答案：${optLetter(q.a)}"
+                picked < 0 -> "答案就是上面标对的那一项"
                 picked == q.a -> "选对了 ✓ 方法对上了"
                 else -> "选错了 ✗ 看解析错在哪一步"
             }, fontWeight = FontWeight.Bold,
                 color = if (picked == q.a) correctColor() else Teal)
-            if (q.w.isNotEmpty()) RichText(q.w, 14)
+            if (q.w.isNotEmpty()) RichText(stripExplainLetters(q.w), 14)
             if (!demoOnly) Text("再想一次（重做例题）", color = Teal, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable { picked = -2 }.padding(vertical = 4.dp))
         } else {
@@ -7694,7 +7895,7 @@ fun LessonExample(q: Question, label: String, demoOnly: Boolean = false) {
     }
 }
 
-// v130 教学P0(与Web/iOS同规格):动作条/三档提示/选招/随机/单调度
+// 教学动作条/三档提示/随机/单调度(v134 无选招前置)
 @Composable
 fun T130Bar(action: String, example: String, term: String) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
@@ -7727,15 +7928,14 @@ fun t130QOk(q: Question): Boolean =
 
 @Composable
 fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
-                     openQuiz: (String, String, Int) -> Unit, onBack: () -> Unit) {
-    if (!lessonUnlocked(store, lesson)) {
+                     openQuiz: (String, String, Int) -> Unit,
+                     openCoach: (Lesson) -> Unit = {}, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    if (!lessonUnlocked(store, lesson, ctx)) {
         Column(Modifier.fillMaxSize()) {
             TopBar("${lesson.id} · ${lesson.title}", onBack)
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                val prev = prevLessonInSequence(lesson)
-                LockedCard("这课还没开",
-                    "按顺序学：先把上一课" + (prev?.let { " ${it.id}「${it.title}」" } ?: "") +
-                        "学完过关，这课自动开。跳着学容易越学越糊涂。",
+                LockedCard("这课还没开", lessonLockMessage(store, lesson),
                     "返回目录学下一课", onBack)
             }
         }
@@ -7780,6 +7980,22 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                     else -> ""
                 }),
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // v134 详情降回看:主路径是一对一带练,长文折叠在下面回看
+            Button(onClick = { openCoach(lesson) },
+                Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                Text("进一对一带练学这课" + if (isElectiveLesson(lesson.id)) "（选修）" else "",
+                    fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            var showReview by remember(lesson.id) { mutableStateOf(false) }
+            OutlinedButton(onClick = { showReview = !showReview },
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = RoundedCornerShape(14.dp)) {
+                Text(if (showReview) "收起回看讲解" else "回看讲解（示范/方法/易错点）",
+                    color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
+            if (showReview) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                 .background(Teal.copy(alpha = 0.10f)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -7870,12 +8086,14 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                         fontSize = 13.sp, lineHeight = 20.sp)
                 }
             }
+            } // 回看折叠结束
             Button(onClick = startQuiz, Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
                 Text("开始随堂测（$total 道 · ≥$pass 分过关）", fontSize = 16.sp)
             }
-            if (drill != null) {
+            val lessonPassedNow = lessonGatePassed(store, lesson)
+            if (drill != null && lessonPassedNow) {
                 val (drillKey, drillName) = drill
                 OutlinedButton(
                     onClick = { openQuiz(drillKey, "学完直达 · $drillName", 10) },
@@ -7883,6 +8101,9 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
                     shape = RoundedCornerShape(16.dp)) {
                     Text("学完直达刷题 · $drillName（10 题）", fontSize = 16.sp, color = Teal)
                 }
+            } else if (drill != null && !lessonPassedNow) {
+                Text("直达刷题过关后才开：先带练/随堂测过关，再刷对口题巩固。",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else if (lesson.mod == "申论") {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(Teal.copy(alpha = 0.10f)).padding(14.dp)) {
@@ -7895,7 +8116,7 @@ fun LessonDetailView(lesson: Lesson, store: Store, startQuiz: () -> Unit,
     }
 }
 
-// v129 对口小类映射:66课全覆盖(原对口目录只18课,L23-L60共38课靠此映射抽对口题)。
+// 对口小类映射:66课全覆盖,靠此映射抽对口题。
 // 图形课(L4/L31-L33)只抽图形推理小类,绝不抽逻辑题;申论课不用此映射。
 fun lessonFenbiKeys(lesson: Lesson): List<String> = when (lesson.id) {
     "L1", "L23", "L24" -> listOf("言语理解与表达/逻辑填空")
@@ -8002,7 +8223,7 @@ suspend fun drawLessonQuiz(store: Store, lesson: Lesson): List<Question> {
         else drawModuleRandom(store, lesson, 10 - matched.size,
             matched.map { it.id }.toSet())
     val mainPool = (matched + extra).distinctBy { it.s }
-    // 题包计分题(含河南题)按本课模块混入教学抽题:10 题占第 2/5 位两道,
+    // 题包计分题按本课模块混入教学抽题:10 题占第 2/5 位两道,
     // 一对一带练自己做题组随之带入;图形课无题包图形题不混(申论课上方已返回),
     // 题包未加载时主库/课内补满,不单独列、不卡教学。
     val head = if (lesson.mod == "言语理解") "言语理解与表达" else lesson.mod
@@ -8081,7 +8302,7 @@ fun LessonQuizView(lesson: Lesson, store: Store, onBack: () -> Unit) {
 // 独立另抽题库 2 道（drawLessonQuiz 对口抽题，坏题暂缓）；申论独立段改初写+逐采分
 // 自查+二次重写（查漏不判分）。进度存 teach5.coach[课id]（本地文件+云同步现成机制）：
 // {step,sub,score,answered:{槽位:所选},errTags:{槽位:错因码},hint,drawn:[题],drawnSrc,
-//  essayFirst,essayChecks,essayRewrite,done,pass,total,recorded,retryDay}，返回再进续上。
+//  essayFirst,essayRewrite,exitAns,exitBasis,exitPass,done,pass,total,recorded,retryDay}，返回再进续上。
 // 方法短卡(原创改写,不抄原题原话):每屏先说具体动作+例子
 fun sampleCardText(id: String): String? = when (id) {
     "L4","L31","L32","L33" -> "方法卡·图形先拆元素。例：先圈出每个小图形，再数个数：先拆元素，再数关系。①圈独立小元素，嵌套也拆；②数种类个数，看位置朝向；③选项逐个对元素，缺一就排。易栽：整图数笔画漏小元素。"
@@ -8125,52 +8346,90 @@ fun coachTodayLesson(store: Store): Pair<Lesson, String>? {
             else "同型再带到期"
         return failed.first to (dueNote + "$whenText · 上次 ${failed.second.optInt("score")}/${failed.second.optInt("total", 5)}，今天重带也可以")
     }
-    val next = lessonSequence().firstOrNull {
-        it.id !in store.roundPassed && coachObj(store, it.id)?.optBoolean("done") != true
-    } ?: nextUnpassedLesson(store.roundPassed) ?: lessonSequence().lastOrNull()
-    return next?.let { it to (dueNote + "新课 · 一次一问带你过") }
+    // v134 主线下一课=必修下一未过关,选修不进主线
+    val next = mandatorySequence().firstOrNull {
+        !lessonGatePassed(store, it) && coachObj(store, it.id)?.optBoolean("done") != true
+    } ?: nextUnpassedLesson(store.roundPassed) ?: mandatorySequence().lastOrNull()
+    return next?.let { it to (dueNote + "必修新课 · 一次一问带你过") }
 }
 
-// v77 防背答案:选项洗牌(顺序依赖选项锁定),答案随内容走,解析选X清洗;种子按课+日期,续学同日稳定
-fun coachVariant(q: Question, seed: Long): Question {
-    val lock = q.o.any { it.contains("以上") || it.contains("以下") || it.contains("上述") }
-    var w = q.w
-    for (L in (0..7).map { optLetter(it) }) {
-        w = w.replace("选" + L, "选这一项").replace("选 " + L, "选这一项")
-    }
-    // 题包题不洗牌:带练状态只存 isoQid,恢复时回本机题包取原选项序,洗牌会串答案位
-    if (q.isoQid.isNotEmpty()) return q.copy(w = w)
-    if (lock || q.o.size < 2 || q.a !in q.o.indices) {
-        return q.copy(w = w)
-    }
+// v134 真洗牌:全题型 Fisher-Yates(含题包题),答案随内容走,解析去字母;
+// 顺序依赖选项(以上/以下都对等)锁定不洗。种子由调用方给:续学同种子稳定,新组换种子。
+fun shuffledIndices(seed: Long, size: Int): List<Int> {
+    val idx = (0 until size).toMutableList()
     var st = seed + 146959L
-    for (c in q.s.take(40)) st = (st xor c.code.toLong()) * 1099511628211L
-    val idx = q.o.indices.toMutableList()
     var i = idx.size - 1
     while (i > 0) {
         st = st * 6364136223846793005L + 1442695040888963407L
         val j = ((st ushr 33) % (i + 1)).toInt()
-        val t = idx[i]; idx[i] = idx[j]; idx[j] = t; i--
+        val tmp = idx[i]; idx[i] = idx[j]; idx[j] = tmp; i--
     }
-    return q.copy(o = idx.map { q.o[it] }, a = idx.indexOf(q.a), w = w)
+    return idx
+}
+// 解析去字母:洗牌后原字母指向已变,统一改人话指代,答案内容零改动
+fun stripExplainLetters(w: String): String {
+    var s = w
+    s = s.replace(Regex("正确答案\s*(为|是)?\s*[A-H]"), "正确答案就是上面标对的那一项")
+    s = s.replace(Regex("故答案\s*(为|是)?\s*[A-H]"), "故答案就是上面标对的那一项")
+    s = s.replace(Regex("答案\s*(为|是)\s*[A-H]"), "答案就是上面标对的那一项")
+    s = s.replace(Regex("(故|应|当)?选\s*[A-H]\s*项?"), "选上面标对的这一项")
+    s = s.replace(Regex("对应\s*[A-H]\s*项?"), "对应上面标对的这一项")
+    s = s.replace(Regex("[A-H]\s*项"), "这一项")
+    return s
+}
+fun coachVariant(q: Question, seed: Long): Question {
+    val w = stripExplainLetters(q.w)
+    val lock = q.o.any {
+        it.contains("以上都") || it.contains("以下都") || it.contains("上述都") ||
+            it.contains("以上皆") || it.contains("以下皆") || it.contains("都不对") ||
+            it.contains("都正确")
+    }
+    val origKey = q.origKey.ifEmpty { qKeyOf(q.s, q.o, q.a) }
+    if (lock || q.o.size < 2 || q.a !in q.o.indices) {
+        return q.copy(w = w, origKey = origKey)
+    }
+    var st = seed
+    for (c in q.s.take(40)) st = (st xor c.code.toLong()) * 1099511628211L
+    val idx = shuffledIndices(st, q.o.size)
+    val order = if (q.optOrder.size == q.o.size) idx.map { q.optOrder[it] } else idx
+    return q.copy(o = idx.map { q.o[it] }, a = idx.indexOf(q.a), w = w,
+        origKey = origKey, optOrder = order)
+}
+// 按存下的 optOrder 恢复洗牌序(题包题只存下标,回本机题包取题面后套用)
+fun applyOptOrder(q: Question, order: List<Int>): Question {
+    if (order.size != q.o.size || order.toSet() != q.o.indices.toSet()) {
+        return q.copy(w = stripExplainLetters(q.w),
+            origKey = q.origKey.ifEmpty { qKeyOf(q.s, q.o, q.a) })
+    }
+    return q.copy(o = order.map { q.o[it] }, a = order.indexOf(q.a),
+        w = stripExplainLetters(q.w),
+        origKey = q.origKey.ifEmpty { qKeyOf(q.s, q.o, q.a) }, optOrder = order)
+}
+fun optOrderFromJson(o: JSONObject): List<Int> {
+    val a = o.optJSONArray("ord") ?: return emptyList()
+    return (0 until a.length()).map { a.optInt(it) }
 }
 
 // 带练状态进同步:题包题只存 isoQid(+模块),题面绝不落明文,恢复回本机题包取
 fun coachQToJson(q: Question): JSONObject =
     if (q.isoQid.isNotEmpty()) JSONObject().put("isoQid", q.isoQid)
         .put("henan", q.henan).put("mod", q.mod)
+        .put("ord", JSONArray(q.optOrder)).put("origKey", q.origKey)
     else JSONObject()
         .put("id", q.id).put("s", q.s).put("o", JSONArray(q.o)).put("a", q.a)
         .put("w", q.w).put("d", q.d).put("mod", q.mod)
+        .put("ord", JSONArray(q.optOrder)).put("origKey", q.origKey)
 
 fun coachQFromJson(o: JSONObject, store: Store? = null): Question? {
     val isoQid = o.optString("isoQid")
     if (isoQid.isNotEmpty()) return store?.isoQuestionByQid(isoQid)
-        ?.let { iq -> iq.copy(mod = o.optString("mod").ifEmpty { iq.mod }) }
+        ?.let { iq -> applyOptOrder(
+            iq.copy(mod = o.optString("mod").ifEmpty { iq.mod }), optOrderFromJson(o)) }
     val optsArr = o.optJSONArray("o") ?: return null
     val opts = (0 until optsArr.length()).map { optsArr.optString(it) }
     return Question(o.optInt("id"), o.optString("s"), opts, o.optInt("a", -1),
-        o.optString("w"), o.optString("d"), o.optString("mod"))
+        o.optString("w"), o.optString("d"), o.optString("mod"),
+        origKey = o.optString("origKey"), optOrder = optOrderFromJson(o))
 }
 
 // 坏题暂缓：题面/选项/答案不全、或已被标记坏题的，不进一对一带练
@@ -8186,14 +8445,16 @@ fun coachValidQ(store: Store, q: Question): Boolean =
 
 @Composable
 fun ShentiOpts(opts: List<String>, onPick: (Int) -> Unit) {
-    opts.forEachIndexed { i, t ->
+    // v134 真洗牌:显示序洗牌,回调仍是原下标判分不变
+    shuffledIndices(opts.hashCode().toLong(), opts.size).forEachIndexed { pos, i ->
+        val t = opts[i]
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(role = Role.Button) { onPick(i) }
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .heightIn(min = 56.dp),
             verticalAlignment = Alignment.Top) {
-            Text(optLetter(i), fontWeight = FontWeight.Bold,
+            Text(optLetter(pos), fontWeight = FontWeight.Bold,
                 color = Teal, modifier = Modifier.width(28.dp))
             Text(t, fontSize = 15.sp, lineHeight = 22.sp,
                 modifier = Modifier.weight(1f))
@@ -8409,7 +8670,8 @@ fun LiuleiDrill(st: JSONObject, vSeed: Long, onMsg: (String) -> Unit,
             fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LIULEI_TYPES.forEachIndexed { ti, tn ->
+            shuffledIndices(vSeed + li * 31L, LIULEI_TYPES.size).forEach { ti ->
+                val tn = LIULEI_TYPES[ti]
                 val sel = picked == ti
                 val right = picked != null && ti == item.type
                 Text(tn, fontSize = 14.sp, fontWeight = FontWeight.Bold,
@@ -8441,7 +8703,7 @@ fun LiuleiDrill(st: JSONObject, vSeed: Long, onMsg: (String) -> Unit,
     }
 }
 
-// v132 今日学习主卡:唯一主按钮=零基础样板15屏线性(申论9+资料6),写清第X/15屏
+// 今日学习主卡:唯一主按钮=零基础样板15屏线性(申论9+资料6),写清第X/15屏
 @Composable
 fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
                   openCoachPick: () -> Unit, openReview: () -> Unit,
@@ -8450,7 +8712,7 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
     val sampleCtx = LocalContext.current
     val samplePrefs = remember {
         sampleCtx.getSharedPreferences("kaogong-sample", Context.MODE_PRIVATE) }
-    // v132 样板换15屏,旧12屏进度不映射,新键从第1屏开始
+    // 样板15屏存储键沿用旧键名保进度,内容版本已升v134
     val sampleIdx = remember { samplePrefs.getInt("v132.today.screen", 0).coerceIn(0, 15) }
     val sampleDone = remember { samplePrefs.getBoolean("v132.today.done", false) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -8474,7 +8736,7 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
             val (lesson, reason) = today
             Text(if (sampleDone) "样板15屏已做完，接着一课一课学" else "先做15屏：申论9屏 → 资料6屏，一屏一事，全点选不用写",
                 fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp)
-            Text("配套课 ${lesson.id} ${lesson.title} · ${lesson.mod} · 约 ${lesson.mins} 分钟 · $reason",
+            Text("必修下一课 ${lesson.id} ${lesson.title} · ${lesson.mod} · 约 ${lesson.mins} 分钟 · $reason",
                 fontSize = 13.sp, lineHeight = 19.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             AppProgress((if (sampleDone) 15 else sampleIdx).toFloat() / 15f,
@@ -8496,12 +8758,14 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
     }
 }
 
-// 66 课目录：按模块分组，未学锁定，只开已学/进行中/下一课
+// v134 选课目录：必修48按模块分组主线锁定，选修18任意学，锁定课点击给人话反馈
 @Composable
 fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, openSample: (String) -> Unit = {}, onBack: () -> Unit) {
-    val groups = lessonSequence().groupBy { it.mod }
+    val groups = mandatorySequence().groupBy { it.mod }
+    val ctx = LocalContext.current
+    var lockMsg by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
-        TopBar("选课 · 66 课一对一带练", onBack)
+        TopBar("选课 · 必修48 · 选修18", onBack)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
@@ -8513,14 +8777,22 @@ fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, openSample: (String
                 }
             }
             item {
-                Text("按顺序带练：已学和下一课能点，后面的课先锁定。进度自动存。",
+                Text("必修按顺序带练：已学和必修下一课能点，后面的课先锁定。选修在下面任意学。进度自动存。",
                     fontSize = 13.sp, lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 6.dp))
             }
+            if (lockMsg.isNotEmpty()) {
+                item {
+                    Text(lockMsg, fontSize = 13.sp, lineHeight = 19.sp,
+                        fontWeight = FontWeight.SemiBold, color = Teal,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(Teal.copy(alpha = 0.10f)).padding(12.dp))
+                }
+            }
             for ((mod, lessons) in groups) {
                 item {
-                    Text("$mod（${lessons.size} 课）", fontWeight = FontWeight.Bold,
+                    Text("$mod · 必修（${lessons.size} 课）", fontWeight = FontWeight.Bold,
                         fontSize = 16.sp, color = Teal,
                         modifier = Modifier.padding(top = 8.dp))
                 }
@@ -8535,9 +8807,12 @@ fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, openSample: (String
                         o?.optBoolean("done") == true -> "一对一带练已完成"
                         else -> masteryText(store, l)
                     }
-                    val unlockedL = lessonUnlocked(store, l)
+                    val unlockedL = lessonUnlocked(store, l, ctx)
                     Row(Modifier.fillMaxWidth().cardSurface()
-                        .clickable(enabled = unlockedL, role = Role.Button) { openCoach(l) }
+                        .clickable(role = Role.Button) {
+                            if (unlockedL) { lockMsg = ""; openCoach(l) }
+                            else lockMsg = lessonLockMessage(store, l)
+                        }
                         .padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
@@ -8553,13 +8828,41 @@ fun CoachPickView(store: Store, openCoach: (Lesson) -> Unit, openSample: (String
                     }
                 }
             }
+            item {
+                Text("选修 18 课（任意学，不挡主线）", fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp, color = Teal, modifier = Modifier.padding(top = 8.dp))
+            }
+            items(electiveSequence(), key = { "ele-" + it.id }) { l ->
+                val unlockedL = lessonUnlocked(store, l, ctx)
+                Row(Modifier.fillMaxWidth().cardSurface()
+                    .clickable(role = Role.Button) {
+                        if (unlockedL) { lockMsg = ""; openCoach(l) }
+                        else lockMsg = lessonLockMessage(store, l)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
+                        modifier = Modifier.width(40.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(l.title, fontSize = 15.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                        Text("${l.mod} · 选修 · ${l.mins} 分钟" +
+                            if (unlockedL) "" else " · 🔒 选修未开",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(if (unlockedL) "选修 ›" else "🔒",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                }
+            }
             item { Spacer(Modifier.height(8.dp)) }
         }
     }
 }
 
 
-// v132 零基础样板15屏线性+工具带练:申论9屏→资料6屏自动衔接,一屏一事,全点选无空白写,术语最后。
+// 零基础样板15屏线性+工具带练:申论9屏→资料6屏自动衔接,一屏一事,全点选无空白写,术语最后。
 // 答对一句为什么并自动推进(反馈带到下一屏顶部);答错只标红所选+针对提示,不亮正解,原地重选。
 // E3选满2句才判;v117水波纹即时反馈+重复提交幂等(无全局锁)+会话级进度落盘续学。
 // 系统记首答/用时/重试,结束给系统判断;不出现把握度自报,无"下一步"按钮。
@@ -8593,7 +8896,7 @@ fun clearSampleWrong(ctx: Context, step: Int) {
 data class IsoQuestion(val qid: String, val stem: String, val options: List<String>,
                        val answer: Int, val explanation: String, val module: String,
                        val year: String, val kadian: String, val idx: Int = -1,
-                       // v128 题包v5:pool=true 才入模块刷题池;henan=河南题(hn- 前缀)
+                       // pool=true 才入模块刷题池;henan 字段仅作来源标记,不单独列
                        val pool: Boolean = false, val henan: Boolean = false) {
     // v126:旧版题包题 qid 为 null,错题键存的是 "idx-<下标>";新包 qid 统一后靠它迁移旧错题
     val legacyQid: String get() = "idx-$idx"
@@ -8635,7 +8938,7 @@ fun parseIsoPack(text: String): IsoPack? {
             q.optString("module"),
             if (q.has("year") && !q.isNull("year")) q.opt("year").toString() else "",
             kadian, i,
-            // v6:pool/henan 字段兼容——henan 缺失时按 hn- 前缀判河南题
+            // pool/henan 字段兼容——henan 缺失时按 hn- 前缀判来源标记
             pool = q.optBoolean("pool", false),
             henan = q.optBoolean("henan", qid.startsWith("hn-"))))
     }
@@ -8701,7 +9004,7 @@ fun cleanIsoText(t: String): String = t
     .replace(Regex("!\\[[^\\]]*\\]\\([^)]*\\)"), "[图]")
     .replace(Regex("<img[^>]*>", RegexOption.IGNORE_CASE), "[图]")
     .replace(Regex("https?://\\S+\\.(?:png|jpe?g|gif|webp)(?:\\?\\S*)?", RegexOption.IGNORE_CASE), "[图]")
-// v132 错第2次的更具体提示(15屏逐屏,不抛术语)
+// 错第2次的更具体提示(15屏逐屏,不抛术语)
 val SAMPLE_STRONG_HINTS = listOf(
     "更具体：盯住老师画哪句、删哪几个字，先不用自己做，点「看老师做一遍」。",
     "更具体：建仓库是事，收入变多不是事。这题只找村里动手干的事。",
@@ -8845,7 +9148,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                 listOf("92", "68", "95"), 0,
                 "80×1.15=92。完成页有原课链接，链接不替代总结带练。", "求今年数往前乘。"))
     }
-    // v132 零基础样板15屏线性:申论9屏+资料6屏,严格按零基础教学逐屏表;每屏人话指令、全点选、无空白书写
+    // 零基础样板15屏线性:申论9屏+资料6屏,每屏人话指令、全点选、无空白书写
     val todayScreens = listOf(
         TodayScreen("申论1/9 · 只看老师做",
             "今天不用写。盯住老师画哪句、删哪几个字。\n老师做：材料句「村里投资建设了集散中心，农户收入增加了。」老师画出整句「村里投资建设了集散中心」，删掉「村里、投资、了」，剩下「建设集散中心」。「农户收入增加了」不画——那是钱变多了，不是村里动手干的事。",
@@ -8939,7 +9242,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
     // v117 进度持久化:退出/杀进程重进续上次屏,完成才清(SharedPreferences按kind分开)
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("kaogong-sample", Context.MODE_PRIVATE) }
-    val pk = if (kind == "today") "v132.$kind." else "v117.$kind." // v132 样板15屏新键,旧12屏进度不串
+    val pk = if (kind == "today") "v132.$kind." else "v117.$kind." // 存储键沿用保续学,contentVersion=v134
     fun savedInts(name: String): List<Int> =
         (prefs.getString(pk + name, "") ?: "").split(",").mapNotNull { it.toIntOrNull() }
     var screen by remember { mutableIntStateOf(prefs.getInt(pk + "screen", 0).coerceIn(0, screens.size)) }
@@ -8990,7 +9293,7 @@ fun SampleLessonView(kind: String, onBack: () -> Unit) {
                 .putString(pk + "completed", completedScreens.joinToString(","))
                 .putString(pk + "screenId", "$kind-$screen")
                 .putLong(pk + "updatedAt", System.currentTimeMillis())
-                .putString(pk + "contentVersion", "v132")
+                .putString(pk + "contentVersion", APP_VERSION) // v134 内容版本与APP_VERSION统一
                 .putInt(pk + "schemaVersion", 1)
                 .putString(pk + "date", java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()))
                 .putInt(pk + "hintCount", screenRetries)
@@ -9464,9 +9767,9 @@ causeTeachText(errSelected)?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp
 RichText("方法：" + stageClean(hintText?.takeIf { it.isNotBlank() } ?: "回到本课方法，按方法找对应条件。"), 14)
 RichText("排除：逐项对条件排除，说不出对上哪条就先排。", 14)
                         if (q.a in q.o.indices) {
-                            RichText("为什么选 ${optLetter(q.a)}：${q.o[q.a]} 与题干限定和本课方法对应。", 14)
+                            RichText("为什么选标对的这一项：${q.o[q.a]} 与题干限定和本课方法对应。", 14)
                             q.o.forEachIndexed { i, opt ->
-                                if (i != q.a) RichText("${optLetter(i)} 不选：$opt 与题干某一限定或方法对不上。", 14)
+                                if (i != q.a) RichText("不选「$opt」：与题干某一限定或方法对不上。", 14)
                             }
                         }
                         if (plainW.isNotEmpty()) coachParas(q.w).forEach { para -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp)) { RichText(para, 14) } }
@@ -9535,7 +9838,7 @@ fun CoachDemo(q: Question, demoPick: Int? = null, method: List<String> = emptyLi
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("为什么选 ${optLetter(q.a)}", fontWeight = FontWeight.Bold, color = Teal)
+                Text("为什么选标对的这一项", fontWeight = FontWeight.Bold, color = Teal)
                 coachParas(q.w).forEach { para -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp)) { RichText(para, 14) } }
             }
         }
@@ -9575,8 +9878,9 @@ fun AssemblePick(options: List<Pair<String, Boolean>>, done: Boolean,
     // v133 选句拼装:点对的句子按点选顺序拼起来,点错给人话原因不亮正解
     var picked by remember(options) { mutableStateOf<List<String>>(emptyList()) }
     var msg by remember(options) { mutableStateOf("") }
-    val rot = ((options.hashCode() % options.size) + options.size) % options.size
-    val opts = options.drop(rot) + options.take(rot)
+    // v134 拼装真洗牌:正解位置不固定,同组选项顺序稳定
+    val opts = shuffledIndices(options.hashCode().toLong(), options.size)
+        .map { options[it] }
     val need = options.count { it.second }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (picked.isNotEmpty()) Text("已拼：" + picked.joinToString(" "),
@@ -9615,12 +9919,56 @@ fun AssemblePick(options: List<Pair<String, Boolean>>, done: Boolean,
     }
 }
 
+// v134 出口闸门一题:无提示变式(真洗牌)+白话依据二选一(位置洗牌)
+@Composable
+fun ExitGateCard(q: Question, slot: Int, total: Int, picked: Int?,
+                 basisOk: Boolean?, basisOrder: List<Int>,
+                 onPick: (Int) -> Unit, onBasis: (Boolean) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("出口闸门 ${slot + 1}/$total · 没提示，自己点。答对还要说清依据，凭感觉猜不算过。",
+            fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+        CoachQuestion(q, picked, scored = false,
+            sourceLabel = "变式题 · 选项已洗牌", hintText = null,
+            onPick = onPick, errSelected = null)
+        if (picked != null) {
+            Text("你选这一项的依据是？点一个：", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            val basisOpts = listOf("题干/材料里有依据", "凭感觉猜的")
+            basisOrder.forEach { bi ->
+                val isRightBasis = bi == 0
+                val chosen = basisOk != null && ((basisOk && isRightBasis) || (!basisOk && !isRightBasis))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(when {
+                        basisOk == true && isRightBasis -> correctColor().copy(alpha = 0.18f)
+                        chosen && basisOk == false -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
+                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    })
+                    .clickable(enabled = basisOk == null, role = Role.Button) {
+                        onBasis(isRightBasis)
+                    }.padding(horizontal = 14.dp, vertical = 12.dp)
+                    .heightIn(min = 52.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(basisOpts[bi], fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f))
+                    if (basisOk == true && isRightBasis)
+                        Text("✓", fontWeight = FontWeight.Bold, color = correctColor())
+                }
+            }
+            if (basisOk != null) Text(
+                if (basisOk) "依据对了 ✓ 能在题干/材料里找到依据，才算真会。"
+                else "凭感觉猜不算过：回题干/材料找依据那句，再选。",
+                fontSize = 13.sp, lineHeight = 19.sp,
+                color = if (basisOk) Teal else MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CoachView(lesson: Lesson, store: Store, segment: String? = null,
               openCoachPick: () -> Unit,
               openNextCoach: (Lesson) -> Unit, openEssay: () -> Unit,
-              openLessonQuiz: (Lesson) -> Unit, onBack: () -> Unit) {
+              openLessonQuiz: (Lesson) -> Unit,
+              openDetail: (Lesson) -> Unit = {}, onBack: () -> Unit) {
     val isEssay = lesson.mod == "申论"
     val checklist = ESSAY_CHECK8 // v88查漏8项(要素错配/字数合规在内)
     // D1:segment直达申论段(step5含审题四步+六类);存档已beyond(step>=5)保留,
@@ -9683,31 +10031,20 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
     var jgP1 by remember(lesson.id) { mutableStateOf(st.optString("jgP1")) }
     var jgP2 by remember(lesson.id) { mutableStateOf(st.optString("jgP2")) }
     var jgMsg by remember(lesson.id) { mutableStateOf("") }
-    var essayChecks by remember(lesson.id) {
-        val arr = st.optJSONArray("essayChecks")
-        // v82 自查前置3项:旧勾选(无shentiPhase标记)后移3防错位
-        val old = if (arr == null) emptyList() else (0 until arr.length()).map { arr.optBoolean(it) }
-        val migrated = if (!st.has("shentiPhase") && old.any { it }) listOf(false, false, false) + old else old
-        mutableStateOf(checklist.indices.map { migrated.getOrElse(it) { false } })
-    }
     // 申论草稿防抖落盘 + 离开时兜底保存，暂停回来接着写
-    LaunchedEffect(essayFirst, essayRewrite, essayChecks) {
+    LaunchedEffect(essayFirst, essayRewrite) {
         if (!isEssay) return@LaunchedEffect
         delay(800)
         save { o ->
             o.put("essayFirst", essayFirst); o.put("essayRewrite", essayRewrite)
-            o.put("essayChecks", JSONArray(essayChecks))
         }
     }
-    val latestEssay by rememberUpdatedState(Triple(essayFirst, essayRewrite, essayChecks))
+    val latestEssay by rememberUpdatedState(essayFirst to essayRewrite)
     DisposableEffect(lesson.id) {
         onDispose {
             if (isEssay) {
-                val (f, r, c) = latestEssay
-                save { o ->
-                    o.put("essayFirst", f); o.put("essayRewrite", r)
-                    o.put("essayChecks", JSONArray(c))
-                }
+                val (f, r) = latestEssay
+                save { o -> o.put("essayFirst", f); o.put("essayRewrite", r) }
             }
         }
     }
@@ -9933,6 +10270,98 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
             }
         }
     }
+    // v134 出口闸门:独立步后3道无提示变式(真洗牌)+依据二选一;
+    // 对>=2且依据>=2过关,不过回示范降档一轮,仍不过标未掌握放行
+    val exitRound = st.optInt("exitRound")
+    val exitCandidate: List<Question> = run {
+        val seen = ((0..3).mapNotNull { frontQ(it)?.s } + indQs.map { it.first.s })
+            .map { normStem(it) }.toMutableSet()
+        val pool = (drawn + frontPool + lessonSequence()
+            .filter { o -> o.id != lesson.id && o.mod == lesson.mod &&
+                isGraphicLesson(o) == isGraphicLesson(lesson) }
+            .flatMap { o -> o.quiz + listOfNotNull(o.ex, o.ex2) })
+            .filter { coachValidQ(store, it) }
+        val rot = if (pool.isEmpty()) 0
+            else (((vSeed + exitRound * 97) % pool.size) + pool.size).toInt() % pool.size
+        val rotated = pool.drop(rot) + pool.take(rot)
+        val out = mutableListOf<Question>()
+        for (q in rotated) {
+            if (out.size >= 3) break
+            val n = normStem(q.s)
+            if (n in seen) continue
+            seen.add(n)
+            out.add(coachVariant(q, vSeed + 999 + exitRound * 1000L + out.size * 1000003L))
+        }
+        if (out.size < 3) {
+            for (q in rotated) {
+                if (out.size >= 3) break
+                if (out.any { normStem(it.s) == normStem(q.s) }) continue
+                out.add(coachVariant(q, vSeed + 555 + exitRound * 1000L + out.size * 1000003L))
+            }
+        }
+        out
+    }
+    val exitFrozenArr = st.optJSONArray("exitFrozen")
+    val exitQs: List<Question> = if (exitFrozenArr != null && exitFrozenArr.length() > 0)
+        (0 until exitFrozenArr.length()).mapNotNull { i ->
+            exitFrozenArr.optJSONObject(i)?.let { coachQFromJson(it, store) }
+        }.filter { coachValidQ(store, it) }
+    else exitCandidate
+    LaunchedEffect(step, sub, exitRound) {
+        val inExitPhase = step == 5 && (isEssay || sub >= indQs.size)
+        if (inExitPhase && stState.value.optJSONArray("exitFrozen") == null &&
+            exitCandidate.isNotEmpty()) {
+            save { o -> o.put("exitFrozen",
+                JSONArray(exitCandidate.map { coachQToJson(it) })) }
+        }
+    }
+    fun exitAns(slot: Int): Int? {
+        val a = st.optJSONObject("exitAns")
+        return if (a != null && a.has(slot.toString())) a.optInt(slot.toString()) else null
+    }
+    fun exitBasisOk(slot: Int): Boolean? {
+        val a = st.optJSONObject("exitBasis")
+        return if (a != null && a.has(slot.toString())) a.optBoolean(slot.toString()) else null
+    }
+    val exitIdx = st.optInt("exitIdx").coerceIn(0, maxOf(0, exitQs.size))
+    val exitCorrect = exitQs.indices.count { exitAns(it) == exitQs[it].a }
+    val exitBasisCorrect = exitQs.indices.count { exitBasisOk(it) == true }
+    val exitDoneCount = exitQs.indices.count { exitAns(it) != null && exitBasisOk(it) != null }
+    val exitAllDone = exitQs.isEmpty() || exitDoneCount >= exitQs.size
+    val exitPassNow = exitQs.isEmpty() ||
+        (exitCorrect >= minOf(2, exitQs.size) && exitBasisCorrect >= minOf(2, exitQs.size))
+    val exitResolved = st.optBoolean("exitPass") || st.optBoolean("exitUnmastered") ||
+        exitQs.isEmpty()
+    fun pickExit(slot: Int, q: Question, i: Int) {
+        if (exitAns(slot) != null) return
+        save { o ->
+            val a = o.optJSONObject("exitAns") ?: JSONObject().also { o.put("exitAns", it) }
+            a.put(slot.toString(), i)
+        }
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            store.record(lesson.mod, q, i == q.a, i, "出口闸门·${lesson.title}",
+                kpId = kpIdForLesson(lesson.id), stage = "coach")
+        }
+    }
+    fun resolveExit() {
+        when {
+            exitPassNow -> save { o ->
+                o.put("exitPass", true); o.put("exitUnmastered", false)
+                if (!isEssay) { o.put("step", 6); o.put("sub", 0) }
+            }
+            exitRound == 0 -> save { o ->
+                // 不过回示范降档:重看示范一轮,再做一组新变式
+                o.put("exitRound", 1); o.put("step", 0); o.put("sub", 0)
+                o.put("exitIdx", 0); o.remove("exitAns"); o.remove("exitBasis")
+                o.remove("exitFrozen")
+                o.put("exitNote", "出口闸门没过：回示范再看一遍老师怎么做，降档重带一轮，再做一组新变式。")
+            }
+            else -> save { o ->
+                o.put("exitPass", false); o.put("exitUnmastered", true)
+                if (!isEssay) { o.put("step", 6); o.put("sub", 0) }
+            }
+        }
+    }
     // 改错题:优先没露过面的题(本课/题库备用/同模块),不拿刚做过的题充数
     val fixQ: Question? = run {
         val seen = ((0..3).mapNotNull { frontQ(it)?.s } + indQs.map { it.first.s })
@@ -9950,8 +10379,10 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
         if (isEssay) 0 else indQs.size
     // 过关线与随堂测同口径(基础七成/进阶八成):正常5题需4对;降级4题需3对,不再全对才过
     val passLine = if (scoredTotal > 0) lessonPassLine(lesson, scoredTotal) else 0
-    val seq = lessonSequence()
-    val nextLesson = seq.getOrNull(seq.indexOfFirst { it.id == lesson.id } + 1)
+    val seq = mandatorySequence()
+    val nextLesson = if (isElectiveLesson(lesson.id))
+        mandatorySequence().firstOrNull { !lessonGatePassed(store, it) }
+    else seq.getOrNull(seq.indexOfFirst { it.id == lesson.id } + 1)
     // 过关:自己做至少答2道且首答对>=2,总分达过关线;自己做恒3道,离线也能过
     val indAnswered = (0..2).count { answered("ind$it") != null }
     val indScore = (0..2).count { sub ->
@@ -9975,7 +10406,8 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
         if (indAnswered < 2) return false
         return scoredTotal >= 3 && score >= passLine && indScore >= minOf(2, indAnswered)
     }
-    fun finalPass(): Boolean = coachPass()
+    fun finalPass(): Boolean = coachPass() &&
+        (st.optBoolean("exitPass") || exitQs.isEmpty())
     fun finish() {
         val pass = finalPass()
         store.coachWriteback()
@@ -9986,9 +10418,9 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
             o.put("retryDay", if (pass) "" else addDaysStr(1))
             if (isEssay) {
                 o.put("essayFirst", essayFirst); o.put("essayRewrite", essayRewrite)
-                o.put("essayChecks", JSONArray(essayChecks))
             }
         }
+        scheduleExitReview(store, lesson.id) // v134 1/3/7天出口复测排期
         // 行测过关才记课程过关（5 计分题 ≥4）；申论写作不判分，不冒充过关
         if (!isEssay && pass && !wasRecorded) {
             store.recordLesson(lesson, score, scoredTotal.coerceAtLeast(1), passLine)
@@ -9997,7 +10429,6 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
     }
     fun reset() {
         essayFirst = ""; essayRewrite = ""
-        essayChecks = checklist.indices.map { false }
         drawNote = null
         val o = JSONObject()
         stState.value = o
@@ -10011,7 +10442,7 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
         "换一道做：换一道新题，做法还是刚才那一句，你再点一次，这道计分。例：题目变了，第一步先干什么不变。",
         "热身一题：这道不计分，照刚才的做法点一个。例：拿不准也先点一个，别空着，点完看解析。",
         if (isEssay) "自己拼：先点题干要你交什么，再点选对的句子拼成一段，拼好才改。例：先点做法句，别点效果句和口号。只查漏、不判分。"
-        else "自己做 ${indQs.size} 道：答前没提示，你自己点选项；选错先给一句提示再选一次，错两次才看答案。例：先圈问法，再排除，最后选剩下的那个。",
+        else "自己做 ${indQs.size} 道，再过出口闸门 3 道变式：答前没提示，你自己点选项，还要选依据。例：先圈问法，再排除，最后选剩下的那个。",
         "改错题：先看下面易错点，想想自己刚才栽没栽；再做一道没见过的题。例：上次错在漏看问法，这次先圈问法再选。",
         "看结果：过了就进下一课；没过明天同类题再带一遍。例：点下面按钮就能继续，不用自己找入口。"
     )
@@ -10035,6 +10466,10 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .clickable(role = Role.Button) { openCoachPick() }
                         .padding(horizontal = 8.dp, vertical = 6.dp))
+                Text("回看讲解", color = Teal, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button) { openDetail(lesson) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp))
                 Text("暂停续学", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
@@ -10053,6 +10488,13 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(Teal.copy(alpha = 0.10f)).padding(14.dp))
+            if (st.optString("exitNote").isNotEmpty() && step == 0) {
+                Text(st.optString("exitNote"), fontSize = 14.sp, lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f))
+                        .padding(12.dp))
+            }
             if (drawNote != null && step >= 5) {
                 Text(drawNote!!, fontSize = 13.sp, lineHeight = 19.sp,
                     color = MaterialTheme.colorScheme.error)
@@ -10114,9 +10556,9 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                         Text("动手练 · ${dr.title}（点错纠偏，点对才走）", fontWeight = FontWeight.Bold,
                             fontSize = 15.sp, color = Teal)
                         Text(dr.q, fontSize = 15.sp, lineHeight = 23.sp)
-                        val rot = ((vSeed % 4) + 4).toInt() % 4 // 选项轮换防背字母
-                        val drillOpts = dr.o.indices.map { dr.o[(it + rot) % dr.o.size] }
-                        val drillAns = (dr.a - rot + dr.o.size) % dr.o.size
+                        val drillOrder = shuffledIndices(vSeed + lesson.id.hashCode(), dr.o.size)
+                        val drillOpts = drillOrder.map { dr.o[it] }
+                        val drillAns = drillOrder.indexOf(dr.a)
                         drillOpts.forEachIndexed { i, opt ->
                             val done = st.optBoolean("drillDone")
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
@@ -10314,7 +10756,9 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                         Text("五步：①定位原文 ②提取意思 ③转化规范概括 ④合并同类 ⑤总括词+具体内容成句。\n材料：${jg.mat}\n${jg.demo}\n下面亲手加工，系统判采分点齐不齐；陌生材料能独立这样写，才算掌握。",
                             fontSize = 14.sp, lineHeight = 21.sp)
                         Text("加工练1 · 定位判要素：${jg.q}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        jg.o.forEachIndexed { i, opt ->
+                        val jgOrder = shuffledIndices(vSeed + 4242, jg.o.size)
+                        jgOrder.forEachIndexed { pos, i ->
+                            val opt = jg.o[i]
                             val done = st.optBoolean("jgQDone")
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                 .background(if (done && i == jg.a) Teal.copy(alpha = 0.12f)
@@ -10325,7 +10769,7 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                                     else jgMsg = "不对：" + jg.wrong + " 再点一次。"
                                 }.padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.Top) {
-                                Text(optLetter(i), fontWeight = FontWeight.Bold,
+                                Text(optLetter(pos), fontWeight = FontWeight.Bold,
                                     color = Teal, modifier = Modifier.width(28.dp))
                                 Text(opt, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.weight(1f))
                                 if (done && i == jg.a) Text("✓", fontWeight = FontWeight.Bold, color = Teal)
@@ -10392,21 +10836,25 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                             Text(it, fontSize = 13.sp, lineHeight = 19.sp,
                                 color = MaterialTheme.colorScheme.error)
                         }
-                        Text("逐条检查漏没漏（写了就勾上，只查漏、不判分；没写的重写时补上）",
+                        Text("系统查漏（不用勾选，系统自己判断）",
                             fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+                        val sysChecks = listOf(
+                            essayFirst.trim().length >= 20,
+                            essayFirst.contains("。") || essayFirst.contains("；"),
+                            !essayFirst.contains("___"),
+                            essayRewrite.trim().length >= 20,
+                            essayRewrite.trim() != essayFirst.trim() && essayRewrite.isNotBlank(),
+                            !essayRewrite.contains("___") && essayRewrite.isNotBlank())
                         checklist.forEachIndexed { i, item ->
-                            val checked = essayChecks.getOrElse(i) { false }
+                            val okSys = sysChecks.getOrElse(i) { false }
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable {
-                                    essayChecks = essayChecks.mapIndexed { j, v ->
-                                        if (j == i) !v else v
-                                    }
-                                }.padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.Top) {
-                                Text(if (checked) "☑" else "☐",
-                                    color = if (checked) Teal
+                                Text(if (okSys) "✓" else "·",
+                                    color = if (okSys) Teal
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Bold,
                                     modifier = Modifier.width(28.dp))
                                 Text(item, fontSize = 14.sp, lineHeight = 20.sp,
                                     modifier = Modifier.weight(1f))
@@ -10423,7 +10871,7 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                         Text("补漏重写（${essayRewrite.length} 字，不能和第一版一字不改）",
                             fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
                         if (essayRewrite.isBlank()) {
-                            Text("不用空白重写：点下面生成半成品，第一版已放进去，再把没勾的补到空里。",
+                            Text("不用空白重写：点下面生成半成品，第一版已放进去，再把漏的补到空里。",
                                 fontSize = 13.sp, lineHeight = 19.sp)
                             Button(onClick = {
                                 essayRewrite = essayFirst.trim() + "\n补一条：___：___。"
@@ -10435,12 +10883,12 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                             }
                         } else OutlinedTextField(essayRewrite, { essayRewrite = it },
                             Modifier.fillMaxWidth().height(150.dp),
-                            placeholder = { Text("把 ___ 换成没勾的那条：前面一句带头的话，后面写材料做法。") })
+                            placeholder = { Text("把 ___ 换成漏的那条：前面一句带头的话，后面写材料做法。") })
                         essayElementHint(essayRewrite, essayTy).takeIf { it.isNotEmpty() }?.let {
                             Text(it, fontSize = 13.sp, lineHeight = 19.sp,
                                 color = MaterialTheme.colorScheme.error)
                         }
-                        Text("提交前检查：查漏已勾 ${essayChecks.count { it }}/${essayChecks.size} · " +
+                        Text("提交前系统检查：初写/重写/空填完由系统判断 · " +
                             "初写 ${essayFirst.length} 字 → 重写 ${essayRewrite.length} 字 · " +
                             if (essayRewrite.trim() == essayFirst.trim() && essayFirst.isNotBlank())
                                 "重写与初写相同，先改再交" else "限定/要素/字数对任务单再核一遍",
@@ -10464,6 +10912,53 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                             shape = RoundedCornerShape(14.dp)) {
                             Text("去申论页 智能批改逐采分查漏", color = Teal, fontSize = 15.sp)
                         }
+                        // v134 申论课出口闸门:写完后3道变式+依据
+                        if (essayFirst.trim().length >= 20 &&
+                            essayRewrite.trim().length >= 20 && !exitResolved) {
+                            if (exitQs.isEmpty()) {
+                                Text("出口变式题没备好，本课先放行，明天复测补上。",
+                                    fontSize = 14.sp, color = Teal)
+                            } else if (!exitAllDone) {
+                                val slot = exitIdx.coerceIn(0, exitQs.size - 1)
+                                ExitGateCard(exitQs[slot], slot, exitQs.size,
+                                    exitAns(slot), exitBasisOk(slot),
+                                    shuffledIndices(vSeed + slot * 31L + exitRound * 7L, 2),
+                                    onPick = { i -> pickExit(slot, exitQs[slot], i) },
+                                    onBasis = { ok -> save { o ->
+                                        val a = o.optJSONObject("exitBasis")
+                                            ?: JSONObject().also { o.put("exitBasis", it) }
+                                        a.put(slot.toString(), ok)
+                                    } })
+                                if (exitAns(slot) != null && exitBasisOk(slot) != null &&
+                                    slot < exitQs.size - 1) {
+                                    Button(onClick = { save { o -> o.put("exitIdx", slot + 1) } },
+                                        Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                                        Text("下一道出口变式", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    }
+                                }
+                            } else {
+                                Text("出口闸门结果：变式对 $exitCorrect/${exitQs.size} · 依据对 $exitBasisCorrect/${exitQs.size}。",
+                                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                    color = if (exitPassNow) Teal
+                                        else MaterialTheme.colorScheme.error)
+                                Button(onClick = { resolveExit() },
+                                    Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                                    Text(when {
+                                        exitPassNow -> "出口过关"
+                                        exitRound == 0 -> "回示范降档重带"
+                                        else -> "标未掌握，先放行"
+                                    }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                }
+                            }
+                        } else if (exitResolved && exitQs.isNotEmpty()) {
+                            Text(if (st.optBoolean("exitPass")) "出口闸门已过关 ✓"
+                                else "出口闸门未掌握，已放行，明天复测变式。",
+                                fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Teal)
+                        }
                       }
                     } else if (sub < indQs.size) {
                         val (q, label) = indQs[sub]
@@ -10482,19 +10977,61 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                    } else {
-                        // 自己做恒3道:走到这里就是做完了;万一题组为空给重抽+下一步,不留空白
-                        Text(if (indQs.isEmpty()) "自己做的题还没备好，点下面重新抽；抽不到也会用课内题补齐。"
-                             else "自己做 ${indQs.size} 道都做完了，去改错题。",
+                    } else if (indQs.isEmpty()) {
+                        Text("自己做的题还没备好，点下面重新抽；抽不到也会用课内题补齐。",
                             fontSize = 14.sp, lineHeight = 21.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (indQs.isEmpty()) {
-                            OutlinedButton(onClick = {
-                                save { o -> o.remove("drawn"); o.remove("drawnSrc")
-                                    o.remove("indFrozen") }
-                                drawTick += 1
-                            }, shape = RoundedCornerShape(14.dp)) {
-                                Text("重新抽题", color = Teal)
+                        OutlinedButton(onClick = {
+                            save { o -> o.remove("drawn"); o.remove("drawnSrc")
+                                o.remove("indFrozen") }
+                            drawTick += 1
+                        }, shape = RoundedCornerShape(14.dp)) {
+                            Text("重新抽题", color = Teal)
+                        }
+                    } else {
+                        // v134 出口闸门:独立步后3道变式+依据,不过回示范/未掌握放行
+                        if (exitQs.isEmpty()) {
+                            Text("出口变式题没备好，本课先放行，明天复测补上。",
+                                fontSize = 14.sp, lineHeight = 21.sp, color = Teal)
+                        } else if (!exitAllDone) {
+                            val slot = exitIdx.coerceIn(0, exitQs.size - 1)
+                            ExitGateCard(exitQs[slot], slot, exitQs.size,
+                                exitAns(slot), exitBasisOk(slot),
+                                shuffledIndices(vSeed + slot * 31L + exitRound * 7L, 2),
+                                onPick = { i -> pickExit(slot, exitQs[slot], i) },
+                                onBasis = { ok -> save { o ->
+                                    val a = o.optJSONObject("exitBasis")
+                                        ?: JSONObject().also { o.put("exitBasis", it) }
+                                    a.put(slot.toString(), ok)
+                                } })
+                            if (exitAns(slot) != null && exitBasisOk(slot) != null &&
+                                slot < exitQs.size - 1) {
+                                Button(onClick = { save { o -> o.put("exitIdx", slot + 1) } },
+                                    Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                                    Text("下一道出口变式", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                }
+                            }
+                        } else {
+                            Text("出口闸门结果：变式对 $exitCorrect/${exitQs.size} · 依据对 $exitBasisCorrect/${exitQs.size}。" +
+                                when {
+                                    exitPassNow -> "过关 ✓ 去改错题。"
+                                    exitRound == 0 -> "没过（要对至少2道且依据至少2道）：回示范降档重带一轮。"
+                                    else -> "仍没过：标未掌握先放行，明天复测变式，不锁死。"
+                                },
+                                fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
+                                color = if (exitPassNow) Teal
+                                    else MaterialTheme.colorScheme.error)
+                            Button(onClick = { resolveExit() },
+                                Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                                Text(when {
+                                    exitPassNow -> "出口过关，去改错题"
+                                    exitRound == 0 -> "回示范降档重带"
+                                    else -> "标未掌握，先放行"
+                                }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             }
                         }
                     }
@@ -10527,10 +11064,12 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                         Text("客观计分 $score/$scoredTotal · 写作不判分",
                             fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Teal)
                         Text("初写 ${essayFirst.length} 字 → 二次重写 ${essayRewrite.length} 字 · " +
-                            "逐采分自查 ${essayChecks.count { it }}/${essayChecks.size} 条",
+                            "系统查漏已判断（不用勾选）",
                             fontSize = 14.sp, lineHeight = 21.sp)
                         Text(if (pass) "本课训练完成 ✓ 去申论页 AI 逐采分查漏，再用随堂测确认过关。"
-                             else "自查还没全勾或重写未完成：补齐再结课，或明天同型再带。",
+                             else if (st.optBoolean("exitUnmastered"))
+                                 "出口闸门未掌握，先放行：明天复测变式，申论页逐采分查漏补齐。"
+                             else "重写或出口闸门未完成：补齐再结课，或明天同型再带。",
                             fontSize = 14.sp, lineHeight = 21.sp)
                         OutlinedButton(onClick = openEssay,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
@@ -10571,12 +11110,21 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                             fontSize = 13.sp, lineHeight = 19.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text("复测排期：1 天 ${addDaysStr(1)} · 3 天 ${addDaysStr(3)} · " +
-                        "7 天 ${addDaysStr(7)} · 14 天 ${addDaysStr(14)}。" +
-                        "答错的题已进错题本与 1/3/7/14 复测队列，四档全过才移出；复测答错回退一档不清零。",
+                    Text("出口复测：1 天 ${addDaysStr(1)} · 3 天 ${addDaysStr(3)} · " +
+                        "7 天 ${addDaysStr(7)}，首页到期卡做 1 道变式。" +
+                        "答错的题另进错题本 1/3/7/14 复测队列，四档全过才移出。",
                         fontSize = 13.sp, lineHeight = 20.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (nextLesson != null && (pass || isEssay)) {
+                    Text("出口闸门：变式对 $exitCorrect/${exitQs.size} · 依据对 $exitBasisCorrect/${exitQs.size}" +
+                        when {
+                            st.optBoolean("exitPass") -> " · 已过关 ✓"
+                            st.optBoolean("exitUnmastered") -> " · 未掌握已放行，明天复测"
+                            exitQs.isEmpty() -> " · 变式没备好，明天复测补"
+                            else -> ""
+                        } + "。复测排期 1/3/7 天，首页到期卡做 1 道变式。",
+                        fontSize = 13.sp, lineHeight = 20.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (nextLesson != null && (pass || isEssay || st.optBoolean("exitUnmastered"))) {
                         Button(onClick = { openNextCoach(nextLesson) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             shape = RoundedCornerShape(14.dp),
@@ -10619,14 +11167,16 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                         essayFirst.trim().length >= 20 &&
                         essayRewrite.trim().length >= 20 &&
                         !essayRewrite.contains("___") &&
-                        essayRewrite.trim() != essayFirst.trim()
-                         else sub >= indQs.size || answered("ind$sub") != null
+                        essayRewrite.trim() != essayFirst.trim() && exitResolved
+                         else if (sub < indQs.size) answered("ind$sub") != null
+                         else exitResolved
                     6 -> fixQ == null || answered("fix") != null
                     else -> true
                 }
                 val nextLabel = when {
                     step == 5 && !isEssay && sub < indQs.size - 1 -> "下一道自己做"
-                    step == 5 && !isEssay && sub < indQs.size -> "自己做完，去改错题"
+                    step == 5 && !isEssay && sub < indQs.size -> "自己做完，去出口闸门"
+                    step == 5 && !isEssay -> "出口闸门做完才能继续"
                     step == 6 -> "看结果"
                     else -> "下一步 · ${COACH_STEP_NAMES[step + 1]}"
                 }
@@ -10664,7 +11214,8 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                         step in listOf(1, 3, 4) || (step == 5 && !isEssay) ->
                             "先选一个答案；选错会给提示再选一次，两次都错才看解析。"
                         step == 6 -> "先选一个答案，答后看解析，再看结果。"
-                        step == 5 -> "加工练拼对、六类辨析选对2题、第一版拼好且补漏空填完，才能去改错题。"
+                        step == 5 && isEssay -> "加工练拼对、六类辨析选对2题、第一版拼好、补漏空填完、出口闸门做完，才能去改错题。"
+                        step == 5 -> "出口闸门：3道变式+依据做完，按结果按钮继续。"
                         else -> "先选一个答案，再往下带。"
                     }, fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -10744,7 +11295,7 @@ fun FavDetailView(item: FavItem, store: Store, onBack: () -> Unit) {
             }
             if (current.explain.isNotEmpty()) {
                 Text("解析", fontWeight = FontWeight.Bold, color = Teal)
-                RichText(current.explain, 15)
+                RichText(stripExplainLetters(current.explain), 15)
             }
             Text("我的笔记", fontWeight = FontWeight.Bold, color = Teal)
             OutlinedTextField(noteText, { noteText = it },
@@ -11288,13 +11839,14 @@ fun ReviewQuizView(store: Store, onBack: () -> Unit) {
 @Composable
 fun MockListView(store: Store, startMock: (MockInfo) -> Unit, resumeMock: () -> Unit,
                  openReview: () -> Unit, onBack: () -> Unit,
-                 locked: Boolean = false, onGoLesson: () -> Unit = {}) {
+                 locked: Boolean = false, onGoLesson: () -> Unit = {},
+                 openEssay: () -> Unit = {}) {
     if (locked) {
         Column(Modifier.fillMaxSize()) {
             TopBar("模拟考试", onBack)
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 LockedCard("模拟考试还没开",
-                    "整卷最后练：先一课一课学会，过关 12 课后这里自动开。没学会就整卷，只会越做越糊涂。",
+                    "整卷最后练：先一课一课学会，过关 6 课后这里自动开。没学会就整卷，只会越做越糊涂。",
                     "去学下一课", onGoLesson)
             }
         }
@@ -11308,6 +11860,39 @@ fun MockListView(store: Store, startMock: (MockInfo) -> Unit, resumeMock: () -> 
                 Text("行测 120 题 · 120 分钟 · 60 分过关（常识 20 / 言语 35 / 数量 15 / 判断 20 / 图形 10 / 资料 20）。暂停会遮题停表；进度自动保存，杀进程后可续考。",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 6.dp))
+            }
+            item {
+                // v134 整卷毕业考:必修48全过关或已有整卷记录才开
+                val gradOpen = graduationUnlocked(store)
+                val gradLeft = (48 - mandatoryGatePassedCount(store)).coerceAtLeast(0)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(Teal.copy(alpha = 0.10f))
+                    .border(1.dp, Teal.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                    .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("整卷毕业考", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Teal)
+                    if (gradOpen) {
+                        Text("必修已学完（或已有整卷记录）：行测 1 套限时 + 申论 1 套限时，检验能不能稳住。",
+                            fontSize = 13.sp, lineHeight = 19.sp)
+                        Button(onClick = { MOCKS.firstOrNull()?.let { startMock(it) } },
+                            Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                            Text("毕业考 · 行测 1 套限时（120 题 · 120 分钟）",
+                                fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        }
+                        OutlinedButton(onClick = openEssay,
+                            Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                            shape = RoundedCornerShape(14.dp)) {
+                            Text("毕业考 · 申论 1 套限时（去申论页选真题按时写）",
+                                color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        }
+                    } else {
+                        Text("🔒 还差 $gradLeft 课必修过关才开毕业考（已过关 ${mandatoryGatePassedCount(store)}/48）。" +
+                            "先一课一课学会，选修不算、也不挡。下面的模拟考试过关 6 课就能练节奏。",
+                            fontSize = 13.sp, lineHeight = 20.sp)
+                    }
+                }
             }
             if (store.mockProgressJson != null) {
                 item {
@@ -11397,10 +11982,12 @@ fun mockItemToJson(q: Question): JSONObject =
     if (q.isoQid.isNotEmpty()) JSONObject().put("isoQid", q.isoQid)
         .put("henan", q.henan).put("a", q.a).put("mod", q.mod)
         .put("subcat", q.subcat).put("kpId", q.kpId)
+        .put("ord", JSONArray(q.optOrder)).put("origKey", q.origKey)
     else JSONObject().put("id", q.id).put("qid", q.id).put("s", q.s)
         .put("o", JSONArray(q.o)).put("a", q.a)
         .put("w", q.w).put("mod", q.mod).put("subcat", q.subcat).put("kpId", q.kpId)
         .put("seenAnswer", q.seenAnswer)
+        .put("ord", JSONArray(q.optOrder)).put("origKey", q.origKey)
         .apply { if (q.d.isNotEmpty()) put("d", q.d) }
 
 fun mockProgressToJson(id: String, title: String, items: List<Question>, idx: Int,
@@ -11572,9 +12159,10 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                         // 题包题进度只存了 qid:回本机题包取题面,取不到不串位续考
                         val iq = store.isoQuestionByQid(isoQid)
                             ?: throw Exception("题包还没加载好，联网回首页稍等再续考")
-                        iq.copy(mod = o.optString("mod").ifEmpty { iq.mod },
+                        applyOptOrder(iq.copy(
+                            mod = o.optString("mod").ifEmpty { iq.mod },
                             subcat = o.optString("subcat").ifEmpty { iq.subcat },
-                            kpId = o.optString("kpId"))
+                            kpId = o.optString("kpId")), optOrderFromJson(o))
                     } else {
                         val optsArr = o.optJSONArray("o")
                             ?: throw Exception("模考进度损坏，请重新开始")
@@ -11582,7 +12170,8 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                             (0 until optsArr.length()).map { optsArr.optString(it) },
                             o.optInt("a", -1), o.optString("w"), o.optString("d"), o.optString("mod"),
                             seenAnswer = o.optBoolean("seenAnswer"),
-                            subcat = o.optString("subcat"), kpId = o.optString("kpId"))
+                            subcat = o.optString("subcat"), kpId = o.optString("kpId"),
+                            origKey = o.optString("origKey"), optOrder = optOrderFromJson(o))
                     }
                 }
                 idx = p.optInt("idx").coerceIn(0, maxOf(0, items.size - 1))
@@ -11615,7 +12204,10 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                         subcat = o.optString("subcat"), kpId = o.optString("kpId"))
                 }.filter { it.o.size >= 2 && it.a in it.o.indices }
                 // 题包计分题按模块混入整卷(约一成同模块替换),不单独列、不改总题量
-                items = store.isoMixedMock(baseItems)
+                // v134 模考真洗牌(含题包题):新卷新种子,进度存洗牌下标续考不变
+                val mockSeed = System.nanoTime()
+                items = store.isoMixedMock(baseItems).mapIndexed { i, q ->
+                    coachVariant(q, mockSeed + i * 1000003L) }
                 picked.clear(); repeat(items.size) { picked.add(-1) }
                 marked.clear(); repeat(items.size) { marked.add(false) }
                 confidence.clear(); repeat(items.size) { confidence.add("") }
@@ -11878,7 +12470,9 @@ fun MockReviewView(store: Store, onBack: () -> Unit, openCoach: (Lesson) -> Unit
             val q = if (isoQid.isNotEmpty()) {
                 // 题包题复盘只存了 qid:回本机题包取题面;包未加载先占位不串位
                 store.isoQuestionByQid(isoQid)
-                    ?.let { iq -> iq.copy(mod = o.optString("mod").ifEmpty { iq.mod }) }
+                    ?.let { iq -> applyOptOrder(
+                        iq.copy(mod = o.optString("mod").ifEmpty { iq.mod }),
+                        optOrderFromJson(o)) }
                     ?: Question(0, "题包题（题面只存本机题包，题包加载好后回来看解析）",
                         List(8) { "—" }, o.optInt("a", 0).coerceIn(0, 7),
                         "", "", o.optString("mod"),
@@ -11921,8 +12515,8 @@ fun MockReviewView(store: Store, onBack: () -> Unit, openCoach: (Lesson) -> Unit
                     Text(noBreakPercent(cleanHtml(q.s)), style = TextStyle(fontSize = 15.sp, lineHeight = 23.sp, lineBreak = StrictLineBreak),
                         maxLines = if (expanded == i) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis)
-                    Text("你的答案：${if (my >= 0) optLetter(my) else "未作答"}" +
-                        " · 正确答案：${optLetter(q.a)}",
+                    Text(if (my < 0) "未作答 · 正确答案是上面标绿的那一项"
+                        else if (ok) "你选对了 ✓" else "你选错了 ✗ 正确答案是上面标绿的那一项",
                         fontSize = 13.sp, color = Teal)
                     if (expanded == i) {
                         if (q.d.isNotEmpty()) RichText(q.d, 14)
@@ -11940,7 +12534,7 @@ fun MockReviewView(store: Store, onBack: () -> Unit, openCoach: (Lesson) -> Unit
                         }
                         if (q.w.isNotEmpty()) {
                             Text("解析", fontWeight = FontWeight.Bold, color = Teal)
-                            RichText(q.w, 14)
+                            RichText(stripExplainLetters(q.w), 14)
                         }
                         if (q.isoQid.isEmpty()) FavNoteBar(store, q.mod.ifEmpty { "综合" }, q, review.optString("title"))
                     }
@@ -12062,26 +12656,77 @@ return listOf(q1, q2).filter { it.isNotEmpty()}.joinToString("\n\n")
 fun essayWordCount(text: String): Int =
 text.count { it in '\u4e00'..'\u9fa5' || it.isLetterOrDigit() && it.code < 128}
 
+// v134 申论拼装候选来自本题材料:按题型挑对的句子+同材料干扰句,
+// 不用参考要点作正确句(写前不泄露采分点);拼好预填半成品。
+// scaffoldLevel 逐步撤候选:0=3对句+3干扰,1=2+2,>=2=2对句+1干扰(自己补更多)
+fun essayAssembleOptions(f: EssayFull, scaffoldLevel: Int): List<Pair<String, Boolean>> {
+    val mats = filterEssayMaterials(f.prompt, f.materials)
+    val sentences = splitSentences(mats)
+        .map { it.replace(Regex("^材料\\s*\\d+\\s*[：:]?"), "").trim() }
+        .filter { it.length in 12..110 && !it.startsWith("本题只给") &&
+            !it.startsWith("【材料范围待核】") }
+        .distinct()
+    val ask = f.type + f.prompt
+    val targetSignals = when {
+        ask.contains("问题") || ask.contains("不足") ->
+            listOf("不足", "缺乏", "困难", "不到位", "薄弱", "缺少", "滞后", "不完善", "问题")
+        ask.contains("原因") || ask.contains("成因") ->
+            listOf("因为", "由于", "源于", "导致", "主因", "根源")
+        ask.contains("影响") || ask.contains("意义") ->
+            listOf("促进", "提升", "改善", "增强", "带动", "有利于", "推动")
+        else -> listOf("建立", "完善", "加强", "推进", "开展", "实施", "出台", "增设",
+            "开通", "组织", "培训", "补贴", "整改", "落实", "健全", "优化", "推行", "设立")
+    }
+    val otherSignals = listOf("满意", "增长", "下降", "提升至", "成效", "投诉", "方便",
+        "不足", "缺乏", "困难", "因为", "由于")
+    fun score(s: String, signals: List<String>) = signals.count { s.contains(it) }
+    val need = if (scaffoldLevel >= 1) 2 else 3
+    val distractWant = when { scaffoldLevel >= 2 -> 1; scaffoldLevel == 1 -> 2; else -> 3 }
+    val ranked = sentences.withIndex()
+        .filter { score(it.value, targetSignals) > 0 }
+        .sortedWith(compareByDescending<IndexedValue<String>> {
+            score(it.value, targetSignals) }.thenBy { it.index })
+    var correct = ranked.take(need).sortedBy { it.index }.map { it.value }
+    if (correct.isEmpty()) {
+        // 材料里挑不出对口句时退材料前两句(仍是本题材料,不用参考要点)
+        correct = sentences.take(2)
+    }
+    val distract = sentences.filter { it !in correct }
+        .sortedByDescending { score(it, otherSignals) }
+        .take(distractWant).toMutableList()
+    if (distract.size < distractWant) {
+        distract += listOf("要努力提升服务水平，让群众满意。",
+            "群众很满意，出行更方便了。").filter { it !in distract }
+            .take(distractWant - distract.size)
+    }
+    if (correct.isEmpty()) {
+        // 材料为空兜底:通用例子句明说练手,不冒充本题材料
+        return listOf(
+            "完善设施服务：设候车亭、开通预约乘车。" to true,
+            "优化线路票价：开通城乡线路，票价降下来。" to true,
+            "群众很满意，出行更方便了。" to false)
+    }
+    return correct.map { it to true } + distract.map { it to false }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EssayScaffoldCard(points: List<String>, onAssemble: (String) -> Unit) {
-    // v133 真题去空白:先看示范一句,再点选拼句,拼好放进作答框成半成品才改
-    val pts = points.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(3)
-        .ifEmpty { listOf("完善设施服务：设候车亭、开通预约乘车。", "优化线路票价：开通城乡线路，票价降下来。") }
-    var assembled by remember(pts) { mutableStateOf("") }
+fun EssayScaffoldCard(f: EssayFull, scaffoldLevel: Int, onAssemble: (String) -> Unit) {
+    val options = remember(f.id, scaffoldLevel) { essayAssembleOptions(f, scaffoldLevel) }
+    var assembled by remember(f.id) { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
         .background(Teal.copy(alpha = 0.08f)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("先拼句子，不用空白写", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal)
-        Text("示范一句：${pts.first()}\n照这个样子：点选对的句子拼成一段，效果句和口号别点。",
+        Text("示范一句（例子，不是本题答案）：完善设施服务。设候车亭、开通预约乘车。\n" +
+            "下面句子都来自本题材料：点对的句子拼成一段，效果句、问题句和口号别点，点错会拦下说明。" +
+            if (scaffoldLevel >= 2) "你已拼过几次，这次候选变少，自己补的更多。" else "",
             fontSize = 13.sp, lineHeight = 19.sp)
-        AssemblePick(pts.map { it to true } + listOf(
-            "群众很满意，出行更方便了。" to false,
-            "要努力提升服务水平，让群众满意。" to false),
-            done = assembled.isNotEmpty()) { assembled = it }
+        AssemblePick(options, done = assembled.isNotEmpty()) { assembled = it }
         if (assembled.isNotEmpty()) Button(onClick = {
             val numbered = assembled.lines().filter { it.isNotBlank() }
-                .mapIndexed { i, line -> "${i + 1}. $line" }.joinToString("\n")
+                .mapIndexed { i, line -> "${i + 1}. $line" }.joinToString("\n") +
+                "\n${assembled.lines().count { it.isNotBlank() } + 1}. ___：___。"
             onAssemble(numbered)
         }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
             shape = RoundedCornerShape(14.dp),
@@ -12107,20 +12752,6 @@ var gradeSkipWarned by remember(entry.id) { mutableStateOf(false) }
 var scaffoldDone by rememberSaveable(entry.id) {
     mutableStateOf((store.essayDrafts[entry.id] ?: "").isNotBlank()) }
 var gradeHint by remember { mutableStateOf<String?>(null)}
-// D1:写作页审题四步勾选,存题目记录未知字段shentiChecks(teach5.essayShenti[题id],同步透传)
-var shentiChecks by remember(entry.id) {
-val a = store.teach5Obj("essayShenti", entry.id)?.optJSONArray("shentiChecks")
-mutableStateOf(List(4) { i -> a?.optBoolean(i) ?: false })
-}
-fun toggleShenti(i: Int) {
-val next = shentiChecks.mapIndexed { j, v -> if (j == i) !v else v }
-shentiChecks = next
-val o = store.teach5Obj("essayShenti", entry.id)?.let {
-try { JSONObject(it.toString()) } catch (e: Exception) { JSONObject() }
-} ?: JSONObject()
-o.put("shentiChecks", JSONArray(next))
-store.putTeach5("essayShenti", entry.id, o)
-}
 val scope = rememberCoroutineScope()
 
 fun load() {
@@ -12197,29 +12828,24 @@ Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
 .background(MaterialTheme.colorScheme.surfaceVariant)
 .padding(horizontal = 14.dp, vertical = 10.dp),
 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-Text("写之前点四下（逐项勾）", fontSize = 14.sp,
+Text("写之前四步（照着做，不用勾选）", fontSize = 14.sp,
 fontWeight = FontWeight.Bold, color = Teal)
-FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
-verticalArrangement = Arrangement.spacedBy(6.dp)) {
-listOf("点要交什么", "圈对象字数", "一段段找点", "点交成什么样").forEachIndexed { i, label ->
-val on = shentiChecks.getOrElse(i) { false }
-Text((if (on) "☑ " else "☐ ") + label, fontSize = 13.sp,
-fontWeight = FontWeight.Bold,
-color = if (on) MaterialTheme.colorScheme.onPrimary else Teal,
-modifier = Modifier.clip(RoundedCornerShape(99.dp))
-.background(if (on) Teal else Teal.copy(alpha = 0.10f))
-.clickable(role = Role.Button) { toggleShenti(i) }
-.padding(horizontal = 12.dp, vertical = 8.dp))
-if (i < 3) Text("→", fontSize = 13.sp,
-color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-}
+Text("①点要交什么 → ②圈对象字数 → ③一段段找点 → ④点交成什么样。系统按拼装流程带你走，不用自己打勾。",
+fontSize = 13.sp, lineHeight = 19.sp)
 Text("做法：找原句 → 删多余字 → 拼成一句（前面带头的话 + 材料做法）",
 fontSize = 12.sp, lineHeight = 18.sp,
 color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 if (!scaffoldDone && draft.isBlank()) {
-EssayScaffoldCard(f.points) { draft = it; draftEdited = true; scaffoldDone = true }
+val scaffoldLevel = store.teach5Obj("essayScaffold", "global")?.optInt("count") ?: 0
+EssayScaffoldCard(f, scaffoldLevel) {
+draft = it; draftEdited = true; scaffoldDone = true
+val o = store.teach5Obj("essayScaffold", "global")?.let {
+try { JSONObject(it.toString()) } catch (e: Exception) { JSONObject() }
+} ?: JSONObject()
+o.put("count", (o.optInt("count") + 1))
+store.putTeach5("essayScaffold", "global", o)
+}
 }
 Row(verticalAlignment = Alignment.CenterVertically) {
 Text("我的作答", fontWeight = FontWeight.Bold, color = Teal,
@@ -12255,7 +12881,7 @@ gradeHint = "先把半成品的空填完再批改。"
 return@Button
 }
 if (store.deepseekKey.isEmpty()) {
-gradeHint = "没有智能批改密钥也能查漏：点下面「自评保存」，再展开参考要点逐条数漏了哪点，补上再保存。不用去填密钥。"
+gradeHint = "没有智能批改密钥也能查漏：点下面「保存一稿」，再展开参考要点逐条数漏了哪点，补上再保存。不用去填密钥。"
 return@Button
 }
 // 先追问查漏(≤2轮)再批改；赶时间可二次点击跳过，不硬拦
@@ -12294,19 +12920,19 @@ Text(if (grading) "批改中…请稍等" else "申论智能批改", fontSize = 
 gradeHint?.let {
 Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
-// D1:自评保存存一稿快照+排召回,不依赖AI批改(不造自评分)
+// 保存一稿快照+排召回,不依赖AI批改,不自评打分
 OutlinedButton(onClick = {
-if (draft.isBlank() || draft.contains("___")) gradeHint = "先把半成品拼好、空填完再自评保存。"
+if (draft.isBlank() || draft.contains("___")) gradeHint = "先把半成品拼好、空填完再保存一稿。"
 else {
 store.saveEssayDraft(entry.id, draft)
 val created = store.saveEssayDraft1(entry.id, entry.title, draft)
 gradeHint = if (created)
-"已自评保存：一稿快照已存，二稿按 1/3/7/14 天召回；也可现在点二稿卡写二稿看对照。"
-else "已自评保存：一稿已有快照，未覆盖；召回排期已确认。"
+"已保存一稿：快照已存，二稿按 1/3/7/14 天召回；也可现在点二稿卡写二稿看对照。"
+else "已保存一稿：一稿已有快照，未覆盖；召回排期已确认。"
 }
 }, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
 shape = RoundedCornerShape(12.dp)) {
-Text("自评保存 · 存一稿排二稿召回", color = Teal, fontWeight = FontWeight.Bold)
+Text("保存一稿 · 排二稿召回", color = Teal, fontWeight = FontWeight.Bold)
 }
 store.aiGrades[entry.id]?.let { g -> AiGradeBox(g, openCoach,
     answer = draft.ifBlank { store.essayDraftRecs.optJSONObject(entry.id)?.optString("draft1") ?: "" },
@@ -12336,10 +12962,16 @@ Text("📌 $w", fontSize = 14.sp, color = MaterialTheme.colorScheme.error,
 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
 .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f)).padding(12.dp))
 }
+val pointsUnlocked = scaffoldDone && draft.isNotBlank()
+if (!pointsUnlocked) {
+Text("参考要点写完再看：先拼句子写第一版，要点现在不露，免得照抄拼装。",
+fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+} else {
 Text(if (showPoints) "收起参考要点与评分标准" else "看参考要点与评分标准（写完再看）",
 color = Teal, fontWeight = FontWeight.Bold,
 modifier = Modifier.clickable { showPoints =!showPoints}.padding(vertical = 4.dp))
-if (showPoints) {
+}
+if (showPoints && scaffoldDone && draft.isNotBlank()) {
 f.points.forEachIndexed { i, p ->
 Text("${i + 1}. $p", fontSize = 14.sp, lineHeight = 22.sp)
 }
@@ -12354,7 +12986,7 @@ Text("${r.max} 分", fontWeight = FontWeight.Bold, color = Teal)
 }
 }
 }
-if (f.model.isNotEmpty() || modelText!= null) {
+if ((f.model.isNotEmpty() || modelText!= null) && scaffoldDone && draft.isNotBlank()) {
 Text(if (showModel) "收起范文思路与全文" else "看范文思路与全文（写完再看）",
 color = Teal, fontWeight = FontWeight.Bold,
 modifier = Modifier.clickable { showModel =!showModel}.padding(vertical = 4.dp))
@@ -12760,7 +13392,7 @@ fun EssayDraftCard(entry: EssayEntry, store: Store, draft: String,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("申论二稿闭环 · $stateCn", fontWeight = FontWeight.Bold, color = Teal)
         if (rec == null || rec.optString("draft1").isEmpty()) {
-            Text("还没有一稿快照。智能批改/自评保存后会自动存一稿；也可以现在手动存，之后写二稿看增删对照，不依赖 智能批改。",
+            Text("还没有一稿快照。智能批改/保存一稿后会自动存一稿；也可以现在手动存，之后写二稿看增删对照，不依赖 智能批改。",
                 fontSize = 13.sp, lineHeight = 19.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick = onSaveDraft1, enabled = draft.isNotBlank(),
@@ -12793,11 +13425,7 @@ fun EssayDraftCard(entry: EssayEntry, store: Store, draft: String,
             fontSize = 13.sp, color = Teal)
         if (rec.optString("draft2").isNotEmpty()) {
             Text("一稿→二稿对照（红删绿增）", fontWeight = FontWeight.Bold, color = Teal)
-            val shentiArr = store.teach5Obj("essayShenti", entry.id)
-                ?.optJSONArray("shentiChecks")
-            ShentiFourStepRecap(
-                if (shentiArr == null) null
-                else List(4) { i -> shentiArr.optBoolean(i) })
+            ShentiFourStepRecap()
             DraftDiffText(rec.optString("draft1"), rec.optString("draft2"))
             PointsChangeList(g1, g2)
             run {
