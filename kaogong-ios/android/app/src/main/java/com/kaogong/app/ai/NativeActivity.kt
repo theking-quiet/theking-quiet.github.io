@@ -293,7 +293,7 @@ fun EightOptTag(optCount: Int) {
             .background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f))
             .padding(horizontal = 10.dp, vertical = 5.dp))
 }
-val FILTER_NOTE // v134 总数集中常量引用 = "筛选：申论按年份/地区/关键词搜索（如「2025 河南」），行测按大类选。行测共 $BANK_TOTAL 道（计分 $BANK_SCORED_TOTAL 道），含题包计分题 $BANK_POOL_TOTAL 道，已混入各模块；申论3562条＋内置原创4道＝3566道；难度无数据不提供。"
+val FILTER_NOTE = "筛选：申论按年份/地区/关键词搜索（如「2025 河南」），行测按大类选。行测共 $BANK_TOTAL 道（计分 $BANK_SCORED_TOTAL 道），含题包计分题 $BANK_POOL_TOTAL 道，已混入各模块；申论3562条＋内置原创4道＝3566道；难度无数据不提供。"
 const val DATA_BASE = "https://theking-quiet.github.io/kaogong-100/data/"
 const val SUPABASE_URL = "https://gnvvqutyssoornkscpiu.supabase.co"
 // anon/publishable key 由 CI 构建时从 GitHub 机密 SUPABASE_ANON_KEY 注入替换占位（与网页版/iOS 同款）；
