@@ -12546,9 +12546,9 @@ struct EssayDetailView: View {
                     }
                 }
                 if let issues = g.validationIssues, !issues.isEmpty {
-                    Text("批改校验异常").bold().font(.subheadline).foregroundColor(.red)
+                    Text("这次批改有几处没核对上（不影响看丢分原因）").bold().font(.subheadline).foregroundColor(.orange)
                     ForEach(Array(issues.enumerated()), id: \.offset) { _, x in
-                        Text("• " + x).font(.caption).foregroundColor(.red)
+                        Text("• " + humanGradeIssue(x)).font(.caption).foregroundColor(.orange)
                     }
                 }
                 if let pcs = g.pointsCheck, !pcs.isEmpty {
@@ -12611,14 +12611,25 @@ struct EssayDetailView: View {
                 ForEach(Array(pcs.enumerated()), id: \.offset) { _, pc in
                     pointLedgerRow(pc, answerText: answerText, matText: matText)
                 }
-            } else if let raw = g.raw {
-                if let issues = g.validationIssues, !issues.isEmpty {
-                    ForEach(Array(issues.enumerated()), id: \.offset) { _, x in
-                        Text("• " + x).font(.caption).foregroundColor(.red)
-                    }
+            } else {
+                let rawOld = g.raw ?? ""
+                let fb = g.feedback.isEmpty ? salvageGradeText(rawOld, "feedback") : g.feedback
+                let rw = g.rewrite.isEmpty ? salvageGradeText(rawOld, "rewrite") : g.rewrite
+                let tt = g.total > 0 ? g.total : (salvageGradeTotal(rawOld) ?? 0)
+                Text("这次批改返回不完整，已把能看懂的部分整理出来，分数不完整时不硬给分；再点一次「智能批改」通常就完整了。")
+                    .font(.caption).foregroundColor(.secondary)
+                if tt > 0 {
+                    Text("一稿估分：\(fmtNum(tt))/\(fmtNum(g.max)) 分（训练参考）")
+                        .font(.subheadline.bold()).foregroundColor(kTeal)
                 }
-                Text("智能批改没按标准格式返回，以下是原文（分数请自己对照打分表）：").font(.caption).foregroundColor(.secondary)
-                Text(raw).font(.subheadline)
+                if !fb.isEmpty {
+                    Text("丢分原因").bold().font(.subheadline)
+                    Text(fb).font(.subheadline)
+                }
+                if !rw.isEmpty {
+                    Text("修改方向（只评不代写）").bold().font(.subheadline)
+                    Text(rw).font(.subheadline)
+                }
             }
         }
     }
@@ -12767,7 +12778,7 @@ func localEssayCheck() {
             let g = try await deepseekGrade(detail: d, materials: materials, answer: answer, key: key)
             store.saveEssayGrade(id: entry.id, grade: g, title: entry.title,
                                  type: entry.type ?? "", answer: answer)
-            gradeHint = g.scores != nil ? "批改完成，结果已保存。二稿批改后去陌生复测验证错因关闭。" : "批改完成，但 智能批改返回格式不标准，已显示原文。"
+            gradeHint = g.scores != nil ? "批改完成，结果已保存。二稿批改后去陌生复测验证错因关闭。" : "批改返回不完整，已整理可读部分并按总分计估分；再点一次智能批改通常就完整了。"
             await loadStranger()
         } catch {
             gradeHint = (error as NSError).localizedDescription
@@ -12799,10 +12810,10 @@ func deepseekGrade(detail d: EssayDetail, materials: String, answer: String, key
     let rubricText = d.rubric.map { "\($0.name)（\(Int($0.max)) 分）：\($0.desc)"}.joined(separator: "\n")
     let pointsText = d.points.enumerated().map { "\($0.offset + 1). \($0.element)"}.joined(separator: "\n")
     // v92 批改提示词规范:只评不代写/强制JSON/逐条得分要点材料依据
-    let system = "你是一位公务员考试申论阅卷老师。按给定的参考要点和评分标准批改考生作答。只评不代写：不给整段改写范文，rewrite只给一句修改方向。只输出合法JSON，不要任何解释，不要markdown代码块。JSON结构：{\"scores\":[{\"name\":\"评分项名称\",\"score\":数字,\"max\":数字,\"comment\":\"一句话点评\"}],\"total\":数字,\"feedback\":\"总体点评：主要丢分原因\",\"rewrite\":\"一句修改方向\",\"pointsCheck\":[{\"point\":\"参考要点原文\",\"status\":\"hit或partial或miss\",\"materialEvidence\":\"材料原词或原句\",\"evidence\":\"考生原句或未写\",\"fix\":\"一句补法\"}],\"technique\":\"技巧点评\",\"missing\":[\"漏掉的要点\"],\"followUps\":[\"查漏追问\"]}。硬约束：scores每项必须齐全且name与评分标准一字不差，score不超过max，total等于各分项之和；pointsCheck条数与参考要点条数一致，point照抄参考要点原文，每点必须给材料依据materialEvidence且逐字引用材料原词原句,evidence必须逐字引用考生原句,找不到就写未写,禁止改写冒充引用；合理转述算hit，不要求措辞一致；空答或跑题给低分并在feedback说明；followUps只查漏不判分，最多2条。"
+    let system = "你是一位公务员考试申论阅卷老师。按给定的参考要点和评分标准批改考生作答。只评不代写：不给整段改写范文，rewrite只给一句修改方向。只输出合法JSON，不要任何解释，不要markdown代码块。JSON结构：{\"scores\":[{\"name\":\"评分项名称\",\"score\":数字,\"max\":数字,\"comment\":\"一句话点评\"}],\"total\":数字,\"feedback\":\"总体点评：主要丢分原因\",\"rewrite\":\"一句修改方向\",\"pointsCheck\":[{\"point\":\"参考要点原文\",\"status\":\"hit或partial或miss\",\"materialEvidence\":\"材料原词或原句\",\"evidence\":\"考生原句或未写\",\"fix\":\"一句补法\"}],\"technique\":\"技巧点评\",\"missing\":[\"漏掉的要点\"],\"followUps\":[\"查漏追问\"]}。硬约束：scores每项必须齐全且name与评分标准一字不差，score不超过max，total等于各分项之和；pointsCheck条数与参考要点条数一致，point照抄参考要点原文，每点必须给材料依据materialEvidence且逐字引用材料原词原句,evidence必须逐字引用考生原句,找不到就写未写,禁止改写冒充引用；合理转述算hit，不要求措辞一致；空答或跑题给低分并在feedback说明；followUps只查漏不判分，最多2条。长度硬限防截断：comment每条≤30字，feedback≤120字，rewrite≤40字，technique≤40字，evidence/materialEvidence各≤25字，fix≤25字，missing每条≤20字；宁可短，不可截断，JSON必须完整闭合。"
     let user = "题目：\(d.title)（\(d.type)）\n\n【给定材料】\n\(materials)\n\n【作答要求】\n\(d.prompt)\n\n【参考要点】\n\(pointsText)\n\n【评分标准】\n\(rubricText)\n\n【考生作答】\n\(answer)"
     let body: [String: Any] = [
-    "model": "deepseek-v4-flash", "temperature": 0.1, "max_tokens": 1600,
+    "model": "deepseek-v4-flash", "temperature": 0.1, "max_tokens": 3200,
     "messages": [["role": "system", "content": system], ["role": "user", "content": user]],
     ]
     guard let gradeURL = URL(string: "https://api.deepseek.com/v1/chat/completions") else {
@@ -12893,12 +12904,83 @@ func deepseekEssayFollow(detail d: EssayDetail, materials: String, answer: Strin
     return content
 }
 
+
+// v134 批改容错:截断JSON修复+字段抢救,绝不把原始JSON/技术报错甩给用户
+func repairGradeJson(_ content: String) -> String {
+    var s = content.replacingOccurrences(of: "```json", with: "")
+        .replacingOccurrences(of: "```", with: "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    if let i = s.firstIndex(of: "{"), i > s.startIndex { s = String(s[i...]) }
+    func closeCand(_ x: String) -> String {
+        var stack: [Character] = []
+        var inStr = false, esc = false, out = ""
+        for c in x {
+            if inStr {
+                if esc { out.append(c); esc = false }
+                else if c == "\\" { out.append(c); esc = true }
+                else if c == "\"" { out.append(c); inStr = false }
+                else if c == "\n" { out += "\\n" }
+                else if c == "\r" { out += "\\r" }
+                else if c == "\t" { out += "\\t" }
+                else { out.append(c) }
+            } else {
+                out.append(c)
+                if c == "\"" { inStr = true }
+                else if c == "{" || c == "[" { stack.append(c) }
+                else if c == "}" || c == "]" { if !stack.isEmpty { stack.removeLast() } }
+            }
+        }
+        if inStr {
+            out = out.replacingOccurrences(of: "\\\\(u[0-9a-fA-F]{0,3})?$", with: "",
+                                           options: .regularExpression) + "\""
+        }
+        out = out.replacingOccurrences(of: "[\\s,:]+$", with: "", options: .regularExpression)
+        for c in stack.reversed() { out += c == "{" ? "}" : "]" }
+        return out
+    }
+    var n = 0
+    while n < 60 && s.count > 2 {
+        let cand = closeCand(s)
+        if let data = cand.data(using: .utf8),
+           (try? JSONSerialization.jsonObject(with: data)) != nil { return cand }
+        guard let cut = s.lastIndex(of: ",") else { break }
+        s = String(s[..<cut]); n += 1
+    }
+    return s
+}
+func salvageGradeTotal(_ content: String) -> Double? {
+    guard let r = content.range(of: "\"total\"\\s*:\\s*(-?\\d+(\\.\\d+)?)",
+                                options: .regularExpression) else { return nil }
+    let num = content[r].split(separator: ":").last.map {
+        $0.trimmingCharacters(in: .whitespaces)
+    } ?? ""
+    return Double(num)
+}
+func salvageGradeText(_ content: String, _ key: String) -> String {
+    let pat = "\"" + key + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)"
+    guard let re = try? NSRegularExpression(pattern: pat),
+          let m = re.firstMatch(in: content,
+                                range: NSRange(content.startIndex..., in: content)),
+          m.numberOfRanges > 1,
+          let rr = Range(m.range(at: 1), in: content) else { return "" }
+    var raw = String(content[rr])
+    raw = raw.replacingOccurrences(of: "\\\\(u[0-9a-fA-F]{0,3})?$", with: "",
+                                   options: .regularExpression)
+    let wrapped = "{\"v\":\"" + raw + "\"}"
+    if let data = wrapped.data(using: .utf8),
+       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+       let v = obj["v"] as? String { return v }
+    return raw
+}
+func humanGradeIssue(_ x: String) -> String {
+    (x.contains("JSON") || x.contains("解析失败") || x.contains("格式不标准"))
+        ? "批改返回不完整，已自动整理能看懂的部分" : x
+}
+
 // v92 严格校验:score=null标异常不默认零,分项不超满分,每得分要点有状态
 func parseAiGrade(_ content: String, detail d: EssayDetail) -> EssayGrade {
     let maxTotal = d.rubric.reduce(0) { $0 + $1.max }
-    let txt = content.replacingOccurrences(of: "```json", with: "")
-        .replacingOccurrences(of: "```", with: "")
-        .trimmingCharacters(in: .whitespacesAndNewlines)
+    let txt = repairGradeJson(content)
     struct Raw: Codable {
         struct S: Codable { let name: String?; let score: Double?; let max: Double?; let comment: String? }
         struct PC: Codable {
@@ -12944,7 +13026,10 @@ func parseAiGrade(_ content: String, detail d: EssayDetail) -> EssayGrade {
                                      comment: found?.comment ?? ""))
             total += sc
         }
-        if let aiTotal = raw.total, missingScore == 0, abs(aiTotal - total) > 0.51 {
+        if let aiTotal = raw.total, missingScore > 0, aiTotal >= total, aiTotal <= maxTotal {
+            total = aiTotal
+            issues.append("批改返回不完整，总分按批改给出的总分计")
+        } else if let aiTotal = raw.total, missingScore == 0, abs(aiTotal - total) > 0.51 {
             issues.append("智能批改总分与分项和不一致，已用分项和")
         }
         let rawPC = raw.pointsCheck ?? []
@@ -12987,10 +13072,15 @@ func parseAiGrade(_ content: String, detail d: EssayDetail) -> EssayGrade {
             missing: raw.missing.map { Array($0.prefix(4)) },
             followUps: raw.followUps.map { Array($0.prefix(2)) })
     }
-    return EssayGrade(scores: nil, total: 0, max: maxTotal, feedback: "", rewrite: "",
-        raw: content, day: webDayString(todayString()),
+    let svTotal = salvageGradeTotal(content)
+    return EssayGrade(scores: nil,
+        total: (svTotal != nil && svTotal! >= 0 && svTotal! <= maxTotal) ? svTotal! : 0,
+        max: maxTotal,
+        feedback: salvageGradeText(content, "feedback"),
+        rewrite: salvageGradeText(content, "rewrite"),
+        raw: nil, day: webDayString(todayString()),
         providerName: "DeepSeek V4 · deepseek-v4-flash",
-        validationIssues: ["智能批改返回格式不标准，未默认零分"])
+        validationIssues: ["批改返回不完整，已自动整理能看懂的部分"])
 }
 
 // MARK: - 收藏与笔记列表（我的页）

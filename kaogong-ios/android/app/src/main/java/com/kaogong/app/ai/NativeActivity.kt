@@ -13229,7 +13229,7 @@ suspend fun aiEssayFollowUp(store: Store, es: EssayFull, draft: String, round: I
     val content = JSONObject(resp).optJSONArray("choices")
         ?.optJSONObject(0)?.optJSONObject("message")?.optString("content") ?: ""
     return try {
-        val d = JSONObject(content.replace("```json", "").replace("```", "").trim())
+        val d = JSONObject(repairGradeJson(content))
         if (d.optJSONArray("questions") == null && d.optJSONArray("stillMissing") == null)
             throw Exception("返回格式异常，请重试")
         d
@@ -13325,7 +13325,7 @@ fun AiGradeBox(gradeJson: String, openCoach: (Lesson) -> Unit = {},
             }
             val issues = g.optJSONObject("validation")?.optJSONArray("issues")
             if (issues != null && issues.length() > 0) {
-                Text("批改校验异常：" + (0 until issues.length()).joinToString("；") { issues.optString(it) },
+                Text("这次批改有几处没核对上（不影响看丢分原因）：" + (0 until issues.length()).map { humanGradeIssue(issues.optString(it)) }.distinct().joinToString("；"),
                     fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.error)
             }
             val pcs = g.optJSONArray("pointsCheck")
@@ -13365,13 +13365,23 @@ fun AiGradeBox(gradeJson: String, openCoach: (Lesson) -> Unit = {},
                 Text((0 until missing.length()).joinToString("；") { missing.optString(it) },
                     fontSize = 14.sp, lineHeight = 22.sp)
             }
-        } else if (g.optString("raw").isNotEmpty()) {
-            Text("智能批改没按标准格式返回，以下是原文（分数请自己对照打分表）：",
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(g.optString("raw"), fontSize = 14.sp, lineHeight = 22.sp)
+        } else if (g.optString("raw").isNotEmpty() || g.optString("feedback").isNotEmpty() ||
+            g.optDouble("total") > 0) {
+            val rawOld = g.optString("raw")
+            val fb = g.optString("feedback").ifEmpty { salvageGradeText(rawOld, "feedback") }
+            val rw = g.optString("rewrite").ifEmpty { salvageGradeText(rawOld, "rewrite") }
+            val tt = if (g.optDouble("total") > 0) g.optDouble("total")
+                else salvageGradeTotal(rawOld) ?: 0.0
+            Text("这次批改返回不完整，已把能看懂的部分整理出来，分数不完整时不硬给分；再点一次「智能批改」通常就完整了。",
+                fontSize = 13.sp, lineHeight = 20.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (tt > 0) Text("一稿估分：$tt / ${g.optInt("max")} 分（训练参考）",
+                fontWeight = FontWeight.Bold, color = Teal)
+            if (fb.isNotEmpty()) { Text("丢分原因", fontWeight = FontWeight.Bold); Text(fb, fontSize = 14.sp, lineHeight = 22.sp) }
+            if (rw.isNotEmpty()) { Text("修改方向（只评不代写）", fontWeight = FontWeight.Bold); Text(rw, fontSize = 14.sp, lineHeight = 22.sp) }
             val issues = g.optJSONObject("validation")?.optJSONArray("issues")
             if (issues != null && issues.length() > 0)
-                Text("批改校验异常：" + (0 until issues.length()).joinToString("；") { issues.optString(it) },
+                Text("这次批改有几处没核对上（不影响看丢分原因）：" + (0 until issues.length()).map { humanGradeIssue(issues.optString(it)) }.distinct().joinToString("；"),
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
         }
     }
@@ -13456,16 +13466,71 @@ fun EssayDraftCard(entry: EssayEntry, store: Store, draft: String,
     }
 }
 
+
+// v134 批改容错:截断JSON修复+字段抢救,绝不把原始JSON/技术报错甩给用户
+fun repairGradeJson(content: String): String {
+    var s = content.replace("```json", "").replace("```", "").trim()
+    val i = s.indexOf('{'); if (i > 0) s = s.substring(i)
+    fun closeCand(x: String): String {
+        val stack = mutableListOf<Char>(); var inStr = false; var esc = false
+        val out = StringBuilder()
+        for (c in x) {
+            if (inStr) {
+                when {
+                    esc -> { out.append(c); esc = false }
+                    c == '\\' -> { out.append(c); esc = true }
+                    c == '"' -> { out.append(c); inStr = false }
+                    c == '\n' -> out.append("\\n")
+                    c == '\r' -> out.append("\\r")
+                    c == '\t' -> out.append("\\t")
+                    else -> out.append(c)
+                }
+            } else {
+                out.append(c)
+                when (c) {
+                    '"' -> inStr = true
+                    '{', '[' -> stack.add(c)
+                    '}', ']' -> if (stack.isNotEmpty()) stack.removeAt(stack.size - 1)
+                }
+            }
+        }
+        var r = out.toString()
+        if (inStr) r = r.replace(Regex("\\\\(u[0-9a-fA-F]{0,3})?$"), "") + "\""
+        r = r.replace(Regex("[\\s,:]+$"), "")
+        for (j in stack.size - 1 downTo 0) r += if (stack[j] == '{') "}" else "]"
+        return r
+    }
+    var n = 0
+    while (n < 60 && s.length > 2) {
+        val cand = closeCand(s)
+        try { JSONObject(cand); return cand } catch (e: Exception) {}
+        val cut = s.lastIndexOf(',')
+        if (cut < 0) break
+        s = s.substring(0, cut); n++
+    }
+    return s
+}
+fun salvageGradeTotal(content: String): Double? =
+    Regex("\"total\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)").find(content)?.groupValues?.get(1)?.toDoubleOrNull()
+fun salvageGradeText(content: String, key: String): String {
+    val m = Regex("\"" + key + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)").find(content) ?: return ""
+    val raw = m.groupValues[1].replace(Regex("\\\\(u[0-9a-fA-F]{0,3})?$"), "")
+    return try { JSONObject("{\"v\":\"" + raw + "\"}").optString("v") } catch (e: Exception) { raw }
+}
+fun humanGradeIssue(x: String): String =
+    if (x.contains("JSON") || x.contains("解析失败") || x.contains("scores字段") ||
+        x.contains("pointsCheck")) "批改返回不完整，已自动整理能看懂的部分" else x
+
 // v92批改提示词规范:只评不改写/强制JSON/逐点材料依据;严格校验score=null标异常不默认零
 suspend fun aiGradeEssay(store: Store, es: EssayFull, answer: String,
                          followText: String = ""): String {
     val rubricText = es.rubric.joinToString("\n") { "${it.name}（${it.max} 分）：${it.desc}" }
     val pointsText = es.points.mapIndexed { i, p -> "${i + 1}. $p" }.joinToString("\n")
     val body = JSONObject()
-        .put("model", "deepseek-v4-flash").put("temperature", 0.1).put("max_tokens", 1600)
+        .put("model", "deepseek-v4-flash").put("temperature", 0.1).put("max_tokens", 3200)
         .put("messages", JSONArray()
             .put(JSONObject().put("role", "system").put("content",
-                "你是一位公务员考试申论阅卷老师。只评不代写：不给整段改写范文，rewrite只给一句修改方向。按参考要点和评分标准批改，逐采分点给材料依据。只输出合法JSON，不要解释，不要markdown。结构：{\"scores\":[{\"name\":\"与评分标准一字不差\",\"score\":数字,\"max\":数字,\"comment\":\"一句话\"}],\"total\":数字,\"feedback\":\"主要丢分原因\",\"rewrite\":\"一句修改方向\",\"pointsCheck\":[{\"point\":\"参考要点原文\",\"status\":\"hit或partial或miss\",\"materialEvidence\":\"材料原词/原句依据\",\"evidence\":\"考生原句或未写\",\"fix\":\"补法一句\"}],\"technique\":\"一句技巧\",\"missing\":[\"漏点标材料原词最多4条\"],\"followUps\":[\"追问最多2个\"]}。硬约束：scores每项必须齐全、score不超过max、total等于分项和；pointsCheck必须与参考要点条数一致逐条给status/materialEvidence/evidence，合理异述算hit不要求措辞相同；evidence必须逐字摘自考生作答原文、找不到写未写，materialEvidence逐字摘材料原词；空答或完全跑题给低分并在feedback说明。followUps只查漏不判分。" +
+                "你是一位公务员考试申论阅卷老师。只评不代写：不给整段改写范文，rewrite只给一句修改方向。按参考要点和评分标准批改，逐采分点给材料依据。只输出合法JSON，不要解释，不要markdown。结构：{\"scores\":[{\"name\":\"与评分标准一字不差\",\"score\":数字,\"max\":数字,\"comment\":\"一句话\"}],\"total\":数字,\"feedback\":\"主要丢分原因\",\"rewrite\":\"一句修改方向\",\"pointsCheck\":[{\"point\":\"参考要点原文\",\"status\":\"hit或partial或miss\",\"materialEvidence\":\"材料原词/原句依据\",\"evidence\":\"考生原句或未写\",\"fix\":\"补法一句\"}],\"technique\":\"一句技巧\",\"missing\":[\"漏点标材料原词最多4条\"],\"followUps\":[\"追问最多2个\"]}。硬约束：scores每项必须齐全、score不超过max、total等于分项和；pointsCheck必须与参考要点条数一致逐条给status/materialEvidence/evidence，合理异述算hit不要求措辞相同；evidence必须逐字摘自考生作答原文、找不到写未写，materialEvidence逐字摘材料原词；空答或完全跑题给低分并在feedback说明。followUps只查漏不判分。长度硬限防截断：comment每条≤30字，feedback≤120字，rewrite≤40字，technique≤40字，evidence/materialEvidence各≤25字，fix≤25字，missing每条≤20字；宁可短，不可截断，JSON必须完整闭合。" +
                     if (followText.isNotEmpty()) "若有追问补漏记录，核对漏点是否已补进作答。" else ""))
             .put(JSONObject().put("role", "user").put("content",
                 "【题目】${es.title}（${es.type}）\n【给定材料】\n${es.materials}\n【作答要求】\n${es.prompt}\n【参考要点】\n$pointsText\n【评分标准】\n$rubricText" +
@@ -13483,8 +13548,8 @@ suspend fun aiGradeEssay(store: Store, es: EssayFull, answer: String,
     var parsed: JSONObject? = null
     try {
         val d = JSONObject(content.replace("```json", "").replace("```", "").trim())
-        if (d.optJSONArray("scores") != null) parsed = d else issues.add("scores字段缺失或非数组")
-    } catch (e: Exception) { issues.add("JSON解析失败") }
+        if (d.optJSONArray("scores") != null) parsed = d else issues.add("批改返回不完整，已自动整理能看懂的部分")
+    } catch (e: Exception) { issues.add("批改返回不完整，已自动整理能看懂的部分") }
     if (parsed != null) {
         val arr = parsed.optJSONArray("scores")!!
         val scores = JSONArray(); var total = 0.0; var missingScore = 0
@@ -13520,13 +13585,18 @@ suspend fun aiGradeEssay(store: Store, es: EssayFull, answer: String,
                 put("comment", found?.optString("comment") ?: "")
             })
         }
-        if (!parsed.isNull("total") && !parsed.optDouble("total").isNaN() &&
+        val maxTotal0 = es.rubric.sumOf { it.max }
+        if (!parsed.isNull("total") && !parsed.optDouble("total").isNaN() && missingScore > 0 &&
+            parsed.optDouble("total") >= total && parsed.optDouble("total") <= maxTotal0) {
+            total = parsed.optDouble("total")
+            issues.add("批改返回不完整，总分按批改给出的总分计")
+        } else if (!parsed.isNull("total") && !parsed.optDouble("total").isNaN() &&
             kotlin.math.abs(parsed.optDouble("total") - total) > 0.51 && missingScore == 0)
             issues.add("AI总分与分项和不一致，已按分项和计")
         val maxTotal = es.rubric.sumOf { it.max }
         if (total < 0 || total > maxTotal) issues.add("总分越界")
         val rawPc = parsed.optJSONArray("pointsCheck")
-        if (rawPc == null || rawPc.length() == 0) issues.add("pointsCheck缺失，采分点未逐条核对")
+        if (rawPc == null || rawPc.length() == 0) issues.add("采分点未逐条核对")
         val pointsCheck = JSONArray()
         es.points.forEachIndexed { pi, point ->
             var pc: JSONObject? = null
@@ -13570,10 +13640,15 @@ suspend fun aiGradeEssay(store: Store, es: EssayFull, answer: String,
             .put("missing", parsed.optJSONArray("missing") ?: JSONArray())
             .put("followUps", parsed.optJSONArray("followUps") ?: JSONArray())
     } else {
-        grade.put("scores", JSONObject.NULL).put("total", 0)
-            .put("max", es.rubric.sumOf { it.max })
-            .put("validation", JSONObject().put("ok", false).put("issues", JSONArray(issues)))
-            .put("feedback", "").put("rewrite", "").put("raw", content)
+        val svTotal = salvageGradeTotal(content)
+        val maxT = es.rubric.sumOf { it.max }
+        grade.put("scores", JSONObject.NULL)
+            .put("total", if (svTotal != null && svTotal >= 0 && svTotal <= maxT) svTotal else 0)
+            .put("max", maxT)
+            .put("validation", JSONObject().put("ok", false)
+                .put("issues", JSONArray(issues.map { humanGradeIssue(it) }.distinct())))
+            .put("feedback", salvageGradeText(content, "feedback"))
+            .put("rewrite", salvageGradeText(content, "rewrite"))
     }
     grade.put("day", webDay()).put("ts", System.currentTimeMillis())
         .put("provider", "deepseek")

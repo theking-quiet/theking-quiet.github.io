@@ -4680,8 +4680,61 @@ var ERR_ACTIONS={ERR_CONCEPT:{label:"去补这课/同类题",desc:"概念没懂�
 function errActionHtml(code,topic,kpId){var a=ERR_ACTIONS[code];if(!a)return "";var btn;if((code==="ERR_CONCEPT"||code==="ERR_STEP"||code==="ERR_GUESS")&&kpId&&kpId.indexOf("kp-l")===0)btn='<button type="button" class="btn accent sm" data-act="open-lesson" data-arg="'+kpId.slice(3).toUpperCase()+'">'+a.label+' ›</button>';else if(code==="ERR_TIME")btn='<button type="button" class="btn accent sm" data-act="tab" data-arg="practice">'+a.label+' ›</button>';else btn='<button type="button" class="btn accent sm" data-act="wrong-similar" data-arg="'+esc(topic||"")+'">'+a.label+' ›</button>';return '<div style="margin-top:8px;"><span class="muted">下一步训练：'+a.desc+'。</span> '+btn+'</div>';}
 var ESSAY_LOSS_ACTIONS=[["审题","openCoach('L13')","审题四步带练"],["要点","openCoach('L13')","材料加工找点带练"],["结构","tab-essay","回申论页重写结构"],["语言","tab-essay","对照规范词改二稿"]];
 function essayLossHtml(g){if(!g||!g.scores)return "";var weak=g.scores.filter(function(x){return x.score!=null&&x.max>0&&x.score/x.max<0.7;});if(!weak.length)return "";var h='<div class="ai-sec"><b>失分→训练动作</b>';weak.slice(0,3).forEach(function(x){var cat=/审题|题意|任务/.test(x.name)?ESSAY_LOSS_ACTIONS[0]:/要点|内容|材料/.test(x.name)?ESSAY_LOSS_ACTIONS[1]:/结构|逻辑|条理/.test(x.name)?ESSAY_LOSS_ACTIONS[2]:ESSAY_LOSS_ACTIONS[3];var btn=cat[1].indexOf("openCoach")===0?'<button type="button" class="btn tint sm" onclick="window.openCoach&&window.openCoach(\'L13\',\'essay\')">'+cat[2]+' ›</button>':'<button type="button" class="btn tint sm" data-act="essay-draft2-start" data-arg="'+(typeof currentEssay!=="undefined"?currentEssay:"")+'">'+cat[2]+' ›</button>';h+='<div>'+esc(x.name)+'（'+cat[0]+'类失分） '+btn+'</div>';});return h+'</div>';}
+
+/* v134 批改容错:截断JSON修复+字段抢救,绝不把原始JSON/技术报错甩给用户 */
+function repairGradeJson(txt) {
+  var s = String(txt || "");
+  var i = s.indexOf("{"); if (i > 0) s = s.slice(i);
+  function closeCand(x) {
+    var stack = [], inStr = false, esc = false, out = "";
+    for (var k = 0; k < x.length; k++) {
+      var c = x[k];
+      if (inStr) {
+        if (esc) { out += c; esc = false; }
+        else if (c === "\\") { out += c; esc = true; }
+        else if (c === '"') { out += c; inStr = false; }
+        else if (c === "\n") out += "\\n";
+        else if (c === "\r") out += "\\r";
+        else if (c === "\t") out += "\\t";
+        else out += c;
+      } else {
+        out += c;
+        if (c === '"') inStr = true;
+        else if (c === "{" || c === "[") stack.push(c);
+        else if (c === "}" || c === "]") stack.pop();
+      }
+    }
+    if (inStr) { out = out.replace(/\\(u[0-9a-fA-F]{0,3})?$/, ""); out += '"'; }
+    out = out.replace(/[\s,:]+$/, "");
+    for (var j = stack.length - 1; j >= 0; j--) out += stack[j] === "{" ? "}" : "]";
+    return out;
+  }
+  for (var n = 0; n < 60 && s.length > 2; n++) {
+    var cand = closeCand(s);
+    try { JSON.parse(cand); return cand; } catch (e) {}
+    var cut = s.lastIndexOf(",");
+    if (cut < 0) break;
+    s = s.slice(0, cut);
+  }
+  return s;
+}
+function salvageGradeFields(txt) {
+  var s = String(txt || ""), out = { total: null, feedback: "", rewrite: "" };
+  var m = s.match(/"total"\s*:\s*(-?\d+(?:\.\d+)?)/);
+  if (m) out.total = Number(m[1]);
+  ["feedback", "rewrite"].forEach(function (k) {
+    var mm = s.match(new RegExp('"' + k + '"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)'));
+    if (mm) { try { out[k] = JSON.parse('"' + mm[1].replace(/\\(u[0-9a-fA-F]{0,3})?$/, "") + '"'); } catch (e) { out[k] = mm[1]; } }
+  });
+  return out;
+}
+function humanGradeIssues(issues) {
+  return (issues || []).map(function (x) {
+    return /JSON|解析失败|scores字段|pointsCheck/.test(x) ? "批改返回不完整，已自动整理能看懂的部分" : x;
+  }).filter(function (x, idx, a) { return a.indexOf(x) === idx; });
+}
 function parseAiGrade(content, es, answerText) {
-  var txt = String(content || "").replace(/```json|```/g, "").trim();
+  var txt = repairGradeJson(String(content || "").replace(/```json|```/g, "").trim());
   var issues = [];
   try {
     var d = JSON.parse(txt);
@@ -4697,7 +4750,8 @@ function parseAiGrade(content, es, answerText) {
         else { sc = Number(found.score); if (sc < 0 || sc > r.max) { issues.push("评分项「" + r.name + "」分数越界（" + sc + "/" + r.max + "），已截断"); sc = Math.max(0, Math.min(r.max, sc)); } total += sc; }
         scores.push({ name: r.name, score: sc, max: r.max, comment: found && found.comment ? String(found.comment) : "" });
       }
-      if (d.total != null && !isNaN(Number(d.total)) && Math.abs(Number(d.total) - total) > 0.51 && !missingScore) issues.push("AI总分与分项和不一致，已按分项和计");
+      if (d.total != null && !isNaN(Number(d.total)) && missingScore && Number(d.total) >= total && Number(d.total) <= rubricTotal(es)) { total = Number(d.total); issues.push("批改返回不完整，总分按批改给出的总分计"); }
+      else if (d.total != null && !isNaN(Number(d.total)) && Math.abs(Number(d.total) - total) > 0.51 && !missingScore) issues.push("AI总分与分项和不一致，已按分项和计");
       if (total < 0 || total > rubricTotal(es)) issues.push("总分越界");
       var rawPc = Array.isArray(d.pointsCheck) ? d.pointsCheck : [];
       if (!rawPc.length) issues.push("采分点清单缺失，未逐条核对");
@@ -4722,9 +4776,11 @@ function parseAiGrade(content, es, answerText) {
       });
       return { scores: scores, total: total, max: rubricTotal(es), missingScore: missingScore, validation: { ok: !issues.length, issues: issues }, feedback: d.feedback ? String(d.feedback) : "", rewrite: d.rewrite ? String(d.rewrite) : "", pointsCheck: pointsCheck, technique: d.technique ? String(d.technique) : "", missing: Array.isArray(d.missing) ? d.missing.slice(0, 4).map(String) : [], followUps: Array.isArray(d.followUps) ? d.followUps.slice(0, 2).map(String) : [], raw: null };
     }
-    issues.push("分项分数缺失");
-  } catch (e) { issues.push("批改结果解析失败"); }
-  return { scores: null, total: 0, max: rubricTotal(es), validation: { ok: false, issues: issues }, feedback: "", rewrite: "", missing: [], followUps: [], raw: content };
+    issues.push("批改返回不完整，已自动整理能看懂的部分");
+  } catch (e) { issues.push("批改返回不完整，已自动整理能看懂的部分"); }
+  var _sv = salvageGradeFields(content);
+  var _tot2 = (_sv.total != null && _sv.total >= 0 && _sv.total <= rubricTotal(es)) ? _sv.total : 0;
+  return { scores: null, total: _tot2, max: rubricTotal(es), validation: { ok: false, issues: humanGradeIssues(issues) }, feedback: _sv.feedback, rewrite: _sv.rewrite, missing: [], followUps: [], raw: null };
 }
 function aiGradeHtml(g, essayId) {
   if (!g) return "";
@@ -4751,7 +4807,7 @@ function aiGradeHtml(g, essayId) {
     if (g.weakTags && g.weakTags.length) h += '<div class="ai-sec"><b>弱项（先攻）</b>' + esc(g.weakTags.join("、")) + ' · 已排二稿复测</div>';
     if (g.feedback) h += '<div class="ai-sec"><b>丢分原因</b>' + esc(g.feedback) + '</div>';
     if (g.rewrite) h += '<div class="ai-sec"><b>修改方向（只评不代写）</b>' + esc(g.rewrite) + '</div>';
-    if (g.validation && g.validation.issues && g.validation.issues.length) h += '<div class="ai-sec" style="color:#d97706;"><b>批改校验异常</b>' + esc(g.validation.issues.join('；')) + '</div>';
+    if (g.validation && g.validation.issues && g.validation.issues.length) h += '<div class="ai-sec" style="color:#d97706;"><b>这次批改有几处没核对上</b>（不影响看丢分原因）：' + esc(humanGradeIssues(g.validation.issues).join('；')) + '</div>';
     h += essayLossHtml(g);
     if (g.pointsCheck && g.pointsCheck.length) {
       h += '<div class="ai-sec"><b>证据账本 · 逐采分点</b>';
@@ -4768,7 +4824,13 @@ function aiGradeHtml(g, essayId) {
     if (g.technique) h += '<div class="ai-sec"><b>本题技巧</b>' + esc(g.technique) + '</div>';
     if (g.missing && g.missing.length) h += '<div class="ai-sec"><b>查漏（对照材料原词）</b>' + esc(g.missing.join("；")) + '</div>';
   } else {
-    h += '<div class="ai-sec">智能批改没按标准格式返回，以下是原文（分数请自己对照打分表）：' + esc(g.raw || "") + '</div>';
+    var _sv2 = salvageGradeFields(g.raw || "");
+    var _fb = g.feedback || _sv2.feedback, _rw = g.rewrite || _sv2.rewrite;
+    var _tt = (g.total != null && g.total > 0) ? g.total : _sv2.total;
+    h += '<div class="ai-sec">这次批改返回不完整，已把能看懂的部分整理出来，分数不完整时不硬给分；再点一次「智能批改」通常就完整了。</div>';
+    if (_tt != null && _tt > 0) h += '<div class="ai-sec"><b>一稿估分：' + _tt + ' / ' + (g.max || _max || "") + ' 分</b>（训练参考）</div>';
+    if (_fb) h += '<div class="ai-sec"><b>丢分原因</b>' + esc(_fb) + '</div>';
+    if (_rw) h += '<div class="ai-sec"><b>修改方向（只评不代写）</b>' + esc(_rw) + '</div>';
   }
   h += '</div>';
   if (essayId) h += essayDraftHtml(essayId, g);
@@ -4820,9 +4882,9 @@ function aiGradeEssay() {
   for (var i = 0; i < es.rubric.length; i++) rubricText += es.rubric[i].name + "（" + es.rubric[i].max + " 分）：" + es.rubric[i].desc + "\n";
   for (var j = 0; j < es.points.length; j++) pointsText += (j + 1) + ". " + es.points[j] + "\n";
   var body = {
-    model: cfg.model, temperature: 0.1, max_tokens: 1600,
+    model: cfg.model, temperature: 0.1, max_tokens: 3200,
     messages: [
-      { role: "system", content: "你是一位公务员考试申论阅卷老师。只评不代写：不给整段改写范文，rewrite只给一句修改方向。按参考要点和评分标准批改，逐采分点给材料依据。只输出合法JSON，不要解释，不要markdown。结构：{\"scores\":[{\"name\":\"与评分标准一字不差\",\"score\":数字,\"max\":数字,\"comment\":\"一句话\"}],\"total\":数字,\"feedback\":\"主要丢分原因\",\"rewrite\":\"一句修改方向\",\"pointsCheck\":[{\"point\":\"参考要点原文\",\"status\":\"hit或partial或miss\",\"materialEvidence\":\"材料原词/原句依据\",\"evidence\":\"考生原句或未写\",\"fix\":\"补法一句\"}],\"technique\":\"一句技巧\",\"missing\":[\"漏点标材料原词最多4条\"],\"followUps\":[\"追问最多2个\"]}。硬约束：scores每项必须齐全、score不超过max、total等于分项和；pointsCheck必须与参考要点条数一致逐条给status/materialEvidence/evidence；evidence必须逐字摘考生原句（没写就写未写，不要编造引用），materialEvidence必须逐字摘材料原词/原句，本地会逐字校验、找不到标未命中；合理异述算hit不要求措辞相同，但引用必须是原文；空答或完全跑题给低分并在feedback说明。followUps只查漏不判分。" },
+      { role: "system", content: "你是一位公务员考试申论阅卷老师。只评不代写：不给整段改写范文，rewrite只给一句修改方向。按参考要点和评分标准批改，逐采分点给材料依据。只输出合法JSON，不要解释，不要markdown。结构：{\"scores\":[{\"name\":\"与评分标准一字不差\",\"score\":数字,\"max\":数字,\"comment\":\"一句话\"}],\"total\":数字,\"feedback\":\"主要丢分原因\",\"rewrite\":\"一句修改方向\",\"pointsCheck\":[{\"point\":\"参考要点原文\",\"status\":\"hit或partial或miss\",\"materialEvidence\":\"材料原词/原句依据\",\"evidence\":\"考生原句或未写\",\"fix\":\"补法一句\"}],\"technique\":\"一句技巧\",\"missing\":[\"漏点标材料原词最多4条\"],\"followUps\":[\"追问最多2个\"]}。硬约束：scores每项必须齐全、score不超过max、total等于分项和；pointsCheck必须与参考要点条数一致逐条给status/materialEvidence/evidence；evidence必须逐字摘考生原句（没写就写未写，不要编造引用），materialEvidence必须逐字摘材料原词/原句，本地会逐字校验、找不到标未命中；合理异述算hit不要求措辞相同，但引用必须是原文；空答或完全跑题给低分并在feedback说明。followUps只查漏不判分。长度硬限防截断：comment每条≤30字，feedback≤120字，rewrite≤40字，technique≤40字，evidence/materialEvidence各≤25字，fix≤25字，missing每条≤20字；宁可短，不可截断，JSON必须完整闭合。" },
       { role: "user", content: "【题目】" + es.title + "（" + es.type + "）\n【给定材料】\n" + es.materials + "\n【作答要求】\n" + es.prompt + "\n【参考要点】\n" + pointsText + "\n【评分标准】\n" + rubricText + "\n【考生作答】\n" + answer }
     ]
   };
@@ -4884,7 +4946,7 @@ function aiGradeEssay() {
     if (typeof renderToday === "function") renderToday();
     if (hint) hint.textContent = g.scores
       ? "批改完成（" + cfg.name + "），结果已保存。" + (g.weakTags.length ? "弱项：" + g.weakTags.join("、") + "。" : "") + "已排二稿召回：按 1→3→7→14 天阶梯到期提醒，达标后转陌生复测。"
-      : "批改完成，但智能批改返回格式不标准，已显示原文。已排二稿复测提醒。";
+      : "批改返回不完整，已整理可读部分并按总分计估分；再点一次智能批改通常就完整了。已排二稿复测提醒。";
     done();
   }).catch(function (err) {
     clearTimeout(timer);
