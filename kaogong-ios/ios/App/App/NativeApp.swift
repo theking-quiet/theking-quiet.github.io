@@ -3999,7 +3999,7 @@ struct HomeView: View {
                                 stem: due.lesson.ex.s, options: due.lesson.ex.o, answer: due.lesson.ex.a,
                                 explain: due.lesson.ex.w, material: due.lesson.data,
                                 module: due.lesson.mod, qid: nil)
-                        : pool[v134Permutation(count: pool.count, seedText: "exit-retest-idx-\(due.lessonId)-\(due.due)").first ?? 0]
+                        : pool[v134Permutation(count: pool.count, seedText: "exit-retest-idx-\(due.lesson.id)-\(due.due)").first ?? 0]
                     let q = v134ShuffledQuizQ(base, seedText: "exit-retest-\(due.lesson.id)-\(due.due)")
                     store.quizCover = QuizCover(title: "出口复测 · \(due.lesson.id) 1道变式",
                         questions: [q],

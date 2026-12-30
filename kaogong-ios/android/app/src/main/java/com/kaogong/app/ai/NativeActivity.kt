@@ -8369,12 +8369,12 @@ fun shuffledIndices(seed: Long, size: Int): List<Int> {
 // 解析去字母:洗牌后原字母指向已变,统一改人话指代,答案内容零改动
 fun stripExplainLetters(w: String): String {
     var s = w
-    s = s.replace(Regex("正确答案\s*(为|是)?\s*[A-H]"), "正确答案就是上面标对的那一项")
-    s = s.replace(Regex("故答案\s*(为|是)?\s*[A-H]"), "故答案就是上面标对的那一项")
-    s = s.replace(Regex("答案\s*(为|是)\s*[A-H]"), "答案就是上面标对的那一项")
-    s = s.replace(Regex("(故|应|当)?选\s*[A-H]\s*项?"), "选上面标对的这一项")
-    s = s.replace(Regex("对应\s*[A-H]\s*项?"), "对应上面标对的这一项")
-    s = s.replace(Regex("[A-H]\s*项"), "这一项")
+    s = s.replace(Regex("正确答案\\s*(为|是)?\\s*[A-H]"), "正确答案就是上面标对的那一项")
+    s = s.replace(Regex("故答案\\s*(为|是)?\\s*[A-H]"), "故答案就是上面标对的那一项")
+    s = s.replace(Regex("答案\\s*(为|是)\\s*[A-H]"), "答案就是上面标对的那一项")
+    s = s.replace(Regex("(故|应|当)?选\\s*[A-H]\\s*项?"), "选上面标对的这一项")
+    s = s.replace(Regex("对应\\s*[A-H]\\s*项?"), "对应上面标对的这一项")
+    s = s.replace(Regex("[A-H]\\s*项"), "这一项")
     return s
 }
 fun coachVariant(q: Question, seed: Long): Question {
