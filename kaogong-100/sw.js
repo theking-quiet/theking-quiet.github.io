@@ -1,5 +1,5 @@
 /* 考公学习 · 反复学 — offline cache */
-var CACHE = 'kaogong100-v133'; /* v133:河南题只混主题库删单独列/样板工具洗牌申5多选资5回屏/66课示范先行删摸底/首页唯一主按钮未学锁定/申论拼装去空白删打卡/双版本号统一 */
+var CACHE = 'kaogong100-v134'; /* v134:必修48+选修18/出口闸门3题+依据/1-3-7复测/整卷毕业考/全题型真洗牌/申论拼装撤候选/计数定版41105-38163 */
 var PRECACHE = ['index.html', 'data/manifest.json', 'data/iso-bundle.json']; /* 题包首开离线可用(按模块混入主题库) */
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all(PRECACHE.map(function (u) { return c.add(u).catch(function () {}); })); }).catch(function () {})); /* 逐个预缓存:单个失败不拖垮整包 */
