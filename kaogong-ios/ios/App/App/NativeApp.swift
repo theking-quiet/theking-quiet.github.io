@@ -13233,7 +13233,8 @@ struct EssayDetailView: View {
         return t.font(.subheadline).lineSpacing(4)
     }
     func pointsChangeView(_ rec: EssayDraftRec) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let normalizedDraft2 = normalizedEvidence(rec.draft2)
+        return VStack(alignment: .leading, spacing: 4) {
             if rec.state == "written" {
                 Text("得分要点增删要批改二稿后才判定。").font(.caption).foregroundColor(.secondary)
             } else if let p1 = rec.grade1?.pointsCheck, let p2 = rec.grade2?.pointsCheck {
@@ -13245,7 +13246,7 @@ struct EssayDetailView: View {
                     let label = !hitBefore && hitNow ? "新增"
                         : (hitBefore && !hitNow ? "退步"
                            : (hitNow ? "保持" : "仍缺"))
-                    let lowConf = hitNow && !evidenceVerified(pc.evidence, in: rec.draft2)
+                    let lowConf = hitNow && !evidenceVerified(pc.evidence, normalizedText: normalizedDraft2)
                     HStack(alignment: .top, spacing: 8) {
                         Text(label).font(.caption.bold())
                             .foregroundColor(label == "新增" ? .green
@@ -13403,8 +13404,9 @@ struct EssayDetailView: View {
 
     // v135 查漏默认已写标例外:命中项折叠一行计数(点开看材料依据),漏/部分/未核对逐条展开
     @ViewBuilder func pointsCheckView(_ pcs: [PointCheck], answerText: String, matText: String) -> some View {
-        let exceptions = pcs.filter { $0.status != "hit" || !evidenceVerified($0.evidence, in: answerText) }
-        let hits = pcs.filter { $0.status == "hit" && evidenceVerified($0.evidence, in: answerText) }
+        let normalizedAnswer = normalizedEvidence(answerText)
+        let exceptions = pcs.filter { $0.status != "hit" || !evidenceVerified($0.evidence, normalizedText: normalizedAnswer) }
+        let hits = pcs.filter { $0.status == "hit" && evidenceVerified($0.evidence, normalizedText: normalizedAnswer) }
         Text("查漏结果：已写对 \(hits.count)/\(pcs.count) 点\(exceptions.isEmpty ? "，没有漏项" : "，下面只展开要补的 \(exceptions.count) 点")")
             .font(.subheadline.bold()).foregroundColor(exceptions.isEmpty ? .green : kTeal)
         ForEach(Array(exceptions.enumerated()), id: \.offset) { _, pc in
@@ -13450,8 +13452,8 @@ struct EssayDetailView: View {
     }
     @ViewBuilder func pointLedgerRow(_ pc: PointCheck, answerText: String,
                                      matText: String) -> some View {
-        let answerOK = evidenceVerified(pc.evidence, in: answerText)
-        let matOK = evidenceVerified(pc.materialEvidence, in: matText)
+        let answerOK = evidenceVerified(pc.evidence, normalizedText: normalizedEvidence(answerText))
+        let matOK = evidenceVerified(pc.materialEvidence, normalizedText: normalizedEvidence(matText))
         let isHit = pc.status == "hit" || pc.status == "partial"
         let lowConf = isHit && !answerOK
         VStack(alignment: .leading, spacing: 2) {
