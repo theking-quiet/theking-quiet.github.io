@@ -9172,6 +9172,13 @@ func kgCover6(_ txt: String, _ mat: String) -> Double {
     return Double(covered) / Double(nt.count)
 }
 struct KgExitPoint { let label: String; let mat: String; let syn: [String] }
+func kgExitPointDetail(_ p: KgExitPoint) -> String {
+    let matLine: String = "材料原句：「" + p.mat + "」"
+    if p.syn.isEmpty { return matLine }
+    let synText: String = p.syn.joined(separator: " / ")
+    let synLine: String = "\n同义说法示例：" + synText + "（换这类说法写了也算）"
+    return matLine + synLine
+}
 func kgExitPoints(_ jg: JiagongSet) -> [KgExitPoint] {
     let (groups, labels) = kgGroups(jg)
     let sents = jg.mat.components(separatedBy: CharacterSet(charactersIn: "。；"))
@@ -10700,8 +10707,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                     ForEach(Array(points.enumerated()), id: \.offset) { i, p in
                         VStack(alignment: .leading, spacing: 4) {
                             Text("采分点：" + p.label).font(.subheadline.bold())
-                            Text("材料原句：「" + p.mat + "」"
-                                 + (p.syn.isEmpty ? "" : "\n同义说法示例：" + p.syn.joined(separator: " / ") + "（换这类说法写了也算）"))
+                            Text(kgExitPointDetail(p))
                                 .font(.caption).foregroundColor(.secondary)
                             HStack {
                                 Button("写了") {

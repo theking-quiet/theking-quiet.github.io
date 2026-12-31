@@ -8689,7 +8689,6 @@ val ESSAY_CHECK8 = listOf("任务单对上了：题型没答偏、限定没丢�
 val JIAGONG_CAUSES = listOf("找不到" to "回材料逐段定位：先找题干要素对应的原句，段首段尾先看。","找错了" to "结合主语语境重判：谁做了什么=做法，结果变化=成效，负面现状=问题。","不会概括" to "先摘材料原词，再压缩：口语案例换规范词，总括词从材料上位词里提。","漏点" to "对照任务单逐部分数采分点，缺哪部分回哪段找。","重复" to "同义合并：意思相同的只留一条，删掉换说法重复的。","答非所问" to "回任务单：只写题干要的部分，多写的整段删。")
 data class JiagongProduce(val ask: String, val need: List<List<String>>, val labels: List<String>, val forbid: List<String>, val model: String)
 // v139 申论18套材料单源移植:由网页JIAGONG生成,勿手改(改网页后重新生成)
-data class JiagongProduce(val ask: String, val need: List<List<String>>, val labels: List<String>, val forbid: List<String>, val model: String)
 data class JiagongSet(val type: Int, val sub: String, val want: String, val title: String, val mat: String, val demo: String, val q: String, val o: List<String>, val a: Int, val why: String, val wrong: String, val p1: JiagongProduce, val p2: JiagongProduce)
 val JIAGONG = listOf(
  JiagongSet(3, "", "做法", "老年助餐", "某社区60岁以上老人占三成，不少独居老人做饭难。社区把闲置房改成助餐点，引入餐饮企业运营，每餐补贴3元；志愿者为行动不便的老人送餐上门。半年后，日均就餐老人从20人增至150人，满意度达95%。", "示范加工一条：定位「把闲置房改成助餐点，引入餐饮企业运营」→提取意思：改造闲置房、企业来运营→转化概括：盘活闲置资源，引入社会力量运营→成句：盘活资源引入运营。改造闲置房为助餐点，引入餐饮企业运营。", "材料里哪句是「成效」，不是做法？", listOf("独居老人做饭难", "每餐补贴3元", "日均就餐老人从20人增至150人", "志愿者送餐上门"), 2, "成效是结果变化（人数增、满意度高）；补贴、送餐是主体做的动作，是做法；做饭难是问题。结合主语语境判，不只看动词。", "做法=谁做了什么，成效=做完变成什么样。人数从20增至150是结果。", JiagongProduce("拼装：把「每餐补贴3元」和「志愿者为行动不便老人送餐上门」拼成一条（管方向的话＋具体做法）。", listOf(listOf("补贴", "补助", "降低"), listOf("送餐", "上门")), listOf("补贴/降成本", "送餐上门"), listOf(), "降低成本、便利特殊老人。每餐补贴3元，志愿者为行动不便老人送餐上门。"), JiagongProduce("拼装合并：闲置房改助餐点、餐饮企业运营——只写做法，不要把成效（150人/满意度）写进来。", listOf(listOf("闲置"), listOf("企业", "社会力量", "运营")), listOf("闲置资源", "企业/社会力量运营"), listOf("150", "满意度", "95%"), "盘活资源引入运营。改造闲置房为助餐点，引入餐饮企业运营。")),
@@ -14357,8 +14356,9 @@ suspend fun aiGradeEssay(store: Store, es: EssayFull, answer: String,
         store.httpPostJson("https://api.deepseek.com/v1/chat/completions",
             mapOf("Authorization" to "Bearer ${store.deepseekKey}"), body, 60000)
     }
-    val content = JSONObject(resp).optJSONArray("choices")
-        ?.optJSONObject(0)?.optJSONObject("message")?.optString("content") ?: ""
+    val choice0 = JSONObject(resp).optJSONArray("choices")?.optJSONObject(0)
+    val content = choice0?.optJSONObject("message")?.optString("content") ?: ""
+    val finishLength = choice0?.optString("finish_reason") == "length" // v139 截断硬判据
     val grade = JSONObject()
     val issues = mutableListOf<String>()
     var parsed: JSONObject? = null
