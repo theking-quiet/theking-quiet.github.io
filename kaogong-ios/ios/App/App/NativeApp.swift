@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v140" // v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v141" // v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -204,7 +204,7 @@ struct NextLessonLink: View {
                     .contentShape(Rectangle())
             }.buttonStyle(CardPressStyle())
         } else {
-            Text("必修48课已全部过关，去「练习」里做整卷毕业考。")
+            Text("必修48课已全部过关，去「行测」里做整卷毕业考。")
                 .font(.subheadline).foregroundColor(.secondary)
         }
     }
@@ -303,7 +303,7 @@ func v134ShuffledQuestion(_ q0: Question, seedText: String) -> Question {
                     isoQid: q0.isoQid, henan: q0.henan)
 }
 
-// 考公学习 原生版:底栏学习/课程/练习/申论/我的(同网页命名);模考在练习里不单独列;66微课+随堂测/时政/申论写作+批改/收藏笔记/错题本
+// 考公学习 原生版:v141底栏行测/申论/学习(中间默认)/课程/我的;模考在行测里不单独列;66微课+随堂测/时政/申论写作+批改/收藏笔记/错题本
 // 教学法:轮回经验树法——66微课一轮反复学,错题写一句话经验挂知识点,1/3/7/14天空白复测,轮末只攻弱项再开新轮
 // 数据:题库分片从用户自己的 GitHub Pages 按需下载,缓存本地,之后离线可用。
 // 进度:本地 JSON + Supabase 云同步(与网页版同一张表 kaogong_progress,合并保留未知字段)。
@@ -3281,7 +3281,7 @@ struct CourseSectionsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("没有待学新课").font(.subheadline.bold()).foregroundColor(.primary)
-                            Text("清到期复测，或去整卷毕业考自检（在「练习」里）").font(.caption).foregroundColor(.secondary)
+                            Text("清到期复测，或去整卷毕业考自检（在「行测」里）").font(.caption).foregroundColor(.secondary)
                         }
                         Spacer()
                         Text("去毕业考 ›").font(.caption.bold()).foregroundColor(kTeal)
@@ -3421,7 +3421,7 @@ struct LearningProgressCard: View {
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
             } else {
-                Text("必修已全部过关:去复测队列清到期题,或去「练习」里的模拟考试做整卷毕业考。")
+                Text("必修已全部过关:去复测队列清到期题,或去「行测」里的模拟考试做整卷毕业考。")
                     .font(.subheadline).foregroundColor(.secondary)
             }
             NavigationLink(destination: LearningProgressView().environmentObject(store)) {
@@ -4009,13 +4009,15 @@ struct LoopStepsBar: View {
 struct RootView: View {
     @StateObject var store = Store()
     @ObservedObject var theme = ThemeStore.shared
+    @State private var selectedTab = 2 // v141 默认进中间「学习」
     var body: some View {
-        TabView {
-            HomeView().tabItem { Label("学习", systemImage: "house") }
-            NavigationStack { RepeatView() }.tabItem { Label("课程", systemImage: "arrow.triangle.2.circlepath") }
-            PracticeView().tabItem { Label("练习", systemImage: "pencil.and.list.clipboard") }
-            EssayView().tabItem { Label("申论", systemImage: "doc.text") }
-            MineView().tabItem { Label("我的", systemImage: "person") }
+        // v141 底栏:行测/申论/学习(中间,默认)/课程/我的;原五页功能不变,只换顺序与「练习」改名「行测」
+        TabView(selection: $selectedTab) {
+            PracticeView().tabItem { Label("行测", systemImage: "pencil.and.list.clipboard") }.tag(0)
+            EssayView().tabItem { Label("申论", systemImage: "doc.text") }.tag(1)
+            HomeView().tabItem { Label("学习", systemImage: "house") }.tag(2)
+            NavigationStack { RepeatView() }.tabItem { Label("课程", systemImage: "arrow.triangle.2.circlepath") }.tag(3)
+            MineView().tabItem { Label("我的", systemImage: "person") }.tag(4)
         }
         .environmentObject(store)
         .environmentObject(theme)
@@ -4049,14 +4051,11 @@ struct RootView: View {
 struct HomeView: View {
     @EnvironmentObject var theme: ThemeStore
     @EnvironmentObject var store: Store
-    @State private var timerStart: Date? = nil // 计时工具:点开始/暂停,双击清零,不存数据
-    @State private var timerAcc: TimeInterval = 0
-    @State private var timerNow = Date()
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    // v138 一条线唯一主按钮+范文/时政大卡+错题/计时+背诵/周卡/每日+弱项+全部工具
+                    // v141 一条线唯一主按钮+范文/时政+错题/弱项+背诵/周卡/每日+全部工具(首页计时卡已删,计时归模拟考试自动计)
                     if v134DueExitRetest() != nil { exitRetestCard } else { todayCard }
                     toolsRow
                 }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
@@ -4154,7 +4153,7 @@ struct HomeView: View {
         }
     }
 
-    // v138 首页工具:范文/时政2大卡 + 错题/计时等分 + 背诵/周卡/每日3小卡 + 弱项通栏 + 全部工具
+    // v141 首页工具:范文/时政2大卡 + 错题/弱项等分 + 背诵/周卡/每日3小卡 + 全部工具通栏,无空位
     private var toolsRow: some View {
         // v140 派生计数每帧只算一次(原 wrongUnique 算两遍+待复测再读一遍 UserDefaults)
         let wrongN: Int = store.wrongUnique
@@ -4168,7 +4167,7 @@ struct HomeView: View {
                     toolCard("每月时政", "先总结带练，再做题")
                 }.buttonStyle(CardPressStyle())
             }
-            // v140 错题/计时等宽等高:maxHeight 对齐到较高一张,不用 layoutPriority
+            // v141 错题/弱项等宽等高:maxHeight 对齐到较高一张;原计时卡位置由弱项练习补齐,不留空按钮
             HStack(spacing: 10) {
                 NavigationLink(destination: WrongCategoryView().environmentObject(store)) {
                     toolCard("错题本", wrongN > 0
@@ -4176,19 +4175,10 @@ struct HomeView: View {
                              fillHeight: true)
                 }.buttonStyle(CardPressStyle())
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // v140 不用布局优先级分宽:它不是比例,高优先级会把计时卡挤成空竖条;两卡等分
-                Button {
-                    if let s = timerStart { timerAcc += Date().timeIntervalSince(s); timerStart = nil }
-                    else { timerStart = Date(); timerNow = Date() }
-                } label: { toolCard(timerText, "点开始/暂停", fillHeight: true) }
-                .buttonStyle(CardPressStyle())
+                NavigationLink(destination: WeakView().environmentObject(store)) {
+                    toolCard("弱项练习", "按错题数排，先补最弱的", fillHeight: true)
+                }.buttonStyle(CardPressStyle())
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .simultaneousGesture(TapGesture(count: 2).onEnded {
-                    timerStart = nil; timerAcc = 0
-                })
-                .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { now in
-                    if timerStart != nil { timerNow = now }
-                }
             }.fixedSize(horizontal: false, vertical: true) // 行高取较高一张,矮卡 maxHeight 撑齐不额外长高
             HStack(spacing: 10) {
                 NavigationLink(destination: CiyuView().environmentObject(store)) {
@@ -4203,9 +4193,6 @@ struct HomeView: View {
                     toolCard("每日一练", "10 题混合")
                 }.buttonStyle(CardPressStyle())
             }
-            NavigationLink(destination: WeakView().environmentObject(store)) {
-                toolCard("弱项练习", "按错题数排，先补最弱的 ›")
-            }.buttonStyle(CardPressStyle())
             NavigationLink(destination: AllToolsView().environmentObject(store)) {
                 toolCard("全部工具", "学习 / 练习 / 申论 / 资料 ›")
             }.buttonStyle(CardPressStyle())
@@ -4220,12 +4207,6 @@ struct HomeView: View {
          .frame(maxWidth: .infinity, minHeight: 64,
                 maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
          .v124Card(radius: 14).contentShape(Rectangle())
-    }
-    private var timerText: String {
-        let total = timerAcc + (timerStart.map { timerNow.timeIntervalSince($0) } ?? 0)
-        if total < 1 && timerStart == nil { return "计时" }
-        let s = Int(total)
-        return "计时 \(s / 60):" + String(format: "%02d", s % 60) + (timerStart == nil ? " ⏸" : "")
     }
     private func toolLabel(_ title: String) -> some View {
         Text(title).font(.subheadline.bold()).foregroundColor(kTeal)
@@ -4413,7 +4394,7 @@ struct PracticeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if !v133PracticeUnlocked(store) {
-                        V134LockedCard(title: "练习还没解锁",
+                        V134LockedCard(title: "行测还没解锁",
                                        why: "先过关1节必修课,这里自动解锁。没学会先刷题只会猜,猜对也不算会。")
                         NextLessonLink()
                     } else {
@@ -4427,7 +4408,7 @@ struct PracticeView: View {
                  .frame(maxWidth: 860).frame(maxWidth: .infinity)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("练习")
+            .navigationTitle("行测")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 store.scheduleIsoBundleLoad() // v140 后台备题包,不堵切页
@@ -4584,7 +4565,7 @@ struct QuizView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        V134LockedCard(title: "练习还没解锁",
+                        V134LockedCard(title: "行测还没解锁",
                                        why: "先过关1节必修课，这里自动解锁。所有练习入口同一把锁，没学会先刷题只会猜。")
                         NextLessonLink()
                     }.padding(.horizontal, 16).padding(.top, 12)
@@ -4903,7 +4884,7 @@ struct CustomQuizView: View {
     var body: some View {
         Form {
             Section(header: Text("这是模块练习，不是整卷模考")) {
-                Text("选一个模块、选10/20/30题，马上开始练。没有多模块配比、不限时、没有模考报告；想考整卷去「练习」里的「模拟考试」。\n\(kFilterNote)").font(.caption).foregroundColor(.secondary)
+                Text("选一个模块、选10/20/30题，马上开始练。没有多模块配比、不限时、没有模考报告；想考整卷去「行测」里的「模拟考试」。\n\(kFilterNote)").font(.caption).foregroundColor(.secondary)
             }
             Section(header: Text("选大类（模块）")) {
                 ForEach(kFenbiCats) { c in
@@ -5747,14 +5728,18 @@ struct EssayView: View {
     var embedded: Bool = false // v138 全部工具内嵌时不套第二层导航栈
     @EnvironmentObject var store: Store
     @State var entries: [EssayEntry] = []
+    // v141 点申论卡死修复:派生数据后台算一次缓存,body 重绘不再对3562条反复 filter/聚合
+    @State var byCat: [String: [EssayEntry]] = [:]
+    @State var byId: [String: EssayEntry] = [:]
+    @State var dueToday: [EssayDue] = []
+    @State var dueSorted: [EssayDue] = []
+    @State var diag: (cause: String, action: String, kind: String)? = nil
+    @State var ledger: EssayLedger? = nil
+    @State var searchHits: [EssayEntry] = []
+    @State var stage = 0 // 0骨架 1首屏(带练/诊断/二稿) 2全量(依据/范文/真题),分段挂载
     @State var loading = true
     @State var loadFailed = false
     @State var search = ""
-    var cats: [(String, Int)] {
-        var m: [String: Int] = [:]
-        for e in entries { m[e.cat ?? "其他", default: 0] += 1}
-        return m.sorted { $0.value > $1.value}.map { ($0.key, $0.value)}
-    }
     // 今日带练:顺序第一个未过关申论课,没有则 L13 归纳概括(审题四步+加工+六类辨析都在带练链里)
     private var todayLesson: Lesson? {
         lessonSequence().first { $0.mod == "申论" && !store.isRoundPassed($0.id)}
@@ -5767,8 +5752,17 @@ struct EssayView: View {
         return "问题/原因/对策/成效/影响/做法,先分清再找点"
     }
     private func entryFor(_ due: EssayDue) -> EssayEntry {
-        entries.first { $0.id == due.id}
+        byId[due.id]
         ?? EssayEntry(id: due.id, title: due.title, type: nil, cat: nil, mins: nil, max: nil)
+    }
+    // v141 分段骨架行:重区未挂载前先占位,首帧可点带练,不等全量构建
+    private func skeletonSection(_ title: String) -> some View {
+        Section(header: Text(title)) {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("正在加载…").foregroundColor(.secondary)
+            }
+        }
     }
     private func recallLabel(_ due: EssayDue) -> String {
         let st = store.essayDraftRecs[due.id]?.state ?? due.draftState ?? "todo"
@@ -5780,10 +5774,11 @@ struct EssayView: View {
         if embedded { essayList } else { NavigationStack { essayList } }
     }
     private var essayList: some View {
-            List {
+            let lesson = todayLesson // v141 每帧只算一次(原三处各扫一遍课表)
+            return List {
                 // ① 一对一带练轻量首屏:今日带练 / 能力诊断(一个动作) / 二稿召回;题库范文退辅助区
                 Section(header: Text("现在学这个(点第一个就行)")) {
-                    if let l = todayLesson, v134LessonUnlocked(store, l) {
+                    if let l = lesson, v134LessonUnlocked(store, l) {
                         // D1 今日带练直达审题四步(segment=essay),选课仍按未过关顺序
                         NavigationLink(destination: CoachView(lesson: l, segment: "essay").environmentObject(store)) {
                             VStack(alignment: .leading, spacing: 4) {
@@ -5794,12 +5789,14 @@ struct EssayView: View {
                             }.padding(.vertical, 2).contentShape(Rectangle())
                         }
                     }
-                    diagnosisRow
-                    if let l = todayLesson, !v134LessonUnlocked(store, l) {
+                    if stage >= 1 { diagnosisRow } else {
+                        HStack(spacing: 10) { ProgressView(); Text("正在加载诊断与二稿…").foregroundColor(.secondary) }
+                    }
+                    if let l = lesson, !v134LessonUnlocked(store, l) {
                         Text("🔒 申论必修下一课 \(l.id) 还没轮到：先回「学习」按必修顺序学，轮到它自动解锁，不用跳课。")
                             .font(.subheadline).foregroundColor(.secondary).lineSpacing(3)
                     }
-                    if let l = todayLesson, v134LessonUnlocked(store, l) {
+                    if let l = lesson, v134LessonUnlocked(store, l) {
                         // D1 六类辨析首屏直达(segment=liulei),紧凑一行带已有记录数
                         NavigationLink(destination: CoachView(lesson: l, segment: "liulei").environmentObject(store)) {
                             HStack(spacing: 8) {
@@ -5810,10 +5807,11 @@ struct EssayView: View {
                         }
                     }
                 }
+                if stage >= 1 {
                 Section(header: Text("二稿召回")) {
-                    if store.essayDueToday.isEmpty {
+                    if dueToday.isEmpty {
                         // D1 空态可点:未到期点进下一篇;无队列去写第一篇(题单第一题)
-                        if let next = store.essayDueSorted.first, v134EssayUnlocked(store) {
+                        if let next = dueSorted.first, v134EssayUnlocked(store) {
                             NavigationLink(destination: EssayDetailView(entry: entryFor(next))) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("今天无到期二稿。下一篇 \(next.due) 到期 ›")
@@ -5841,7 +5839,7 @@ struct EssayView: View {
                             }
                         }
                     }
-                    ForEach(store.essayDueToday) { due in
+                    ForEach(dueToday) { due in
                         NavigationLink(destination: EssayDetailView(entry: entryFor(due))) {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 8) {
@@ -5856,6 +5854,8 @@ struct EssayView: View {
                         }
                     }
                 }
+                } else { skeletonSection("二稿召回") }
+                if stage >= 2 {
                 evidenceLedgerSection
                 // 辅助区:每日范文 / 教程 / 搜索 / 真题分类(退到首屏之后,不抢主路径)
                 Section(header: Text("辅助 · 每日范文与教程")) {
@@ -5887,10 +5887,8 @@ struct EssayView: View {
                     .textFieldStyle(.roundedBorder)
                     .padding(.vertical, 2)
                     if !search.isEmpty {
-                        let toks = search.split(whereSeparator: { $0.isWhitespace}).map(String.init)
-                        let hits = entries.filter { e in toks.allSatisfy { (e.title + (e.type ?? "") + (e.cat ?? "")).contains($0)}}
-                        Text("筛选结果 \(hits.count) 道").font(.caption).foregroundColor(.secondary)
-                        ForEach(Array(hits.prefix(30))) { e in
+                        Text("筛选结果 \(searchHits.count) 道").font(.caption).foregroundColor(.secondary)
+                        ForEach(Array(searchHits.prefix(30))) { e in
                             NavigationLink(destination: EssayDetailView(entry: e)) {
                                 essayRowText(e)
                             }
@@ -5903,16 +5901,18 @@ struct EssayView: View {
                     ("文章写作","立意分论点，材料论证",["大作文","短评评论","评论短文"])], id: \.0) { g in
                         DisclosureGroup("\(g.0) · \(g.1)") {
                         ForEach(g.2, id: \.self) { cat in
-                            let n = entries.filter { ($0.cat ?? "") == cat}.count
-                            if n > 0 {
-                                NavigationLink(destination: EssayListView(cat: cat, entries: entries.filter { ($0.cat ?? "其他") == cat})) {
-                                    HStack { Text(cat); Spacer(); Text("\(n)道").foregroundColor(.secondary)}
+                            let catEntries = byCat[cat] ?? []
+                            if !catEntries.isEmpty {
+                                NavigationLink(destination: EssayListView(cat: cat, entries: catEntries)) {
+                                    HStack { Text(cat); Spacer(); Text("\(catEntries.count)道").foregroundColor(.secondary)}
                                     }
                                 }
                             }
                         }
                     }
                 }
+                }
+                } else { skeletonSection("批改依据 · 每日范文 · 真题库") }
             }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -5922,12 +5922,12 @@ struct EssayView: View {
         .keyboardDone()
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.visible, for:.navigationBar)
-        .task { await load()}
+        .task { await load() }
+        .task(id: search) { await updateSearch() }
     }
-}
 // 能力诊断:一句错因 + 一个动作按钮(不做看板/雷达图)
 @ViewBuilder private var diagnosisRow: some View {
-    let d = store.essayDiagnosis()
+    let d = diag ?? store.essayDiagnosis()
     VStack(alignment: .leading, spacing: 6) {
         Text("现在最该补的").font(.caption.bold()).foregroundColor(kTeal)
         Text(d.cause).font(.subheadline)
@@ -5961,8 +5961,7 @@ struct EssayView: View {
     } else {
         NavigationLink(destination: EssayListView(
         cat: "概括问题",
-        entries: entries.filter { ($0.cat ?? "") == "概括问题"}.isEmpty
-        ? entries: entries.filter { ($0.cat ?? "") == "概括问题"})) {
+        entries: (byCat["概括问题"] ?? []).isEmpty ? entries : (byCat["概括问题"] ?? []))) {
             Text(d.action + " ›").font(.subheadline.bold()).foregroundColor(kTeal)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(kTeal.opacity(0.12)).cornerRadius(99)
@@ -5972,7 +5971,7 @@ struct EssayView: View {
 // 批改依据跨题汇总:逐条得分要点状态计数 + 最近漏点(点回原题);unknown 单列异常不算漏,
 // hit/partial 但引用在作答中逐字找不到的计低置信,不冒充确定命中。
 @ViewBuilder private var evidenceLedgerSection: some View {
-    let ledger = essayEvidenceLedger(store)
+    let ledger = self.ledger ?? EssayLedger()
     Section(header: Text("批改依据 · 逐条得分要点")) {
         if ledger.total == 0 {
             Text("还没有批改记录。批改后这里按得分要点汇总命中/漏点,每条结论可回原题看引用。")
@@ -5990,7 +5989,7 @@ struct EssayView: View {
                 }.padding(.vertical, 2)
                 ForEach(Array(ledger.recentMiss.prefix(5).enumerated()), id: \.offset) { _, m in
                     NavigationLink(destination: EssayDetailView(entry:
-                    entries.first { $0.id == m.essayId}
+                    byId[m.essayId]
                     ?? EssayEntry(id: m.essayId, title: m.title, type: nil,
                     cat: nil, mins: nil, max: nil))) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -6020,14 +6019,72 @@ struct EssayView: View {
             }
         }.padding(.vertical, 2)
     }
+    // v141 每次出现只刷新便宜快照(到期/诊断);索引解码+分组+批改依据全在后台,结果缓存
+    private func refreshSnapshots() {
+        dueSorted = store.essayDueSorted
+        dueToday = store.essayDueToday
+        diag = store.essayDiagnosis()
+    }
+    private func refreshLedger() async {
+        let grades = store.essayGrades
+        let recs = store.essayDraftRecs
+        let local = store.localEssayDrafts
+        var titles: [String: String] = [:]
+        for d in store.essayDue { titles[d.id] = d.title }
+        ledger = await Task.detached(priority: .utility) {
+            essayEvidenceLedger(grades: grades, recs: recs, localDrafts: local, dueTitles: titles)
+        }.value
+    }
+    private func updateSearch() async {
+        let q = search
+        guard !q.isEmpty else { searchHits = []; return }
+        let all = entries
+        let hits = await Task.detached(priority: .userInitiated) { () -> [EssayEntry] in
+            let toks = q.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+            return all.filter { e in toks.allSatisfy { (e.title + (e.type ?? "") + (e.cat ?? "")).contains($0) } }
+        }.value
+        if !Task.isCancelled { searchHits = hits }
+    }
     func load(force: Bool = false) async {
-        guard entries.isEmpty || force else { loading = false; return}
+        refreshSnapshots()
+        if !entries.isEmpty && !force {
+            loading = false
+            if stage < 2 { stage = 2 }
+            await refreshLedger()
+            return
+        }
+        if stage == 0 {
+            // 先让骨架+带练首帧画出来,再分段挂载,点申论不与全量构建抢主线程
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            if Task.isCancelled { return }
+            stage = 1
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            if Task.isCancelled { return }
+        }
         loading = true; loadFailed = false
-        if let data = try? await store.fetchData("essays-index.json"),
-        let idx = try? JSONDecoder().decode(EssayIndex.self, from: data),!idx.entries.isEmpty {
-            entries = idx.entries
-        } else { loadFailed = true}
+        let storeRef = store
+        let loaded: [EssayEntry]? = await Task.detached(priority: .userInitiated) {
+            guard let data = try? await storeRef.fetchData("essays-index.json"),
+                  let idx = try? JSONDecoder().decode(EssayIndex.self, from: data),
+                  !idx.entries.isEmpty else { return nil }
+            return idx.entries
+        }.value
+        if let loaded {
+            let grouped = await Task.detached(priority: .userInitiated) { () -> ([String: [EssayEntry]], [String: EssayEntry]) in
+                var byCat: [String: [EssayEntry]] = [:]
+                var byId: [String: EssayEntry] = [:]
+                byId.reserveCapacity(loaded.count)
+                for e in loaded {
+                    byCat[e.cat ?? "其他", default: []].append(e)
+                    byId[e.id] = e
+                }
+                return (byCat, byId)
+            }.value
+            entries = loaded; byCat = grouped.0; byId = grouped.1
+        } else { loadFailed = true }
         loading = false
+        await refreshLedger()
+        stage = 2
     }
 }
 
@@ -6043,33 +6100,36 @@ func normalizedEvidence(_ s: String) -> String {
     .union(CharacterSet(charactersIn: "，。；：、,.!?;:\"'“”‘’()（）《》-—…·"))
     return s.unicodeScalars.filter {!drop.contains($0)}.map(String.init).joined()
 }
-func evidenceVerified(_ evidence: String, in text: String) -> Bool {
+func evidenceVerified(_ evidence: String, normalizedText: String) -> Bool {
     let e = normalizedEvidence(evidence)
-    guard e.count >= 4,!text.isEmpty else { return false}
-    if evidence.contains("未写") || evidence.contains("未逐条") { return false}
-    return normalizedEvidence(text).contains(e)
+    guard e.count >= 4, !normalizedText.isEmpty else { return false }
+    if evidence.contains("未写") || evidence.contains("未逐条") { return false }
+    return normalizedText.contains(e)
 }
-func essayEvidenceLedger(_ store: Store) -> EssayLedger {
+// v141 纯值入参,可在后台队列算(原先每次 body 在主线程全量聚合+逐点重规范化整篇作答)
+func essayEvidenceLedger(grades: [String: EssayGrade], recs: [String: EssayDraftRec],
+                         localDrafts: [String: String], dueTitles: [String: String]) -> EssayLedger {
     var out = EssayLedger()
-    let sorted = store.essayGrades.sorted { ($0.value.updatedAt ?? 0) > ($1.value.updatedAt ?? 0)}
+    let sorted = grades.sorted { ($0.value.updatedAt ?? 0) > ($1.value.updatedAt ?? 0)}
     for (eid, g) in sorted {
-        let rec = store.essayDraftRecs[eid]
+        let rec = recs[eid]
         let answer = (rec?.state == "graded" ? rec?.draft2 : rec?.draft1)
-        ?? store.localEssayDrafts[eid] ?? ""
+        ?? localDrafts[eid] ?? ""
+        let normalizedAnswer = normalizedEvidence(answer)
         for pc in g.pointsCheck ?? [] {
             switch pc.status {
                 case "hit":
-                if evidenceVerified(pc.evidence, in: answer) { out.hit += 1}
+                if evidenceVerified(pc.evidence, normalizedText: normalizedAnswer) { out.hit += 1}
                 else { out.lowConfidence += 1; out.partial += 1}
                 case "partial":
                 out.partial += 1
-                if !evidenceVerified(pc.evidence, in: answer) { out.lowConfidence += 1}
+                if !evidenceVerified(pc.evidence, normalizedText: normalizedAnswer) { out.lowConfidence += 1}
                 case "miss":
                 out.miss += 1
                 if out.recentMiss.count < 8 {
                     out.recentMiss.append(EssayLedgerMiss(
                     essayId: eid,
-                    title: store.essayDue.first { $0.id == eid}?.title ?? eid,
+                    title: dueTitles[eid] ?? eid,
                     point: pc.point, fix: pc.fix))
                 }
                 default:
@@ -6132,9 +6192,15 @@ struct DailyEssayHomeCard: View {
         loadFailed = false
         let today = beijingDay()
         dayKey = today.key
-        if let data = try? await store.fetchData("daily-essays-v1.json"),
-           let file = try? JSONDecoder().decode(DailyEssayFile.self, from: data),
-           let picked = dailyEssayPick(file.cards, days: today.days) {
+        // v141 范文取数/解码/选卡移后台,不与申论首帧抢主线程
+        let storeRef = store
+        let days = today.days
+        let picked: DailyCard? = await Task.detached(priority: .utility) {
+            guard let data = try? await storeRef.fetchData("daily-essays-v1.json"),
+                  let file = try? JSONDecoder().decode(DailyEssayFile.self, from: data) else { return nil }
+            return dailyEssayPick(file.cards, days: days)
+        }.value
+        if let picked {
             card = picked
         } else if !Task.isCancelled {
             loadFailed = true
@@ -11015,7 +11081,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                         .background(kTeal.opacity(0.12)).cornerRadius(16)
                 }
             } else if passed || unmastered {
-                Text("必修48课已全部走完，去「练习」里的模拟考试做整卷毕业考。")
+                Text("必修48课已全部走完，去「行测」里的模拟考试做整卷毕业考。")
                     .font(.subheadline.bold()).foregroundColor(kTeal)
             }
             NavigationLink(destination: LessonDetailView(lesson: lesson).environmentObject(store)) {
@@ -11812,7 +11878,7 @@ struct MockListView: View {
             }
             graduationSection
             Section(header: Text("完整模拟考 · 行测 120 题 120 分钟"),
-                    footer: Text("常识 20 / 言语 35 / 数量 15 / 判断 30（图形 10）/ 资料 20。暂停会遮题停表；中途关掉应用 也能恢复，超时自动交卷。")) {
+                    footer: Text("常识 20 / 言语 35 / 数量 15 / 判断 30（图形 10）/ 资料 20。进考场自动计时，退出考场自动停表、重进自动续计；暂停会遮题停表，交卷停表。")) {
                 ForEach(kMocks, id: \.0) { mk in
                     NavigationLink(destination: MockStartView(mockId: mk.0, label: mk.1).environmentObject(store)) {
                         HStack {
@@ -11950,8 +12016,12 @@ struct MockStartView: View {
     }
     func load() async {
         do {
-            let d = try await store.fetchData(mockId + ".json")
-            let decoded = try JSONDecoder().decode(MockPaper.self, from: d)
+            let storeRef = store
+            let file = mockId + ".json"
+            let decoded = try await Task.detached(priority: .userInitiated) {
+                let d = try await storeRef.fetchData(file)
+                return try JSONDecoder().decode(MockPaper.self, from: d)
+            }.value
             // v132 模考组卷混入题包计分题(按模块比例,不单独列);题包没就绪原样用试卷题
             paper = MockPaper(id: decoded.id, date: decoded.date, title: decoded.title,
                               items: store.mockItemsMixingIsoPool(decoded.items))
@@ -12059,13 +12129,29 @@ struct MockExamView: View {
             now = Date(); qEnteredAt = Date()
             store.loadIsoBundleIfNeeded() // v132 备好题包解析占位题(续考/杀进程恢复同理)
             Task { subcatMap = await store.loadSubcatMap() }
+            if !finished && !prog.paused && prog.deadline == nil && prog.remaining > 0 {
+                // v141 进考场自动计时:新考/退出后重进都从剩余时长自动续计,不用手动点开始
+                prog.deadline = Date().timeIntervalSince1970 + Double(prog.remaining)
+                now = Date()
+            }
             if !prog.paused && remaining <= 0 && prog.picked.contains(where: { $0 >= 0 }) {
                 submit(auto: true) // 离开期间已超时：回来自动交卷
             } else if !finished {
                 autosave()
             }
         }
-        .onDisappear { applyPendingRecord() }
+        .onDisappear {
+            // v141 退出考场停表:冻结剩余时长落盘,重进自动续计(手动暂停的遮题状态不改)
+            if !finished && !prog.paused && prog.deadline != nil {
+                prog.remaining = remaining
+                prog.deadline = nil
+                autosave()
+            }
+            if !finished {
+                store.mockProgress = prog // 已在退出,发布最新进度(含手动暂停)供列表「继续上次」读(答题中仍不发布防弹回)
+            }
+            applyPendingRecord()
+        }
         .sheet(isPresented: $showCard) { answerCard }
         .alert(isPresented: $confirmSubmit) {
             Alert(title: Text("确认交卷？"),
@@ -12346,6 +12432,8 @@ struct MockExamView: View {
     }
     func submit(auto: Bool) {
         guard !finished else { return }
+        prog.remaining = remaining // v141 交卷停表
+        prog.deadline = nil
         finished = true
         if recorded { return }
         recorded = true

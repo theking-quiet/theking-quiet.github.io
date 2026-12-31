@@ -1,4 +1,4 @@
-// v137 原生同步:删样板15屏入口与门禁/毕业考只认必修/模考不单独列/底栏学习·课程·练习·申论·我的/图片240·300·120/范文离线可重试/密钥保存清空与空守卫
+// v141:底栏行测·申论·学习(中间默认)·课程·我的/首页删计时卡(模考自动计时)/申论页骨架先行+索引缓存+聚合remember防卡死;v140及以前见各处注释
 package com.kaogong.app.ai
 
 import android.content.Context
@@ -255,7 +255,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v140" // v140 三端一致;版本号只在「我的→设置」内显示,首页/我的概览不露
+const val APP_VERSION = "v141" // v141 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -605,6 +605,7 @@ class Store(ctx: Context) {
     // 性能：小索引内存缓存 + 分类索引只解析一次 + 题库分片 LRU（最多3个分片）
     private val memCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val memCacheAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val staleRefreshAt = java.util.concurrent.ConcurrentHashMap<String, Long>() // v141 过期缓存后台刷新节流
     private val cacheMetaLock = Any()
     @Volatile private var fenbiCache: Map<String, Map<String, List<Int>>>? = null
     private val fenbiMutex = Mutex()
@@ -2186,6 +2187,16 @@ class Store(ctx: Context) {
                 val metaLen = cacheMeta().optJSONObject(file)?.optInt("len") ?: 0
                 if (validJsonFull(text) && (metaLen == 0 || metaLen == text.length)) {
                     stale = text
+                    // v141 申论索引/范文过期也先用旧缓存秒开,后台节流刷新;旧版等网络重试(最长约60秒)整页转圈像卡死
+                    if (!forceFresh && !cacheFresh(file, local) &&
+                        file in setOf("essays-index.json", "daily-essays-v1.json")) {
+                        val now = System.currentTimeMillis()
+                        if (now - (staleRefreshAt[file] ?: 0L) > 10 * 60 * 1000L) {
+                            staleRefreshAt[file] = now
+                            scope.launch { try { fetchData(file, forceFresh = true) } catch (e: Exception) { } }
+                        }
+                        return@withContext text
+                    }
                     if (!forceFresh && cacheFresh(file, local)) {
                         if (text.length < 700000) {
                             memCache[file] = text
@@ -3986,7 +3997,7 @@ fun decodeScreen(route: String, store: Store): Screen? {
     }
 }
 
-// 底栏图标：自绘矢量（24dp 描边），语义与 iOS/网页一致：学习/课程/练习/申论(文档)/我的(人像)。
+// 底栏图标：自绘矢量（24dp 描边），v141 顺序行测(铅笔)/申论(文档)/学习(屋)/课程(循环)/我的(人像)。
 // 不再用文字符号，避免小米字体渲染不齐、申论汉堡菜单、我的像靶心。
 @Composable
 fun TabIcon(index: Int, color: Color) {
@@ -3994,7 +4005,7 @@ fun TabIcon(index: Int, color: Color) {
         val w = size.width; val h = size.height; val sw = w * 0.085f
         fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
             drawLine(color, Offset(w * x1, h * y1), Offset(w * x2, h * y2), strokeWidth = sw)
-        when (index) {
+        when (listOf(2, 3, 0, 1, 4).getOrElse(index) { 4 }) { // v141 新序映射旧字形:行测=铅笔2 申论=文档3 学习=屋0 课程=循环1
             0 -> { // 学习：屋顶+墙体+门
                 val path = Path().apply {
                     moveTo(w * 0.14f, h * 0.46f); lineTo(w * 0.5f, h * 0.14f); lineTo(w * 0.86f, h * 0.46f)
@@ -4071,7 +4082,8 @@ fun RootView() {
 @Composable
 fun RootContent(store: Store) {
     val ctx = LocalContext.current
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // v141 底栏:0行测 1申论 2学习(中间,默认进入) 3课程 4我的;新key丢弃旧版页签存档防串位
+    var tab by rememberSaveable(key = "tab_v141") { mutableIntStateOf(2) }
     val stackSaver = remember(store) {
         listSaver<List<Screen>, String>(
             save = { list -> list.mapNotNull { encodeScreen(it) } },
@@ -4094,10 +4106,10 @@ fun RootContent(store: Store) {
         delay(2200) // 云同步延后,不抢启动
         store.cloudPull()
     }
-    // 返回层级：子页逐级退 → 非首页页签先回「学习」页 → 首页双击返回才退出（防误触）
+    // 返回层级：子页逐级退 → 非学习页签先回中间「学习」页 → 学习页双击返回才退出（防误触）
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
-    BackHandler(enabled = stack.isEmpty() && tab != 0) { tab = 0 }
-    BackHandler(enabled = stack.isEmpty() && tab == 0) {
+    BackHandler(enabled = stack.isEmpty() && tab != 2) { tab = 2 }
+    BackHandler(enabled = stack.isEmpty() && tab == 2) {
         val now = System.currentTimeMillis()
         if (now - lastBackAt < 2000) (ctx as? android.app.Activity)?.finish()
         else {
@@ -4118,12 +4130,12 @@ fun RootContent(store: Store) {
                         containerColor = MaterialTheme.colorScheme.surface,
                         tonalElevation = 0.dp
                     ) {
-                        listOf("学习", "课程", "练习", "申论", "我的").forEachIndexed { i, label ->
+                        listOf("行测", "申论", "学习", "课程", "我的").forEachIndexed { i, label ->
                             NavigationBarItem(
                                 selected = tab == i,
                                 onClick = { tab = i },
                                 icon = { TabIcon(i, if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) },
-                                label = { Text(label, fontSize = 11.sp, color = if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) },
+                                label = { Text(label, fontSize = 11.sp, fontWeight = if (i == 2) FontWeight.Bold else FontWeight.Normal, color = if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) },
                                 colors = NavigationBarItemDefaults.colors(
                                     indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                     selectedIconColor = Teal, selectedTextColor = Teal,
@@ -4157,11 +4169,11 @@ fun RootContent(store: Store) {
                     current is Screen.MockReview ->
                     if (mockOk) null else Triple("模拟考试还没开",
                         "整卷最后练：必修过关 6 课后这里自动开（选修不算）。先一课一课学会。",
-                        { stack = emptyList(); tab = 1 })
+                        { stack = emptyList(); tab = 3 })
                 current is Screen.EssayList || current is Screen.EssayDetail ->
                     if (essayOk) null else Triple("申论真题还没开",
                         "先过关 1 节申论课（老师带你找动作句、删字、拼装），这里自动开，不用一上来空白写。",
-                        { stack = emptyList(); tab = 0; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
+                        { stack = emptyList(); tab = 2; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
                 // v138 范文/时政/全部工具页首日不锁(先带练);每日/弱项/自定义/闪卡等练习工具仍过练习锁
                 current is Screen.Quiz || current is Screen.Daily ||
                     current is Screen.Custom || current is Screen.Weak ||
@@ -4169,7 +4181,7 @@ fun RootContent(store: Store) {
                     current is Screen.Review || current is Screen.Recite ->
                     if (practiceOk) null else Triple("练习还没开",
                         "先教会再刷题：过关 1 节必修课，这里自动开。",
-                        { stack = emptyList(); tab = 0; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
+                        { stack = emptyList(); tab = 2; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
                 else -> null
             }
             if (guardLock != null) {
@@ -4186,7 +4198,7 @@ fun RootContent(store: Store) {
                         else -> Unit
                     } }, excludeKey = current.excludeKey) { pop() }
                 is Screen.Tools -> ToolsView(store, { push(it) }, { pop() },
-                    openEssay = { stack = emptyList(); tab = 3 })
+                    openEssay = { stack = emptyList(); tab = 1 })
                 is Screen.Stats -> StatsView(store) { pop() }
                 is Screen.Daily -> QuizView("__daily__", "每日一练", 10, store,
                     onFinish = { sc, t -> store.dailyDay = todayStr(); store.dailyScore = sc.toString() + "/" + t; store.checkinToday() }) { pop() }
@@ -4253,7 +4265,7 @@ fun RootContent(store: Store) {
                 is Screen.Coach -> CoachView(current.lesson, store, current.segment,
                     openCoachPick = { push(Screen.CoachPick) },
                     openNextCoach = { stack = stack.dropLast(1) + Screen.Coach(it) },
-                    openEssay = { stack = emptyList(); tab = 3 },
+                    openEssay = { stack = emptyList(); tab = 1 },
                     openLessonQuiz = { push(Screen.LessonQuiz(it)) },
                     openDetail = { push(Screen.LessonDetail(it)) }) { pop() }
                 is Screen.CoachPick -> CoachPickView(store,
@@ -4272,8 +4284,8 @@ fun RootContent(store: Store) {
                     { push(Screen.MockExam(null, true)) },
                     { push(Screen.MockReview) }, { pop() },
                     locked = !mockOk,
-                    onGoLesson = { stack = emptyList(); tab = 0; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } },
-                    openEssay = { stack = emptyList(); tab = 3 })
+                    onGoLesson = { stack = emptyList(); tab = 2; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } },
+                    openEssay = { stack = emptyList(); tab = 1 })
                 is Screen.MockExam -> MockExamView(current.mock, current.resume, store,
                     { pop() }, { stack = stack.dropLast(1) + Screen.MockReview },
                     { push(Screen.Coach(it)) }, { k, t, n -> push(Screen.Quiz(k, t, n)) }) // 复盘返回回列表,不重开考试
@@ -4281,7 +4293,7 @@ fun RootContent(store: Store) {
                     { push(Screen.Coach(it)) }, { k, t, n -> push(Screen.Quiz(k, t, n)) })
                 is Screen.Review -> ReviewQuizView(store) { pop() }
                 else -> when (tab) {
-                    0 -> HomeView(store,
+                    2 -> HomeView(store,
                         openCats = { push(Screen.Cats) },
                         openLessons = { push(Screen.Lessons) },
                         openLesson = { push(Screen.Coach(it)) },
@@ -4295,15 +4307,15 @@ fun RootContent(store: Store) {
                                 w.answer, w.explain, w.material, w.module,
                                 origKey = w.key) }, true)) },
                         openReview = { push(Screen.Review) },
-                        openEssay = { tab = 3 },
+                        openEssay = { tab = 1 },
                         openCoach = { push(Screen.Coach(it)) },
                         openCoachPick = { push(Screen.CoachPick) },
                         openWrongCats = { push(Screen.WrongCats) },
                         openFanwen = { push(Screen.Sample("fanwen")) },
                         openMine = { tab = 4 },
-                        openAllCourses = { tab = 1 },
+                        openAllCourses = { tab = 3 },
                         openScreen = { push(it) })
-                    1 -> RepeatView(store,
+                    3 -> RepeatView(store,
                         openLessons = { push(Screen.Lessons) },
                         openLesson = { push(Screen.Coach(it)) },
                         openMock = { push(Screen.MockList) },
@@ -4315,18 +4327,18 @@ fun RootContent(store: Store) {
                                 w.answer, w.explain, w.material, w.module,
                                 origKey = w.key) }, true)) },
                         openReview = { push(Screen.Review) },
-                        openEssay = { tab = 3 },
+                        openEssay = { tab = 1 },
                         openWrongCats = { push(Screen.WrongCats) })
-                    2 -> PracticeView(store, { k, t, n -> push(Screen.Quiz(k, t, n)) },
+                    0 -> PracticeView(store, { k, t, n -> push(Screen.Quiz(k, t, n)) },
                         { push(Screen.Lessons) }, { push(Screen.MockList) },
                         { push(Screen.Shizheng) }, { push(Screen.Tools) },
                         { push(Screen.Cats) },
                         locked = !practiceOk,
                         mockLocked = !mockOk,
-                        onGoLesson = { tab = 0; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
-                    3 -> EssayView(store, { cat, entries -> push(Screen.EssayList(cat, entries)) }, { push(Screen.EssayDetail(it)) }, { l, seg -> push(Screen.Coach(l, seg)) },
+                        onGoLesson = { tab = 2; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
+                    1 -> EssayView(store, { cat, entries -> push(Screen.EssayList(cat, entries)) }, { push(Screen.EssayDetail(it)) }, { l, seg -> push(Screen.Coach(l, seg)) },
                         locked = !essayOk,
-                        onGoLesson = { tab = 0; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
+                        onGoLesson = { tab = 2; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
                     else -> MineView(store, { push(Screen.WrongCats) },
                         { push(Screen.FavList) }, { push(Screen.Coach(it)) })
                 }
@@ -4613,32 +4625,6 @@ fun HomeToolCard(title: String, sub: String, modifier: Modifier = Modifier, onCl
     }
 }
 
-// v140: 计时卡独立成组件,每秒跳字只重组这一张卡,不再拖整页首页重算;
-// 标题常显时间、副文说清状态,不再像空按钮。
-@Composable
-fun HomeTimerCard(modifier: Modifier = Modifier) {
-    var timerAcc by remember { mutableLongStateOf(0L) }
-    var timerStart by remember { mutableLongStateOf(0L) }
-    var timerNow by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(timerStart) {
-        while (timerStart > 0L) { timerNow = System.currentTimeMillis(); delay(1000) }
-    }
-    val timerTotal = timerAcc + if (timerStart > 0L) timerNow - timerStart else 0L
-    val mm = (timerTotal / 60000).toString().padStart(2, '0')
-    val ss = (timerTotal / 1000 % 60).toString().padStart(2, '0')
-    HomeToolCard(
-        title = "计时 $mm:$ss",
-        sub = when {
-            timerStart > 0L -> "运行中 · 点暂停"
-            timerTotal >= 1000L -> "已暂停 · 点继续"
-            else -> "专注计时 · 点开始"
-        },
-        modifier = modifier) {
-        if (timerStart > 0L) { timerAcc += System.currentTimeMillis() - timerStart; timerStart = 0L }
-        else { timerStart = System.currentTimeMillis(); timerNow = timerStart }
-    }
-}
-
 @Composable
 fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
              openLesson: (Lesson) -> Unit, openMock: () -> Unit, openShizheng: () -> Unit,
@@ -4651,7 +4637,7 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
              openFanwen: () -> Unit = {},
              openAllCourses: () -> Unit = {},
              openScreen: (Screen) -> Unit = {}) {
-    // v138 首页:主卡+范文/时政大卡+错题/计时+背诵/周卡/每日小卡+弱项通栏+全部工具
+    // v141 首页(学习页):主卡+范文/时政+错题/弱项+背诵/周卡/每日一练+全部工具;计时卡已删,计时只在模拟考试自动进行
     // v140: 首页数据remember缓存(只随相关状态变),重组不重算;题包拉取走节流
     LaunchedEffect(Unit) { store.pullIsoPack() }
     val exitDue = remember(store.teach5) { exitReviewDueLessons(store) }
@@ -4679,21 +4665,22 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HomeToolCard("错题本", if (wrongCount > 0) "$wrongCount 道 · 到期复测 $reviewDueCount" else "答错自动收进来",
                     Modifier.weight(1f).fillMaxHeight()) { openWrongCats() }
-                HomeTimerCard(Modifier.weight(1f).fillMaxHeight())
+                HomeToolCard("弱项练习", "按错题数排，先补最弱的",
+                    Modifier.weight(1f).fillMaxHeight()) { openScreen(Screen.Weak) }
             }
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HomeToolCard("背诵手册", "词语速记",
                     Modifier.weight(1f).fillMaxHeight()) { openScreen(Screen.Ciyu) }
-                HomeToolCard("常识周卡", weekly?.title ?: "每周一门常识",
+                HomeToolCard("常识周卡", weekly?.title ?: "去课程页选一门常识",
                     Modifier.weight(1f).fillMaxHeight()) {
-                    weekly?.let { openCoach(it) }
+                    // v141 无周卡时也直达课程页,不留点了没反应的空按钮
+                    val w = weekly; if (w != null) openCoach(w) else openAllCourses()
                 }
                 HomeToolCard("每日一练", "10 题混合",
                     Modifier.weight(1f).fillMaxHeight()) { openScreen(Screen.Daily) }
             }
-            EntryRow("弱", "弱项练习", "按错题数排，先补最弱的") { openScreen(Screen.Weak) }
-            EntryRow("全", "全部工具", "学习 / 练习 / 申论 / 资料") { openScreen(Screen.Tools) }
+            EntryRow("全", "全部工具", "学习 / 行测 / 申论 / 资料") { openScreen(Screen.Tools) }
             Spacer(Modifier.height(4.dp))
         }
     }
@@ -4872,13 +4859,14 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                openWrongRedo: () -> Unit = {}, openReview: () -> Unit = {},
                openEssay: () -> Unit = {}, openWrongCats: () -> Unit = {}) {
     // v137精简:课程页只留目录,模块默认收起点开看课
-    val flags = redFlags(store)
-    val flagLessonIds = flags.mapNotNull { it.lesson?.id }.toSet()
-    val dueN = store.reviewDue.size
+    // v141 红标/分组remember缓存,重组不重扫66课与错题
+    val flags = remember(store.roundPassed, store.roundBest, store.wrong,
+        store.reviewQueue, store.kpStats) { redFlags(store) }
+    val flagLessonIds = remember(flags) { flags.mapNotNull { it.lesson?.id }.toSet() }
     val ctx = LocalContext.current
     var lockMsg by remember { mutableStateOf("") }
-    val groups = mandatorySequence().groupBy { it.mod }
-    val electives = electiveSequence()
+    val groups = remember { mandatorySequence().groupBy { it.mod } }
+    val electives = remember { electiveSequence() }
     var expandedMods by remember { mutableStateOf<Set<String>>(emptySet()) }
     var electivesOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -4997,20 +4985,21 @@ fun PracticeView(store: Store, openQuiz: (String, String, Int) -> Unit, openLess
                  openMock: () -> Unit, openShizheng: () -> Unit, openTools: () -> Unit = {},
                  openCats: () -> Unit = {}, locked: Boolean = false,
                  mockLocked: Boolean = false, onGoLesson: () -> Unit = {}) {
+    // v141 行测页:整卷模考置顶(点开自动计时)+模块分类直接展开,不再只有两行空页
     Column(Modifier.fillMaxSize()) {
-        TopBar("练习")
+        TopBar("行测")
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (locked) {
-                LockedCard("练习还没开",
-                    "先教会再刷题：过关 1 节必修课，这里自动开。模拟考试也在练习里，不单独列。",
+                LockedCard("行测还没开",
+                    "先教会再刷题：过关 1 节必修课，这里自动开。模拟考试也在行测里，不单独列。",
                     "去学当前必修课", onGoLesson)
             } else {
-                EntryRow("题", "按模块练", "点开选大类小类") { openCats() }
                 if (mockLocked) EntryRow("锁", "模拟考试（还没开）",
                     "过关 6 课后再整卷练，先一课一课学") { openLessons() }
-                else EntryRow("考", "整卷模考", "120 题限时") { openMock() }
+                else EntryRow("考", "模拟考试", "120 题 · 120 分钟 · 点开自动计时，退出/交卷停表") { openMock() }
+                CategoryListView(store, openQuiz)
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -5038,6 +5027,9 @@ fun CategoryListView(store: Store, openQuiz: (String, String, Int) -> Unit) {
     // 已做数一次算好，避免每次重组逐行扫 doneByMod
     val doneByCat = remember(store.doneVersion) {
         FENBI_CATS.associate { it.name to store.doneOfCat(it.name) }
+    }
+    val rightByCat = remember(store.doneVersion) { // v141 重组不再逐类扫账本
+        FENBI_CATS.associate { it.name to store.rightOfCat(it.name) }
     }
     // v134 题量:大类 = 主库实数 + 题包计分题;小类按占比摊入,大类=小类和
     val poolByCat = remember(store.isoCount, store.isoVersion) {
@@ -5072,7 +5064,7 @@ fun CategoryListView(store: Store, openQuiz: (String, String, Int) -> Unit) {
                         Text(cat.name, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         Text("题量 ${cat.count + (poolByCat[cat.name] ?: 0)}" +
                             (if ((poolByCat[cat.name] ?: 0) > 0) "（含题包题 ${poolByCat[cat.name]}）" else "") +
-                            " · 已做 ${doneByCat[cat.name] ?: 0}${store.accText(doneByCat[cat.name] ?: 0, store.rightOfCat(cat.name))}", fontSize = 12.sp,
+                            " · 已做 ${doneByCat[cat.name] ?: 0}${store.accText(doneByCat[cat.name] ?: 0, rightByCat[cat.name] ?: 0)}", fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     AppProgress((doneByCat[cat.name] ?: 0).toFloat() /
@@ -5084,7 +5076,7 @@ fun CategoryListView(store: Store, openQuiz: (String, String, Int) -> Unit) {
                 if (openId == cat.id) {
                     // 「全部」不走练法层，保持直接 10 题
                     SubCatRow("全部", doneByCat[cat.name] ?: 0,
-                        cat.count + (poolByCat[cat.name] ?: 0), true, store.rightOfCat(cat.name), store) {
+                        cat.count + (poolByCat[cat.name] ?: 0), true, rightByCat[cat.name] ?: 0, store) {
                         openQuiz(cat.name, cat.name, 10)
                     }
                     val subCounts = fenbiSubCounts(cat, poolByCat[cat.name] ?: 0)
@@ -6811,63 +6803,71 @@ fun DailyEssayFullCard(store: Store, entries: List<EssayEntry>, openEntry: (Essa
     }
 }
 
+// v141 申论索引进程内缓存:切页回来不重解析3562条、不闪整页转圈
+private var essayEntriesCache: List<EssayEntry>? = null
+private data class EssayHeadData(val dueList: List<JSONObject>,
+                                 val diag: EssayDiag, val led: EssayLedger)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEntry: (EssayEntry) -> Unit = {}, openCoach: (Lesson, String?) -> Unit = { _, _ -> }, locked: Boolean = false, onGoLesson: () -> Unit = {}) {
-    var entries by remember { mutableStateOf<List<EssayEntry>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var entries by remember { mutableStateOf(essayEntriesCache ?: emptyList()) }
+    var loading by remember { mutableStateOf(entries.isEmpty()) }
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    fun load() {
+    fun load(force: Boolean = false) {
+        if (entries.isNotEmpty() && !force) { loading = false; return }
         loading = true; failed = false
         scope.launch {
             try {
+                // v141 拉取走IO、解析走Default,主线程只接结果;过期缓存先用旧的(fetchData内)
                 val list = withContext(Dispatchers.Default) {
-                    parseEssays(store.fetchData("essays-index.json"))
+                    parseEssays(store.fetchData("essays-index.json", forceFresh = force))
                 }
                 if (list.isEmpty()) throw Exception("内容为空，请重试")
-                entries = list
-            } catch (e: Exception) { failed = true }
+                entries = list; essayEntriesCache = list
+            } catch (e: Exception) { if (entries.isEmpty()) failed = true }
             loading = false
         }
     }
-    LaunchedEffect(Unit) { if (entries.isEmpty()) load() }
+    LaunchedEffect(Unit) { load() }
 
     var essayQuery by remember { mutableStateOf("") }
-    val cats = remember(entries) {
-        entries.groupingBy { it.cat }.eachCount().entries
-            .sortedByDescending { it.value }.map { it.key to it.value }
+    // v141 分类计数/按id查题/筛选命中一次算好remember,重组与打字不全量扫3562条
+    val catCounts = remember(entries) { entries.groupingBy { it.cat }.eachCount() }
+    val entryById = remember(entries) { entries.associateBy { it.id } }
+    val searchHits = remember(essayQuery, entries) {
+        if (essayQuery.isBlank()) -1 else {
+            val toks = essayQuery.split(Regex("\\s+")).filter { it.isNotEmpty() }
+            entries.count { e -> toks.all { (e.title + e.type + e.cat).contains(it) } }
+        }
+    }
+    // v141 首帧先出带练骨架,二稿/诊断/账本聚合延后一帧且只算一次(旧版首屏重组反复全量算)
+    var headReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(32); headReady = true }
+    val head = remember(headReady, store.essayDue, store.aiGrades,
+        store.teach5, store.essayWeak) {
+        if (!headReady) null else EssayHeadData(
+            essayDueEntries(store), essayDiagnosis(store), essayLedger(store))
+    }
+    val dueTodayCount = remember(head) {
+        head?.dueList?.count { essayDayKey(it.optString("due")) <= essayDayKey(webDay()) } ?: 0
     }
 
     // v137 申论带练始终可见;真题库锁定(过关1节申论课开),不再整页锁死
+    // v141 索引未到也先出带练骨架,真题区单独占位,不整页转圈卡死
     Column(Modifier.fillMaxSize()) {
         TopBar("申论")
-        when {
-            loading -> Column(Modifier.fillMaxWidth().padding(top = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(color = Teal)
-                Text("加载申论题目…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            failed -> Column(Modifier.fillMaxWidth().padding(top = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("申论题目加载失败，首次需联网",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { load() },
-                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("重试") }
-            }
-            else -> LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
                 contentPadding = PaddingValues(top = 10.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     // 申论一对一带练轻量首屏:今日带练/能力诊断/二稿召回三入口,题库范文退辅助
-                    val l13 = LESSONS.firstOrNull { it.id == "L13" }
-                    val dueList = essayDueEntries(store)
-                    val dueToday = essayDueToday(store)
-                    val diag = essayDiagnosis(store)
-                    val led = essayLedger(store)
+                    val l13 = remember { LESSONS.firstOrNull { it.id == "L13" } }
+                    val dueList = head?.dueList ?: emptyList()
+                    val diag = head?.diag
+                    val led = head?.led
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(Teal.copy(alpha = 0.10f))
                         .border(1.dp, Teal.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
@@ -6884,21 +6884,24 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
                             Text("开始带练：先看老师做，再拼句子", fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold)
                         }
-                        Text("现在卡在哪：${diag.text}", fontSize = 13.sp, lineHeight = 19.sp,
+                        Text(if (diag == null) "正在整理你的二稿和漏点…" else "现在卡在哪：${diag.text}", fontSize = 13.sp, lineHeight = 19.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (dueList.isEmpty()) {
+                        if (head == null) {
+                            Text("二稿召回整理中…", fontSize = 13.sp, lineHeight = 19.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else if (dueList.isEmpty()) {
                             Text("还没有要重写的稿子。先做上面的带练，拼好句子再写第一篇。",
                                 fontSize = 13.sp, lineHeight = 19.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
-                            Text(if (dueToday.isEmpty())
+                            Text(if (dueTodayCount == 0)
                                 "二稿召回：暂无到期，下一篇 ${dueList.first().optString("due")} 到期（点行进该题）"
-                                else "二稿召回（到期 ${dueToday.size} · 全部 ${dueList.size}，点行直达该题写二稿）",
+                                else "二稿召回（到期 $dueTodayCount · 全部 ${dueList.size}，点行直达该题写二稿）",
                                 fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Teal)
                             dueList.take(5).forEach { d ->
                                 val eid = d.optString("id")
                                 // D1:索引里找不到该题也按id构造入口(全文按id加载),行恒可点
-                                val entry = entries.firstOrNull { it.id == eid }
+                                val entry = entryById[eid]
                                     ?: if (eid.isNotEmpty()) EssayEntry(eid,
                                         d.optString("title"), "", "", 0, 0) else null
                                 val weak = d.optJSONArray("weakTags")?.let { a ->
@@ -6937,12 +6940,12 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
                                 }
                             }
                         }
-                        if (store.aiGrades.isNotEmpty()) {
+                        if (led != null && store.aiGrades.isNotEmpty()) {
                             Text("证据账本：命中 ${led.hit} · 部分 ${led.partial} · 漏 ${led.miss}" +
                                 if (led.unknown > 0) " · 未核对 ${led.unknown}（异常，不算漏）" else "",
                                 fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             led.recentMiss.forEach { (eid, point, fix) ->
-                                val entry = entries.firstOrNull { it.id == eid }
+                                val entry = entryById[eid]
                                 Text("✗ $point" + if (fix.isNotEmpty()) "｜补：$fix" else "",
                                     fontSize = 12.sp, lineHeight = 18.sp,
                                     color = MaterialTheme.colorScheme.error,
@@ -6963,14 +6966,32 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
                             "先过关 1 节申论课（老师带你找动作句、删字、拼装），真题自动开，不用一上来空白写。上面的带练现在就能学。",
                             "去学当前必修课", onGoLesson)
                     }
+                } else if (entries.isEmpty()) {
+                    // v141 真题区骨架:带练已可点,这里单独加载/失败重试,不挡整页
+                    item {
+                        Column(Modifier.fillMaxWidth().cardSurface().padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (failed) {
+                                Text("申论真题加载失败，首次需联网；上面的带练不受影响",
+                                    fontSize = 13.sp, lineHeight = 19.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Button(onClick = { load(force = true) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("重试加载真题") }
+                            } else {
+                                CircularProgressIndicator(color = Teal)
+                                Text("正在加载申论真题…先做上面的带练",
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                 } else {
                 item {
                     OutlinedTextField(essayQuery, { essayQuery = it }, Modifier.fillMaxWidth(),
                         placeholder = { Text("筛选：年份 / 地区 / 关键词，如 2025 河南") }, singleLine = true)
-                    if (essayQuery.isNotBlank()) {
-                        val toks = essayQuery.split(Regex("\\s+")).filter { it.isNotEmpty() }
-                        val hits = entries.filter { e -> toks.all { (e.title + e.type + e.cat).contains(it) } }
-                        Text("筛选结果 ${hits.size} 道（点类目进列表看）", fontSize = 12.sp,
+                    if (searchHits >= 0) {
+                        Text("筛选结果 $searchHits 道（点类目进列表看）", fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 6.dp))
                     }
@@ -6992,7 +7013,7 @@ Triple("文章写作","立意分论点",listOf("大作文","短评评论","评�
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 g.third.forEach { cat ->
-                                    val count = entries.count { it.cat == cat }
+                                    val count = catCounts[cat] ?: 0
                                     if (count > 0) Text("$cat $count",
                                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Teal,
                                         modifier = Modifier.clip(RoundedCornerShape(99.dp))
@@ -7007,7 +7028,6 @@ Triple("文章写作","立意分论点",listOf("大作文","短评评论","评�
                 }
                 }
                 item { Spacer(Modifier.height(8.dp)) }
-            }
         }
     }
 }
@@ -12820,7 +12840,7 @@ fun MockListView(store: Store, startMock: (MockInfo) -> Unit, resumeMock: () -> 
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                Text("行测 120 题 · 120 分钟 · 60 分过关（常识 20 / 言语 35 / 数量 15 / 判断 20 / 图形 10 / 资料 20）。暂停会遮题停表；进度自动保存，杀进程后可续考。",
+                Text("行测 120 题 · 120 分钟 · 60 分过关（常识 20 / 言语 35 / 数量 15 / 判断 20 / 图形 10 / 资料 20）。点开试卷自动计时，退出/交卷停表；暂停会遮题停表；进度自动保存，杀进程后可续考。",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 6.dp))
             }
@@ -13006,8 +13026,13 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
         qStartAt = System.currentTimeMillis()
     }
 
-    fun saveProgress() {
+    var lastSaveAt by remember { mutableLongStateOf(0L) }
+    // v141 存档节流:点选项不再每次主线程序列化整卷120题;暂停/退出强制存,计时器每10秒兜底存
+    fun saveProgress(force: Boolean = false) {
         if (items.isEmpty() || submitted) return
+        val nowMs = System.currentTimeMillis()
+        if (!force && nowMs - lastSaveAt < 1000L) return
+        lastSaveAt = nowMs
         val answered = picked.count { it >= 0 }
         if (answered == 0 && marked.none { it } && idx == 0) return
         val sec = if (paused) remaining
@@ -13195,7 +13220,7 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
             error = e.message ?: "试卷加载失败"; loading = false
         }
     }
-    // 截止时刻计时：剩余 = deadline - now，息屏/切后台回来也准；到时自动交卷
+    // v141 自动计时:试卷加载好即起表(deadline),交卷/暂停/退出即停;截止时刻计时息屏回来也准,到时自动交卷
     LaunchedEffect(loading, paused, submitted) {
         if (loading || paused || submitted || items.isEmpty()) return@LaunchedEffect
         var tick = 0
@@ -13208,7 +13233,7 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
             delay(500)
         }
     }
-    DisposableEffect(Unit) { onDispose { saveProgress() } }
+    DisposableEffect(Unit) { onDispose { saveProgress(force = true) } } // v141 退出停表并强制存档
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title, onBack)
@@ -13275,13 +13300,13 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                         Text("${q.mod} · ${idx + 1}/${items.size}", fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f))
-                        Text(fmtClock(remaining), fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                        Text("剩余 " + fmtClock(remaining), fontSize = 18.sp, fontWeight = FontWeight.Bold,
                             color = if (remaining <= 300) MaterialTheme.colorScheme.error else Teal)
                         Text("⏸ 暂停", fontSize = 13.sp, color = Teal,
                             modifier = Modifier.clickable {
                                 remaining = maxOf(0, kotlin.math.ceil(
                                     (deadline - System.currentTimeMillis()) / 1000.0).toInt())
-                                stampQ(); paused = true; saveProgress()
+                                stampQ(); paused = true; saveProgress(force = true)
                             }.padding(horizontal = 8.dp, vertical = 6.dp))
                     }
                     if (remaining <= 300) {

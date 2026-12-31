@@ -1,5 +1,5 @@
 /* 考公学习 · 反复学 — offline cache */
-var CACHE = 'kaogong100-v140-pack11-shards-int'; /* v140:首屏骨架/隐藏页与题包分片延迟空闲加载/观察器降载/首页继续学习短按钮/导航缓存优先防黑屏 */
+var CACHE = 'kaogong100-v141-essay-staged-nav5'; /* v141:申论进页骨架分段/索引先行全文限并发分片/底栏五行测申论学习课程我的/删手动计时模考自动计时;题包v11不变 */
 var PRECACHE = ['index.html', 'ciyu.html', 'data/manifest.json', 'data/iso-bundle.json', 'data/subcategories.json', 'data/lesson-questions.json', 'data/daily-essays-v1.json']; /* v140 预缓存只留首屏/离线必需小文件;题包4分片(约14MB)与quality-index不再安装期并行抢带宽,页面空闲/进练习按需拉取后走SWR入缓存,单个失败不拖垮整包 */
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all(PRECACHE.map(function (u) { return c.add(u).catch(function () {}); })); }).catch(function () {})); /* 逐个预缓存:单个失败不拖垮整包 */
