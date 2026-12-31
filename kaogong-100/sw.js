@@ -1,6 +1,6 @@
 /* 考公学习 · 反复学 — offline cache */
-var CACHE = 'kaogong100-v139-pack11-shards-int'; /* v138整合:教学真同型/难度/解疑ID/申论三闸+首页工具宫格匀称/未掌握重学路/不完整批改不落盘/计数必修48 */
-var PRECACHE = ['index.html', 'ciyu.html', 'data/manifest.json', 'data/iso-bundle.json', 'data/iso-bundle-1.json', 'data/iso-bundle-2.json', 'data/iso-bundle-3.json', 'data/iso-bundle-4.json', 'data/subcategories.json', 'data/lesson-questions.json', 'data/quality-index.json', 'data/daily-essays-v1.json']; /* v137 首开离线:题包/小类同型索引/背诵手册/每日范文一并预缓存,单个失败不拖垮整包 */
+var CACHE = 'kaogong100-v140-pack11-shards-int'; /* v140:首屏骨架/隐藏页与题包分片延迟空闲加载/观察器降载/首页继续学习短按钮/导航缓存优先防黑屏 */
+var PRECACHE = ['index.html', 'ciyu.html', 'data/manifest.json', 'data/iso-bundle.json', 'data/subcategories.json', 'data/lesson-questions.json', 'data/daily-essays-v1.json']; /* v140 预缓存只留首屏/离线必需小文件;题包4分片(约14MB)与quality-index不再安装期并行抢带宽,页面空闲/进练习按需拉取后走SWR入缓存,单个失败不拖垮整包 */
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all(PRECACHE.map(function (u) { return c.add(u).catch(function () {}); })); }).catch(function () {})); /* 逐个预缓存:单个失败不拖垮整包 */
   self.skipWaiting();
@@ -49,16 +49,18 @@ self.addEventListener('fetch', function (e) {
     var path = '';
     try { path = new URL(url).pathname; } catch (err) {}
     var isAppHome = path.charAt(path.length - 1) === '/' || /\/index\.html$/.test(path);
-    e.respondWith(fetch(e.request).then(function (res) {
-      if (res && res.ok) {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(isAppHome ? 'index.html' : e.request, copy); }).catch(function () {});
-      }
-      return res;
-    }).catch(function () {
-      return caches.match(isAppHome ? 'index.html' : e.request).then(function (hit) {
-        return hit || caches.match('index.html');
-      });
+    /* v140 导航改缓存优先+后台刷新:原来网络优先无超时,慢网/弱网退出重进要等整页1.4MB拉完才出画面(黑屏几秒);
+       有缓存先秒开,新版后台回填、下次打开生效;无缓存才等网络。 */
+    e.respondWith(caches.match(isAppHome ? 'index.html' : e.request).then(function (hit) {
+      var net = fetch(e.request).then(function (res) {
+        if (res && res.ok) {
+          var copy = res.clone();
+          caches.open(CACHE).then(function (c) { c.put(isAppHome ? 'index.html' : e.request, copy); }).catch(function () {});
+        }
+        return res;
+      }).catch(function () { return hit || caches.match('index.html'); });
+      if (hit) { e.waitUntil(net.catch(function () {})); return hit; }
+      return net;
     }));
   } else {
     e.respondWith(fetch(e.request).catch(function () { return caches.match(e.request); }));

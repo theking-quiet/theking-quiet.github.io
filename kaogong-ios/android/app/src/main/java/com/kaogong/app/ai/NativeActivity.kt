@@ -255,7 +255,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v139" // v138 三端一致;版本号只在「我的→设置」内显示,首页/我的概览不露
+const val APP_VERSION = "v140" // v140 三端一致;版本号只在「我的→设置」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -590,14 +590,14 @@ class Store(ctx: Context) {
         prefs.edit().putString("syncCode", v).putBoolean("sync-shared", shared)
             .remove("sync-last-at").putString("sync-last-hash", "").apply()
         lastSyncAt = null; lastHash = ""; localRevision = 0
-        syncNow(); pullIsoPack(); return true
+        syncNow(); pullIsoPack(force = true); return true
     }
     fun refreshBankCache(): Int {
         var n = 0
         try { cacheDir.listFiles()?.forEach { if (it.isFile) { it.delete(); n++ } } } catch (e: Exception) { }
         memCache.clear(); memCacheAt.clear(); fenbiCache = null
         synchronized(chunkCache) { chunkCache.clear() }
-        prefetch(); return n
+        prefetch(force = true); return n
     }
     private val dir = File(ctx.filesDir, "kaogong-native").apply { mkdirs() }
     val cacheDir = File(dir, "cache").apply { mkdirs() }
@@ -631,6 +631,8 @@ class Store(ctx: Context) {
         JSONObject(readFileOrNull("tomb-meta.json") ?: "{}")
     } catch (e: Exception) { JSONObject() }
     // v91治理/v92二稿状态机本地态(同步字段同名):账本/kp聚合/诊断/冲突/coach去重/二稿记录
+    // v140: v91-state.json 只读文件解析一次(旧版每个字段各读各解析一遍,共8遍,全在主线程)
+    private val govRootCache: JSONObject by lazy { loadGovRoot() }
     var attemptEvents by mutableStateOf(loadGovArray("attemptEvents"))
     var kpState by mutableStateOf(loadGovObj("kpState"))
     var coachIngested by mutableStateOf(loadGovObj("coachIngested"))
@@ -666,8 +668,8 @@ class Store(ctx: Context) {
     // 之后以 lesson-round-passed 是否存在为准，开新轮清空不会被旧进度回填。
     private fun loadRoundPassed(): Set<String> {
         if (prefs.contains("lesson-round-passed"))
-            return loadStringSet("lesson-round-passed").filter { it.matches(Regex("L([1-9]|[1-5][0-9]|6[0-6])")) }.toSet()
-        val migrated = lessonPassed.filter { it.matches(Regex("L([1-9]|[1-5][0-9]|6[0-6])")) }.toSet()
+            return loadStringSet("lesson-round-passed").filter { it.matches(LESSON_ID_RE) }.toSet()
+        val migrated = lessonPassed.filter { it.matches(LESSON_ID_RE) }.toSet()
         prefs.edit().putStringSet("lesson-round-passed", migrated)
             .putInt("lesson-round", 1).apply()
         return migrated
@@ -715,12 +717,12 @@ class Store(ctx: Context) {
     private fun loadGovRoot(): JSONObject = try {
         JSONObject(readFileOrNull("v91-state.json") ?: "{}")
     } catch (e: Exception) { JSONObject() }
-    private fun loadGovArray(k: String): JSONArray = loadGovRoot().optJSONArray(k) ?: JSONArray()
-    private fun loadGovObj(k: String): JSONObject = loadGovRoot().optJSONObject(k) ?: JSONObject()
-    private fun loadGovObjOrNull(k: String): JSONObject? = loadGovRoot().optJSONObject(k)
+    private fun loadGovArray(k: String): JSONArray = govRootCache.optJSONArray(k) ?: JSONArray()
+    private fun loadGovObj(k: String): JSONObject = govRootCache.optJSONObject(k) ?: JSONObject()
+    private fun loadGovObjOrNull(k: String): JSONObject? = govRootCache.optJSONObject(k)
     // Schema迁移:二稿记录旧名essayDrafts(对象值)/新名essayDraftRecs双读,本机草稿文本仍essays
     private fun loadEssayDraftRecs(): JSONObject {
-        val root = loadGovRoot()
+        val root = govRootCache
         root.optJSONObject("essayDraftRecs")?.let { if (it.length() > 0) return it }
         val legacy = root.optJSONObject("essayDrafts")
         if (legacy != null) {
@@ -733,7 +735,7 @@ class Store(ctx: Context) {
         return root.optJSONObject("essayDraftRecs") ?: JSONObject()
     }
     private fun loadEssayDue(): JSONArray =
-        loadGovRoot().optJSONArray("essayDue") ?: JSONArray()
+        govRootCache.optJSONArray("essayDue") ?: JSONArray()
     fun saveGov() {
         val o = JSONObject().put("attemptEvents", attemptEvents).put("kpState", kpState)
             .put("coachIngested", coachIngested).put("qualityAudit", qualityAudit)
@@ -900,12 +902,19 @@ class Store(ctx: Context) {
     var syncNote by mutableStateOf("")
     // 题包本机状态(设置页小字):题数/版本/人话状态;明文只存本机,云端只存密文
     private val isoInit = isoLocalSummary(File(appCtx.filesDir, "kg-isolation-pack.json"))
+    // v140: 题包摘要按文件(长度+修改时间)缓存,同文件不再整包解析数题
+    private var isoSummaryKey: Pair<Long, Long>? =
+        File(appCtx.filesDir, "kg-isolation-pack.json").let {
+            if (it.exists()) it.length() to it.lastModified() else 0L to 0L }
+    private var isoSummaryCache: Pair<Int, Int>? = isoInit
     var isoCount by mutableIntStateOf(isoInit.first)
     var isoVersion by mutableIntStateOf(isoInit.second)
     var isoStatus by mutableStateOf(if (isoInit.first > 0)
         "已导入 ${isoInit.first} 题（v${isoInit.second}）· 题面只存本机，云端只存密文"
         else "题包正在自动加载…")
     private val isoBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var lastIsoPullAt: Long = 0L // v140 题包拉取节流,回首页不反复全量检查
+    private val prefetchStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     private var isoBundleCheckedForVersion = -1 // v126:已比过随包bundle的本机版本,同版不重复读文件
     var doneVersion by mutableIntStateOf(0)
     private val syncBusy = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -940,21 +949,35 @@ class Store(ctx: Context) {
     // 本地错题),已做取三者最大值,正确率分母用同一派生值,为0显示「—」。
     // 497道质检暂缓题不进错题/事件账本计分,天然不计入。
     // v137 样板15屏已删:旧样板错题不再计入展示,免无入口死计数(数据保留不动)
-    val wrongUniqueCount: Int get() =
-        wrong.map { if (it.qid != 0) "q" + it.qid
+    // v140: 计数按列表引用缓存(列表只替换不原地改),重组不再全量去重/扫账本
+    private var wrongUniqueCacheFor: List<WrongItem>? = null
+    private var wrongUniqueCacheVal: Int = 0
+    private var attemptUniqueCacheFor: JSONArray? = null
+    private var attemptUniqueCacheVal: Int = 0
+    val wrongUniqueCount: Int get() {
+        val w = wrong
+        if (wrongUniqueCacheFor !== w) {
+            wrongUniqueCacheVal = w.map { if (it.qid != 0) "q" + it.qid
                     else it.key.ifEmpty { qKeyOf(it.stem, it.options, it.answer) } }
-            .distinct().size + isoWrongTotal(appCtx)
+                .distinct().size
+            wrongUniqueCacheFor = w
+        }
+        return wrongUniqueCacheVal + isoWrongTotal(appCtx)
+    }
     val pendingReviewCount: Int get() =
         reviewQueue.size + isoWrongTotal(appCtx)
     val attemptUniqueCount: Int get() {
+        val ev = attemptEvents
+        if (attemptUniqueCacheFor === ev) return attemptUniqueCacheVal
         val seen = mutableSetOf<String>()
-        for (i in 0 until attemptEvents.length()) {
-            val e = attemptEvents.optJSONObject(i) ?: continue
+        for (i in 0 until ev.length()) {
+            val e = ev.optJSONObject(i) ?: continue
             if (e.optBoolean("gated")) continue
             val qid = e.optInt("qid")
             if (qid != 0) seen.add("q" + qid)
             else e.optString("qkey").takeIf { it.isNotEmpty() }?.let { seen.add(it) }
         }
+        attemptUniqueCacheFor = ev; attemptUniqueCacheVal = seen.size
         return seen.size
     }
     val doneDisplay: Int get() = maxOf(doneCount, wrongUniqueCount, attemptUniqueCount)
@@ -987,14 +1010,21 @@ class Store(ctx: Context) {
     // v6包约4MB,按文件长度+修改时间缓存解析结果,分类页重组不反复解析
     private var isoPackCacheKey: Pair<Long, Long>? = null
     private var isoPackCache: IsoPack? = null
-    fun isoPack(): IsoPack? = try {
-        val f = isoPackFile()
-        val key = f.length() to f.lastModified()
-        if (isoPackCacheKey == key && isoPackCache != null) isoPackCache
-        else parseIsoPack(f.readText(Charsets.UTF_8)).also {
-            isoPackCacheKey = key; isoPackCache = it
-        }
-    } catch (e: Exception) { null }
+    private val isoPackLock = Any() // v140 防多线程重复整包解析
+    private var isoPoolCountCacheKey: Pair<Long, Long>? = null
+    private var isoPoolCountCache: Map<String, Int>? = null
+    fun isoPack(): IsoPack? = synchronized(isoPackLock) {
+        try {
+            val f = isoPackFile()
+            val key = f.length() to f.lastModified()
+            if (isoPackCacheKey == key && isoPackCache != null) isoPackCache
+            else parseIsoPack(f.readText(Charsets.UTF_8)).also {
+                isoPackCacheKey = key; isoPackCache = it
+            }
+        } catch (e: Exception) { null }
+    }
+    // v140: 启动后后台预解析题包,点进刷题/教学/复测时主线程只命中缓存
+    suspend fun preloadIsoPack() { withContext(Dispatchers.IO) { isoPack() } }
     fun isoQuestionByQid(qid: String): Question? =
         isoPack()?.questions?.firstOrNull { it.qid == qid }?.toQuestion()
     // 旧版错题键 "idx-<下标>" 迁移:答题记/清错题时一并处理旧键
@@ -1006,11 +1036,12 @@ class Store(ctx: Context) {
         if (want <= 0) return emptyList()
         val mod = isoModuleForCat(catKey)
         if (mod == "") return emptyList()
+        // v140: 惰性序列,只转换实际抽中的题,不再把整模块上千题全转一遍
         return (isoPack()?.questions ?: emptyList())
             .filter { it.pool && (mod == null || it.module == mod) }
-            .shuffled().map { it.toQuestion() }
+            .shuffled().asSequence().map { it.toQuestion() }
             .filter { it.s !in excludeStems }
-            .distinctBy { it.isoQid }.take(want)
+            .distinctBy { it.isoQid }.take(want).toList()
     }
     // 模考混入题包计分题:按试卷各模块题量约一成替换同模块槽位(图形模块无题包
     // 图形题不混),总题量/模块结构不变,不单独列;题包未加载则原卷照常考。
@@ -1036,9 +1067,17 @@ class Store(ctx: Context) {
         return out
     }
     // 各分类 pool 题数(长名键),分类页题量 = 主库 + pool
-    fun isoPoolCountByModule(): Map<String, Int> =
-        (isoPack()?.questions ?: emptyList()).filter { it.pool }
-            .groupingBy { isoLongModule(it.module) }.eachCount()
+    fun isoPoolCountByModule(): Map<String, Int> = synchronized(isoPackLock) {
+        val pack = isoPack()
+        if (pack == null) emptyMap()
+        else {
+            val key = isoPackCacheKey; val cached = isoPoolCountCache
+            if (cached != null && key != null && isoPoolCountCacheKey == key) cached
+            else pack.questions.filter { it.pool }
+                .groupingBy { isoLongModule(it.module) }.eachCount()
+                .also { isoPoolCountCacheKey = key; isoPoolCountCache = it }
+        }
+    }
 // 计数口径见文件头集中常量(51423/48251),题包题按模块混入
     // 已加载则以实际包为准(旧包显示实际数,不冒充v6)。
     fun isoPoolCountsForDisplay(): Map<String, Int> {
@@ -1157,7 +1196,17 @@ class Store(ctx: Context) {
         kpStats.forEach { (k, v) -> o.put(k, JSONObject().put("attempts", v.first).put("correct", v.second)) }
         writeFile("kp-stats.json", o.toString())
     }
-    val reviewDue: List<ReviewItem> get() = reviewQueue.filter { it.next <= webDay() }
+    private var reviewDueCacheFor: List<ReviewItem>? = null
+    private var reviewDueCacheDay: String = ""
+    private var reviewDueCacheVal: List<ReviewItem> = emptyList()
+    val reviewDue: List<ReviewItem> get() {
+        val q = reviewQueue; val day = webDay()
+        if (reviewDueCacheFor !== q || reviewDueCacheDay != day) {
+            reviewDueCacheVal = q.filter { it.next <= day }
+            reviewDueCacheFor = q; reviewDueCacheDay = day
+        }
+        return reviewDueCacheVal
+    }
     fun scheduleReview(module: String, q: Question, kpId: String = "",
                        errTag: String = "", exp: String = "") {
         if (q.isoQid.isNotEmpty()) return // v128 题包题不进 reviewQueue 明文同步
@@ -2025,7 +2074,9 @@ class Store(ctx: Context) {
     }
 
     // 启动后空闲预取小索引（合计约1MB），刷题/申论/时政打开即用；不预下大题库分片省流量
-    fun prefetch() {
+    fun prefetch(force: Boolean = false) {
+        if (!force && !prefetchStarted.compareAndSet(false, true)) return // v140 防重复预取
+        if (force) prefetchStarted.set(true)
         scope.launch(Dispatchers.IO) {
             // 刷题最先用分类索引：不等待、先下先解析，用户点进刷题时多半已就绪
             try { fenbiIndex() } catch (e: Exception) { }
@@ -3083,19 +3134,20 @@ class Store(ctx: Context) {
     private class SyncAbort(message: String) : Exception(message)
     // 严格GET云端行:任何失败(网络/HTTP/解析/state非对象)抛错熔断,绝不当空云端整行覆盖。
     // 返回null仅表示GET成功且确无此行。
-    private suspend fun fetchCloudRow(): JSONObject? {
-        val text = withContext(Dispatchers.IO) {
-            httpGet("$SUPABASE_URL/rest/v1/kaogong_progress?id=eq.${syncRowId()}&select=state,updated_at",
-                sbHeaders(), 20000)
-        }
+    private suspend fun fetchCloudRow(): JSONObject? = withContext(Dispatchers.IO) {
+        // v140: 网络+大JSON解析都在IO,不占主线程;合并仍回主线程串行(JSONObject非线程安全)
+        val text = httpGet("$SUPABASE_URL/rest/v1/kaogong_progress?id=eq.${syncRowId()}&select=state,updated_at",
+            sbHeaders(), 20000)
         val rows = try { JSONArray(text) } catch (e: Exception) {
             throw SyncAbort("云端响应解析失败，已熔断不覆盖")
         }
-        if (rows.length() == 0) return null
-        val row = rows.optJSONObject(0) ?: throw SyncAbort("云端行异常，已熔断不覆盖")
-        if (row.optJSONObject("state") == null)
-            throw SyncAbort("云端state异常，已熔断不覆盖")
-        return row
+        if (rows.length() == 0) null
+        else {
+            val row = rows.optJSONObject(0) ?: throw SyncAbort("云端行异常，已熔断不覆盖")
+            if (row.optJSONObject("state") == null)
+                throw SyncAbort("云端state异常，已熔断不覆盖")
+            row
+        }
     }
 
     suspend fun cloudPull() {
@@ -3360,16 +3412,29 @@ class Store(ctx: Context) {
             val pack = parseIsoPack(plain) ?: return
             if (isoCount > 0 && pack.version <= isoVersion) return // 内层 pack 不比本机新不覆盖
             if (writeIsoPackFile(plain)) {
-                refreshIsoLocal()
+                setIsoSummaryFromPack(pack)
                 isoStatus = "题包已就绪：${pack.questions.size} 题（v${pack.version}），计分题已按模块混入刷题、教学与模考"
             }
         } catch (e: Exception) { /* 随包加载失败静默,导入/云同步兜底仍在 */ }
     }
     private fun refreshIsoLocal() {
-        val s = isoLocalSummary(isoPackFile()); isoCount = s.first; isoVersion = s.second
+        val f = isoPackFile()
+        val key = if (f.exists()) f.length() to f.lastModified() else 0L to 0L
+        val cached = isoSummaryCache
+        val s = if (cached != null && isoSummaryKey == key) cached
+            else isoLocalSummary(f).also { isoSummaryKey = key; isoSummaryCache = it }
+        isoCount = s.first; isoVersion = s.second
+    }
+    // v140: 已解析出pack时直接记摘要,不再为数题把整包重解析一遍
+    private fun setIsoSummaryFromPack(pack: IsoPack) {
+        val f = isoPackFile()
+        isoSummaryKey = if (f.exists()) f.length() to f.lastModified() else null
+        isoSummaryCache = pack.questions.size to pack.version
+        isoCount = pack.questions.size; isoVersion = pack.version
     }
     private fun writeIsoPackFile(text: String): Boolean = try {
         isoPackCacheKey = null; isoPackCache = null
+        isoPoolCountCacheKey = null; isoPoolCountCache = null
         val f = isoPackFile(); val tmp = File(f.parentFile, f.name + ".tmp")
         tmp.writeText(text, Charsets.UTF_8)
         if (!tmp.renameTo(f)) { tmp.copyTo(f, overwrite = true); tmp.delete() }
@@ -3431,7 +3496,7 @@ class Store(ctx: Context) {
                     } ?: throw Exception("文件打不开")
                 }
                 val text = raw.trimStart('\uFEFF')
-                val pack = parseIsoPack(text)
+                val pack = withContext(Dispatchers.Default) { parseIsoPack(text) }
                 if (pack == null) {
                     isoStatus = "这个文件不是题包，没有导入，本机原包保留"
                     return@launch
@@ -3440,7 +3505,7 @@ class Store(ctx: Context) {
                 if (!saved) {
                     isoStatus = "导入失败：本机存不下题包，原包保留"; return@launch
                 }
-                refreshIsoLocal()
+                setIsoSummaryFromPack(pack)
                 prefs.edit().putBoolean("iso-pending-upload", true).apply()
                 val skipNote = if (pack.rawCount > pack.questions.size)
                     "（跳过 ${pack.rawCount - pack.questions.size} 道格式不对的题）" else ""
@@ -3459,8 +3524,12 @@ class Store(ctx: Context) {
     // 启动/首页出现自动拉取:云端版本更高或本机无包才解密落本机;
     // 无行/解不开/离线都静默保留本地,只给人话状态。本机有包而云端无行或本机更新
     // 且上次没传成时补传密文(自愈),不让旧云端盖掉刚导入的包。
-    fun pullIsoPack() {
+    fun pullIsoPack(force: Boolean = false) {
+        // v140: 30秒内不重复全量检查(启动与回首页共用);换同步码时force直达
+        val nowMs = System.currentTimeMillis()
+        if (!force && nowMs - lastIsoPullAt < 30000L) return
         if (!isoBusy.compareAndSet(false, true)) return
+        lastIsoPullAt = nowMs
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { loadIsoBundleIfNeeded() }
@@ -3476,13 +3545,14 @@ class Store(ctx: Context) {
                     if (rows.length() == 0) null
                     else rows.optJSONObject(0)?.optJSONObject("state")
                 }
-                refreshIsoLocal()
+                withContext(Dispatchers.IO) { refreshIsoLocal() }
                 val localText = withContext(Dispatchers.IO) {
                     try {
                         isoPackFile().takeIf { it.exists() }?.readText(Charsets.UTF_8)
                     } catch (e: Exception) { null }
                 }
-                val localPack = localText?.let { parseIsoPack(it) }
+                val localPack = withContext(Dispatchers.Default) {
+                    localText?.let { parseIsoPack(it) } }
                 val pending = prefs.getBoolean("iso-pending-upload", false)
                 if (rowState == null || rowState.optString("kind") != "kg-iso-cipher") {
                     if (localPack != null && localText != null) {
@@ -3501,7 +3571,8 @@ class Store(ctx: Context) {
                 when {
                     localPack == null || cloudVersion > localPack.version -> {
                         val plain = withContext(Dispatchers.IO) { isoDecryptState(rowState) }
-                        val pack = plain?.let { parseIsoPack(it) }
+                        val pack = withContext(Dispatchers.Default) {
+                            plain?.let { parseIsoPack(it) } }
                         if (plain == null || pack == null || pack.version != cloudVersion) {
                             isoStatus = (if (localPack != null)
                                 "本机已有 ${localPack.questions.size} 题，云端那份解不开，已保留本机。"
@@ -3511,7 +3582,7 @@ class Store(ctx: Context) {
                             val saved = withContext(Dispatchers.IO) { writeIsoPackFile(plain) }
                             if (saved) {
                                 prefs.edit().putBoolean("iso-pending-upload", false).apply()
-                                refreshIsoLocal()
+                                setIsoSummaryFromPack(pack)
                                 isoStatus = "已自动同步题包：${pack.questions.size} 题（v${pack.version}），计分题已按模块混入刷题、教学与模考"
                             } else {
                                 isoStatus = "题包拉到了但本机存不下，下次回「学习」页再试"
@@ -3533,12 +3604,17 @@ class Store(ctx: Context) {
                     }
                 }
             } catch (e: Exception) {
-                refreshIsoLocal()
+                try { withContext(Dispatchers.IO) { refreshIsoLocal() } }
+                catch (e2: Exception) { }
                 isoStatus = if (isoCount > 0)
                     "本机已有 $isoCount 题（离线也能练）；联网后自动同步。联网后回「学习」页会自动重试"
                 else
                     "还没拉到题包：题包随包自动加载，联网后回「学习」页再试"
-            } finally { isoBusy.set(false) }
+            } finally {
+                isoBusy.set(false)
+                // v140: 题包就绪后后台预解析,首次刷题/复测不卡主线程
+                scope.launch { try { preloadIsoPack() } catch (e: Exception) { } }
+            }
         }
     }
 
@@ -3763,11 +3839,13 @@ fun NetImage(url: String, widthPx: Int, formula: Boolean = false, maxHeightDp: I
 
 class NativeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // v140: installSplashScreen 须在 super.onCreate 前调用(官方要求),
+        // 旧版在super后装,冷启动/退出重进易黑屏几秒才出首帧。
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         applyUiVersion(getSharedPreferences("kaogong", Context.MODE_PRIVATE).getInt("uiVersion", 0))
         // 全屏沉浸：启动图只在冷启动出现，之后切 postSplashScreenTheme 纯色底，
         // 状态栏/导航栏透明与 App 背景融为一体，不再露青绿启动图色带。
-        installSplashScreen()
         enableEdgeToEdge()
         setContent {
             val dark = isSystemInDarkTheme()
@@ -3964,7 +4042,35 @@ fun TabIcon(index: Int, color: Color) {
 @Composable
 fun RootView() {
     val ctx = LocalContext.current
-    val store = remember { Store(ctx) }
+    // v140: 首屏先出,Store(读十余个JSON文件/题包摘要)与66课大JSON解析移IO后台,
+    // 旧版在主线程remember里同步做完才画第一帧,是黑屏/卡死主因。只初始化一次。
+    var store by remember { mutableStateOf<Store?>(null) }
+    LaunchedEffect(Unit) {
+        if (store == null) store = withContext(Dispatchers.IO) {
+            LESSON_SEQUENCE.size // 66课解析在后台,首页主卡只读缓存
+            Store(ctx.applicationContext)
+        }
+    }
+    val readyStore = store
+    if (readyStore == null) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("考公学习", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Teal)
+            Spacer(Modifier.height(16.dp))
+            CircularProgressIndicator(color = Teal)
+            Spacer(Modifier.height(12.dp))
+            Text("正在打开学习进度…", fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
+    RootContent(readyStore)
+}
+
+@Composable
+fun RootContent(store: Store) {
+    val ctx = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val stackSaver = remember(store) {
         listSaver<List<Screen>, String>(
@@ -3982,9 +4088,10 @@ fun RootView() {
 
     // 启动时拉一次云端进度（无 key/离线静默降级为本机进度）
     LaunchedEffect(Unit) {
-        store.prefetch()
-        store.pullIsoPack() // 题包密文行小,启动即拉;与首页出现拉取共用忙锁去重
-        delay(2000) // 先让首屏与分类索引跑完，云同步不抢启动带宽
+        delay(350) // v140 先让首屏画完再跑后台活,不抢第一帧
+        store.prefetch() // IO后台预取小索引,防重复
+        store.pullIsoPack() // 题包后台拉取/解密,30秒节流+忙锁去重
+        delay(2200) // 云同步延后,不抢启动
         store.cloudPull()
     }
     // 返回层级：子页逐级退 → 非首页页签先回「学习」页 → 首页双击返回才退出（防误触）
@@ -4036,15 +4143,23 @@ fun RootView() {
                     modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
                         .background(MaterialTheme.colorScheme.error).padding(10.dp))
             }
+            // v140: 三锁判定remember缓存,重组不再反复扫课表/正则
+            val mockOk = remember(store.roundPassed, store.lessonPassed,
+                store.mockHistory, store.mockProgressJson) { mockUnlocked(store) }
+            val essayOk = remember(store.roundPassed, store.lessonPassed, store.teach5,
+                store.essayDrafts, store.aiGrades, store.essayDraftRecs) {
+                essayUnlocked(ctx, store) }
+            val practiceOk = remember(store.roundPassed, store.lessonPassed) {
+                practiceUnlocked(ctx, store) }
             // v134 绕锁守卫:恢复栈/深链进练习/申论/模考类页面同样过三锁,不只靠入口隐藏
             val guardLock: Triple<String, String, () -> Unit>? = when {
                 current is Screen.MockExam ||
                     current is Screen.MockReview ->
-                    if (mockUnlocked(store)) null else Triple("模拟考试还没开",
+                    if (mockOk) null else Triple("模拟考试还没开",
                         "整卷最后练：必修过关 6 课后这里自动开（选修不算）。先一课一课学会。",
                         { stack = emptyList(); tab = 1 })
                 current is Screen.EssayList || current is Screen.EssayDetail ->
-                    if (essayUnlocked(ctx, store)) null else Triple("申论真题还没开",
+                    if (essayOk) null else Triple("申论真题还没开",
                         "先过关 1 节申论课（老师带你找动作句、删字、拼装），这里自动开，不用一上来空白写。",
                         { stack = emptyList(); tab = 0; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
                 // v138 范文/时政/全部工具页首日不锁(先带练);每日/弱项/自定义/闪卡等练习工具仍过练习锁
@@ -4052,7 +4167,7 @@ fun RootView() {
                     current is Screen.Custom || current is Screen.Weak ||
                     current is Screen.Cats || current is Screen.Instant ||
                     current is Screen.Review || current is Screen.Recite ->
-                    if (practiceUnlocked(ctx, store)) null else Triple("练习还没开",
+                    if (practiceOk) null else Triple("练习还没开",
                         "先教会再刷题：过关 1 节必修课，这里自动开。",
                         { stack = emptyList(); tab = 0; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
                 else -> null
@@ -4156,7 +4271,7 @@ fun RootView() {
                     { push(Screen.MockExam(it, false)) },
                     { push(Screen.MockExam(null, true)) },
                     { push(Screen.MockReview) }, { pop() },
-                    locked = !mockUnlocked(store),
+                    locked = !mockOk,
                     onGoLesson = { stack = emptyList(); tab = 0; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } },
                     openEssay = { stack = emptyList(); tab = 3 })
                 is Screen.MockExam -> MockExamView(current.mock, current.resume, store,
@@ -4206,11 +4321,11 @@ fun RootView() {
                         { push(Screen.Lessons) }, { push(Screen.MockList) },
                         { push(Screen.Shizheng) }, { push(Screen.Tools) },
                         { push(Screen.Cats) },
-                        locked = !practiceUnlocked(ctx, store),
-                        mockLocked = !mockUnlocked(store),
+                        locked = !practiceOk,
+                        mockLocked = !mockOk,
                         onGoLesson = { tab = 0; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
                     3 -> EssayView(store, { cat, entries -> push(Screen.EssayList(cat, entries)) }, { push(Screen.EssayDetail(it)) }, { l, seg -> push(Screen.Coach(l, seg)) },
-                        locked = !essayUnlocked(ctx, store),
+                        locked = !essayOk,
                         onGoLesson = { tab = 0; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
                     else -> MineView(store, { push(Screen.WrongCats) },
                         { push(Screen.FavList) }, { push(Screen.Coach(it)) })
@@ -4498,6 +4613,32 @@ fun HomeToolCard(title: String, sub: String, modifier: Modifier = Modifier, onCl
     }
 }
 
+// v140: 计时卡独立成组件,每秒跳字只重组这一张卡,不再拖整页首页重算;
+// 标题常显时间、副文说清状态,不再像空按钮。
+@Composable
+fun HomeTimerCard(modifier: Modifier = Modifier) {
+    var timerAcc by remember { mutableLongStateOf(0L) }
+    var timerStart by remember { mutableLongStateOf(0L) }
+    var timerNow by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(timerStart) {
+        while (timerStart > 0L) { timerNow = System.currentTimeMillis(); delay(1000) }
+    }
+    val timerTotal = timerAcc + if (timerStart > 0L) timerNow - timerStart else 0L
+    val mm = (timerTotal / 60000).toString().padStart(2, '0')
+    val ss = (timerTotal / 1000 % 60).toString().padStart(2, '0')
+    HomeToolCard(
+        title = "计时 $mm:$ss",
+        sub = when {
+            timerStart > 0L -> "运行中 · 点暂停"
+            timerTotal >= 1000L -> "已暂停 · 点继续"
+            else -> "专注计时 · 点开始"
+        },
+        modifier = modifier) {
+        if (timerStart > 0L) { timerAcc += System.currentTimeMillis() - timerStart; timerStart = 0L }
+        else { timerStart = System.currentTimeMillis(); timerNow = timerStart }
+    }
+}
+
 @Composable
 fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
              openLesson: (Lesson) -> Unit, openMock: () -> Unit, openShizheng: () -> Unit,
@@ -4511,7 +4652,12 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
              openAllCourses: () -> Unit = {},
              openScreen: (Screen) -> Unit = {}) {
     // v138 首页:主卡+范文/时政大卡+错题/计时+背诵/周卡/每日小卡+弱项通栏+全部工具
-    LaunchedEffect(Unit) { store.pullIsoPack() } // 题包自动加载(忙锁去重)
+    // v140: 首页数据remember缓存(只随相关状态变),重组不重算;题包拉取走节流
+    LaunchedEffect(Unit) { store.pullIsoPack() }
+    val exitDue = remember(store.teach5) { exitReviewDueLessons(store) }
+    val wrongCount = remember(store.wrong, store.doneVersion) { store.wrongUniqueCount }
+    val reviewDueCount = remember(store.reviewQueue) { store.reviewDue.size }
+    val weekly = remember { commonsWeeklyLesson() }
     Column(Modifier.fillMaxSize()) {
         TopBar("考公学习")
         Column(Modifier.weight(1f).fillMaxWidth()
@@ -4519,38 +4665,32 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
             .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // v138 一条线唯一主按钮(到期复测优先,否则必修下一课/未掌握重学/毕业考)
-            if (exitReviewDueLessons(store).isNotEmpty()) ExitReviewDueCard(store)
+            if (exitDue.isNotEmpty()) ExitReviewDueCard(store)
             else CoachHeroCard(store, openCoach, openCoachPick, openReview, openEssay, openMock)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeToolCard("每日范文", "先带练拆结构，再仿写一句", Modifier.weight(1f)) { openFanwen() }
-                HomeToolCard("每月时政", "先总结带练，再做题", Modifier.weight(1f)) { openShizheng() }
+            // v140: 同行等宽等高(IntrinsicSize.Max+fillMaxHeight),布局匀称无空卡
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeToolCard("每日范文", "先带练拆结构，再仿写一句",
+                    Modifier.weight(1f).fillMaxHeight()) { openFanwen() }
+                HomeToolCard("每月时政", "先总结带练，再做题",
+                    Modifier.weight(1f).fillMaxHeight()) { openShizheng() }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeToolCard("错题本", if (store.wrongUniqueCount > 0) "${store.wrongUniqueCount} 道 · 到期复测 ${store.reviewDue.size}" else "答错自动收进来",
-                    Modifier.weight(6f)) { openWrongCats() }
-                var timerAcc by remember { mutableLongStateOf(0L) }
-                var timerStart by remember { mutableLongStateOf(0L) }
-                var timerNow by remember { mutableLongStateOf(0L) }
-                LaunchedEffect(timerStart) {
-                    while (timerStart > 0L) { timerNow = System.currentTimeMillis(); delay(500) }
-                }
-                val timerTotal = timerAcc + if (timerStart > 0L) timerNow - timerStart else 0L
-                HomeToolCard(
-                    if (timerTotal < 1000L && timerStart == 0L) "计时"
-                    else "计时 ${timerTotal / 60000}:${(timerTotal / 1000 % 60).toString().padStart(2, '0')}" +
-                         if (timerStart == 0L) " ⏸" else "",
-                    "点开始/暂停", Modifier.weight(4f)) {
-                    if (timerStart > 0L) { timerAcc += System.currentTimeMillis() - timerStart; timerStart = 0L }
-                    else { timerStart = System.currentTimeMillis(); timerNow = timerStart }
-                }
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeToolCard("错题本", if (wrongCount > 0) "$wrongCount 道 · 到期复测 $reviewDueCount" else "答错自动收进来",
+                    Modifier.weight(1f).fillMaxHeight()) { openWrongCats() }
+                HomeTimerCard(Modifier.weight(1f).fillMaxHeight())
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeToolCard("背诵手册", "词语速记", Modifier.weight(1f)) { openScreen(Screen.Ciyu) }
-                val weekly = commonsWeeklyLesson()
-                HomeToolCard("常识周卡", weekly?.title ?: "每周一门常识", Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeToolCard("背诵手册", "词语速记",
+                    Modifier.weight(1f).fillMaxHeight()) { openScreen(Screen.Ciyu) }
+                HomeToolCard("常识周卡", weekly?.title ?: "每周一门常识",
+                    Modifier.weight(1f).fillMaxHeight()) {
                     weekly?.let { openCoach(it) }
                 }
-                HomeToolCard("每日一练", "10 题混合", Modifier.weight(1f)) { openScreen(Screen.Daily) }
+                HomeToolCard("每日一练", "10 题混合",
+                    Modifier.weight(1f).fillMaxHeight()) { openScreen(Screen.Daily) }
             }
             EntryRow("弱", "弱项练习", "按错题数排，先补最弱的") { openScreen(Screen.Weak) }
             EntryRow("全", "全部工具", "学习 / 练习 / 申论 / 资料") { openScreen(Screen.Tools) }
@@ -4562,13 +4702,31 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
 // v134 出口复测到期次级卡:1道变式点选(真洗牌),答完按1/3/7天推进,不挡主线
 @Composable
 fun ExitReviewDueCard(store: Store) {
-    val due = exitReviewDueLessons(store)
+    val due = remember(store.teach5) { exitReviewDueLessons(store) }
     val lesson = due.firstOrNull() ?: return
     // v135 延迟复测换题面:优先题包同模块未露面题;抽不到才用课内回看题并明示不算独立
-    val seenStems = (lesson.quiz + listOfNotNull(lesson.ex, lesson.ex2)).map { it.s }.toSet()
-    val freshQ = remember(lesson.id, store.teach5Obj("exitReview", lesson.id)?.optString("due")) {
-        store.isoPoolQuestions(lesson.mod, 20, seenStems)
-            .firstOrNull { it.o.size >= 2 && it.a in it.o.indices }
+    // v140: 抽题移IO后台(旧版主线程整包解析+洗牌),抽好前只显占位不换题面
+    val dueKey = store.teach5Obj("exitReview", lesson.id)?.optString("due")
+    val seenStems = remember(lesson.id) {
+        (lesson.quiz + listOfNotNull(lesson.ex, lesson.ex2)).map { it.s }.toSet() }
+    var freshQ by remember(lesson.id, dueKey) { mutableStateOf<Question?>(null) }
+    var freshLoaded by remember(lesson.id, dueKey) { mutableStateOf(false) }
+    LaunchedEffect(lesson.id, dueKey) {
+        freshQ = withContext(Dispatchers.IO) {
+            store.isoPoolQuestions(lesson.mod, 20, seenStems)
+                .firstOrNull { it.o.size >= 2 && it.a in it.o.indices }
+        }
+        freshLoaded = true
+    }
+    if (!freshLoaded) {
+        Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("到期复测 · ${lesson.id} ${lesson.title}",
+                fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+            Text("正在抽一道没见过的变式题…", fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
     }
     val baseQ = freshQ ?: (lesson.quiz + listOfNotNull(lesson.ex, lesson.ex2))
         .firstOrNull { it.o.size >= 2 && it.a in it.o.indices } ?: return
@@ -7320,9 +7478,16 @@ fun lessonPassLine(lesson: Lesson, total: Int): Int =
 
 // 微课按编号自然序 L1..L66;v134 主线只走必修48,选修18不挡主线与解锁
 fun lessonNum(id: String): Int = id.removePrefix("L").toIntOrNull() ?: Int.MAX_VALUE
-fun lessonSequence(): List<Lesson> = LESSONS.sortedBy { lessonNum(it.id) }
-fun mandatorySequence(): List<Lesson> = lessonSequence().filter { !isElectiveLesson(it.id) }
-fun electiveSequence(): List<Lesson> = lessonSequence().filter { isElectiveLesson(it.id) }
+// v140: 课表排序/分组只算一次缓存,重组与判定不再反复排序过滤
+val LESSON_SEQUENCE: List<Lesson> by lazy { LESSONS.sortedBy { lessonNum(it.id) } }
+val MANDATORY_SEQUENCE: List<Lesson> by lazy {
+    LESSON_SEQUENCE.filter { !isElectiveLesson(it.id) } }
+val ELECTIVE_SEQUENCE: List<Lesson> by lazy {
+    LESSON_SEQUENCE.filter { isElectiveLesson(it.id) } }
+val LESSON_ID_RE = Regex("L([1-9]|[1-5][0-9]|6[0-6])")
+fun lessonSequence(): List<Lesson> = LESSON_SEQUENCE
+fun mandatorySequence(): List<Lesson> = MANDATORY_SEQUENCE
+fun electiveSequence(): List<Lesson> = ELECTIVE_SEQUENCE
 fun nextUnpassedLesson(passed: Set<String>): Lesson? =
     mandatorySequence().firstOrNull { it.id !in passed }
 fun prevLessonInSequence(lesson: Lesson): Lesson? {
@@ -7338,12 +7503,14 @@ val ZERO_STEPS = listOf("只看老师做一遍", "照着老师的方法点一题
 // 毕业考只认必修48全过,模考/整卷记录不能绕(与网页/iOS同规格)
 fun passedLessonIds(store: Store): Set<String> =
     (store.roundPassed + store.lessonPassed)
-        .filter { it.matches(Regex("L([1-9]|[1-5][0-9]|6[0-6])")) }.toSet()
+        .filter { it.matches(LESSON_ID_RE) }.toSet()
 // v135 阈值只数必修:选修过关不算练习/模考解锁(选修任意学、不挡也不凑数)
 fun passedCountForUnlock(store: Store): Int =
     passedLessonIds(store).count { !isElectiveLesson(it) }
 fun lessonGatePassed(store: Store, lesson: Lesson): Boolean =
-    lesson.id in passedLessonIds(store) ||
+    // v140: 直接查集合(旧版每课重建passed集合+跑正则,数48课=重建48遍);口径不变
+    (lesson.id.matches(LESSON_ID_RE) &&
+        (lesson.id in store.roundPassed || lesson.id in store.lessonPassed)) ||
         (lesson.mod == "申论" && coachObj(store, lesson.id)?.optBoolean("done") == true &&
             coachObj(store, lesson.id)?.optBoolean("pass") == true)
 fun mandatoryGatePassedCount(store: Store): Int =
@@ -9132,7 +9299,15 @@ fun LiuleiDrill(st: JSONObject, vSeed: Long, onMsg: (String) -> Unit,
 fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
                   openCoachPick: () -> Unit, openReview: () -> Unit,
                   openEssay: () -> Unit = {}, openMock: () -> Unit = {}) {
-    val today = coachTodayLesson(store)
+    // v140: 今日课/过关数/未掌握remember缓存,只随进度状态变,重组不重扫
+    val today = remember(store.teach5, store.roundPassed, store.lessonPassed,
+        store.reviewQueue) { coachTodayLesson(store) }
+    val passedCount = remember(store.teach5, store.roundPassed, store.lessonPassed) {
+        mandatoryGatePassedCount(store) }
+    val unm = remember(store.teach5, store.roundPassed, store.lessonPassed) {
+        firstUnmasteredRequired(store) }
+    val unmCount = remember(store.teach5, store.roundPassed, store.lessonPassed) {
+        unmasteredRequiredCount(store) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(Teal.copy(alpha = 0.10f))
         .border(1.dp, Teal.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
@@ -9141,7 +9316,7 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("今日学习", fontWeight = FontWeight.Bold, fontSize = 18.sp,
                 color = Teal, modifier = Modifier.weight(1f))
-            StatusBadge("必修学完放行 ${mandatoryGatePassedCount(store)}/48")
+            StatusBadge("必修学完放行 $passedCount/48")
         }
         if (today == null) {
             Text("必修 48 课已全部过关：行测整卷 + 申论整套限时做，选修任意学。",
@@ -9154,26 +9329,25 @@ fun CoachHeroCard(store: Store, openCoach: (Lesson) -> Unit,
             }
         } else {
             val (lesson, reason) = today
-            Text((if (reason.contains("重学未掌握")) "重学未掌握必修 ${lesson.id} ${lesson.title}：先看老师做，再照着做，最后自己做"
-                  else "接着学必修 ${lesson.id} ${lesson.title}：先看老师做，再照着做，最后自己做"),
-                fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp)
-            Text("${lessonPlainTitle(lesson)} · 约 ${lesson.mins} 分钟 · $reason",
+            // v140: 课程全名只作卡内小字,主按钮短文案不突兀
+            Text((if (reason.contains("重学未掌握")) "重学未掌握必修 ${lesson.id}「${lesson.title}」"
+                  else "必修 ${lesson.id}「${lesson.title}」"),
                 fontSize = 13.sp, lineHeight = 19.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            AppProgress(mandatoryGatePassedCount(store).toFloat() / 48f,
-                Modifier.fillMaxWidth())
+            Text("${lessonPlainTitle(lesson)} · 约 ${lesson.mins} 分钟 · $reason · 先看老师做，再照着做，最后自己做",
+                fontSize = 13.sp, lineHeight = 19.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AppProgress(passedCount.toFloat() / 48f, Modifier.fillMaxWidth())
             Button(onClick = { openCoach(lesson) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                Text(if (reason.contains("重学未掌握")) "重学这课：${lesson.id} ${lesson.title}"
-                     else "开始必修下一课：${lesson.id} ${lesson.title}",
+                Text("继续学习 · ${lesson.id}",
                     fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
             // 未掌握重学路常驻:主线没走完也能随时回补,不等毕业考锁死才找
-            val unm = firstUnmasteredRequired(store)
             if (unm != null && unm.id != lesson.id) {
-                Text("未掌握 ${unmasteredRequiredCount(store)} 课待重学 · 先重学 ${unm.id}「${unm.title}」›",
+                Text("未掌握 $unmCount 课待重学 · 先重学 ${unm.id}「${unm.title}」›",
                     fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .clickable(role = Role.Button) { openCoach(unm) }
@@ -9368,17 +9542,26 @@ fun isoLocalSummary(file: File): Pair<Int, Int> {
     } catch (e: Exception) { null }
     return if (pack == null) 0 to 0 else pack.questions.size to pack.version
 }
+// v140: 原文不变不重解析(旧版每次读计数都读prefs+解析JSON,首页重组反复触发)
+private var isoWrongRawCache: String? = null
+private var isoWrongMapCache: Map<String, Int> = emptyMap()
 fun isoWrongCounts(ctx: Context): Map<String, Int> {
     val raw = ctx.getSharedPreferences("kaogong-sample", Context.MODE_PRIVATE)
         .getString("v119.isoWrongCounts", "") ?: ""
-    if (raw.isEmpty()) return emptyMap()
-    val o = try { JSONObject(raw) } catch (e: Exception) { return emptyMap() }
-    return o.keys().asSequence().associateWith { o.optInt(it) }.filterValues { it > 0 }
+    if (raw == isoWrongRawCache) return isoWrongMapCache
+    val parsed = if (raw.isEmpty()) emptyMap() else try {
+        val o = JSONObject(raw)
+        o.keys().asSequence().associateWith { o.optInt(it) }.filterValues { it > 0 }
+    } catch (e: Exception) { emptyMap() }
+    isoWrongRawCache = raw; isoWrongMapCache = parsed
+    return parsed
 }
 fun saveIsoWrongCounts(ctx: Context, m: Map<String, Int>) {
     val o = JSONObject(); m.forEach { (k, v) -> if (v > 0) o.put(k, v) }
+    val raw = o.toString()
+    isoWrongRawCache = raw; isoWrongMapCache = m.filterValues { it > 0 }
     ctx.getSharedPreferences("kaogong-sample", Context.MODE_PRIVATE).edit()
-        .putString("v119.isoWrongCounts", o.toString()).apply()
+        .putString("v119.isoWrongCounts", raw).apply()
 }
 // v123 计数口径统一:错题/待复测按题数计(同题错多次仍1题);只存题号+次数于本机,不进云同步快照
 fun isoWrongTotal(ctx: Context): Int = isoWrongCounts(ctx).size

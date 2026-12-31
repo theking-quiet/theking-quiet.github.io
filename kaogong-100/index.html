@@ -1333,9 +1333,9 @@
           <button class="lstab" data-act="learn-sub" data-arg="course" role="tab" aria-selected="false">课程</button>
         </div>
         <div class="learn-panel on" id="learnPanel-today">
-          <div id="todayMainCard"></div>
+          <div id="todayMainCard"><div class="card kg-main-card"><div class="kg-today-lab">今日主线</div><h3>继续学习</h3><p class="set-note">正在打开你的进度…</p></div></div>
           <div id="repeatTodayBar"></div>
-          <div id="kgHomeTools"></div>
+          <div id="kgHomeTools"><div class="kg-home"><div class="kg-duo"><div class="kg-cardbtn"><span class="kg-ic">范</span><b>每日范文</b><span>先看拆解，再点选仿写一句</span></div><div class="kg-cardbtn"><span class="kg-ic">时</span><b>每月时政</b><span>先做 1 道题，再看本月条目</span></div></div></div></div>
         </div>
         <div class="learn-panel" id="learnPanel-course">
           <div id="courseFilterBar"></div>
@@ -1546,18 +1546,30 @@
       /* v134 统一规格:必修48+选修18;锁定阈值三端一致;已有进度不回锁。 */
       var KG_ELECTIVE = { L11:1,L12:1,L17:1,L18:1,L20:1,L42:1,L43:1,L44:1,L45:1,L46:1,L47:1,L53:1,L54:1,L55:1,L57:1,L58:1,L59:1,L60:1 };
       function kgIsElective(l) { return !!(l && KG_ELECTIVE[l.id]); }
-      function kgRequiredLessons() { return (typeof LESSONS !== "undefined" ? LESSONS : []).filter(function (l) { return !KG_ELECTIVE[l.id]; }); }
+      var _kgReqCache = null;
+      function kgRequiredLessons() { if (_kgReqCache) return _kgReqCache; var r = (typeof LESSONS !== "undefined" ? LESSONS : []).filter(function (l) { return !KG_ELECTIVE[l.id]; }); if (r.length) _kgReqCache = r; return r; }
+      /* v140:coach 进度 JSON 原来每判一课就整份 JSON.parse(首页/课程/解锁反复调),
+         改按原文内容缓存:原文没变不重解析,变了自动失效,口径不变。 */
+      var _kgCoachRaw = null, _kgCoachDb = {};
+      function kgCoachDb() {
+        try {
+          var raw = localStorage.getItem("kaogong-coach-v71") || "{}";
+          /* v140复审P2:parse成功才记raw;原文损坏抛错时返回旧缓存,不记raw免得坏原文被当已缓存、修好前一直空 */
+          if (raw !== _kgCoachRaw) { var parsed = JSON.parse(raw) || {}; _kgCoachRaw = raw; _kgCoachDb = parsed; }
+          return _kgCoachDb;
+        } catch (e) { return _kgCoachDb || {}; }
+      }
       function kgLessonDone(l) {
         try {
           if (S && S.passed && S.passed[l.id]) return true;
           if (S && S.unmastered && S.unmastered[l.id]) return true;
-          var db = JSON.parse(localStorage.getItem("kaogong-coach-v71") || "{}");
+          var db = kgCoachDb();
           var rec = db && db.lessons && db.lessons[l.id];
           return !!(rec && rec.done);
         } catch (e) { return false; }
       }
       function kgRequiredPassedCount() {
-        var db = {}; try { db = JSON.parse(localStorage.getItem("kaogong-coach-v71") || "{}"); } catch (e) {}
+        var db = kgCoachDb();
         return kgRequiredLessons().filter(function (l) {
           if (S && S.passed && S.passed[l.id]) return true;
           var rec = db && db.lessons && db.lessons[l.id];
@@ -1631,7 +1643,7 @@
         var _unm = kgFirstUnmasteredRequired(), _next = _unm || kgNextRequiredLesson();
         return '<div class="card"><h3>🔒 ' + t + '</h3><p class="muted">' + how + '</p><p class="muted">' + list + '</p>' +
           (kind === "essay" ? '<button type="button" class="btn tint" onclick="window.openCoach&&window.openCoach(\'L13\',\'essay\')">去学申论带练 ›</button> '
-           : _next ? '<button type="button" class="btn accent" data-act="open-lesson" data-arg="' + _next.id + '">' + (_unm ? "去重学未掌握课" : "去学下一课") + '：' + esc(_next.title) + ' ›</button> ' : '') +
+           : _next ? '<p class="muted">' + esc(_next.id + " · " + _next.title) + '</p><button type="button" class="btn accent" data-act="open-lesson" data-arg="' + _next.id + '">继续学习 ›</button> ' : '') +
           '<button type="button" class="btn tint" data-act="tab" data-arg="learn">回首页 ›</button></div>';
       }
       function kgLessonUnlocked(l, idx) {
@@ -1639,7 +1651,7 @@
           if (!l) return false;
           if (S && S.passed && S.passed[l.id]) return true;
           if (S && S.results && S.results[l.id]) return true;
-          var db = JSON.parse(localStorage.getItem("kaogong-coach-v71") || "{}");
+          var db = kgCoachDb();
           var rec = db && db.lessons && db.lessons[l.id];
           if (rec && (rec.step > 0 || rec.done)) return true;
           if (kgIsElective(l)) return kgUnlocked("practice");
@@ -1806,11 +1818,13 @@
       }
       /* 红标弱项：错题≥2，或作答≥5 且正确率<60%，或错题+待复测同时挂着 */
       function redWeakLessons(limit) {
-        var out = [];
+        var out = [], _wByKp = {}, _rByKp = {};
+        (S.wrong || []).forEach(function (w) { if (w.kpId) _wByKp[w.kpId] = (_wByKp[w.kpId] || 0) + 1; });
+        (S.reviewQueue || []).forEach(function (r) { if (r.kpId) _rByKp[r.kpId] = (_rByKp[r.kpId] || 0) + 1; });
         for (var i = 0; i < LESSONS.length; i++) {
           var l = LESSONS[i], kp = "kp-" + l.id.toLowerCase();
-          var wrongN = S.wrong.filter(function (w) { return w.kpId === kp; }).length;
-          var revN = (S.reviewQueue || []).filter(function (r) { return r.kpId === kp; }).length;
+          var wrongN = _wByKp[kp] || 0;
+          var revN = _rByKp[kp] || 0;
           var st = (S.kpStats || {})[kp];
           var pct = st && st.attempts ? Math.round(st.correct / st.attempts * 100) : null;
           var reasons = [];
@@ -1908,7 +1922,7 @@
         for (var _ui = 0; _ui < _req.length; _ui++) {
           if (S && S.unmastered && S.unmastered[_req[_ui].id] && !(S.passed && S.passed[_req[_ui].id])) { unm = _req[_ui]; break; }
         }
-        var h, sig;
+        var h, sig, _passedN = kgRequiredPassedCount();
         if (dueExit.length) {
           var dl = lessonById(dueExit[0].lid);
           sig = "exit|" + dueExit[0].lid + "|" + dueExit[0].due;
@@ -1916,16 +1930,16 @@
             '<p class="set-note">' + esc(dl ? dl.title : dueExit[0].lid) + ' · 遮住答案自己做，对了才算真会。</p>' +
             '<button type="button" class="btn accent kg-main-btn" data-act="kg-exit-review" data-arg="' + dueExit[0].lid + '">做复测变式 ›</button></div>';
         } else if (unm) {
-          sig = "unm|" + unm.id + "|" + kgRequiredPassedCount();
-          h = '<div class="card kg-main-card"><div class="kg-today-lab">今日主线 · 未掌握先重学</div><h3>重学 · ' + esc(unm.title) + '</h3>' +
-            '<p class="set-note">这课上次没过出口，先重学再往下。必修学完放行 ' + kgRequiredPassedCount() + ' / ' + _req.length + '。</p>' +
-            '<button type="button" class="btn accent kg-main-btn" data-act="open-lesson" data-arg="' + unm.id + '">重学这课 ›</button></div>';
+          sig = "unm|" + unm.id + "|" + _passedN;
+          h = '<div class="card kg-main-card"><div class="kg-today-lab">今日主线 · 未掌握先重学</div><h3>先把这课补上</h3>' +
+            '<p class="set-note">' + esc(unm.id + " · " + unm.title) + ' · 这课上次没过出口，先重学再往下。必修学完放行 ' + _passedN + ' / ' + _req.length + '。</p>' +
+            '<button type="button" class="btn accent kg-main-btn" data-act="open-lesson" data-arg="' + unm.id + '">继续学习 ›</button></div>';
         } else if (next) {
           var plain = kgPlainTitle(next);
-          sig = "next|" + next.id + "|" + kgRequiredPassedCount();
-          h = '<div class="card kg-main-card"><div class="kg-today-lab">今日主线 · 继续学</div><h3>' + esc(next.title) + '</h3>' +
-            '<p class="set-note">必修 ' + kgRequiredPassedCount() + ' / ' + _req.length + (plain ? ' · ' + esc(plain) : '') + '。先看老师做，再照着点。</p>' +
-            '<button type="button" class="btn accent kg-main-btn" data-act="open-lesson" data-arg="' + next.id + '">开始这课 ›</button></div>';
+          sig = "next|" + next.id + "|" + _passedN;
+          h = '<div class="card kg-main-card"><div class="kg-today-lab">今日主线</div><h3>' + esc(plain || "继续学习") + '</h3>' +
+            '<p class="set-note">' + esc(next.id + " · " + next.title) + ' · 必修学完放行 ' + _passedN + ' / ' + _req.length + '。先看老师做，再照着点。</p>' +
+            '<button type="button" class="btn accent kg-main-btn" data-act="open-lesson" data-arg="' + next.id + '">继续学习 ›</button></div>';
         } else {
           sig = "grad|" + kgGraduationUnlocked();
           h = '<div class="card kg-main-card"><div class="kg-today-lab">今日主线 · 毕业考</div><h3>必修课学完了</h3>' +
@@ -1956,6 +1970,9 @@
           if (wm.length) weakTxt = "最弱：" + wm[0].name + " · 正确率 " + wm[0].pct + "%（" + wm[0].s + "/" + wm[0].t + "）· 点开先看弱项，再做强化 10 道。";
         } catch (e) {}
         /* v139 首页只留主卡+范文/时政duo+弱项横条,弱项上首屏;错题/计时/背诵/周卡/每日在工具宫格 */
+        var _sig = wrongN + "|" + (dailyDone ? 1 : 0) + "|" + (pracOpen ? 1 : 0) + "|" + weakTxt;
+        if (box.dataset.sig === _sig && box.querySelector(".kg-home")) return; /* v140 没变不重建 DOM */
+        box.dataset.sig = _sig;
         box.innerHTML = '<div class="kg-home">' +
           '<div class="kg-duo">' +
             '<button type="button" class="kg-cardbtn" data-act="daily-essay-home"><span class="kg-ic">范</span><b>每日范文</b><span id="kgFanwenSub">先看拆解，再点选仿写一句</span></button>' +
@@ -2592,11 +2609,19 @@ function kgQuizExplainHtml(q, picked) { /* v137 刷题页接入解疑逐项(与�
 function disputedBadge(q) { return (isDisputedQ(q) && !isMultiOptQ(q)) ? '<div class="fake-warn">⚠️ 争议题：解析与答案不一致，待人工看图定版。本题只供刷题参考，不计过关/掌握。</div>' : ""; }
 /* v67 2026-12-22 P0仲裁修正表(大分片超推送上限,加载时覆盖;源头数据文件已同步改) */
 var FIXQ = {"2047030": {"a": 0, "w": "肖邦是浪漫主义钢琴音乐代表人物，不是古典主义交响乐代表人物，A项说法错误。本题为选非题，故正确答案为A。海顿被誉为“交响乐之父”，交响乐由大型管弦乐队演奏，锣来自中国，均无误。"}, "11226405": {"a": 1, "w": "本题考查法律常识。 A项错误，根据《中华人民共和国行政许可法》第五十条第二款规定：“行政机关应当根据被许可人的申请，在该行政许可有效期届满前作出是否准予延续的决定；逾期未作决定的，视为准予延续。”对于被许可人的延续申请，行政机关的决定只有是否准予，暂停许可”不属于行政许可延续的法定处理方式。 B项正确，D项错误，根据《食品经营许可和备案管理办法》第三十四条第三款规定：“申请变更或者延续食品经营许可时，申请人声明经营条件未发生变化、经营项目减项或者未发生变化的，市场监督管理部门可以不进行现场核查，对申请材料齐全、符合法定形式的，当场作出准予变更或者延续食品经营许可决定。”可见，延续申请的审查范围仅限经营条件、经营项目与行政许可直接相关的条件，噪声污染、用电安全隐患并非本案中与食品安全直接相关的条件，行政机关无需将相邻关系因素作为延续申请的考量因素。 C项错误，根据《食品经营许可和备案管理办法》第三十三条规定：“食品经营者申请延续食品经营许可的，应当提交食品经营许可延续申请书，以及与延续食品经营许可事项有关的其他材料。食品经营者取得纸质食品经营许可证正本、副本的，应当同时提交。”行政许可延续与初次许可的法律性质、审查强度、材料要求存在法定差异，二者不能等同。延续申请无需按照初次许可申请要件重新审核。 故正确答案为B。"}, "2006590": {"a": 0, "w": "题干核心是：知道的承认知道、不知道的承认不知道，这才是智慧。A项“承认自己有所知、有所不知”与之对应。B项只说承认不知，片面；D项只说承认所知，片面；C项讲“不知却说知道是愚笨”，题干未直接给出愚笨的判定（形式逻辑角度C有争议，语义角度倾向A）。故正确答案为A。"}, "2054104": {"a": 2, "w": "应用科学学研究经济效益、组织管理、心理现象、行为规范、语言符号等。科学伦理学研究科学活动的行为规范，属于应用科学学，C项符合。科学哲学、科学思想史研究科学的性质与发展规律，属理论科学学；科学方法论研究科学的方法，题干把“方法”划入理论科学学。故正确答案为C。"}, "2052210": {"a": 1, "w": "排序第一级是拼音字母顺序，同音字拼音相同，必然前后相连排在一起，B项为真。A项笔画排序只在同音同调内比较；C项题干未提同笔顺；D项同音同调同笔画数的字起笔笔形可以相同。故正确答案为B。"}, "2056996": {"a": 1, "w": "题干给出：高血压患者心率大于84次/分时冠心病风险翻倍、大于79次/分时死亡风险增加。由此可推出正常范围内心率较快的高血压患者继发其他疾病风险更高，B项符合。A项血糖血脂无中生有；C项把84次当作才需管理的门槛，79次以上风险已增加，表述不严谨（有争议）；D项无比较依据。故正确答案为B。"}, "2055772": {"a": 0, "w": "本题考查科技常识，主要考查相对论的相关知识。 A项：正确，爱因斯坦在建立广义相对论时，提出了四个实验，并得到验证，分别是引力红移、光线偏折、水星近日点的进动、雷达回波实验。因此是经过实验验证的理论体系。 B项：错误，狭义相对论两个基本假设之一是在不同惯性参考系中，一切物理定律都是相同的。所以，物理定理和参考系的选择与相对论的基本假设无关。 C项：错误，牛顿运动定律只能处理宏观物体的低速运动问题，对高速移动和微观粒子的运动不适用。所以，微观粒子的高速运动不遵循牛顿运动定律，而遵守相对论规律。 D项：错误，根据相对论的基本理论可知，物体运动时的质量总大于静止时的质量。 故正确答案为A。"}, "2037926": {"a": 3, "w": "数列无明显规律但起伏较大，优先考虑幂次数列。观察数列各项，并没有发现明显的幂次数，但都在幂次数附近，因此为幂次修正数列，可将原数列各项写成： ； ； ； ， 发现幂次数列的底数和指数都是自然数列，修正项为-1。则数列下一项应为。 故正确答案为D。"}, "49587": {"a": 0, "w": "文段首句指出近年中国的投资环境发生了根本性变化，外资企业需要在更高成本上与内资企业竞争。之后通过转折指出，“要素和能源资源成本上升”、“优惠政策取消”同时也将带来“经济发展水平和人民生活水平的提高、市场规模的扩大”和“提升国民待遇，挤出低效率企业，给市场公平竞争的机会”。故文段意在说明中国的投资环境在朝良性方向发展，对应A项。 B项，文段中没有论述“生产成本增加”与“外资注重效率”的关系，无中生有，排除； C项，取消外资优惠政策为投资环境变化的一部分，表述片面，排除； D项，文段论述的重点是中国的投资环境，选项偏离文段重点，排除。 故正确答案为A。"}, "2054034": {"a": 1, "w": "第一空：重金属藏在土壤中不易被发现，用“隐蔽”；“分散/持久/严重”都不能对应“藏”。第二空：污染暴露慢、容易被人们“忽视”，与前文“需要更长时间才会暴露”呼应。故正确答案为B。"}, "2054048": {"a": 1, "w": "文段说“山洞安全感”演化成“狭窄空间安全感”，两者都是狭窄封闭空间带来的安全感受，B项相符。A项“首先满足”无依据；C项扩大到所有动物；D项把具体演化泛化为“许多行为都源自古人类”，过度推论。故正确答案为B。"}, "2057028": {"a": 1, "w": "横线与后文“极为细致且有一定深度”相反，指观察不深入、粗略。“走马观花”比喻粗略地观察事物，最贴合“观察生活”的语境；“浅尝辄止”侧重尝试一下就停下，与长期观察的语境不如B贴合（此题B/D有争议，倾向B）。“一蹴而就”指一步成功、“天马行空”指不受拘束，均不合。故正确答案为B。"}, "2055662": {"a": 3, "w": "④先点明魏晋“工尺牍”与“善书”关系密切，⑥“这种情况”承接④并引史籍为证；①转入魏晋书家辈出，③承接①说许多书家擅长尺牍，②说尺牍因书法而受重视，⑤落到收藏价值。故顺序为④⑥①③②⑤，正确答案为D。（与A项①③④②⑤⑥有争议，倾向D）"}, "2006294": {"a": 3, "w": "本题问“不能削弱”。A项指出智慧生命稀少且人类对其行为理解有误，动摇推论前提，能削弱；B项目前未发现其他智慧生命，直接削弱“可探测到”，能削弱；C项强调地球条件特殊才演化出高等智慧，说明智慧生命出现条件苛刻，能削弱；D项只是说没有先进地外文明访问地球，没访问不等于不存在、更不等于不可探测，不能削弱。故正确答案为D。（2026-12-23三源仲裁改键：原解析结论+DeepSeek盲解+人工核一致，原答案C更正为D）"}, "2038814": {"a": 1, "w": "水上交通工具与陆上交通工具按运行环境划分，二者并列；人力交通工具按动力划分，与前两者都交叉（有人力水上工具，也有人力陆上工具）。A项湖北、湖南是并列省份，洞庭湖与二者是地理位置关系，不交叉；B项小说与戏剧是并列文体，中国文学作品与二者都交叉（有中国小说，也有中国戏剧），符合；C项哺乳动物与鸟都包含于恒温动物，是包含不是交叉；D项议会制国家与两党制国家本身交叉，不是并列。故正确答案为B。（2026-12-23原解析串题，已换原创解析，答案不变）"}, "2047024": {"a": 0, "w": "本题为选非题。A项“天子呼来不上船，自称臣是酒中仙”出自杜甫《饮中八仙歌》，写的是李白，不是张旭，对应不正确，当选；B项“举世皆浊我独清，众人皆醉我独醒”出自屈原《渔父》，对应正确；C项“醉里挑灯看剑，梦回吹角连营”出自辛弃疾《破阵子》，对应正确；D项“对酒当歌，人生几何”出自曹操《短歌行》，对应正确。故正确答案为A。（2026-12-23原解析串题，已换原创解析，答案不变）"}};
+var BANK_MANIFEST_WAIT = null;
 function bankManifest(cb) {
   if (BANK.manifest) return cb(BANK.manifest);
+  if (BANK_MANIFEST_WAIT) { BANK_MANIFEST_WAIT.push(cb); return; } /* v140 并发只拉一次清单 */
+  BANK_MANIFEST_WAIT = [cb];
   fetch("data/manifest.json").then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); }).then(function (m) {
-    BANK.manifest = m; cb(m);
-  }).catch(function () { cb(null); });
+    BANK.manifest = m;
+    var w = BANK_MANIFEST_WAIT; BANK_MANIFEST_WAIT = null;
+    w.forEach(function (f) { f(m); });
+  }).catch(function () {
+    var w = BANK_MANIFEST_WAIT; BANK_MANIFEST_WAIT = null;
+    w.forEach(function (f) { f(null); });
+  });
 }
 function bankChunk(mod, file, cb) {
   var key = mod + "/" + file;
@@ -2670,7 +2695,7 @@ var ISO_MOD_LONG = { "言语": "言语理解", "判断": "判断推理", "数量
   "言语理解": "言语理解", "判断推理": "判断推理", "数量关系": "数量关系",
   "资料分析": "资料分析", "常识判断": "常识判断", "图形推理": "判断推理" };
 function isoModLong(m) { return ISO_MOD_LONG[m] || m || "综合"; }
-function isoPackRead() { if (window.__kgIsoPackMem) return window.__kgIsoPackMem; try { return JSON.parse(localStorage.getItem("kg-isolation-pack") || "null"); } catch (e) { return null; } } /* v137题包v11明文34MB超localStorage配额:内存缓存优先,随包bundle每次打开解密入内存(SW已预缓存密文) */
+function isoPackRead() { if (window.__kgIsoPackMem) return window.__kgIsoPackMem; try { var _raw = localStorage.getItem("kg-isolation-pack") || "null"; if (window.__kgIsoPackRaw === _raw) return window.__kgIsoPackParsed || null; var _p = JSON.parse(_raw); window.__kgIsoPackRaw = _raw; window.__kgIsoPackParsed = _p; return _p; } catch (e) { return null; } } /* v137题包v11明文34MB超localStorage配额:内存缓存优先,随包bundle每次打开解密入内存(SW已预缓存密文) */
 function isoItem(q) {
   if (!q || q.pool !== true || q.qid == null || !q.stem || !Array.isArray(q.options) || q.options.length < 2) return null;
   if (typeof q.answer !== "number" || q.answer < 0 || q.answer >= q.options.length) return null;
@@ -2678,13 +2703,17 @@ function isoItem(q) {
     mod: isoModLong(q.module), qid: q.qid, isoOnly: true, year: q.year || null,
     henan: /^hn-/.test(String(q.qid)) };
 }
+var _isoPoolCachePack = null, _isoPoolCacheOut = null;
 function isoPoolByMod() {
-  var pack = isoPackRead(), out = {};
+  var pack = isoPackRead();
+  if (pack && pack === _isoPoolCachePack && _isoPoolCacheOut) return _isoPoolCacheOut; /* v140 同一题包只分组一次 */
+  var out = {};
   if (!pack || !Array.isArray(pack.questions)) return out;
   pack.questions.forEach(function (q) {
     var it = isoItem(q);
     if (it) (out[it.mod] = out[it.mod] || []).push(it);
   });
+  _isoPoolCachePack = pack; _isoPoolCacheOut = out;
   return out;
 }
 /* v137 计数构成闭合(唯一常量处):总51,423=基础38,946+题包计分12,477(题包v11);
@@ -4068,8 +4097,9 @@ function poolCount(mod) {
   if (k && BANK.manifest && BANK.manifest.modules[k]) return BANK.manifest.modules[k].count;
   return poolItems(mod, true);
 }
-/* 启动时预加载题库清单，加载完若正停在课程页就刷新一次题量显示 */
-bankManifest(function () { if (typeof currentTab !== "undefined" && currentTab === "learn") renderCourse(); });
+/* v140 题库清单改空闲预加载,不抢首屏;加载完仅当课程区正显示才刷新题量(原来停在「今天」也整表重渲染课程) */
+(function () { var pre = function () { bankManifest(function () { var cp = document.getElementById("learnPanel-course"); if (cp && cp.classList.contains("on")) renderCourse(); }); };
+  if ("requestIdleCallback" in window) requestIdleCallback(pre, { timeout: 10000 }); else setTimeout(pre, 3000); })();
 
 /* ---- 顶部应用栏：当天进度（2026-12-04 新增） ---- */
 function updateAppBar() {
@@ -4852,15 +4882,16 @@ return false;
 /* ---- 学习进度（原经验树精简）：只读已有数据，节点全可点 ---- */
 function coachProgressMap() {
 try {
-var db = JSON.parse(localStorage.getItem("kaogong-coach-v71") || "{}");
+var db = (typeof kgCoachDb === "function") ? kgCoachDb() : {};
 return (db && db.lessons) || {};
 } catch (e) { return {};}
 }
-function lessonProgressStatus(l, redMap, coachMap) {
+function lessonProgressStatus(l, redMap, coachMap, kpCounts) {
 var kp = "kp-" + String(l.id).toLowerCase();
-var dueN = (S.reviewQueue || []).filter(function (r) { return r.kpId === kp && essayDateNum(r.next) <= essayDateNum(todayKey());}).length;
-var queueN = (S.reviewQueue || []).filter(function (r) { return r.kpId === kp;}).length;
-var wrongN = (S.wrong || []).filter(function (w) { return w.kpId === kp;}).length;
+var _kc3 = kpCounts && kpCounts[kp];
+var dueN = _kc3 ? _kc3.due : (S.reviewQueue || []).filter(function (r) { return r.kpId === kp && essayDateNum(r.next) <= essayDateNum(todayKey());}).length;
+var queueN = _kc3 ? _kc3.queue : (S.reviewQueue || []).filter(function (r) { return r.kpId === kp;}).length;
+var wrongN = _kc3 ? _kc3.wrong : (S.wrong || []).filter(function (w) { return w.kpId === kp;}).length;
 var coach = coachMap[l.id] || {};
 var learning =!!(S.results && S.results[l.id]) || (coach.step > 0 &&!coach.done);
 var passed =!!(S.passed && S.passed[l.id]) ||!!coach.done;
@@ -4871,9 +4902,12 @@ function progressStats() {
 var red = (typeof redWeakLessons === "function")? redWeakLessons(0): [];
 var redMap = {}; red.forEach(function (x) { redMap[x.lesson.id] = x;});
 var coachMap = coachProgressMap();
+var kpCounts = {}, _todayN = essayDateNum(todayKey());
+(S.reviewQueue || []).forEach(function (r) { if (!r.kpId) return; var c = kpCounts[r.kpId] = kpCounts[r.kpId] || { due: 0, queue: 0, wrong: 0 }; c.queue++; if (essayDateNum(r.next) <= _todayN) c.due++; });
+(S.wrong || []).forEach(function (w) { if (!w.kpId) return; var c = kpCounts[w.kpId] = kpCounts[w.kpId] || { due: 0, queue: 0, wrong: 0 }; c.wrong++; });
 var passed = kgRequiredPassedCount(), learning = 0;
 LESSONS.forEach(function (l) {
-var st = lessonProgressStatus(l, redMap, coachMap);
+var st = lessonProgressStatus(l, redMap, coachMap, kpCounts);
 if (st.main === "在学") learning++;
 });
 var _kc2 = kgCounts(); var dueReview = _kc2.due;
@@ -4882,15 +4916,15 @@ var suggested = null, why = "";
 if (red.length) { suggested = red[0].lesson; why = "这课错题较多，先补它";}
 else {
 for (var i = 0; i < LESSONS.length; i++) {
-var st2 = lessonProgressStatus(LESSONS[i], redMap, coachMap);
+var st2 = lessonProgressStatus(LESSONS[i], redMap, coachMap, kpCounts);
 if (st2.main === "待复测") { suggested = LESSONS[i]; why = "待复测到期"; break;}
 }
 if (!suggested) for (var j = 0; j < LESSONS.length; j++) {
-var st3 = lessonProgressStatus(LESSONS[j], redMap, coachMap);
+var st3 = lessonProgressStatus(LESSONS[j], redMap, coachMap, kpCounts);
 if (st3.main === "在学") { suggested = LESSONS[j]; why = "继续在学"; break;}
 }
 if (!suggested) for (var k = 0; k < LESSONS.length; k++) {
-if (!lessonProgressStatus(LESSONS[k], redMap, coachMap).passed) { suggested = LESSONS[k]; why = "顺序下一课"; break;}
+if (!lessonProgressStatus(LESSONS[k], redMap, coachMap, kpCounts).passed) { suggested = LESSONS[k]; why = "顺序下一课"; break;}
 }
 }
 return { passed: passed, total: kgRequiredLessons().length, learning: learning, red: red, redMap: redMap,
@@ -6314,8 +6348,9 @@ window.addEventListener("offline", function () { syncSetStatus("off"); });
 syncMetaLoad();
 applyTheme();
 applyFontSize();
-setTimeout(function () { cloudPull(); }, 1000);
-setTimeout(function () { szCloudRefresh(); }, 1500); /* v12：启动时静默预热时政云端数据，只写缓存，不动页面 */
+/* v140 同步/时政预热走后台空闲,不抢首屏渲染与点击;拉取/合并逻辑不变 */
+(function () { var bg = function () { cloudPull(); setTimeout(function () { szCloudRefresh(); }, 800); };
+  if ("requestIdleCallback" in window) requestIdleCallback(bg, { timeout: 9000 }); else setTimeout(bg, 3500); })();
 
 /* ---- §19 折叠：我的页各卡片默认收起（本地进度/离线/备份/AI/云同步/外观/字体） ---- */
 /* renderSettings 每次重建 innerHTML 后由 refreshSettingsExtras 调这里；节点是移动不是复制，输入框监听不受影响。 */
@@ -7311,8 +7346,13 @@ renderCourse = renderCourseV11;
         try {
           var pack = (typeof isoPackRead === "function") ? isoPackRead() : null;
           if (!pack || !pack.questions || !en || en.qid == null) return null;
-          for (var i = 0; i < pack.questions.length; i++) { var q = pack.questions[i];
-            if (q.qid != null && String(q.qid) === String(en.qid)) return { s: q.stem, o: q.options, a: q.answer, w: q.explanation || "", mod: isoModLong(q.module || en.mod), qid: q.qid, year: q.year || null, isoOnly: true, henan: /^hn-/.test(String(q.qid)) }; }
+          if (window.__kgIsoIdxPack !== pack) { /* v140 题号索引只建一次,错题本逐题不再全包线性扫 */
+            var _idx = {};
+            for (var _ii = 0; _ii < pack.questions.length; _ii++) { var _q0 = pack.questions[_ii]; if (_q0.qid != null && !(_q0.qid in _idx)) _idx[String(_q0.qid)] = _q0; }
+            window.__kgIsoIdxPack = pack; window.__kgIsoIdx = _idx;
+          }
+          var q = window.__kgIsoIdx[String(en.qid)];
+          if (q) return { s: q.stem, o: q.options, a: q.answer, w: q.explanation || "", mod: isoModLong(q.module || en.mod), qid: q.qid, year: q.year || null, isoOnly: true, henan: /^hn-/.test(String(q.qid)) };
           /* v126:旧版错题 qid 存的是题包下标(题包题 qid 当时为 null),按下标兜底取题,旧错题不丢;
              河南 105 题在新包中顺序不变、补充题追加在后,下标仍对得上 */
           var _li = (typeof en.qid === "number") ? en.qid : (/^\d+$/.test(String(en.qid)) ? +en.qid : -1);
@@ -7966,7 +8006,7 @@ renderCourse = renderCourseV11;
         var wk = ["日", "一", "二", "三", "四", "五", "六"][d.getDay()];
         $("todayDate").textContent = (d.getMonth() + 1) + "月" + d.getDate() + "日 · 星期" + wk + " · " + repeatMethodTxt();
         kgRenderHomeMain($("todayMainCard"));
-        var _rb = $("repeatTodayBar"); if (_rb) _rb.innerHTML = resumeCardHtml(); /* 续学有才出现,不另设次级卡 */
+        var _rb = $("repeatTodayBar"); if (_rb) { var _rh = resumeCardHtml(); if (_rb.innerHTML !== _rh) _rb.innerHTML = _rh; } /* 续学有才出现,不另设次级卡;没变不重写 */
         kgRenderHomeTools();
         renderDailyEssayHome();
         updateAppBar();
@@ -9752,7 +9792,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<button class="wb-fbtn" data-act="font-set" data-arg="xl">A++ · 特大</button></div></div>' +
           '<div class="card" style="margin-top:16px;"><h3>关于</h3>' +
           '<p class="set-note">考公学习 · 个人自用，不外传、不商用。</p>' +
-          '<p class="set-note">版本 <b>v139</b></p></div>';
+          '<p class="set-note">版本 <b>v140</b></p></div>';
         var imp = $("importFile");
         if (imp) imp.addEventListener("change", function () {
           var f = imp.files && imp.files[0];
@@ -9915,7 +9955,9 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         return changed;
       }
       try{window.__kaogongSyncTest={mergeCloudForPush:mergeCloudForPush,mergeStatesFine:mergeStatesFine,migrateState:migrateState,tombWins:tombWins,mergeTombMaps:mergeTombMaps,applyQualityIndex:typeof applyQualityIndex==="function"?applyQualityIndex:null,cloudPush:cloudPush,syncGetCloud:syncGetCloud,restoreSyncSnapshot:restoreSyncSnapshot};}catch(e){}
-      function ingestShared() { try{ if(coachWriteback()) saveState(); }catch(e){} try{ loadQualityIndex(function(){ try{renderSettings();}catch(e){} }); }catch(e){}
+      function ingestShared() { try{ if(coachWriteback()) saveState(); }catch(e){}
+        try{ var _qiLoad = function(){ loadQualityIndex(function(){ try{ var _sv = $("view-settings"); if (_sv && _sv.classList.contains("on")) renderSettings(); }catch(e){} }); };
+          if ("requestIdleCallback" in window) requestIdleCallback(_qiLoad, { timeout: 10000 }); else setTimeout(_qiLoad, 3000); }catch(e){}
         try { var sh = JSON.parse(localStorage.getItem(SHARED_KEY) || "null"); if (ingestSharedData(sh)) saveState(); } catch (e) {}
       }
       function autoBackup(reason) {
@@ -10190,10 +10232,16 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         if (checkinDates[todayKey()]) S.checkedIn = true;
       }
       /* ================= 全局点击分发 ================= */
+      var _kgLastTap = { k: "", at: 0 };
       document.addEventListener("click", function (e) {
         var t = e.target.closest("[data-act]");
         if (!t) return;
         var act = t.getAttribute("data-act"), arg = t.getAttribute("data-arg");
+        if (act === "open-lesson" || act === "tab" || act === "kg-tool" || act === "kg-tools" || act === "daily-essay-home" || act === "learn-sub") {
+          var _tapK = act + "|" + (arg || ""), _tapNow = Date.now();
+          if (_kgLastTap.k === _tapK && _tapNow - _kgLastTap.at < 400) return; /* v140 防连点重复开课/切页 */
+          _kgLastTap = { k: _tapK, at: _tapNow };
+        }
         if (act === "tab") { closeSheet(); showView(arg); }
         else if (act === "essay-diag-action") {
           var dp = String(arg).split(":"), dk = dp[0], dv = dp.slice(1).join(":");
@@ -10583,15 +10631,14 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
       /* ================= 初始化 ================= */
       ingestShared(); /* 试点闭环：先摄入试点进度/错题/错因，再渲染今日卡 */
       renderStatus();
-      renderToday();
-      renderCourse();
-      renderExamIntro();
-      renderEssayList();
-      /* v30：申论素材库改到进申论页签时才拉，首屏少一个请求 */
-      renderSettings();
+      renderToday(); /* v140 首屏只渲染今日卡最小数据;课程/模考/申论/我的都是隐藏页,进页时 showView/switchLearnSub 本就会重渲染,启动不再全量预渲染堵首屏 */
       refreshNetBanner();
       cachePageCopy();
-      /* v66 暂停续学：不再刷新自动跳进答题，首屏「继续上次」卡点选续学（quizSession 逐题落盘不变） */ renderToday();
+      (function () {
+        var warm = function () { try { renderCourse(); } catch (e) {} try { renderExamIntro(); } catch (e) {} try { renderEssayList(); } catch (e) {} try { refreshSettingsSafe(); } catch (e) {} }; /* v140复审P2:预热走Safe,用户正输入同步/DeepSeek Key时不整表重渲染冲掉输入 */
+        if ("requestIdleCallback" in window) requestIdleCallback(warm, { timeout: 8000 });
+        else setTimeout(warm, 2500);
+      })();
       /* v30：思路拆解（145KB）预加载挪到空闲时，不抢首屏；全卷解析取用前仍有 loadSiyilu 兜底 */
       if ("requestIdleCallback" in window) requestIdleCallback(function () { loadSiyilu(function () {}); }, { timeout: 6000 });
       else setTimeout(function () { loadSiyilu(function () {}); }, 3000);
@@ -10608,7 +10655,14 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         }
         var t; function soon(){clearTimeout(t);t=setTimeout(measure,60);}
         window.addEventListener('resize',soon); window.addEventListener('orientationchange',soon);
-        if(window.MutationObserver) new MutationObserver(soon).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style']});
+        if(window.MutationObserver) new MutationObserver(function(recs){
+          for(var i=0;i<recs.length;i++){var r=recs[i],tg=r.target;
+            if(tg&&tg.classList&&(tg.classList.contains('tabs')||tg.classList.contains('quiz-foot')||tg.classList.contains('stepper'))){soon();return}
+            var nodes=[].concat([].slice.call(r.addedNodes||[]),[].slice.call(r.removedNodes||[]));
+            for(var j=0;j<nodes.length;j++){var nd=nodes[j];
+              if(nd.nodeType===1&&(nd.classList&&(nd.classList.contains('quiz-foot')||nd.classList.contains('stepper'))||nd.querySelector&&nd.querySelector('.quiz-foot,.stepper'))){soon();return}}
+          }
+        }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style']}); /* v140 只量底栏相关变动,不再每次 DOM 变动都强制布局 */
         measure(); setTimeout(measure,500);
         document.addEventListener('focusin',function(ev){
           var el=ev.target; if(!el||!/^(TEXTAREA|INPUT)$/.test(el.tagName))return;
@@ -10738,6 +10792,9 @@ function home(){ return; /* v86 周优化：删 v64 已停用的 v50 首页注�
 }
 function essay(){
  var box=document.getElementById('essayMaterials');
+ /* v140复审P1:工具卡与规范词卡同批注入;重渲染只冲掉一个时先撤幸存者整批重建,免缺一个补不回/重复id */
+ var _et=document.getElementById('v50EssayTools'),_nc=document.getElementById('v51NormCards');
+ if(box&&!!_et!==!!_nc){if(_et)_et.remove();if(_nc)_nc.remove();}
  if(box&&!document.getElementById('v50EssayTools')){
   var d=document.createElement('div');d.className='card';d.id='v50EssayTools';
   d.innerHTML='<details class="more-stages"><summary><span class="ms-title">申论工具卡 · 五大题型/素材/规范词</span><span class="ms-chev">▸</span></summary><h3>申论五大题型 · 今日一题微练5-8分钟 · 弱项先改二稿</h3><p class="muted">点一个主题，去下面素材库看对应素材（没有对应分组时显示全部素材）。</p><div class="v50-row">'+['乡村振兴','基层治理','高质量发展','青年','文化'].map(function(t){return '<button class="v50-chip" data-essay-theme="'+t+'">'+t+'</button>'}).join('')+'</div><p class="muted" id="v50ThemeOut"></p>'+
@@ -10784,7 +10841,20 @@ function wrong(){
  box.insertBefore(d,box.firstChild);
 }
 function tick(){try{home();practice();essay();wrong()}catch(e){}}
-document.addEventListener('DOMContentLoaded',tick);setInterval(tick,1200);tick();
+function v50AllIn(){
+ if(!document.getElementById('v50Filter')||!document.getElementById('v50EssayTools')||!document.getElementById('v51NormCards')||!document.getElementById('v50Print'))return false;
+ var ta=document.getElementById('essayText');
+ return !ta||!!(document.getElementById('v51KbBtn')&&document.getElementById('v50GridBtn'));
+}
+document.addEventListener('DOMContentLoaded',tick);
+/* v140复审P1:注入目标会被整表重渲染冲掉(renderPractice冲v50Filter/renderEssayMaterials冲v50EssayTools+v51NormCards/renderWrong冲v50Print),
+   旧版三元素齐了就clearInterval,再次进页永久消失。改:三容器childList观察,被冲即时补注入(注入本身触发的回调见齐了即跳过,不循环);
+   定时器不停作兜底(容器晚出现/essayText按钮),降频3s、后台不跑、齐了只做id轻量检查跳过tick。 */
+if(window.MutationObserver){
+ var _v50Obs=new MutationObserver(function(){if(!v50AllIn())tick();});
+ ['practiceBody','essayMaterials','wrongBody'].forEach(function(id){var el=document.getElementById(id);if(el)_v50Obs.observe(el,{childList:true});});
+}
+var _v50Iv=setInterval(function(){if(document.hidden||v50AllIn())return;tick();},3000);tick();
 })();
 </script>
 <!-- v59 %断行真修+主题残留收口 2026-12-21 四方复核(ChatGPT/DeepSeek点名) -->
@@ -10815,10 +10885,17 @@ function walk(root){
   var nodes=[];while(w.nextNode())nodes.push(w.currentNode);
   for(var i=0;i<nodes.length;i++){var v=fixText(nodes[i].nodeValue);if(v!==nodes[i].nodeValue)nodes[i].nodeValue=v;}
 }
-var pending=false;
-function schedule(){if(pending)return;pending=true;requestAnimationFrame(function(){pending=false;walk(document.body);});}
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule);else schedule();
-if(window.MutationObserver)new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true,characterData:true});
+var pending=false,queue=[];
+function schedule(){if(pending)return;pending=true;requestAnimationFrame(function(){pending=false;var q=queue;queue=[];for(var i=0;i<q.length;i++)walk(q[i]);});}
+function scheduleAll(){queue=[document.body];schedule();}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',scheduleAll);else scheduleAll();
+if(window.MutationObserver)new MutationObserver(function(recs){
+  for(var i=0;i<recs.length;i++){var r=recs[i];
+    if(r.type==='characterData'){if(r.target&&r.target.parentNode)queue.push(r.target.parentNode)}
+    else for(var j=0;j<r.addedNodes.length;j++)if(r.addedNodes[j].nodeType===1)queue.push(r.addedNodes[j]);
+  }
+  if(queue.length)schedule();
+}).observe(document.documentElement,{childList:true,subtree:true,characterData:true}); /* v140 只扫新增/变动节点,不再每次变动全页遍历 */
 window.__fixPercent=fixText;
 })();
 </script>
@@ -12301,7 +12378,7 @@ window.openCoach=openCoach;
 document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-act='tab']");if(t){var ov=document.getElementById("coachOverlay");if(ov&&ov.classList.contains("on"))closeCoach()}},true);
 function tick(){try{hero()}catch(e){}}
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",tick);else tick();
-setInterval(tick,1500);
+/* v140 hero() 已是空函数,删 1.5s 空转定时器 */
 })();
 </script>
 
@@ -12686,15 +12763,18 @@ function isoUpload(pack,note){
 /* v121 题包题题包随 App 分发(零操作):密文包 data/iso-bundle.json 压缩+AES-GCM 混淆加密,
    打开自动解密存本机,不用导入不用设同步码。混淆密钥为代码内派生常量(非用户同步码),
    懂技术者可提取,个人自用已告知接受。v120 导入/云同步保留作更新兜底,云端更高 version 优先。 */
-var isoBundleTried=false;
+var isoBundleTried=false,isoBundleWait=[],isoBundleDone=false;
 function isoBundleKey(){var pp=['kg','iso','bundle','v121','henan','sim','personal'].join('-');
  return crypto.subtle.digest('SHA-256',new TextEncoder().encode(pp)).then(function(h){
   return crypto.subtle.importKey('raw',h,'AES-GCM',false,['decrypt'])})}
 function isoBundleLoad(note,done){
  /* v126:不再「本机有包就跳过」——每次先看随包 bundle 的 version,比本机新才解密覆盖,
     同版/旧版不覆盖(手动导入或云端更新的包不被随包旧版盖掉) */
- if(isoBundleTried){if(done)done(isoPack());return}
- isoBundleTried=true;
+ if(isoBundleDone){if(done)done(isoPack());return}
+  if(done)isoBundleWait.push(done);
+  if(isoBundleTried)return; /* v140 加载中回调排队,好了统一通知,不再提前回调空包 */
+  isoBundleTried=true;
+  done=function(pack){isoBundleDone=true;var w=isoBundleWait;isoBundleWait=[];w.forEach(function(f){try{f(pack)}catch(_){}})};
  if(!window.crypto||!crypto.subtle||typeof DecompressionStream==='undefined'){if(done)done(isoPack());return}
  fetch('data/iso-bundle.json').then(function(r){return r.ok?r.json():null}).then(function(b){
   /* v137 分片:iso-bundle.json 是小 manifest(kind=kg-iso-bundle-shards),按 shards 顺序
@@ -12758,9 +12838,12 @@ function isoPull(note){
   });
  }).catch(function(){/* 解密失败/无密文静默保留本地包，不刷屏；note 已有同码提示 */});
 }
+window.isoBundleLoad=isoBundleLoad; /* v140 暴露给练习页:进练习时若题包还没到,立即按需加载并回渲染 */
 function bindPackLoad(){ /* v133 无单独入口:题包自动加载后按模块混入刷题/教学/模考 */
  if(window.__kgPackLoadBound)return;window.__kgPackLoadBound=1;
- isoBundleLoad(null,function(){isoPull(null)});
+ var go=function(){isoBundleLoad(null,function(){isoPull(null)})};
+ /* v140 题包分片(约14MB密文+解密解压)不再抢首屏:空闲时后台加载;用户先点进练习时由练习页按需立即触发 */
+ if(window.requestIdleCallback)requestIdleCallback(go,{timeout:12000});else setTimeout(go,4000);
 }
 document.addEventListener('change',function(e){
  var file=e.target;
@@ -12779,9 +12862,13 @@ function inject(){ /* v137 首页主卡=当前课,无样板入口;只负责渲�
  if(host&&window.kgRenderHomeMain)window.kgRenderHomeMain(host);
  bindPackLoad();
 }
+var injectQueued=false;
+function injectSoon(){if(injectQueued)return;injectQueued=true;
+ var run=function(){injectQueued=false;inject()};
+ if(window.requestAnimationFrame)requestAnimationFrame(run);else setTimeout(run,16);}
 document.addEventListener('visibilitychange',function(){if(document.hidden)save()});window.addEventListener('pagehide',save);
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',inject);else inject();
-new MutationObserver(inject).observe(document.documentElement,{childList:true,subtree:true});
+new MutationObserver(injectSoon).observe(document.documentElement,{childList:true,subtree:true}); /* v140 同帧多次 DOM 变动合并成一次主卡检查 */
 })();
 </script>
 <!-- v118 申论方格答题卡并入书写屏：逻辑文本与视觉格子分离，方格只做显示层，
@@ -13007,7 +13094,7 @@ if(window.MutationObserver){
   setTimeout(function(){scanQueued=false;scan()},60);
  }).observe(document.documentElement,{childList:true,subtree:true});
 }
-setInterval(scan,700); /* 草稿恢复等程序回填输入框时同步方格 */
+setInterval(function(){if(attached.length&&!document.hidden)scan()},700); /* 草稿恢复等程序回填输入框时同步方格;无挂载/后台不扫 */
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",scan);else scan();
 window.AnsSheet={layout:layout,tokenizeParagraph:tokenizeParagraph,cols:COLS,
   cells:function(text){return layout(text,{cols:COLS,indent:false}).occupied},
@@ -13389,7 +13476,8 @@ body .qstem img,body .why img,body .rev-why img,body .rev-q img,body .coach-feed
   scale=1;tx=0;ty=0;apply();
  }
  function tagImgs(root){
-  (root||document).querySelectorAll("img").forEach(function(im){
+  var _list=(root&&root.tagName==='IMG')?[root]:(root||document).querySelectorAll("img");
+   _list.forEach(function(im){
    if(im.closest&&im.closest("#kgImgBox"))return;
    if(!im.getAttribute("loading"))im.setAttribute("loading","lazy");
    im.setAttribute("decoding","async");
@@ -13407,11 +13495,12 @@ body .qstem img,body .why img,body .rev-why img,body .rev-q img,body .coach-feed
  },true);
  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){tagImgs()});
  else tagImgs();
- var pending=false;
- new MutationObserver(function(){
-  if(pending)return;pending=true;
-  setTimeout(function(){pending=false;tagImgs()},300);
- }).observe(document.documentElement,{childList:true,subtree:true});
+  var pending=false,imgQueue=[];
+  new MutationObserver(function(recs){
+   for(var i=0;i<recs.length;i++)for(var j=0;j<recs[i].addedNodes.length;j++){var nd=recs[i].addedNodes[j];if(nd.nodeType===1)imgQueue.push(nd)}
+   if(pending||!imgQueue.length)return;pending=true;
+   setTimeout(function(){pending=false;var q=imgQueue;imgQueue=[];q.forEach(function(root){tagImgs(root)});},300);
+  }).observe(document.documentElement,{childList:true,subtree:true}); /* v140 只给新增节点里的图打标,不再全页 querySelectorAll */
  window.__kgImgOpen=open;window.__kgImgClose=close;
 })();
 </script>
@@ -13424,6 +13513,8 @@ body .qstem img,body .why img,body .rev-why img,body .rev-q img,body .coach-feed
 @media(min-width:820px){.kg-tools-sheet .kg-tool-grid{grid-template-columns:repeat(4,1fr)}}
 .kg-module-grid .kg-module-wide{grid-column:1/-1}
 .kg-home .kg-duo .kg-cardbtn{min-height:104px}
+.kg-duo>*{min-width:0}.kg-cardbtn b,.kg-cardbtn span{overflow-wrap:anywhere}
+.kg-home button:empty,.kg-me-grid button:empty,.kg-tools-sheet button:empty{display:none}
 </style>
 </body>
 </html>

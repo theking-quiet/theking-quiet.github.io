@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v139" // v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v140" // v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -53,8 +53,11 @@ func lessonHumanLine(_ l: Lesson) -> String {
     if l.mod == "申论" { return "答案在材料里：划出来、删一删、分条写" }
     return "先看老师做，再照着做，最后自己做"
 }
-func v134RequiredLessons() -> [Lesson] { lessonSequence().filter { !v134IsElective($0) } }
-func v134ElectiveLessons() -> [Lesson] { lessonSequence().filter { v134IsElective($0) } }
+// v140 课表静态不变,必修/选修列表只算一次缓存,body 里不再反复 filter
+let kRequiredLessonsCache: [Lesson] = lessonSequence().filter { !v134IsElective($0) }
+let kElectiveLessonsCache: [Lesson] = lessonSequence().filter { v134IsElective($0) }
+func v134RequiredLessons() -> [Lesson] { kRequiredLessonsCache }
+func v134ElectiveLessons() -> [Lesson] { kElectiveLessonsCache }
 // 出口闸门两次不过标「未掌握」放行:不算过关(不进毕业考计数),但主线可往下走,复测照排。
 func v134ReleasedIds() -> Set<String> {
     Set(UserDefaults.standard.stringArray(forKey: "v134.releasedLessons") ?? [])
@@ -1381,6 +1384,9 @@ final class Store: ObservableObject {
     @Published var isoPack: IsoPack? = nil
     @Published var isoStatus: String = "" // 题包区人话状态(同步结果/三端同码提示)
     var isoPulling = false
+    var isoLoadTask: Task<Void, Never>? = nil // v140 题包后台加载单飞,防重复解密
+    var isoLoadGen = 0 // v140 后台加载代次:导入新包时递增作废在途任务(cancel 拦不住 detached 回主线程落盘)
+    var startupWorkStarted = false // v140 启动同步/刷新只调度一次
     var isoBundleCheckedForVersion = -1 // v126:已比过随包bundle的本机版本,同版不重复读文件
     var isoLastPullAt: Date? = nil
     var isoLastPullRowId: String = "" // 只存行 id 哈希做节流键,不存/不记同步码
@@ -1426,16 +1432,18 @@ final class Store: ObservableObject {
     func load() {
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
         let stateFile = dir.appendingPathComponent("state.json")
-        var stateData = try? Data(contentsOf: stateFile)
-        if let d = stateData, (try? dec.decode(NativeState.self, from: d)) == nil {
-            // v45 state.json 损坏:先备份 .corrupt-<时间戳> 再走旧迁移,绝不让后续 saveAll 直接覆盖掉原件
-            let bak = dir.appendingPathComponent("state.json.corrupt-\(Int(Date().timeIntervalSince1970))")
-            try? d.write(to: bak, options: .atomic)
-            saveError = "本机进度文件损坏，已备份为 \(bak.lastPathComponent)，并按旧数据迁移恢复。"
-            stateData = nil
+        let stateData = try? Data(contentsOf: stateFile)
+        var decodedState: NativeState? = nil
+        if let d = stateData {
+            decodedState = try? dec.decode(NativeState.self, from: d) // v140 只解一次,校验与使用共用
+            if decodedState == nil {
+                // v45 state.json 损坏:先备份 .corrupt-<时间戳> 再走旧迁移,绝不让后续 saveAll 直接覆盖掉原件
+                let bak = dir.appendingPathComponent("state.json.corrupt-\(Int(Date().timeIntervalSince1970))")
+                try? d.write(to: bak, options: .atomic)
+                saveError = "本机进度文件损坏，已备份为 \(bak.lastPathComponent)，并按旧数据迁移恢复。"
+            }
         }
-        if let data = stateData,
-           let st = try? dec.decode(NativeState.self, from: data) {
+        if let st = decodedState {
             wrong = st.wrong ?? []; doneCount = st.done ?? 0; rightCount = st.right ?? 0
             checkins = st.checkins ?? []; fav = st.fav ?? []; favDeleted = st.favDeleted ?? [:]; wrongDeleted = st.wrongDeleted ?? [:]; lessonProg = st.lessonProg ?? [:]
             mockHistory = st.mockHistory ?? []; mockProgress = st.mockProgress
@@ -4023,7 +4031,13 @@ struct RootView: View {
                     .environmentObject(theme)
             }
         }
-        .task { // P0 启动刷新治理名单/题库版本(失败用内嵌/缓存兜底),与进度同步并行
+        .task { // v140 首屏先出:启动同步/治理名单/题库版本延后1.2秒且只跑一次,不与首帧抢主线程
+            guard !store.startupWorkStarted else { return }
+            store.startupWorkStarted = true
+            // 任一阶段被取消都复位,下次出现重跑;正常跑完保持 true 只跑一次
+            defer { if Task.isCancelled { store.startupWorkStarted = false } }
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            if Task.isCancelled { store.startupWorkStarted = false; return }
             async let quality: Void = store.refreshQualityIndex()
             async let manifest: Void = store.refreshBankManifest()
             await store.syncNow()
@@ -4052,10 +4066,14 @@ struct HomeView: View {
             .navigationTitle("考公学习")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
-                // 题包题包随包自动加载(零操作),云端有更新版自动拉;缓冲答题结算
-                store.loadIsoBundleIfNeeded()
-                store.flushIsoAnswers()
-                Task { await store.pullIsoPackIfNeeded() }
+                // v140 首屏先出今日学习卡:题包后台加载(零操作不变),缓冲结算/云端拉取延后0.6秒
+                store.scheduleIsoBundleLoad()
+                Task {
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    if Task.isCancelled { return }
+                    store.flushIsoAnswers()
+                    await store.pullIsoPackIfNeeded()
+                }
             }
         }
     }
@@ -4065,11 +4083,13 @@ struct HomeView: View {
         let nx = v134NextRequiredLesson(store)
         let unm = v134FirstUnmasteredRequired(store)
         let relearn = unm // v138 与网页一致:未掌握先重学,主卡变重学
+        let passedN: Int = v134RequiredPassedCount(store)
+        let requiredTotal: Int = v134RequiredLessons().count
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("今日学习").font(.headline).foregroundColor(.white)
                 Spacer()
-                Text("必修学完放行 \(v134RequiredPassedCount(store))/\(v134RequiredLessons().count) 课")
+                Text("必修学完放行 \(passedN)/\(requiredTotal) 课")
                     .font(.caption.bold()).foregroundColor(.white)
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(Color.white.opacity(0.22)).cornerRadius(99)
@@ -4080,8 +4100,9 @@ struct HomeView: View {
                 .font(.caption).foregroundColor(.white.opacity(0.92)).lineSpacing(3)
             if let nx = relearn ?? nx {
                 NavigationLink(destination: CoachView(lesson: nx).environmentObject(store)) {
-                    Text(relearn != nil ? "重学这课：\(nx.id) \(nx.title)"
-                         : "开始必修下一课：\(nx.id) \(nx.title)").font(.headline)
+                    // v140 主按钮只说动作+课号,课程全名在上方小字,不再整句大白块
+                    Text(relearn != nil ? "重学这课 · \(nx.id)" : "继续学习 · \(nx.id)")
+                        .font(.headline)
                         .frame(maxWidth: .infinity).padding(.vertical, 14)
                         .background(Color.white).foregroundColor(kTeal).cornerRadius(14)
                         .contentShape(Rectangle())
@@ -4133,9 +4154,12 @@ struct HomeView: View {
         }
     }
 
-    // v138 首页工具:范文/时政2大卡 + 错题/计时6:4 + 背诵/周卡/每日3小卡 + 弱项通栏 + 全部工具
+    // v138 首页工具:范文/时政2大卡 + 错题/计时等分 + 背诵/周卡/每日3小卡 + 弱项通栏 + 全部工具
     private var toolsRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        // v140 派生计数每帧只算一次(原 wrongUnique 算两遍+待复测再读一遍 UserDefaults)
+        let wrongN: Int = store.wrongUnique
+        let pendingN: Int = store.reviewPendingDisplay
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 NavigationLink(destination: SampleLessonView(kind: "fanwen")) {
                     toolCard("每日范文", "先带练拆结构，再仿写一句")
@@ -4144,27 +4168,28 @@ struct HomeView: View {
                     toolCard("每月时政", "先总结带练，再做题")
                 }.buttonStyle(CardPressStyle())
             }
+            // v140 错题/计时等宽等高:maxHeight 对齐到较高一张,不用 layoutPriority
             HStack(spacing: 10) {
                 NavigationLink(destination: WrongCategoryView().environmentObject(store)) {
-                    toolCard("错题本", store.wrongUnique > 0
-                             ? "\(store.wrongUnique) 道 · 待复测 \(store.reviewPendingDisplay)" : "答错自动收进来")
+                    toolCard("错题本", wrongN > 0
+                             ? "\(wrongN) 道 · 待复测 \(pendingN)" : "答错自动收进来",
+                             fillHeight: true)
                 }.buttonStyle(CardPressStyle())
-                .frame(maxWidth: .infinity)
-                .layoutPriority(6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // v140 不用布局优先级分宽:它不是比例,高优先级会把计时卡挤成空竖条;两卡等分
                 Button {
                     if let s = timerStart { timerAcc += Date().timeIntervalSince(s); timerStart = nil }
                     else { timerStart = Date(); timerNow = Date() }
-                } label: { toolCard(timerText, "点开始/暂停") }
+                } label: { toolCard(timerText, "点开始/暂停", fillHeight: true) }
                 .buttonStyle(CardPressStyle())
-                .frame(maxWidth: .infinity)
-                .layoutPriority(4)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .simultaneousGesture(TapGesture(count: 2).onEnded {
                     timerStart = nil; timerAcc = 0
                 })
                 .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { now in
                     if timerStart != nil { timerNow = now }
                 }
-            }
+            }.fixedSize(horizontal: false, vertical: true) // 行高取较高一张,矮卡 maxHeight 撑齐不额外长高
             HStack(spacing: 10) {
                 NavigationLink(destination: CiyuView().environmentObject(store)) {
                     toolCard("背诵手册", "词语速记")
@@ -4186,12 +4211,14 @@ struct HomeView: View {
             }.buttonStyle(CardPressStyle())
         }
     }
-    private func toolCard(_ title: String, _ sub: String) -> some View {
+    private func toolCard(_ title: String, _ sub: String, fillHeight: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.headline).foregroundColor(kTeal).lineLimit(1)
             Text(sub).font(.caption).foregroundColor(.secondary).lineLimit(2)
                 .multilineTextAlignment(.leading)
-        }.padding(14).frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
+        }.padding(14)
+         .frame(maxWidth: .infinity, minHeight: 64,
+                maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
          .v124Card(radius: 14).contentShape(Rectangle())
     }
     private var timerText: String {
@@ -4403,7 +4430,7 @@ struct PracticeView: View {
             .navigationTitle("练习")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
-                store.loadIsoBundleIfNeeded()
+                store.scheduleIsoBundleLoad() // v140 后台备题包,不堵切页
                 Task { await store.pullIsoPackIfNeeded() }
             }
         }
@@ -6673,7 +6700,7 @@ struct WrongCategoryView: View {
         .scrollContentBackground(.hidden)
         .background(Color(.systemGroupedBackground))
         .tightList()
-        .onAppear { store.loadIsoBundleIfNeeded() }
+        .onAppear { store.scheduleIsoBundleLoad() } // v140 后台备题包,错题题面就绪自动刷新
         .navigationTitle("错题本")
         .chineseBack()
         .hideTabBar()
@@ -7349,9 +7376,8 @@ func lessonPassLine(_ l: Lesson, total: Int) -> Int {
 // 自然序:L1...L66 按课号数字排(旧三层分组会让编号跳号乱序),
 // 继续学习/上一课/列表编号都按这个顺序;基础/进阶/申论只作行内标签
 func lessonNumber(_ id: String) -> Int { Int(id.drop(while: { !$0.isNumber })) ?? 999 }
-func lessonSequence() -> [Lesson] {
-    kLessons.sorted { lessonNumber($0.id) < lessonNumber($1.id) }
-}
+let kLessonsByNumber: [Lesson] = kLessons.sorted { lessonNumber($0.id) < lessonNumber($1.id) }
+func lessonSequence() -> [Lesson] { kLessonsByNumber } // v140 排序结果缓存,body 不再反复 sort
 func nextUnpassedLesson(passed: Set<String>) -> Lesson? {
     lessonSequence().first { !passed.contains($0.id) }
 }
@@ -8285,9 +8311,19 @@ struct V115Screen {
     let opts: [String]; let ans: Int; let why: String; let hint: String
 }
 // 题包错题本地计数存储(iso-题号->答错次数);工具带练不写这里(会话隔离)。旧样板步号键不再计数展示。
+// v140 错题计数内存缓存:首页/我的每帧都要 wrongUnique,原先每次读 UserDefaults 字典重算;
+// 写入统一走 saveSampleWrongCounts 同步更新缓存,口径不变。
+private var kSampleWrongCountsCache: [String: Int]? = nil
 func sampleWrongCounts() -> [String: Int] {
+    if let c = kSampleWrongCountsCache { return c }
     let raw = UserDefaults.standard.dictionary(forKey: "v119.sampleWrongCounts") ?? [:]
-    return raw.compactMapValues { ($0 as? NSNumber)?.intValue }
+    let v = raw.compactMapValues { ($0 as? NSNumber)?.intValue }
+    kSampleWrongCountsCache = v
+    return v
+}
+func saveSampleWrongCounts(_ d: [String: Int]) {
+    kSampleWrongCountsCache = d
+    UserDefaults.standard.set(d, forKey: "v119.sampleWrongCounts")
 }
 func isoWrongTotal() -> Int { // 题包:只数 iso-题号键(答错次数合计)
     sampleWrongCounts().filter { $0.key.hasPrefix("iso-") }.values.reduce(0, +)
@@ -8302,11 +8338,11 @@ func pendingWrongSummary() -> String { // 错题/待复测同源同数,两类分
 }
 func recordSampleWrong(step: Int) {
     var d = sampleWrongCounts(); d[String(step), default: 0] += 1
-    UserDefaults.standard.set(d, forKey: "v119.sampleWrongCounts")
+    saveSampleWrongCounts(d)
 }
 func clearSampleWrong(step: Int) {
     var d = sampleWrongCounts(); d.removeValue(forKey: String(step))
-    UserDefaults.standard.set(d, forKey: "v119.sampleWrongCounts")
+    saveSampleWrongCounts(d)
 }
 // v119 错第2次的更具体提示(不亮正解,只把判断依据说得更细)
 let kSampleStrongHints: [String] = [
@@ -11819,7 +11855,7 @@ struct MockListView: View {
         .tightList()
         .navigationTitle("模拟考试")
         .chineseBack()
-        .onAppear { store.loadIsoBundleIfNeeded() } // v132 续考模考前备好题包,占位题才能解析题面
+        .onAppear { store.scheduleIsoBundleLoad() } // v132 续考模考前备好题包;v140 后台加载,进考场同步兜底
         .task {
             if graduationEssay == nil, v134GraduationUnlocked(store),
                let data = try? await store.fetchData("essays-index.json"),
@@ -14888,7 +14924,7 @@ func recordIsoWrong(qid: String, picked: Int = -1, legacyQid: String = "") {
         d["iso-" + qid, default: 0] += old
     }
     d["iso-" + qid, default: 0] += 1
-    UserDefaults.standard.set(d, forKey: "v119.sampleWrongCounts")
+    saveSampleWrongCounts(d)
     // v124 错题条目只存题号+勾选+次数(本机),不存题干/选项/解析,同步快照里没有明文
     var detail = UserDefaults.standard.dictionary(forKey: "v124.isoWrongDetail") ?? [:]
     detail[qid] = ["picked": picked, "count": d["iso-" + qid] ?? 1]
@@ -14900,7 +14936,7 @@ func clearIsoWrong(qid: String, legacyQid: String = "") {
     if !legacyQid.isEmpty, legacyQid != qid,
        d.removeValue(forKey: "iso-" + legacyQid) != nil { changed = true }
     if changed {
-        UserDefaults.standard.set(d, forKey: "v119.sampleWrongCounts")
+        saveSampleWrongCounts(d)
     }
     var detail = UserDefaults.standard.dictionary(forKey: "v124.isoWrongDetail") ?? [:]
     if !legacyQid.isEmpty, legacyQid != qid { detail.removeValue(forKey: legacyQid) }
@@ -15012,60 +15048,110 @@ extension Store {
     // v121 题包题包随 App 分发(零操作):资源 iso-bundle.json 压缩+AES-GCM 混淆加密,
     // 打开自动解密存本机,不用导入不用设同步码。混淆密钥为代码内派生常量(非用户同步码),
     // 懂技术者可提取,个人自用已告知接受。v120 导入/云同步保留作更新兜底,云端更高 version 优先。
+    // v140 题包加载移出主线程:原先首页 onAppear 同步读本机包解码(1.2万题 JSON),
+    // 随包更新时还要同步读4分片约14.7MB+解密+解压+解码,是启动黑屏/卡死主因。
+    // 现在首屏/切页只调度后台单飞任务,结果回主线程发布;真正抽题时同步兜底(已就绪直接返回)。
+    @discardableResult
+    func scheduleIsoBundleLoad() -> Task<Void, Never> {
+        if let t = isoLoadTask { return t }
+        if let local = isoPack, isoBundleCheckedForVersion == local.version {
+            return Task<Void, Never> {}
+        }
+        let localVersion: Int = isoPack?.version ?? -1
+        let localFile: URL = isoPackFileURL
+        let gen: Int = isoLoadGen
+        let t = Task.detached(priority: .utility) { [weak self] in
+            let cand = Store.isoBundleCandidate(localVersion: localVersion, localFile: localFile)
+            guard let strongSelf = self else { return }
+            await MainActor.run {
+                // 导入已作废本代次:旧候选不落盘不发布,也不清掉导入后新调度的任务
+                guard gen == strongSelf.isoLoadGen else { return }
+                strongSelf.applyIsoCandidate(cand)
+                strongSelf.isoLoadTask = nil
+            }
+        }
+        isoLoadTask = t
+        return t
+    }
     func loadIsoBundleIfNeeded() {
-        // v126:不再「本机有包就跳过」——随包 bundle version 比本机新才解密覆盖,
-        // 同版/旧版不覆盖(手动导入或云端更新的包不被随包旧版盖掉)
-        loadIsoPackIfNeeded()
         if let local = isoPack, isoBundleCheckedForVersion == local.version { return }
+        let cand = Store.isoBundleCandidate(localVersion: isoPack?.version ?? -1,
+                                            localFile: isoPackFileURL)
+        applyIsoCandidate(cand)
+    }
+    private func applyIsoCandidate(_ cand: (pack: IsoPack, plain: Data?)?) {
+        guard let cand = cand else {
+            if let local = isoPack { isoBundleCheckedForVersion = local.version }
+            return
+        }
+        // 落盘前先比版本(同云端拉取写法):后台算候选期间刚导入/拉到更新的包时,
+        // 旧候选不落盘不发布,免盖掉新包的本机文件
+        if isoPack == nil || cand.pack.version > isoPack!.version {
+            if let plain = cand.plain {
+                guard saveIsoPackData(plain) else { return } // 落盘失败不发布,下次重试
+            }
+            isoPack = cand.pack
+            if cand.plain != nil {
+                isoStatus = "题包已就绪，补充计分题已并入各模块（不用导入）。"
+            }
+        }
+        isoBundleCheckedForVersion = isoPack?.version ?? cand.pack.version
+    }
+    // 纯计算,不碰 UI/@Published,可在后台跑:本机包与随包 bundle 谁新用谁;
+    // plain 非 nil 表示 bundle 明文需落盘。校验/版本比较口径与 v139 同步版一致。
+    private static func isoBundleCandidate(localVersion: Int, localFile: URL)
+        -> (pack: IsoPack, plain: Data?)? {
+        var localPack: IsoPack? = nil
+        if let data = try? Data(contentsOf: localFile),
+           let pack = try? JSONDecoder().decode(IsoPack.self, from: data),
+           pack.isValid {
+            localPack = pack
+        }
+        let effectiveLocal: Int = max(localVersion, localPack?.version ?? -1)
+        func fallback() -> (pack: IsoPack, plain: Data?)? {
+            localPack.map { (pack: $0, plain: nil as Data?) }
+        }
         guard let url = Bundle.main.url(forResource: "iso-bundle", withExtension: "json"),
               let raw = try? Data(contentsOf: url),
               let manifest = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
-            if let local = isoPack { isoBundleCheckedForVersion = local.version }
-            return
+            return fallback()
         }
         // v137 分片:iso-bundle.json 是小 manifest(kind=kg-iso-bundle-shards),按 shards
         // 顺序读 iso-bundle-1..4.json 的 chunk 文本拼接,还原原整包 JSON 后走原解密逻辑;
         // 旧整包(kind=kg-iso-bundle)仍兼容。先比 manifest version,同版/旧版不读分片。
         let obj: [String: Any]
         if manifest["kind"] as? String == "kg-iso-bundle-shards" {
-            if let local = isoPack, (manifest["version"] as? Int ?? 1) <= local.version {
-                isoBundleCheckedForVersion = local.version
-                return
-            }
+            if (manifest["version"] as? Int ?? 1) <= effectiveLocal { return fallback() }
             guard let names = manifest["shards"] as? [String], !names.isEmpty else {
-                if let local = isoPack { isoBundleCheckedForVersion = local.version }
-                return
+                return fallback()
             }
             var text = ""
-            for (i, name) in names.enumerated() {
+            for (idx, name) in names.enumerated() {
                 let base = name.hasSuffix(".json") ? String(name.dropLast(5)) : name
                 guard base.hasPrefix("iso-bundle-"),
                       let shardURL = Bundle.main.url(forResource: base, withExtension: "json"),
                       let shardRaw = try? Data(contentsOf: shardURL),
                       let shard = try? JSONSerialization.jsonObject(with: shardRaw) as? [String: Any],
                       let chunk = shard["chunk"] as? String, !chunk.isEmpty,
-                      (shard["index"] as? Int ?? (i + 1)) == i + 1 else {
-                    if let local = isoPack { isoBundleCheckedForVersion = local.version }
-                    return
+                      (shard["index"] as? Int ?? (idx + 1)) == idx + 1 else {
+                    return fallback()
                 }
                 text += chunk
             }
             guard let parsed = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
-                if let local = isoPack { isoBundleCheckedForVersion = local.version }
-                return
+                return fallback()
             }
             obj = parsed
         } else {
             obj = manifest
         }
         guard obj["kind"] as? String == "kg-iso-bundle",
-              isoPack == nil || (obj["version"] as? Int ?? 1) > isoPack!.version,
+              (obj["version"] as? Int ?? 1) > effectiveLocal,
               let ivB64 = obj["iv"] as? String, let dataB64 = obj["data"] as? String,
               let plainLen = obj["plainLen"] as? Int, plainLen > 0,
               let iv = Data(base64Encoded: ivB64), iv.count == 12,
               let cipher = Data(base64Encoded: dataB64), cipher.count > 16 else {
-            if let local = isoPack { isoBundleCheckedForVersion = local.version }
-            return
+            return fallback()
         }
         let pp = ["kg", "iso", "bundle", "v121", "henan", "sim", "personal"].joined(separator: "-")
         let key = SymmetricKey(data: Data(SHA256.hash(data: Data(pp.utf8))))
@@ -15073,7 +15159,7 @@ extension Store {
               let box = try? AES.GCM.SealedBox(nonce: nonce,
                                                ciphertext: cipher.dropLast(16),
                                                tag: cipher.suffix(16)),
-              let deflated = try? AES.GCM.open(box, using: key) else { return }
+              let deflated = try? AES.GCM.open(box, using: key) else { return fallback() }
         var plain = Data(count: plainLen)
         let written = plain.withUnsafeMutableBytes { dst -> Int in
             deflated.withUnsafeBytes { src -> Int in
@@ -15087,10 +15173,10 @@ extension Store {
         guard written == plainLen,
               let pack = try? JSONDecoder().decode(IsoPack.self, from: plain),
               pack.isValid,
-              isoPack == nil || pack.version > isoPack!.version, // 内层 pack 不比本机新不覆盖
-              saveIsoPackData(plain) else { return }
-        isoPack = pack
-        isoStatus = "题包已就绪，补充计分题已并入各模块（不用导入）。"
+              pack.version > effectiveLocal else { // 内层 pack 不比本机新不覆盖
+            return fallback()
+        }
+        return (pack: pack, plain: plain)
     }
     func loadIsoPackIfNeeded() {
         guard isoPack == nil,
@@ -15112,8 +15198,9 @@ extension Store {
         return "kg-iso-" + String(hex.prefix(32))
     }
     // PBKDF2-HMAC-SHA256(syncCode, "kg-iso-salt-v1", 150000, 32) -> AES-256 密钥
-    func isoKey() -> SymmetricKey? {
-        let password = Array(syncCode.utf8).map { Int8(bitPattern: $0) }
+    func isoKey() -> SymmetricKey? { Self.isoKey(code: syncCode) }
+    private static func isoKey(code: String) -> SymmetricKey? {
+        let password = Array(code.utf8).map { Int8(bitPattern: $0) }
         let salt = Array("kg-iso-salt-v1".utf8)
         var derived = [UInt8](repeating: 0, count: 32)
         let status = password.withUnsafeBufferPointer { pw in
@@ -15144,11 +15231,14 @@ extension Store {
                 "data": .string((sealed.ciphertext + sealed.tag).base64EncodedString())]
     }
     func isoDecrypt(state: [String: JSONValue]) -> Data? {
+        Self.isoDecrypt(state: state, code: syncCode)
+    }
+    private static func isoDecrypt(state: [String: JSONValue], code: String) -> Data? {
         guard state["kind"]?.str == "kg-iso-cipher",
               let ivB64 = state["iv"]?.str, let dataB64 = state["data"]?.str,
               let iv = Data(base64Encoded: ivB64), iv.count == 12,
               let cipher = Data(base64Encoded: dataB64), cipher.count > 16,
-              let key = isoKey(),
+              let key = isoKey(code: code),
               let nonce = try? AES.GCM.Nonce(data: iv),
               let box = try? AES.GCM.SealedBox(nonce: nonce,
                                                ciphertext: cipher.dropLast(16),
@@ -15230,6 +15320,10 @@ extension Store {
             isoStatus = "题包没存进本机，稍后再导入一次试试。"
             return
         }
+        // 作废在途后台加载:其候选是按导入前版本算的,回来也不许盖掉刚导入的包
+        isoLoadGen += 1
+        isoLoadTask?.cancel()
+        isoLoadTask = nil
         isoPack = pack
         isoStatus = "正在加密同步到云端…"
         if await isoUpload(packData: data, version: pack.version) {
@@ -15247,7 +15341,7 @@ extension Store {
     // 无行/解密失败/连不上都静默保留本机,只在题包区给人话提示。
     @MainActor
     func pullIsoPackIfNeeded() async {
-        loadIsoBundleIfNeeded()
+        await scheduleIsoBundleLoad().value // v140 等后台加载,不在主线程同步解密题包
         guard !isoPulling else { return }
         guard syncEnabled else {
             isoStatus = "云同步已关闭，题包只存本机；打开同步且三端设同一同步码（不必开共行）后自动同步。"
@@ -15282,14 +15376,23 @@ extension Store {
             isoStatus = "云端题包不比本机新，本机照常练。"
             return
         }
-        guard let plain = isoDecrypt(state: fetched.state),
-              let pack = try? JSONDecoder().decode(IsoPack.self, from: plain),
-              pack.isValid else {
+        // v140 PBKDF2+解密+整包解码移后台,主线程只等结果发布
+        let cloudState = fetched.state
+        let code = syncCode
+        let decrypted: (plain: Data, pack: IsoPack)? = await Task.detached(priority: .utility) {
+            guard let plain = Store.isoDecrypt(state: cloudState, code: code),
+                  let pack = try? JSONDecoder().decode(IsoPack.self, from: plain),
+                  pack.isValid else { return nil }
+            return (plain: plain, pack: pack)
+        }.value
+        guard let decrypted = decrypted else {
             isoStatus = isoPack == nil
                 ? "云端题包没解开，多半是同步码不一致；" + hint
                 : "云端题包没解开，本机题包照常练；" + hint
             return
         }
+        let plain = decrypted.plain
+        let pack = decrypted.pack
         // 解密期间用户可能刚导入更新的包:落盘前再比一次版本,不回退本机
         if let local = isoPack, pack.version <= local.version {
             isoStatus = "云端题包不比本机新，本机照常练。"
