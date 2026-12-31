@@ -1,5 +1,5 @@
 /* 考公学习 · 反复学 — offline cache */
-var CACHE = 'kaogong100-v138-pack11-shards-int'; /* v138整合:教学真同型/难度/解疑ID/申论三闸+首页工具宫格匀称/未掌握重学路/不完整批改不落盘/计数必修48 */
+var CACHE = 'kaogong100-v139-pack11-shards-int'; /* v138整合:教学真同型/难度/解疑ID/申论三闸+首页工具宫格匀称/未掌握重学路/不完整批改不落盘/计数必修48 */
 var PRECACHE = ['index.html', 'ciyu.html', 'data/manifest.json', 'data/iso-bundle.json', 'data/iso-bundle-1.json', 'data/iso-bundle-2.json', 'data/iso-bundle-3.json', 'data/iso-bundle-4.json', 'data/subcategories.json', 'data/lesson-questions.json', 'data/quality-index.json', 'data/daily-essays-v1.json']; /* v137 首开离线:题包/小类同型索引/背诵手册/每日范文一并预缓存,单个失败不拖垮整包 */
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all(PRECACHE.map(function (u) { return c.add(u).catch(function () {}); })); }).catch(function () {})); /* 逐个预缓存:单个失败不拖垮整包 */

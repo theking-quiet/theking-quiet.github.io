@@ -1622,15 +1622,16 @@
       }
       function kgLockHtml(kind) {
         var t = kind === "mock" ? "模考还没开" : kind === "essay" ? "申论真题还没开" : "练习还没开";
-        var how = kind === "mock" ? "先过关 6 节必修课再整卷模考（选修不算）。没学就整卷，只会猜，测不出问题。必修已过关 " + kgRequiredPassedCount() + " / 6 课。"
-          : kind === "essay" ? "先过关 1 节申论课（老师带你找动作句、删字、拼装），再写真题，不用对着空白框发呆。"
+        var how = kind === "mock" ? "先过关 6 节必修课再整卷模考（选修不算）。没学就整卷，只会猜，测不出问题。必修学完放行 " + kgRequiredPassedCount() + " / 6 课。"
+          : kind === "essay" ? "先学完 1 节申论课（老师带你找动作句、删字、拼装，出口逐点自查、未验证会写），再写真题，不用对着空白框发呆。"
           : "先过关 1 节必修课，再来刷题检验。没学就刷，只会猜。";
         var list = kind === "mock" ? "这里以后有：模考 1–6、真题卷、自定义组卷（都是 120 题整卷），必修学完还有整卷毕业考。"
           : kind === "essay" ? "这里以后有：3,566 道申论真题，按题型选，写前先拼装半成品。"
           : "这里以后有：言语、判断、图形、数量、资料、常识六类题，题包题已混在各主题库里，不单独列。";
         var _unm = kgFirstUnmasteredRequired(), _next = _unm || kgNextRequiredLesson();
         return '<div class="card"><h3>🔒 ' + t + '</h3><p class="muted">' + how + '</p><p class="muted">' + list + '</p>' +
-          (_next ? '<button type="button" class="btn accent" data-act="open-lesson" data-arg="' + _next.id + '">' + (_unm ? "去重学未掌握课" : "去学下一课") + '：' + esc(_next.title) + ' ›</button> ' : '') +
+          (kind === "essay" ? '<button type="button" class="btn tint" onclick="window.openCoach&&window.openCoach(\'L13\',\'essay\')">去学申论带练 ›</button> '
+           : _next ? '<button type="button" class="btn accent" data-act="open-lesson" data-arg="' + _next.id + '">' + (_unm ? "去重学未掌握课" : "去学下一课") + '：' + esc(_next.title) + ' ›</button> ' : '') +
           '<button type="button" class="btn tint" data-act="tab" data-arg="learn">回首页 ›</button></div>';
       }
       function kgLessonUnlocked(l, idx) {
@@ -1717,7 +1718,8 @@
         var out = {}; for (var k in q) out[k] = q[k];
         out.o = q.o.slice(); if (q.f) out.f = q.f.slice();
         out.w = kgStripLetterRefs(q.w, q);
-        if (q._kgShuffled || kgOrderDependent(q)) { out._kgNoShuffle = !!kgOrderDependent(q);
+        var _letterOpts = q.o.every(function (x) { return /^[A-H]$/.test(String(x).trim()); });
+        if (q._kgShuffled || _letterOpts || kgOrderDependent(q)) { out._kgNoShuffle = !!(_letterOpts || kgOrderDependent(q));
           out._kgPerm = (q._kgPerm && q._kgPerm.length === q.o.length) ? q._kgPerm.slice()
             : q.o.map(function (_, _i2) { return _i2; });
           return out; }
@@ -1916,7 +1918,7 @@
         } else if (unm) {
           sig = "unm|" + unm.id + "|" + kgRequiredPassedCount();
           h = '<div class="card kg-main-card"><div class="kg-today-lab">今日主线 · 未掌握先重学</div><h3>重学 · ' + esc(unm.title) + '</h3>' +
-            '<p class="set-note">这课上次没过出口，先重学再往下。必修已过关 ' + kgRequiredPassedCount() + ' / ' + _req.length + '。</p>' +
+            '<p class="set-note">这课上次没过出口，先重学再往下。必修学完放行 ' + kgRequiredPassedCount() + ' / ' + _req.length + '。</p>' +
             '<button type="button" class="btn accent kg-main-btn" data-act="open-lesson" data-arg="' + unm.id + '">重学这课 ›</button></div>';
         } else if (next) {
           var plain = kgPlainTitle(next);
@@ -1953,19 +1955,11 @@
           var wm = (typeof weakestMods === "function") ? weakestMods() : [];
           if (wm.length) weakTxt = "最弱：" + wm[0].name + " · 正确率 " + wm[0].pct + "%（" + wm[0].s + "/" + wm[0].t + "）· 点开先看弱项，再做强化 10 道。";
         } catch (e) {}
+        /* v139 首页只留主卡+范文/时政duo+弱项横条,弱项上首屏;错题/计时/背诵/周卡/每日在工具宫格 */
         box.innerHTML = '<div class="kg-home">' +
           '<div class="kg-duo">' +
-            '<button type="button" class="kg-cardbtn" data-act="daily-essay-home"><span class="kg-ic">范</span><b>每日范文</b><span id="kgFanwenSub">先看拆解，再点选仿写一句 · 首日可看</span></button>' +
-            '<button type="button" class="kg-cardbtn" data-act="tab" data-arg="shizheng"><span class="kg-ic">时</span><b>每月时政</b><span>先做 1 道题，再看本月条目 · 首日可看</span></button>' +
-          '</div>' +
-          '<div class="kg-64">' +
-            '<button type="button" class="kg-cardbtn" data-act="tab" data-arg="wrong"><span class="kg-ic">错</span><b>错题本' + (wrongN ? " · " + wrongN + " 道" : "") + '</b><span>' + (wrongN ? "先看自己写的一句话经验，再遮答案重做" : "答错自动收进来，重做答对就移出") + '</span></button>' +
-            '<button type="button" class="kg-cardbtn" data-act="kg-timer" id="kgTimerBtn" title="点一下开始/暂停，双击清零"><span class="kg-ic">计</span><b>计时</b><span class="kg-timer-time" id="kgTimerTime">' + kgTimerText() + '</span><span>点开始/暂停 · 双击清零</span></button>' +
-          '</div>' +
-          '<div class="kg-trio">' +
-            '<button type="button" class="kg-cardbtn" data-act="study-ciyu"><span class="kg-ic">背</span><b>背诵手册</b><span>成语词语，先读释义再遮住想</span></button>' +
-            '<button type="button" class="kg-cardbtn" data-act="kg-week"><span class="kg-ic">周</span><b>常识周卡</b><span>本周 5 分钟，先读卡再去学</span></button>' +
-            '<button type="button" class="kg-cardbtn" data-act="daily-start"><span class="kg-ic">练</span><b>每日一练</b><span>' + (dailyDone ? "今天已做 " + S.daily.score + " / " + S.daily.total + "，明日再来" : pracOpen ? "10 道混合，弱项小题型多推" : "过关 1 课后开") + '</span></button>' +
+            '<button type="button" class="kg-cardbtn" data-act="daily-essay-home"><span class="kg-ic">范</span><b>每日范文</b><span id="kgFanwenSub">先看拆解，再点选仿写一句</span></button>' +
+            '<button type="button" class="kg-cardbtn" data-act="tab" data-arg="shizheng"><span class="kg-ic">时</span><b>每月时政</b><span>先做 1 道题，再看本月条目</span></button>' +
           '</div>' +
           '<button type="button" class="kg-cardbtn kg-weakbar" data-act="tab" data-arg="weak"><span class="kg-ic">弱</span><b>弱项强化</b><span>' + esc(weakTxt) + '</span></button>' +
           '</div>';
@@ -1975,31 +1969,28 @@
           ["recite", "背", "背诵手册", "读后遮住想"],
           ["week", "周", "常识周卡", "本周5分钟"],
           ["flash", "卡", "闪卡", "先想再翻卡"],
-          ["data", "数", "学习数据", "进度与弱项"]]],
+          ["weak", "弱", "弱项强化", "先看最弱项"]]],
         ["练习", [
           ["daily", "练", "每日一练", "10道混合"],
-          ["weak", "弱", "弱项强化", "先看最弱项"],
           ["custom", "选", "自定义刷题", "选模块组卷"],
-          ["wrong", "错", "错题本", "遮答案重做"]]],
-        ["申论", [
-          ["material", "材", "素材库", "选主题套句"],
-          ["norm", "词", "规范词", "口语换书面"],
-          ["tutorial", "教", "申论教程", "先看方法"],
-          ["grade", "批", "申论批改", "拼装再查漏"]]],
-        ["资料", [
-          ["bili", "B", "B站讲解", "先总结再练"],
-          ["resources", "资", "资料库", "公式与要点"],
-          ["fav", "藏", "收藏夹", "好题重做"],
-          ["notes", "记", "笔记", "收藏题笔记"]]]
-      ];
+          ["wrong", "错", "错题本", "遮答案重做"],
+          ["timer", "计", "计时", "开始/暂停"]]],
+        ["申论资料", [
+          ["materialnorm", "材", "素材规范", "素材+规范词"],
+          ["grade", "批", "申论批改", "拼装再查漏"],
+          ["resources", "资", "资料讲解", "教程+B站"],
+          ["favnotes", "藏", "收藏笔记", "好题重做"]]]
+      ]; /* v139 宫格16→12:素材规范合并、教程/B站/资料合并、收藏笔记合并、计时入练习组 */
       function kgToolsHtml() {
         var h = '<div class="kg-tools-sheet"><h3>全部工具</h3>' +
           '<p class="sheet-sub">先带练再动手：每格下面一句是先干嘛，点开照着做。范文、时政首日就能看。</p>';
         KG_TOOL_GROUPS.forEach(function (g) {
           h += '<div class="kg-tool-group"><h4>' + g[0] + '</h4><div class="kg-tool-grid">' +
             g[1].map(function (t) {
+              var desc = t[3];
+              if (t[0] === "daily") { try { if (!kgUnlocked("practice")) desc = "过关1课后开"; } catch (e) {} }
               return '<button type="button" class="kg-tool" data-act="kg-tool" data-arg="' + t[0] + '">' +
-                '<span class="kg-ic">' + t[1] + '</span><b>' + t[2] + '</b><span>' + t[3] + '</span></button>';
+                '<span class="kg-ic">' + t[1] + '</span><b>' + t[2] + '</b><span>' + desc + '</span></button>';
             }).join("") + '</div></div>';
         });
         return h + '<div class="kg-sheet-acts"><button type="button" class="btn ghost" data-act="sheet-close">关闭</button></div></div>';
@@ -2019,7 +2010,7 @@
         picks.forEach(function (l) {
           var line = (l.method && l.method[0]) || l.sum || "";
           h += '<button type="button" class="kg-week-row" data-act="open-lesson" data-arg="' + l.id + '">' +
-            '<b>' + esc(l.title) + '</b><span>' + esc(line) + '</span><span>点开学这课 ›</span></button>';
+            '<b>' + esc(l.title) + '</b><span>' + esc(line) + '</span><span>' + (kgUnlocked("practice") ? "点开学这课 ›" : "选修 · 过关1课后学，先读卡") + '</span></button>';
         });
         h += '<button type="button" class="kg-week-row" data-act="tab" data-arg="shizheng"><b>本月时政</b>' +
           '<span>先做 1 道时政题，再看条目，首日可看。</span><span>去时政 ›</span></button>';
@@ -2032,7 +2023,10 @@
       }
       function kgFlashHtml() {
         var req = kgRequiredLessons(), st = kgFlashState();
-        var l = req[st.idx % req.length];
+        var pool = req.filter(function (x) { return S.passed && S.passed[x.id]; });
+        var nxt = kgNextRequiredLesson(); if (nxt && pool.indexOf(nxt) < 0) pool.push(nxt);
+        if (!pool.length) pool = req.slice(0, 1);
+        var l = pool[st.idx % pool.length]; /* v139 闪卡只抽当前课/已学课,不教错位进度 */
         var back = st.flipped
           ? '<p><b>第一步：</b>' + esc((l.method && l.method[0]) || l.sum || "") + '</p>' +
             (l.sum ? '<p>' + esc(l.sum) + '</p>' : "")
@@ -2052,7 +2046,16 @@
           '<div class="kg-sheet-acts"><button type="button" class="btn ghost" data-act="kg-tools">‹ 全部工具</button>' +
           '<button type="button" class="btn ghost" data-act="sheet-close">关闭</button></div></div>';
       }
+      function kgTimerHtml() {
+        return '<div class="kg-tools-sheet"><h3>计时</h3><p class="sheet-sub">做题计时，只在本机，不存数据。</p>' +
+          '<p style="text-align:center;font-size:40px;font-weight:900;" id="kgTimerBig">' + kgTimerText() + '</p>' +
+          '<div class="kg-sheet-acts"><button type="button" class="btn accent" data-act="kg-timer">开始/暂停</button>' +
+          '<button type="button" class="btn ghost" data-act="kg-timer-reset">清零</button></div>' +
+          '<div class="kg-sheet-acts"><button type="button" class="btn ghost" data-act="kg-tools">‹ 全部工具</button>' +
+          '<button type="button" class="btn ghost" data-act="sheet-close">关闭</button></div></div>';
+      }
       function kgOpenTool(key) {
+        if (key === "timer") { openSheet(kgTimerHtml()); return; }
         if (key === "week") { openSheet(kgWeekHtml()); return; }
         if (key === "flash") { openSheet(kgFlashHtml()); return; }
         if (key === "custom") { if (!kgGuard("practice")) return; openSheet(kgCustomHtml()); return; } /* v138整合:自定义与每日一练同锁,进picker前先判 */
@@ -2062,14 +2065,10 @@
         else if (key === "daily") startDailyQuiz();
         else if (key === "weak") showView("weak");
         else if (key === "wrong") showView("wrong");
-        else if (key === "material") { showView("essay"); kgScrollToId("essayMaterials"); }
-        else if (key === "norm") { showView("essay"); kgScrollToId("v51NormCards"); } /* v138整合:删3.2秒二次滚动,正看规范词不被拽走 */
-        else if (key === "tutorial") { showView("resources"); kgScrollToId("kgShenlunTut"); }
+        else if (key === "materialnorm" || key === "material" || key === "norm") { showView("essay"); setTimeout(function () { kgScrollToId(document.getElementById("v51NormCards") ? "v51NormCards" : "essayMaterials"); }, 60); }
         else if (key === "grade") { showView("essay"); kgScrollToId("essayTutorHome"); }
-        else if (key === "bili") { showView("resources"); kgScrollToId("kgBiliPath"); }
-        else if (key === "resources") showView("resources");
-        else if (key === "fav") showView("fav");
-        else if (key === "notes") {
+        else if (key === "resources" || key === "tutorial" || key === "bili") { showView("resources"); kgScrollToId("kgShenlunTut"); }
+        else if (key === "favnotes" || key === "fav" || key === "notes") {
           showView("fav");
           if (!S.fav || !S.fav.length) setTimeout(function () { var fb = $("favBody"); if (fb && !fb.querySelector(".kg-note-hint")) fb.insertAdjacentHTML("afterbegin", '<div class="card kg-note-hint"><p class="set-note">先收藏一道题，笔记就记在收藏题上，点开收藏题就能写。</p></div>'); }, 60);
           setTimeout(function () {
@@ -2571,7 +2570,15 @@ function optLetter(i) { return "ABCDEFGH"[i] || String(i + 1); }
 function optCount(q) { return q ? ((q.o && q.o.length) || (q.opts && q.opts.length) || 0) : 0; }
 function isMultiOptQ(q) { return optCount(q) > 4; }
 function multiOptBadge(q) { var n = optCount(q); return n > 4 ? '<div class="fake-warn">' + n + '选项题 · 非标准4选项格式 · 这类题不计分</div>' : ""; }
-function isDisputedQ(q) { return !!(q && (q.disputed || isMultiOptQ(q) || DISPUTED_SET[q.qid] || DISPUTED_SET[q.id] || GATED_SET[q.qid] || GATED_SET[q.id])); }
+/* v139改二轮 残题门禁:题干缺数/公式只剩空位(变量只在公式图里、文本读不出)隔离不进计分。
+   全包扫描命中6题(math 1788236/2066938/91024539/91025246/91025717 + logic 16095269),问x/n最小值等正常问法不误杀。 */
+function kgBrokenStem(q) {
+  if (!q) return true;
+  var s = String(q.s || "").replace(/<[^>]+>/g, "");
+  return /(?:购买|买)(?:这种|该|这些|此)[^\d，。；]{1,8}?(?:支|个|本|件|台|辆)(?=[，。；])|问可能的(?:最大值|最小值)为|问的(?:最大值|最小值)为|(?:总价|售价|价格|费用|成本|金额)(?:为|是)\s*(?:元|个)[，；]|(?:列式|关系为|函数关系为|方程为|计算公式为)[:：]?\s*[，。；]|(?:^|[，。；：\s])若\s*=[，。；]|则\s*的(?:最大值|最小值)(?:是|为)|卖出，则|为：，|=[；，]/.test(s);
+}
+window.kgBrokenStem = kgBrokenStem;
+function isDisputedQ(q) { return !!(q && (q.disputed || isMultiOptQ(q) || kgBrokenStem(q) || DISPUTED_SET[q.qid] || DISPUTED_SET[q.id] || GATED_SET[q.qid] || GATED_SET[q.id])); }
 function qualityBadge(q){ return (!isMultiOptQ(q) && GATED_SET[q&&(q.qid||q.id)]) ? '<div class="fake-warn">⚠️ 这道题正在核对中：只供刷题参考，不计过关/掌握/模考分。</div>' : ""; }
 function bankSampleScored(mod, n, cb) { return bankSample(mod, n, cb, { excludeDisputed: true }); }
 function kgQuizExplainHtml(q, picked) { /* v137 刷题页接入解疑逐项(与带练同一生成层,按子题型话术) */
@@ -4069,7 +4076,7 @@ function updateAppBar() {
   var el = $("appBarSub");
   if (!el || typeof LESSONS === "undefined") return;
   var prog = progressStats();
-  el.textContent = "必修已过关 " + prog.passed + "/" + prog.total + " 课 · 待复测 " + prog.dueTotal;
+  el.textContent = "必修学完放行 " + prog.passed + "/" + prog.total + " 课 · 待复测 " + prog.dueTotal;
 }
 
 /* ---- 使用说明（集中在「我的」里一次讲清，2026-12-04 新增） ---- */
@@ -4118,7 +4125,7 @@ function renderResources() {
       .then(function (st) { if (st) { SHENLUN_TUT_CACHE = st; renderResourcesHtml(box, RES_CACHE, ZIL_CACHE); } })
       .catch(function () {});
   }).catch(function () {
-    box.innerHTML = '<div class="card"><h3>资料库</h3><p class="set-note">这次没加载到（可能离线）。资料库是 B 站考公好课的要点提炼，联网后打开「我的」→「资料库」就能看。</p></div>';
+    box.innerHTML = '<div class="card" id="kgShenlunTut"><h3>资料讲解</h3><p class="set-note">这次没加载到（可能离线）。这里是申论教程+B站好课要点提炼，联网后点右上角「工具」→「资料讲解」就能看。先别等：回首页学下一课，或看每日范文带练。</p><button type="button" class="btn accent" data-act="tab" data-arg="learn">回首页学下一课 ›</button> <button type="button" class="btn ghost" data-act="daily-essay-home">看每日范文 ›</button></div>';
   });
 }
 /* v17：文字精炼版（40 条，27,023 字）：视频精炼 25 条 + 文章精炼 15 篇，按模块折叠列出，
@@ -4401,7 +4408,7 @@ function renderWeak() {
   var rows = weakStats(), withData = [];
   for (var i = 0; i < rows.length; i++) if (rows[i].t > 0) withData.push(rows[i]);
   if (!withData.length) {
-    box.innerHTML = '<div class="card"><div class="empty">还没有答题记录。<br />先去完成一节课的随堂测，或在「练习」里刷 10 道题，这里就会按模块算出正确率、列出最弱的 3 个模块。</div></div>';
+    box.innerHTML = '<div class="card"><div class="empty">还没有答题记录。<br />先学一节课，这里就会按模块算出正确率、列出最弱的 3 个模块。</div><button type="button" class="btn accent" data-act="tab" data-arg="learn">去学下一课 ›</button> <button type="button" class="btn ghost" data-act="daily-essay-home">先看每日范文 ›</button></div>';
     return;
   }
   var html = '<div class="card"><h3>各模块正确率</h3>';
@@ -4700,20 +4707,20 @@ dueHtml = '<p class="muted">暂无到期二稿（1/3/7/14 天阶梯）。下一�
 '</span><span class="muted">' + esc(String(allDue[0].due || "")) + " 到期 ›</span></button>";
 } else {
 dueHtml = '<p class="muted">还没写过。先走带练拼装一句，再写真题，不用对着空白框。</p>' +
-'<button type="button" class="btn tint sm" onclick="window.openCoach&&window.openCoach(\'L13\',\'essay\')">先带练拼装 ›</button>';
+'<button type="button" class="btn ghost sm" onclick="window.openCoach&&window.openCoach(\'L13\',\'essay\')">先带练拼装 ›</button>';
 }
 box.innerHTML = '<div class="card essay-tutor"><h3>申论带练 · 先拼装，再写</h3>' +
 '<div class="tutor-grid">' +
 '<div class="tutor-cell"><b>① 今日带练</b>' +
 '<button type="button" class="btn accent" onclick="window.openCoach&&window.openCoach(\'L13\',\'essay\')">开始带练 ›</button></div>' +
 '<div class="tutor-cell"><b>② 能力诊断</b><p class="muted">' + esc(diag.cause) + "</p>" +
-'<button type="button" class="btn tint" data-act="essay-diag-action" data-arg="' + esc(diag.kind + ":" + diag.arg) + '">' + esc(diag.action) + "</button></div>" +
+'<button type="button" class="btn ghost" data-act="essay-diag-action" data-arg="' + esc(diag.kind + ":" + diag.arg) + '">' + esc(diag.action) + "</button></div>" +
 '<div class="tutor-cell"><b>③ 二稿召回</b>' + dueHtml + "</div>" +
 "</div>" +
 (function () { var li = essayLiuleiState();
 return '<div class="liulei-strip"><span><b>分清是哪类句</b> <span class="muted">问题·原因·对策·影响·做法·成效，分不清就练它' +
 (li.total? " · 已练 " + li.total + " 句，对 " + (li.correct || 0) + " 句": " · 还没练过") + '</span></span>' +
-'<button type="button" class="btn tint sm" onclick="window.openCoach&&window.openCoach(\'L13\',\'liulei\')">去练分句 ›</button></div>'; })() +
+'<button type="button" class="btn ghost sm" onclick="window.openCoach&&window.openCoach(\'L13\',\'liulei\')">去练分句 ›</button></div>'; })() +
 '</div>' +
 essayLedgerHtml();
 }
@@ -4906,7 +4913,7 @@ function learningProgressHtml() {
 var st = progressStats();
 var h = '<div class="card progress-card"><h3>学习进度</h3>' +
 '<div class="progress-stats">' +
-'<div><b>' + st.passed + " / " + st.total + '</b><span>必修已过关</span></div>' +
+'<div><b>' + st.passed + " / " + st.total + '</b><span>必修学完放行</span></div>' +
 '<div><b>' + st.dueTotal + '</b><span>待复测（行测 ' + st.dueReview + " 道 · 申论 " + st.dueEssay + ' 篇）</span></div>' +
 '<div><b>' + st.red.length + '</b><span>先补的课</span></div></div>';
 if (st.suggested) h += '<button type="button" class="progress-next" data-act="open-lesson" data-arg="' + st.suggested.id +
@@ -5009,8 +5016,11 @@ function humanGradeIssues(issues) {
     return /JSON|解析失败|scores字段|pointsCheck/.test(x) ? "批改返回不完整，已自动整理能看懂的部分" : x;
   }).filter(function (x, idx, a) { return a.indexOf(x) === idx; });
 }
-function parseAiGrade(content, es, answerText) {
-  var txt = repairGradeJson(String(content || "").replace(/```json|```/g, "").trim());
+function parseAiGrade(content, es, answerText, finishReason) {
+  var _raw = String(content || "").replace(/```json|```/g, "").trim();
+  var _truncated = finishReason === "length";
+  try { JSON.parse(_raw); } catch (e) { _truncated = true; } /* v139 原文不是合法JSON=截断/修复过,只临时展示不落盘 */
+  var txt = repairGradeJson(_raw);
   var issues = [];
   try {
     var d = JSON.parse(txt);
@@ -5050,7 +5060,8 @@ function parseAiGrade(content, es, answerText) {
         if (matEv && matOk === false) issues.push("采分点「" + p.slice(0, 16) + "」材料依据未在材料原文命中");
         return { point: p, status: status, hit: status === "hit" ? true : (status === "unknown" || status === "unverified") ? null : false, evidence: ev || "证据缺失（异常）", materialEvidence: matEv, fix: pc.fix ? String(pc.fix) : "", evidenceVerified: evOk, materialVerified: matOk, confidence: (status === "unknown" || status === "unverified") ? "低置信" : "已核" };
       });
-      return { scores: scores, incomplete: missingScore > 0 || !rawPc.length, total: total, max: rubricTotal(es), missingScore: missingScore, validation: { ok: !issues.length, issues: issues }, feedback: d.feedback ? String(d.feedback) : "", rewrite: d.rewrite ? String(d.rewrite) : "", pointsCheck: pointsCheck, technique: d.technique ? String(d.technique) : "", missing: Array.isArray(d.missing) ? d.missing.slice(0, 4).map(String) : [], followUps: Array.isArray(d.followUps) ? d.followUps.slice(0, 2).map(String) : [], raw: null };
+      var _pcBad = pointsCheck.some(function (pc) { return pc.status === "unknown"; }); /* v139 unverified=证据低置信不是不完整,不误杀正常批改 */
+      return { scores: scores, incomplete: _truncated || missingScore > 0 || rawPc.length !== (es.points || []).length || _pcBad, total: total, max: rubricTotal(es), missingScore: missingScore, validation: { ok: !issues.length, issues: issues }, feedback: d.feedback ? String(d.feedback) : "", rewrite: d.rewrite ? String(d.rewrite) : "", pointsCheck: pointsCheck, technique: d.technique ? String(d.technique) : "", missing: Array.isArray(d.missing) ? d.missing.slice(0, 4).map(String) : [], followUps: Array.isArray(d.followUps) ? d.followUps.slice(0, 2).map(String) : [], raw: null };
     }
     issues.push("批改返回不完整，已自动整理能看懂的部分");
   } catch (e) { issues.push("批改返回不完整，已自动整理能看懂的部分"); }
@@ -5127,15 +5138,20 @@ function renderAiGradeBox(id) {
   /* v98 D1：二稿卡常驻，不再绑 智能批改——无批改记录也渲染空态卡（含存一稿动作） */
   box.innerHTML = g ? aiGradeHtml(g, id) : essayDraftHtml(id, null);
 }
+function kgAnswerHash(t) { var h = 5381, x = String(t || ""); for (var i = 0; i < x.length; i++) h = ((h << 5) + h + x.charCodeAt(i)) >>> 0; return "h" + h.toString(36) + "-" + x.length; }
 function aiGradeEssay() {
+  var gradeEssayId = currentEssay; /* v139 发请求时绑题ID,回包不读全局currentEssay,切题不串写 */
+  if (window.__kgGrading && window.__kgGrading[gradeEssayId]) { var _h0 = $("aiGradeHint"); if (_h0) _h0.textContent = "这篇正在批改，等结果回来再点，不用重复点。"; return; }
   if (!confirm("智能批改会把这篇习作发到你填的批改服务。默认不外发；点确定才发，批改记录可在本机删除。继续？")) return;
-  var es = essayById(currentEssay);
+  var es = essayById(gradeEssayId);
   if (!es) return;
   var ta = $("essayText");
   var answer = ta ? ta.value : "";
   var hint = $("aiGradeHint"), box = $("aiGradeBox"), btn = $("aiGradeBtn");
   function done() {
-    if (btn) { btn.disabled = !navigator.onLine; btn.textContent = "智能批改"; }
+    if (window.__kgGrading && window.__kgGrading[gradeEssayId] === requestId) delete window.__kgGrading[gradeEssayId];
+    document.querySelectorAll('[data-act="ai-grade"]').forEach(function (b) { b.disabled = !navigator.onLine; });
+    if (btn) { btn.textContent = "智能批改"; }
   }
   var pid = aiProvider(), cfg = aiProviderCfg(pid);
   var key = aiKey(pid);
@@ -5146,12 +5162,17 @@ function aiGradeEssay() {
   }
   if (!answer || answer.trim().length < 10) { if (hint) hint.textContent = "先写一点答案再批改（至少 10 个字）。"; return; }
   if (!navigator.onLine) { if (hint) hint.textContent = "现在离线，智能批改需要联网。"; return; }
-  var st = essayState(currentEssay);
+  var st = essayState(gradeEssayId);
   st.text = answer;
   saveState();
   if (btn) { btn.disabled = true; btn.textContent = "批改中…"; }
   if (hint) hint.textContent = "";
   if (box) box.innerHTML = '<p class="muted">正在批改，请稍等（约 10–30 秒）…</p>';
+  window.__kgGrading = window.__kgGrading || {};
+  var requestId = gradeEssayId + "-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+  window.__kgGrading[gradeEssayId] = requestId; /* v139 在途守卫:同题并发只发一次,二稿卡按钮同步禁用 */
+  document.querySelectorAll('[data-act="ai-grade"]').forEach(function (b) { b.disabled = true; });
+  var answerHash = kgAnswerHash(answer);
   var ctrl = new AbortController();
   var timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 60000);
   var rubricText = "", pointsText = "";
@@ -5175,8 +5196,8 @@ function aiGradeEssay() {
   }).then(function (j) {
     clearTimeout(timer);
     var content = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || "";
-    var g = parseAiGrade(content, es, answer); g.answerChars = answer.replace(/\s/g, "").length;
-    g.day = todayKey(); g.ts = Date.now();
+    var g = parseAiGrade(content, es, answer, j && j.choices && j.choices[0] && j.choices[0].finish_reason); g.answerChars = answer.replace(/\s/g, "").length;
+    g.day = todayKey(); g.ts = Date.now(); g.updatedAt = g.ts; g.requestId = requestId; g.answerHash = answerHash;
     g.provider = pid;
     g.providerName = cfg.name + " · " + cfg.model;
     /* v45 批改回流最小版：弱项标签（得分率<70% 的评分项，最多 2 个）+ 二稿复测排期。
@@ -5189,49 +5210,57 @@ function aiGradeEssay() {
     }
     /* v138 不完整批改不落盘:不覆盖旧批改、不推进二稿/召回/弱项/追问,不按0分算;只临时展示抢救部分 */
     if (g.incomplete || !g.scores || (g.missingScore || 0) > 0 || g.total == null) {
-      if (box) box.innerHTML = '<p class="muted"><b>这次批改不完整，没有保存</b>：不会覆盖上次批改、没推进二稿、不按 0 分算。再点一次「智能批改」通常就完整了。下面是这次能读到的部分（临时看，刷新后以上次保存的为准）：</p>' + aiGradeHtml(g, currentEssay);
-      if (hint) hint.textContent = "批改不完整（状态与分数分开：没分不等于0分），未保存、未覆盖旧批改、没推进二稿。再点一次智能批改；连着不完整就先用本地查漏改二稿，稍后再批，不用困在这里。";
+      if (box && currentEssay === gradeEssayId) box.innerHTML = '<p class="muted"><b>这次批改不完整，没有保存</b>：不会覆盖上次批改、没推进二稿、不按 0 分算。再点一次「智能批改」通常就完整了。下面是这次能读到的部分（临时看，刷新后以上次保存的为准）：</p>' + aiGradeHtml(g, gradeEssayId);
+      if (hint && currentEssay === gradeEssayId) hint.textContent = "批改不完整（状态与分数分开：没分不等于0分），未保存、未覆盖旧批改、没推进二稿。再点一次智能批改；连着不完整就先用本地查漏改二稿，稍后再批，不用困在这里。";
       done(); return;
     }
     if (!S.aiGrades) S.aiGrades = {};
-    S.aiGrades[currentEssay] = g;
+    var _oldGrade = S.aiGrades[gradeEssayId];
+    if (_oldGrade) g.prevGrade = { total: _oldGrade.total, max: _oldGrade.max, day: _oldGrade.day, ts: _oldGrade.ts || _oldGrade.updatedAt || 0 }; /* v139 保留上一版可回看 */
+    var _sameAnswer = !!(_oldGrade && _oldGrade.answerHash && _oldGrade.answerHash === answerHash);
+    var _regradeDraft1 = false;
+    S.aiGrades[gradeEssayId] = g;
     /* v92二稿状态机:首次批改存一稿待写;已保存二稿再批改=二稿已批改 */
     if (!S.essayDrafts) S.essayDrafts = {};
-    var _dr = S.essayDrafts[currentEssay];
+    var _dr = S.essayDrafts[gradeEssayId];
     var _gsum = { total: g.total, max: g.max, day: g.day, pointsCheck: g.pointsCheck || [] };
     if (_dr && _dr.draft1 && _dr.state === "written" && answer.trim() !== _dr.draft1.trim()) { _dr.draft2 = answer; _dr.grade2 = _gsum; _dr.state = "graded"; _dr.updatedAt = Date.now(); }
-    else if (!_dr || !_dr.draft1 || _dr.state === "graded") { S.essayDrafts[currentEssay] = { draft1: answer, grade1: _gsum, draft2: "", grade2: null, state: "todo", updatedAt: Date.now() }; }
+    else if (_dr && _dr.state === "graded" && _dr.draft2 && answer.trim() === _dr.draft2.trim()) { _dr.grade2 = _gsum; _dr.updatedAt = Date.now(); } /* v139 graded后同答重试只更新grade2,不抹二稿 */
+    else if (_dr && _dr.state === "graded" && _dr.draft1 && answer.trim() === _dr.draft1.trim()) { _dr.grade1 = _gsum; _dr.updatedAt = Date.now(); _regradeDraft1 = true; } /* v139改二轮 graded后重批一稿:只更新一稿成绩,二稿/grade2/state全保留,不推进召回 */
+    else if (!_dr || !_dr.draft1 || _dr.state === "graded") { var _hist = (_dr && _dr.state === "graded") ? ((_dr.history || []).concat([{ draft1: _dr.draft1, grade1: _dr.grade1, draft2: _dr.draft2, grade2: _dr.grade2, archivedAt: Date.now() }])) : []; S.essayDrafts[gradeEssayId] = { draft1: answer, grade1: _gsum, draft2: "", grade2: null, state: "todo", updatedAt: Date.now(), history: _hist }; } /* 新一轮开新稿,旧一稿二稿进history不抹 */
     else { _dr.grade1 = _gsum; _dr.updatedAt = Date.now(); }
-    ensureTeach5().essayAsk[currentEssay] = { round: 0, answers: [], done: false, day: todayKey() }; /* v66 新批改重置追问 */
+    if (!_sameAnswer && !_regradeDraft1) { /* v139 同稿重试/重批一稿不重复推进弱项/召回/追问 */
+    ensureTeach5().essayAsk[gradeEssayId] = { round: 0, answers: [], done: false, day: todayKey() }; /* v66 新批改重置追问 */
     if (!S.essayWeak) S.essayWeak = {};
-    S.essayWeak[currentEssay] = { tags: g.weakTags, day: g.day, ts: g.ts, total: g.total, max: g.max };
-    var _prevDue = essayDueFor(currentEssay);
-    var _draftState = (S.essayDrafts[currentEssay] || {}).state || "todo";
+    S.essayWeak[gradeEssayId] = { tags: g.weakTags, day: g.day, ts: g.ts, total: g.total, max: g.max };
+    }
+    var _prevDue = (_sameAnswer || _regradeDraft1) ? null : essayDueFor(gradeEssayId);
+    var _draftState = (S.essayDrafts[gradeEssayId] || {}).state || "todo";
     var _hitRate = essayHitRate(g, answer, es);
-    if (_draftState === "graded" && _prevDue) {
+    if (!_sameAnswer && !_regradeDraft1 && _draftState === "graded" && _prevDue) {
       var _nextStep = Math.min(ESSAY_DUE_STEPS.length - 1, (_prevDue.step || 0) + 1);
       if ((_prevDue.step || 0) >= ESSAY_DUE_STEPS.length - 1 && _hitRate != null && _hitRate >= 0.7 && !g.weakTags.length) {
-        clearEssayDue(currentEssay);
+        clearEssayDue(gradeEssayId);
       } else {
-        scheduleEssayDue(currentEssay, es.title, { step: _nextStep, weakTags: g.weakTags, draftState: _draftState,
+        scheduleEssayDue(gradeEssayId, es.title, { step: _nextStep, weakTags: g.weakTags, draftState: _draftState,
           kind: (_hitRate != null && _hitRate >= 0.7 && !g.weakTags.length) ? "stranger" : "draft" });
       }
-    } else if (_draftState === "graded") {
-      scheduleEssayDue(currentEssay, es.title, { step: 1, weakTags: g.weakTags, draftState: _draftState,
+    } else if (!_sameAnswer && !_regradeDraft1 && _draftState === "graded") {
+      scheduleEssayDue(gradeEssayId, es.title, { step: 1, weakTags: g.weakTags, draftState: _draftState,
         kind: (_hitRate != null && _hitRate >= 0.7 && !g.weakTags.length) ? "stranger" : "draft" });
-    } else {
-      scheduleEssayDue(currentEssay, es.title, { step: 0, weakTags: g.weakTags, draftState: _draftState, kind: "draft" });
+    } else if (!_sameAnswer && !_regradeDraft1) {
+      scheduleEssayDue(gradeEssayId, es.title, { step: 0, weakTags: g.weakTags, draftState: _draftState, kind: "draft" });
     }
-    closeStrangerIfDone(currentEssay);
+    closeStrangerIfDone(gradeEssayId);
     saveState();
-    renderAiGradeBox(currentEssay);
+    if (currentEssay === gradeEssayId) renderAiGradeBox(gradeEssayId);
     if (typeof renderToday === "function") renderToday();
-    if (hint) hint.textContent = "批改完成（" + cfg.name + "），结果已保存。" + (g.weakTags.length ? "弱项：" + g.weakTags.join("、") + "。" : "") + "已排二稿召回：按 1→3→7→14 天阶梯到期提醒，达标后转陌生复测。";
+    if (hint && currentEssay === gradeEssayId) hint.textContent = (_regradeDraft1 ? "这是重批一稿：一稿成绩已更新，二稿和二稿成绩都保留，召回没动。" : _sameAnswer ? "同一稿已批过，结果已更新，二稿和召回没重复推进。" : "批改完成（" + cfg.name + "），结果已保存。" + (g.weakTags.length ? "弱项：" + g.weakTags.join("、") + "。" : "") + "已排二稿召回：按 1→3→7→14 天阶梯到期提醒，达标后转陌生复测。");
     done();
   }).catch(function (err) {
     clearTimeout(timer);
-    if (hint) hint.textContent = aiGradeErrorText(err, pid);
-    renderAiGradeBox(currentEssay); /* v98 D1：批改失败也保留常驻二稿卡 */
+    if (hint && currentEssay === gradeEssayId) hint.textContent = aiGradeErrorText(err, pid);
+    if (currentEssay === gradeEssayId) renderAiGradeBox(gradeEssayId); /* v98 D1：批改失败也保留常驻二稿卡 */
     done();
   });
 }
@@ -5621,6 +5650,8 @@ function mergeStatesFine(cloudIn, localIn) {
   out.essays = mergeKeyedObj(cloud.essays, local.essays, function (v) { return entryTs(v); });
   for (k in out.essays) { var te = out.essayDeleted[k]; if (te && tombWins(te, out.essays[k])) delete out.essays[k]; else if (te) delete out.essayDeleted[k]; }
   out.aiGrades = mergeKeyedObj(cloud.aiGrades, local.aiGrades, function (v) { return entryTs(v); });
+      /* v139 存量不完整成绩滤除:scores缺失/incomplete的旧成绩不计已批改,合并时降级删除 */
+      Object.keys(out.aiGrades).forEach(function (k) { var _g = out.aiGrades[k]; if (!_g || _g.incomplete || !_g.scores) delete out.aiGrades[k]; });
   for (k in out.aiGrades) { var tg = out.aiGradeDeleted[k]; if (tg && tombWins(tg, out.aiGrades[k])) delete out.aiGrades[k]; else if (tg) delete out.aiGradeDeleted[k]; }
   /* attemptEvents 并集 + 截断告警计数（不可丢计数单调不减） */
   var evMap = {};
@@ -6063,7 +6094,7 @@ function szSrcName(x){var m={xinhua_gov_work_report_2026:'新华社 · 政府工
   if (SZQ) { szRenderQuiz(); return; } // 刷题中途切回来，继续当前这组
   szLoadData(function (d) {
     if (!d) {
-      box.innerHTML = '<div class="card"><h3>每月时政</h3><p class="set-note">这次没加载到时政数据（可能离线）。首次打开需要联网加载一次，之后缓存在手机里离线可看。</p></div>';
+      box.innerHTML = '<div class="card"><h3>每月时政</h3><p class="set-note">这次没加载到时政数据（可能离线）。首次打开需要联网加载一次，之后缓存在手机里离线可看。先回首页学下一课，不用等。</p><button type="button" class="btn accent" data-act="tab" data-arg="learn">回首页学下一课 ›</button></div>';
       return;
     }
     var st = szLoadStore();
@@ -6424,7 +6455,7 @@ function renderCourseV11() {
     if (upcoming.length < 3) upcoming.push(ordered[ci]);
   }
   var html = '<div class="card"><h3>全部课程 · 必修 48 + 选修 18</h3>' +
-    '<p class="muted" style="margin:0;">必修已过关 ' + prog2.passed + ' / ' + prog2.total + ' 课</p>' +
+    '<p class="muted" style="margin:0;">必修学完放行 ' + prog2.passed + ' / ' + prog2.total + ' 课</p>' +
     '<div class="repeat-bar" style="margin-top:10px;"><i style="width:' + Math.round(prog2.passed / prog2.total * 100) + '%"></i></div></div>';
   if (filtering) {
     html += '<div class="stage"><h3>' + courseFilter + '</h3><span class="stage-sub">' + matched.length + ' 节课</span></div>';
@@ -6433,13 +6464,15 @@ function renderCourseV11() {
   } else {
     html += '<div class="kg-module-grid" style="margin-top:14px;">';
     for (var mi = 1; mi < fmods.length; mi++) {
+      if (fmods[mi] === "政治理论") continue; /* v139 政治理论2节并入常识卡说明,不单独占卡凑68 */
       var mod = fmods[mi], mLessons = ordered.filter(function (x) {
         return mod === "政治理论" ? x.l.title.indexOf("政治理论") >= 0 : x.l.mod === mod;
       });
       if (!mLessons.length) continue;
       var mPassed = mLessons.filter(function (x) { return S.passed[x.l.id]; }).length;
-      html += '<button type="button" class="kg-module-card" data-act="course-filter" data-arg="' + mod + '"><b>' + mod + '</b>' +
-        '<span>' + mLessons.length + ' 节课 · 已过关 ' + mPassed + ' 节</span><span>点开看课 ›</span></button>';
+      var _polN = mod === "常识判断" ? ordered.filter(function (x) { return x.l.title.indexOf("政治理论") >= 0; }).length : 0;
+      html += '<button type="button" class="kg-module-card' + (mod === "申论" ? " kg-module-wide" : "") + '" data-act="course-filter" data-arg="' + mod + '"><b>' + mod + '</b>' +
+        '<span>' + mLessons.length + ' 节课' + (_polN ? "（含政治理论 " + _polN + " 节）" : "") + ' · 已过关 ' + mPassed + ' 节</span><span>点开看课 ›</span></button>';
     }
     html += "</div>";
   }
@@ -7605,7 +7638,7 @@ renderCourse = renderCourseV11;
         if (!body) return;
         if (!S.fav.length) {
           body.innerHTML = '<div class="card"><div class="empty">收藏夹是空的。</div><p class="set-note" style="margin-top:8px;">做题时点「☆ 收藏」就能把好题留下来，答对的题也能留；点「记笔记」可以把自己的想法记在题上。</p></div>' +
-            '<div style="margin-top:14px;"><button class="btn" data-act="tab" data-arg="practice">去刷题</button></div>';
+            '<div style="margin-top:14px;"><button class="btn accent" data-act="tab" data-arg="learn">去学下一课 ›</button> <button class="btn ghost" data-act="daily-essay-home">看每日范文 ›</button></div>';
           return;
         }
         var groups = [], gmap = {};
@@ -9411,7 +9444,10 @@ function renderEssayMaterials() {
   loadEssayMaterials(function (d) {
     var b = $("essayMaterials");
     if (!b) return;
-    if (!d || !d.items || !d.items.length) { b.innerHTML = ""; return; }
+    if (!d || !d.items || !d.items.length) {
+      if (!b.querySelector(".kg-mat-fallback")) b.insertAdjacentHTML("beforeend",
+        '<div class="card kg-mat-fallback"><h3>申论素材库</h3><p class="set-note">素材这次没加载到（可能离线），联网后重新打开申论页就能看。上面的规范词短卡离线也能用，先练它。</p><button type="button" class="btn ghost" data-act="tab" data-arg="learn">回首页学下一课 ›</button></div>');
+      return; }
     var themes = ["经济", "民生", "治理", "文化"];
     var html = '<div class="card" style="margin-top:16px;"><h3>申论素材库</h3><p class="set-note">时政金句、名言警句、案例，按主题分类；写申论时可引用。内容只取自公开时政与资料库精炼，不抄付费范文。</p>';
     for (var t = 0; t < themes.length; t++) {
@@ -9660,7 +9696,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           /* 概览卡：数字+常用入口，版本号不在这里（只在最下面「关于」) */
           '<div class="card"><h3>我的</h3>' +
           '<div class="kg-me-stats">' +
-          '<div class="kg-me-stat"><b>' + kgRequiredPassedCount() + '/' + kgRequiredLessons().length + '</b><span>必修已过关</span></div>' +
+          '<div class="kg-me-stat"><b>' + kgRequiredPassedCount() + '/' + kgRequiredLessons().length + '</b><span>必修学完放行</span></div>' +
           '<div class="kg-me-stat"><b>' + _kc.doneDisplay + '</b><span>已做题</span></div>' +
           '<div class="kg-me-stat"><b>' + (_kc.accuracy === null ? "—" : _kc.accuracy + "%") + '</b><span>正确率</span></div>' +
           '<div class="kg-me-stat"><b>' + _kc.wrong + '</b><span>错题</span></div></div>' +
@@ -9716,7 +9752,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<button class="wb-fbtn" data-act="font-set" data-arg="xl">A++ · 特大</button></div></div>' +
           '<div class="card" style="margin-top:16px;"><h3>关于</h3>' +
           '<p class="set-note">考公学习 · 个人自用，不外传、不商用。</p>' +
-          '<p class="set-note">版本 <b>v138</b></p></div>';
+          '<p class="set-note">版本 <b>v139</b></p></div>';
         var imp = $("importFile");
         if (imp) imp.addEventListener("change", function () {
           var f = imp.files && imp.files[0];
@@ -9920,7 +9956,11 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         try{ if(!d||typeof d!=="object")return false; var ids={};
           ((d.queue_ids&&d.queue_ids.disputed)||[]).forEach(function(id){ids[id]=1;});
           if(d.items)for(var id in d.items){var it=d.items[id]; if(it&&(it.disputed||it.level==="C"||it.level==="D"))ids[id]=1;}
-          var list=Object.keys(ids); if(list.length<10)return false; /* 异常小名单不覆盖兜底，防坏索引放行争议题 */
+          var list=Object.keys(ids);
+          var _embedded=Object.keys(GATED_SET).length;
+          /* v139 缩水索引拒绝安装:较内嵌下降>5%或bank_total不符,三端同策略,防过时索引放行隔离题 */
+          if(list.length<10||(_embedded>100&&list.length<_embedded*0.95))return false;
+          if(d.bank_total&&Number(d.bank_total)!==38946)return false;
           for(var k in GATED_SET)delete GATED_SET[k];
           list.forEach(function(id){GATED_SET[id]=1; DISPUTED_SET[id]=DISPUTED_SET[id]||0;});
           ((d.queue_ids&&d.queue_ids.disputed)||[]).forEach(function(id){DISPUTED_SET[id]=1;});
@@ -9929,9 +9969,11 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
       function qualityAuditHtml(){
         if(!QI)return '<div class="card"><h3>题库审核</h3><p class="set-note">正在加载题库审核信息…</p></div>';
         var q=QI.queues||{};
+        var _badqIds={}; for(var _bm2 in BADQ_SET)for(var _bid in BADQ_SET[_bm2])_badqIds[_bid]=1;
+        var _badqExtra=Object.keys(_badqIds).filter(function(id){return !GATED_SET[id]}).length;
         return '<div class="card"><h3>题库审核</h3><p class="set-note">行测主库 '+QI.bank_total+' 道 · 申论 '+QI.essay_total+' 道 · 更新 '+QI.generated+'。自动筛查通过不等于人工审核；正在核对的题不进过关、计分和复测，只供刷题参考。</p>'
         +'<p class="set-note">筛查通过 '+QI.levels.A+' · 待复核 '+QI.levels.B+' · 质量C级不计分 '+(QI.levels.C+QI.levels.D)+' · 答案有争议 '+QI.disputed+'</p>'
-        +'<p class="set-note">计数构成：总 51,423 = 基础 38,946 + 题包计分 12,477（题包 v11）；计分 48,251 = 51,423 − 不计分 3,172（核对隔离 2,742 = C级 2,466 + 争议 276；坏题隔离 430）。</p>'
+        +'<p class="set-note">计数构成：总 51,423 = 基础 38,946 + 题包计分 12,477（题包 v11）；计分 '+(51423-(Object.keys(GATED_SET).length+_badqExtra)).toLocaleString()+' = 51,423 − 不计分 '+(Object.keys(GATED_SET).length+_badqExtra).toLocaleString()+'（核对隔离 '+Object.keys(GATED_SET).length.toLocaleString()+'；坏题隔离 '+_badqExtra+'，按当前名单实数算）。</p>'
         +'<p class="set-note">待处理：选项不是4项 '+(q.opts_not4||0)+' · 选项重复 '+(q.opts_dup||0)+' · 重复题 '+(q.duplicate||0)+' · 解析过短 '+(q.parse_short||0)+' · 该有图没图 '+(q.fig_missing||0)+' · 解析与答案对不上 '+(q.parse_conflict||0)+'</p>'
         +'<p class="set-note">作答记录 '+(S.attemptEvents||[]).length+' 条'+(S.attemptEventsDropped?' · 记录太多已截断，累计少记 '+S.attemptEventsDropped+' 条（保留最近2000条）':'')+' · 复测只记录不改到期日 · 申论弱项线统一 70%</p></div>';
       }
@@ -10234,10 +10276,11 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "kg-week") { openSheet(kgWeekHtml()); }
         else if (act === "kg-flash-flip") { kgFlashState().flipped = true; openSheet(kgFlashHtml()); }
         else if (act === "kg-flash-next") { var _fs = kgFlashState(); _fs.idx++; _fs.flipped = false; openSheet(kgFlashHtml()); }
+        else if (act === "kg-timer-reset") { var _tm0 = window.__kgTimer || (window.__kgTimer = { acc: 0, start: 0, iv: null }); _tm0.acc = 0; _tm0.start = 0; if (_tm0.iv) clearInterval(_tm0.iv); _tm0.iv = null; var _tb = $("kgTimerBig"); if (_tb) _tb.textContent = kgTimerText(); }
         else if (act === "kg-timer") { /* v138 计时卡:点开始/暂停,双击清零(卡面已写明),只在本机计时不存数据 */
           var _tm = window.__kgTimer || (window.__kgTimer = { acc: 0, start: 0, iv: null });
           var _btn = $("kgTimerBtn");
-          var _paint = function () { var el = $("kgTimerTime"); if (el) el.textContent = kgTimerText(); };
+          var _paint = function () { var el = $("kgTimerTime"); if (el) el.textContent = kgTimerText(); var el2 = $("kgTimerBig"); if (el2) el2.textContent = kgTimerText(); };
           if (_tm.start) { _tm.acc += Date.now() - _tm.start; _tm.start = 0; clearInterval(_tm.iv); _tm.iv = null; _paint(); }
           else { _tm.start = Date.now(); _paint();
             _tm.iv = setInterval(function () { if (_tm.start) _paint(); }, 500); }
@@ -10699,7 +10742,7 @@ function essay(){
   var d=document.createElement('div');d.className='card';d.id='v50EssayTools';
   d.innerHTML='<details class="more-stages"><summary><span class="ms-title">申论工具卡 · 五大题型/素材/规范词</span><span class="ms-chev">▸</span></summary><h3>申论五大题型 · 今日一题微练5-8分钟 · 弱项先改二稿</h3><p class="muted">点一个主题，去下面素材库看对应素材（没有对应分组时显示全部素材）。</p><div class="v50-row">'+['乡村振兴','基层治理','高质量发展','青年','文化'].map(function(t){return '<button class="v50-chip" data-essay-theme="'+t+'">'+t+'</button>'}).join('')+'</div><p class="muted" id="v50ThemeOut"></p>'+
   '<div class="v50-cards">'+[['金句卡','适用：大作文开头','用法：点题后接河南案例'],['案例卡','河南基层治理','用法：对策题举例'],['思路卡','概括题公式','圈词→分条→前置词'],['思路卡','对策题公式','问题→主体→措施']].map(function(x){return '<div class="v50-card"><b>'+x[0]+'</b><span>'+x[1]+'<br>'+x[2]+'</span></div>'}).join('')+'</div>'+
-  '<h4>解题思路库</h4><div class="v50-cards">'+[['概括题','圈词→分条→前置词','漏点先查材料'],['分析题','表态→理由→对策','词句先本义后深层'],['对策题','主体+手段+内容','与问题一一对应'],['公文题','先定文种和格式','格式分先拿稳']].map(function(x){return '<div class="v50-card"><b>'+x[0]+'</b><br>'+x[1]+'<br><span>'+x[2]+'</span></div>'}).join('')+'</div>'+'<h4>规范词转换</h4><input id="v50NormIn" class="v50-input" placeholder="如：要搞好老百姓的生活"><button class="btn accent" onclick="V50.norm()">转规范词</button><p id="v50NormOut"></p>'+
+  '<h4>解题思路库</h4><div class="v50-cards">'+[['概括题','圈词→分条→前置词','漏点先查材料'],['分析题','表态→理由→对策','词句先本义后深层'],['对策题','主体+手段+内容','与问题一一对应'],['公文题','先定文种和格式','格式分先拿稳']].map(function(x){return '<div class="v50-card"><b>'+x[0]+'</b><br>'+x[1]+'<br><span>'+x[2]+'</span></div>'}).join('')+'</div>'+'<h4>规范词转换</h4><input id="v50NormIn" class="v50-input" placeholder="如：要搞好老百姓的生活"><button class="btn tint" onclick="V50.norm()">转规范词</button><p id="v50NormOut"></p>'+
   '<h4>闪卡小抄</h4><div class="v50-card" onclick="V50.flash(this)"><b>概括题先做什么？点开看</b><span class="v50-back" style="display:none">审题圈词→回材料抄要点→前置词拼字</span></div></details>';
   box.insertBefore(d,box.firstChild);
 
@@ -10831,6 +10874,9 @@ return gs.map(function(g){return '<div class="coach-card"><p><b>【'+escH(g.titl
    解析没展开的项用该选项自身内容+题干锚点+子型核对点生成,不用通用兜底句;
    错在哪步按所选项特征推断(绝对化/否定/选非->审题步,数值接近->计算步,高度相似->二选一步),
    不再固定第2步。同型再练由 pick 真插入下一题,无同型题时如实标注。 */
+function kgOptDisplay(o,i){var s=String(o==null?"":o).replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim();
+ if(/^[A-H]$/.test(s))return{letter:s,text:"图里标 "+s+" 的那个"}; /* v139改二轮 图形选项字母与题干图对齐,不叠双字母 */
+ return{letter:optLetterC(i),text:s};}
 function kgOptContent(o){var s=String(o==null?"":o).replace(/<[^>]+>/g," ").replace(/!\[[^\]]*\]\([^)]*\)/g,"[图]").replace(/\s+/g," ").trim();
  s=s.replace(/^[A-H][\s、.．:：)）]\s*/,"");return s.length>60?s.slice(0,60)+"…":(s||"这一项")}
 function kgStripLetters(s){return String(s||"")
@@ -10923,27 +10969,31 @@ function kgWrongStep(l,q,picked,hitSent){
  if(/(一定|所有|全部|必然|绝对|任何|完全)/.test(opt)&&!/(一定|所有|全部|必然|绝对|任何|完全)/.test(ans))
   return{idx:0,why:"你选的这项带绝对化表述「"+(opt.match(/一定|所有|全部|必然|绝对|任何|完全/)||[])[0]+"」，题干没给这么满的限定"};
  var on=opt.match(/\d+(?:\.\d+)?/),an=ans.match(/\d+(?:\.\d+)?/);
- if(on&&an&&on[0]!==an[0])return{idx:2,why:"你选的数是 "+on[0]+"，正确项是 "+an[0]+"，栽在最后算/估的精度上"};
+ if(on&&an&&on[0]!==an[0])return{idx:2,why:"你选的数是 "+on[0]+"，正确项是 "+an[0]+"，两数对不上（解析没说清差在哪一步，别只挑接近的数）"};
  if(hitSent&&/搭配|照应|语境|对象/.test(hitSent))return{idx:0,why:"解析点的是搭配/照应，第一步先看空前空后就该排掉它"};
  if(hitSent&&/无关|偷换|扩大|缩小|无中生有|只讲/.test(hitSent))return{idx:1,why:"这项的问题是和题干范围对不上，第二步逐项对范围时该排掉"};
  var core=function(x){return x.replace(/[\s，。；：、？！「」]/g,"")},co=core(opt),ca=core(ans),same=0;
  for(var i=0;i<Math.min(co.length,ca.length);i++)if(co[i]===ca[i])same++;
  if(co.length&&same/Math.max(co.length,ca.length)>0.4)return{idx:2,why:"你选的和正确项很像，栽在最后二选一没比出细差别"};
- return{idx:1,why:"逐项核对时漏了这一项和「"+kgSubtype(l).check+"」的对照"};
+ return{idx:1,why:""}; /* v139改二轮 没证据不编错因,调用方对照解析原话 */
+}
+function kgCleanFormulaSent(x){
+ /* 公式被剥成空洞(列式： ，/设费用为 ，)整段删,不展示空式;系统说明不挂带数名下 */
+ var s=String(x||"");
+ if(/真题来源|同型再练|加练一道|答错时会/.test(s))return "";
+ s=s.replace(/[^，。；]*[:：=＝]\s*[，。；]/g,"").replace(/[^，。；]*为\s*[，。；]/g,"");
+ s=s.replace(/\s+/g," ").trim();
+ return s.length>=6?s:"";
 }
 function coachExplainHtml(st,picked,lessonOverride,opts){
  opts=opts||{};
  var l=lessonOverride||(cur&&cur.lesson)||{},q=st.q||{},ok=picked!=null&&picked===q.a;
- var sub=kgSubtype(l),steps=sub.steps,sents=kgSentences(q.w),used={},out=[];
- function norm(x){return String(x).replace(/[\s，。；：、？！「」]/g,"")}
- function push(html,key){var k=norm(key||html);if(!k||used[k])return;used[k]=1;out.push(html)}
+ var sub=kgSubtype(l),steps=sub.steps;
+ var sents=kgSentences(q.w).map(kgCleanFormulaSent).filter(Boolean);
+ var out=[];
  var ansC=kgOptContent((q.o||[])[q.a]);
- var stemAnchor=kgPlainTxt(q.s).slice(-42);
- /* v138 逐项理由严格分配(审计P0-4):解析句只有明确提到这一项才归这一项——
-    「选项原文」引用(洗牌前已把A项改写成内容)、选项核心子串、逐词命中、数字 exact。
-    旧版第二遍把没用上的解析分句按排除法任意分给没理由的项(44.6%张冠李戴,图形93.9%),
-    整段删除:没严格命中的项如实标注「解析没单独讲」,再按这一项自身特征讲错因。 */
- var reasons=[],reasonStrict=[];
+ /* 逐项理由严格分配(同v138):解析句明确提到这一项才归这一项,不借别人的句子 */
+ var reasons=[];
  (function(){
   var cand=[];
   (q.o||[]).forEach(function(o,i){
@@ -10958,9 +11008,8 @@ function coachExplainHtml(st,picked,lessonOverride,opts){
      if(hitT>=Math.ceil(toks.length/2))sc=40+hitT*4;
     }
     var nums=core.match(/\d+(?:\.\d+)?/g)||[];
-    if(!sc&&nums.length&&core.length<=8&&nums.every(function(n){return xn.indexOf(n)>=0}))sc=35;
+    if(!sc&&nums.length&&core.length<=8&&nums.every(function(n){return xn.indexOf(n)>=0})&&/不|错|排|无关|偷换|扩大|缩小|绝对|混淆|误|没有|并非|不选/.test(x))sc=35;
     if(!sc)return;
-    /* 极性校验:错项的理由句不该是纯肯定句,正确项的理由句不该是纯否定句 */
     var neg=/不|错|排|无关|偷换|扩大|缩小|绝对|混淆|误|没有|并非/.test(x);
     var pos=/正确|符合|对得上|就是|正是/.test(x);
     if(i!==q.a&&pos&&!neg)sc-=45;
@@ -10972,49 +11021,47 @@ function coachExplainHtml(st,picked,lessonOverride,opts){
   var usedI={},usedS={};
   cand.forEach(function(cd){
    if(usedI[cd.i]||usedS[cd.si])return;
-   usedI[cd.i]=1;usedS[cd.si]=1;reasons[cd.i]=sents[cd.si];reasonStrict[cd.i]=true;
+   usedI[cd.i]=1;usedS[cd.si]=1;reasons[cd.i]=sents[cd.si];
   });
  })();
- if(picked==null)push('<p class="feed-head">老师先做哪一步</p><p>先走第1步：'+escH(steps[0])+'。老师最后选「'+escH(ansC)+'」，下面逐项看为什么。</p>');
- else if(ok)push('<p class="feed-head">这题对在哪一步</p><p>你选的「'+escH(kgOptContent(q.o[picked]))+'」对上了「'+escH(sub.check)+'」：'+escH(steps[steps.length-1])+'这一步走通了。下面逐项确认其他项为什么不选。</p>');
- else{var ws=kgWrongStep(l,q,picked,reasons[picked]);
-  push('<p class="feed-head">你错在哪一步</p><p>你选的「'+escH(kgOptContent(q.o[picked]))+'」栽在第'+(ws.idx+1)+'步「'+escH(steps[ws.idx])+'」：'+escH(ws.why)+'。正确项是「'+escH(ansC)+'」，下面逐项看差别。</p>');}
- push('<p class="feed-head">逐项看（按选项内容，不对字母）</p>');
- (q.o||[]).forEach(function(o,i){var c=kgOptContent(o),reason=reasons[i];
-  if(!reason){
-   /* 解析没单独讲这一项:不借别人的解析句,按这一项与题干/正确项的实际差别讲 */
-   var on=c.match(/\d+(?:\.\d+)?/),an=ansC.match(/\d+(?:\.\d+)?/);
-   var stemTxt=kgPlainTxt(q.s)+" "+kgPlainTxt(q.d||"");
-   var grams=[],gi;for(gi=0;gi+1<c.length;gi++)grams.push(c.slice(gi,gi+2));
-   var alien=grams.filter(function(g){return stemTxt.indexOf(g)<0&&ansC.indexOf(g)<0});
-   var absW=(c.match(/一定|所有|全部|必然|绝对|任何|完全|唯一|从不|永远/)||[])[0];
-   var scopeW=(c.match(/主要|根本|直接|间接|部分|全部|所有|个别|普遍/)||[])[0];
-   if(i===q.a)reason="解析没单独点名这一项。按「"+sub.check+"」核：题干问「…"+stemAnchor+"」，「"+c+"」是唯一对得上的，"+steps[steps.length-1]+"走完只剩它。";
-   else if(on&&an&&on[0]!==an[0])reason="解析没单独点名这一项。它的数是 "+on[0]+"，按「"+sub.check+"」算出的正确数是 "+an[0]+"；题干问「…"+stemAnchor+"」，先写式子再代数，别挑接近的数。";
-   else if(absW)reason="解析没单独点名这一项。它带「"+absW+"」这种说满的话，题干问「…"+stemAnchor+"」没给这么满的限定，按「"+sub.check+"」核先排它。";
-   else if(/图形/.test(String(l.title||""))||c==="这一项")reason="解析没单独逐图讲这一项(整题规律见下面)。照「"+steps[1]+"」把这一项的"+sub.check+"逐个点出来写成一列，和题干那列对，差在哪一步就排在哪一步；正确项「"+ansC+"」才对得上整列。";
-   else if(alien.length>=2)reason="解析没单独点名这一项。它的「"+alien.slice(0,2).join("」「")+"」在题干和材料里都找不到，属于无中生有；题干问「…"+stemAnchor+"」，按「"+sub.check+"」核，它和材料对不上，正确项「"+ansC+"」才有出处。";
-   else if(scopeW)reason="解析没单独点名这一项。它卡在「"+scopeW+"」这个范围词上：题干问「…"+stemAnchor+"」，范围对不上「"+sub.check+"」，"+steps[1]+"时就该排掉，正确项「"+ansC+"」范围才对。";
-   else reason="解析没单独点名这一项。把「"+c+"」和正确项「"+ansC+"」并排比「"+sub.check+"」：题干问「…"+stemAnchor+"」，"+steps[1]+"时这一项先对不上。";
-  }
-  push('<p>'+(i===q.a?"✓ 选":"✗ 不选")+'「'+escH(c)+'」：'+escH(reason)+'</p>',"opt"+i+reason)});
- if(/图形/.test(String(l.title||""))&&sents.length)
-  push('<p class="feed-head">整题规律（解析原话，不分给单个选项）</p><p>'+escH(sents.slice(0,2).join(""))+'</p>');
- push('<p class="feed-head">正确步骤（带本题的数）</p>');
- (l.method||[]).slice(0,4).forEach(function(m,i){push('<p>第'+(i+1)+'步：'+escH(kgPlainTxt(stageClean(m)))+'</p>',"m"+i+m)});
- if(!(l.method||[]).length)steps.forEach(function(m,i){push('<p>第'+(i+1)+'步：'+escH(m)+'</p>',"s"+i+m)});
- var nums=[];((String(q.s||"")+" "+String(q.w||"")).match(/\d+(?:\.\d+)?\s*(?:%|万元|万|亿|元|个|格|度|倍|年|月|天|人|条|块)?/g)||[])
-  .forEach(function(n){n=n.trim();if(nums.indexOf(n)<0&&nums.length<8)nums.push(n)});
- var numSents=sents.filter(function(x){return (/\d|=|＝/.test(x))&&reasons.indexOf(x)<0}); /* v138 已严格分配给某选项的解析句不再重复当带数句 */
- numSents.slice(0,3).forEach(function(x,i){push('<p>带数看：'+escH(x)+'</p>',"num"+i+x)});
- if(!numSents.length)push('<p>带数看：'+(nums.length?("本题的数是 "+escH(nums.join("、"))+"，照上面步骤逐个代入/点数，别凭感觉。")
-   :(/图形/.test(String(l.title||""))?"这题解析没给现成数字：照第2步把每个图形的个数、位置逐个点出来写成一列，再对选项。"
-     :"把题干里的条件逐个写下来，照上面步骤对完再选。"))+'</p>');
- if(opts.quizPage)push('<p class="feed-head">同型再练</p><p>刷题页下一题按刷题顺序来，不冒充同型；想马上练同型，回本课一对一带练，错题后会真插入一道同型题。</p>');
- else if(st.nextSame)push('<p class="feed-head">同型再练</p><p>下一题就是插入的同型题（难度'+kgDiffLabel(q)+'）：先走「'+escH(steps[0])+'」，再「'+escH(steps[1]||steps[0])+'」，做对才算会。</p>');
- else if(st.noNextSame)push('<p class="feed-head">同型再练</p><p>本课题池里暂时没有下一道同型题，不拿模块随机题冒充；这道错题已排复测，复测时用同型新题再查。</p>');
- else push('<p class="feed-head">同型再练</p><p>答错时下一题会插入同型题再练（题池有同型题时）；没有同型题会如实标注，不冒充。</p>');
- return out.join("");
+ var usedSents=reasons.filter(Boolean);
+ var freeSents=sents.filter(function(x){return usedSents.indexOf(x)<0});
+ function reasonFor(i){
+  if(reasons[i])return reasons[i];
+  if(i===q.a)return freeSents[0]||("按「"+sub.check+"」核，正确项是「"+ansC+"」。");
+  return "解析没讲清这一项，不编理由；对照正确项「"+ansC+"」，按「"+sub.check+"」核差别。";
+ }
+ /* part1: 只讲你选的+正确项(示范时正确项+一个错项示例),其余不逐项编 */
+ var p1=[];
+ if(picked==null){
+  p1.push('<p class="feed-head">老师为什么选这个</p><p>老师选「'+escH(ansC)+'」：'+escH(reasonFor(q.a))+'</p>');
+  var wrongIx=(q.o||[]).map(function(_,i){return i}).filter(function(i){return i!==q.a})[0];
+  if(wrongIx!==undefined)p1.push('<p>✗ 不选「'+escH(kgOptContent(q.o[wrongIx]))+'」：'+escH(reasonFor(wrongIx))+'</p>');
+ }else if(ok){
+  p1.push('<p class="feed-head">这题对了</p><p>你选的「'+escH(kgOptContent(q.o[picked]))+'」：'+escH(reasonFor(q.a))+'</p>');
+ }else{
+  var ws=kgWrongStep(l,q,picked,reasons[picked]);
+  p1.push('<p class="feed-head">你错在哪</p><p>你选「'+escH(kgOptContent(q.o[picked]))+'」，正确项是「'+escH(ansC)+'」。'
+   +(ws.why?escH(ws.why)+"。":"对照解析："+escH(reasonFor(picked)))+'</p>');
+  if(reasons[q.a]&&reasons[q.a]!==reasons[picked])p1.push('<p>✓ 正确项：'+escH(reasons[q.a])+'</p>');
+ }
+ if(/图形/.test(String(l.title||""))&&freeSents.length&&picked!==null&&!ok)
+  p1.push('<p>整题规律（解析原话）：'+escH(freeSents[0])+'</p>');
+ /* part2: 正确步骤3步+带数一句(公式完整才展示) */
+ var p2=['<p class="feed-head">正确步骤</p>'];
+ steps.slice(0,3).forEach(function(m,i){p2.push('<p>第'+(i+1)+'步：'+escH(m)+'</p>')});
+ var numSent=freeSents.filter(function(x){return (/\d|=|＝/.test(x))&&!/故选|正确答案|答案是/.test(x)&&p1.join('').indexOf(x)<0})[0];
+ if(numSent)p2.push('<p>带数看：'+escH(numSent)+'</p>');
+ else{
+  var _numSrc=(String(q.s||"")+" "+String(q.w||"")).replace(/<img[^>]*>/gi," ").replace(/https?:\/\/\S+/g," ").replace(/<[^>]+>/g," ");
+  var nums=[];(_numSrc.match(/\d+(?:\.\d+)?\s*(?:%|万元|万|亿|元|个|格|度|倍|年|月|天|人|条|块)?/g)||[])
+   .forEach(function(n){n=n.trim();if(n.replace(/\D/g,"").length>=6)return;if(nums.indexOf(n)<0&&nums.length<6)nums.push(n)});
+  if(nums.length)p2.push('<p>带数看：本题的数是 '+escH(nums.join("、"))+'，照上面步骤逐个代入/点数。</p>');
+ }
+ if(st.nextSame)p2.push('<p>下一题就是同型再练，先走第1步再选。</p>');
+ if(opts.part===1)return p1.join("");
+ if(opts.part===2)return p2.join("");
+ return p1.join("")+p2.join("");
 }
 window.__kgCoachExplain={html:coachExplainHtml,diffLevel:kgDiffLevel,diffScore:kgDiffScore,diffLabel:kgDiffLabel,optContent:kgOptContent,stripLetters:kgStripLetters,moduleSteps:kgModuleSteps,subtype:kgSubtype,buildSteps:function(l,bank,seed){return buildSteps(l,bank,seed)},judgeExitWrite:kgJudgeExitWrite,jiagongSet:jiagongSet,jiagongCount:function(){return JIAGONG.length}};
 /* 三级提示：1方向/方法关键词 2排除思路 3关键一步；只派生课 method/traps，不给答案字母/正确选项 */
@@ -11081,7 +11128,7 @@ function seedHash(t){var h=2166136261;for(var i=0;i<t.length;i++){h^=t.charCodeA
 function rng(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function variantQ(q,seed,salt){
  if(!q||!q.o||q.o.length<2)return q;
- var lock=(typeof kgOrderDependent==="function")?kgOrderDependent(q):q.o.some(function(o){return /以上|以下|上述|前三项|后三项/.test(String(o))});
+ var lock=q.o.every(function(o){return /^[A-H]$/.test(String(o).trim())})||((typeof kgOrderDependent==="function")?kgOrderDependent(q):q.o.some(function(o){return /以上|以下|上述|前三项|后三项/.test(String(o))}));
  var idx=q.o.map(function(_,i){return i});
  if(!lock){var r=rng(seedHash(String(seed)+"|"+salt+"|"+String(q.s||"").slice(0,40)));
   for(var i=idx.length-1;i>0;i--){var j=Math.floor(r()*(i+1));var t=idx[i];idx[i]=idx[j];idx[j]=t}}
@@ -11099,8 +11146,9 @@ var SHENTI_OUTPUT=["分条短语：每条前置词+材料原词，不写原因�
 var SHENTI_LIMITS=["对象/主体：谁的事","材料范围：根据哪则","身份/读者：我是谁写给谁","文体/格式","字数/条数/分条"];
 function shentiCardHtml(){
  var sh=(cur&&cur.shenti)||{};if(sh.type===undefined&&!sh.limits)return"";
- var t=SHENTI_TYPES[sh.type]||"未判";
- return '<div class="coach-feed"><p class="feed-head">审题卡（照这个写，别答偏）</p><p>题型：<b>'+escH(t)+'</b> · 限定：'+escH((sh.limits||[]).join("、")||"未圈")+'</p><p>找点指令：'+escH(SHENTI_CMD[sh.type]||"")+'</p>'+(sh.output!==undefined?'<p>定输出：<b>'+escH(SHENTI_OUTPUT[sh.output]||"")+'</b>。先摘材料原词保分，再给每组安前置词，帽下必须有动词。</p>':"")+'</div>';
+ var jg=jiagongSet(cur.seed,cur.lesson&&cur.lesson.id);
+ var t=SHENTI_TYPES[jg.type]||"未判";
+ return '<div class="coach-feed"><p class="feed-head">审题卡（照这个写，别答偏）</p><p>题型：<b>'+escH(t)+'</b> · 只写：<b>'+escH(jg.want)+'</b> · 限定：'+escH((sh.limits||[]).join("、")||"未圈")+'</p><p>找点指令：回材料只划「'+escH(jg.want)+'」对应的原句，其他类句子不写；先摘材料原词保分，再给每组安管方向的话。</p><p>定输出：分条写'+escH(jg.want)+'，管方向的话在前、材料原词在后。</p></div>';
 }
 
 /* v81 18:00集合:今日三段采样(12:30/14:30/16:30跳段,未连续看满)原创改写成可点击动手练,不是只加卡。
@@ -11281,20 +11329,28 @@ function recordLiulei(item,picked){
 }
 function coachTaskBarHtml(st){
  if(!cur||cur.lesson.mod!=="申论")return"";
- if(["shenti","drill","liulei","produce","scaffold","write","checklist","jcause","jcompare"].indexOf(st.kind)<0&&!/^[⑦⑧⑨]/.test(st.tag||""))return"";
- var sh=cur.shenti||{},jg=jiagongSet(cur.seed,cur.lesson&&cur.lesson.id);
- var typeTxt=sh.type!==undefined?SHENTI_TYPES[sh.type]:"待判题型";
+ if(st.kind==="drill"&&/^④/.test(st.tag||""))return""; /* 半成品小例子不挂本课材料,防串台 */
+ if(["shenti","drill","liulei","produce","scaffold","write","checklist","exitcheck","jcause","jcompare"].indexOf(st.kind)<0&&!/^[⑦⑧⑨]/.test(st.tag||""))return"";
+ /* v139 出口屏任务条只显示新材料任务,旧材料/旧题型撤下(审计C P0-4) */
+ var isExit=!!(st.jgAlt||st.field==="exitDraft");
+ var jg=jiagongSet(cur.seed,cur.lesson&&cur.lesson.id,isExit?1:0);
+ if(isExit)return '<div class="coach-taskbar"><b>出口新材料 · 这道题要写什么</b> 只写'+escH(jg.want)+'，简短完整就行，写完逐点自查。'
+  +'<details open><summary>新材料（'+escH(jg.title)+'）</summary><p>'+escH(jg.mat)+'</p></details></div>';
+ var sh=cur.shenti||{};
+ var typeTxt=SHENTI_TYPES[jg.type]||"待判题型"; /* 与只写内容同源,不自相矛盾 */
  var limitTxt=(sh.limits&&sh.limits.length)?sh.limits.join("、"):"限定待圈（对象+材料范围不能丢）";
- var pointTxt=sh.output!==undefined?SHENTI_OUTPUT[sh.output]:(cur.scaffold&&cur.scaffold.point?cur.scaffold.point:"要点待标（先定位原句再压缩）");
- return '<div class="coach-taskbar"><b>这道题要写什么</b> 题型：'+escH(typeTxt)+' · 限定：'+escH(limitTxt)+'<br>要点：'+escH(pointTxt)
+ return '<div class="coach-taskbar"><b>这道题要写什么</b> 题型：'+escH(typeTxt)+' · 限定：'+escH(limitTxt)+'<br>只写：'+escH(jg.want)+'（多写不加分）'
   +'<details><summary>材料（'+escH(jg.title)+'）展开/收起</summary><p>'+escH(jg.mat)+'</p></details></div>';
 }
-function coachWriteHint(text){
- text=String(text||"");if(text.length<20||!cur||!cur.shenti)return"";
- var t=cur.shenti.type;
- if(t===0&&/(建议|对策|应当|应该|建立|完善)/.test(text))return"写时纠偏：本题问问题，文中出现对策词——删对策句，只留负面现状。";
- if(t===2&&!/(应|要|建议|建立|完善|加强|推行)/.test(text))return"写时纠偏：本题问对策，文中还没出现谁做什么——补主体+动作。";
- if(t===3&&/(满意度|增长|提升|下降|%|％)/.test(text))return"写时纠偏：本题问做法/成效分栏，文中混了结果数字——做法写动作，成效写变化，别混。";
+function coachWriteHint(text,st){
+ text=String(text||"");if(text.length<20||!cur)return"";
+ /* v139 纠偏按当前步材料判:出口按出口题型,不按课内题型(审计C P0-4) */
+ var isExit=!!(st&&(st.jgAlt||st.field==="exitDraft"));
+ var jg=jiagongSet(cur.seed,cur.lesson&&cur.lesson.id,isExit?1:0);
+ var forb=((jg.p1.forbid||[]).concat(jg.p2.forbid||[])).filter(function(w){return text.indexOf(w)>=0});
+ if(forb.length)return"写时纠偏：本题只写"+jg.want+"，文中「"+forb.join("、")+"」是写串的，删掉那句。";
+ if(jg.type===0&&/(建议|应当|应该)/.test(text))return"写时纠偏：本题只写"+jg.want+"，文中出现建议句——删建议，只留现状和原因。";
+ if(jg.type===2&&!/(应|要|建议|建立|完善|加强|推行|把|给|为)/.test(text))return"写时纠偏：本题问对策，文中还没出现谁做什么——补主体+动作。";
  return"";
 }
 function scaffoldOpts(){
@@ -11302,10 +11358,11 @@ function scaffoldOpts(){
  var orig=(jg.demo.match(/「([^」]+)」/)||[])[1]||jg.mat.split("。")[0];
  var point=String(jg.p2.model).split("。")[0];
  var para=jg.p2.model;
+ var _matSents=jg.mat.split("。").map(function(x){return x.trim()}).filter(function(x){return x.length>=8&&orig.indexOf(x)<0&&x.indexOf(orig)<0});
  var sets={
-  orig:{label:"① 点选材料原句（老师刚才定位的那句）",ok:orig,opts:[orig,"大家都很满意，效果特别好。","应该加大投入，努力提升水平。"]},
-  point:{label:"② 点选缩短版（管方向的一句话）",ok:point,opts:[point,"效果很好","要努力提升"]},
-  para:{label:"③ 选句拼装成段（管方向的话＋具体做法）",ok:para,opts:[para,"要努力提升水平，越努力越好。","大家都很满意，日子越过越好。"]}
+  orig:{label:"① 点选材料原句（老师刚才定位的那句）",ok:orig,opts:[orig,_matSents[0]||"大家都很满意，效果特别好。",_matSents[_matSents.length-1]||"应该加大投入，努力提升水平。"]},
+  point:{label:"② 点选缩短版（管方向的一句话）",ok:point,opts:[point,String(jg.p1.model).split("。")[0],_matSents[0]?_matSents[0].slice(0,18):"效果很好"]},
+  para:{label:"③ 选句拼装成段（管方向的话＋"+jg.want+"）",ok:para,opts:[para,jg.p1.model,(_matSents[_matSents.length-1]||"大家都很满意")+"。"]}
  };
  Object.keys(sets).forEach(function(k){var o=sets[k].opts;
   if(typeof kgShuffleItem==="function"&&o.length>1){var q=kgShuffleItem({s:k,o:o,a:0,w:""},String(cur.seed)+"|scaffold|"+k);
@@ -11316,70 +11373,207 @@ function scaffoldHtml(){
  /* v135 拼装预选半成品:三组已预选好(带理由),可改选,改错当场纠偏;确认一次继续 */
  var sc=cur.scaffold=cur.scaffold||{},sets=scaffoldOpts();cur._scSets=sets;
  ["orig","point","para"].forEach(function(f){if(!sc[f])sc[f]=sets[f].ok});
- var why={orig:"材料原话：答案从这里抄出来删一删",point:"管方向的话（总括词）：先说方向，后跟做法",para:"成段：管方向的话＋材料原词具体做法"};
+ var _jgW=jiagongSet(cur.seed,cur.lesson&&cur.lesson.id);var why={orig:"材料原话：答案从这里抄出来删一删",point:"管方向的话（总括词）：先说方向，后跟"+_jgW.want,para:"成段：管方向的话＋材料原词"+_jgW.want};
  var h='<div class="coach-scaffold"><b>半成品已拼好，先看再确认</b><p>不用空白写。下面三组已预选好，觉得不对可点别的改选，改错我会拦下讲清；都对就点下面继续。</p>';
  ["orig","point","para"].forEach(function(f){
   h+='<p><b>'+sets[f].label+'</b><br><span class="coach-small">'+why[f]+'</span></p>';
   h+='<div class="coach-opts">'+sets[f].opts.map(function(o,i){
    var sel=sc[f]===o;
-   return '<button data-scaffold="'+f+'|'+i+'" class="'+(sel?'sel':'')+'" aria-pressed="'+sel+'"><span class="coach-ot">'+(sel?'✓ 已预选：':'')+escH(o)+'</span></button>'}).join("")+'</div>';
+   return '<button data-scaffold="'+f+'|'+i+'" class="'+(sel?'sel':'')+'" aria-pressed="'+sel+'"><span class="coach-ot">'+(sel?'已预选：':'')+escH(o)+'</span></button>'}).join("")+'</div>';
  });
  return h+"</div>";
 }
 
 function judgeProduce(txt,p){
  txt=String(txt||"").trim();
- if(txt.length<12)return{ok:false,msg:"太短：写成总括词+具体内容，至少12字。"};
+ if(txt.length<12)return{ok:false,msg:"太短：写成管方向的话+具体内容，至少12字。"};
  if(txt.length>80)return{ok:false,msg:"太长：压缩到80字内，删口语和重复。"};
  var forb=(p.forbid||[]).filter(function(w){return txt.indexOf(w)>=0});
- if(forb.length)return{ok:false,msg:"要素错配：把不该写的「"+forb.join("、")+"」写进来了，删掉只写本题要的部分。"};
- if(p.forbid&&/(满意度|准确率|增长|提升|下降)/.test(txt)&&!forb.length)return{ok:false,msg:"写时纠偏：这句混了成效（结果变化），本题只写要的部分，删成效词。"};
+ if(forb.length)return{ok:false,msg:"写串了：把不该写的「"+forb.join("、")+"」删掉，只写本题要的部分。"};
  var miss=[];
- p.need.forEach(function(g,i){if(!g.some(function(w){return txt.indexOf(w)>=0}))miss.push(p.labels[i])});
- if(miss.length)return{ok:false,msg:"还缺采分点："+miss.join("、")+"。回材料定位原句，提取意思再转化，别照抄整句。"};
- return{ok:true,msg:"采分点齐了。"};
+ p.need.forEach(function(g,i){
+  var words=g.slice();((typeof KG_SYN!=="undefined"&&KG_SYN[p.labels[i]])||[]).forEach(function(w){if(words.indexOf(w)<0)words.push(w)});
+  var hit=words.some(function(w){var idx=txt.indexOf(w);while(idx>=0){
+   var _ss=Math.max(txt.lastIndexOf("。",idx-1),txt.lastIndexOf("，",idx-1),txt.lastIndexOf("；",idx-1));var win=txt.slice(Math.max(_ss+1,idx-8),idx);
+   ["不开放","不会","不熟练","不到位","不便","不足","不许"].forEach(function(e){win=win.split(e).join("")});
+   if(!/(不要|不再|取消|停止|别)/.test(win))return true;
+   idx=txt.indexOf(w,idx+1)}return false});
+  if(!hit)miss.push(p.labels[i])});
+ if(miss.length)return{ok:false,msg:"还缺给分小点："+miss.join("、")+"。把材料原词填进你那句，或换个说法写清这件事，不用整句照抄。"};
+ return{ok:true,msg:"给分小点齐了。"};
 }
 
-/* v138 申论出口判分(审计P0-5):旧版只数关键词+40字,堆词12/12过、抄材料6/12过。
-   新闸三道:①成句——至少2个分句且每分句有谓语动词,采分点须落在成句分句里;
-   ②防堆词——采分词密度过高/分句无动词判堆词;③防抄材料——与材料最长公共串>28字
-   或8字片段重合率>45%判照抄,须删一删改写(抄原词短语仍允许)。查漏对象=出口新材料。 */
+/* v139 申论出口判分(审计A):旧三闸本质关键词匹配——堆词伪句9/10过、同义0/8、逻辑7/8过。
+   新判:①同义扩表(每组≥4个日常/规范说法)②具体内容残留成句(去掉给分词与通用评价词后
+   残留<4字不算句,是/为/有不单独算谓语)③否定极性(对策/做法/公文/文章:给分词前有
+   不要/取消等且非固定搭配→该点不计,≥2点反向判逻辑反了;问题类查正面否认;综合查反表态)
+   ④整句重复拦⑤套话≥3且无具体细节判空话⑥cram按逗号段、顿号单句≥9、删密度闸(数学上触发不了)
+   ⑦防抄cover6>0.92(公文示范拼接本身约0.90,阈值须在其上)只提示改写不计失败(与抄原词删一删教法不打架)⑧删假分维,人话三行反馈
+   ⑨字数:点全≥24放行否则30;漏1点如实说还差;写串只提示删句(二次由调用方拦);
+   结构(公文格式/文章分论点/综合表态)只提示补不整题拦。原生由同一份数据/规则生成移植。 */
+var KG_SYN={
+"补贴/降成本":["少收","少付","减负","补助","便宜","降价","帮着出","出钱帮"],
+"送餐上门":["送饭","送到家","把饭送","送餐到","上门送","送到老人家"],
+"闲置资源":["空房子","空着的屋子","空房","没人用的","闲置房","空置"],
+"企业/社会力量运营":["公司来管","公司经营","外面公司","请人来管","社会力量","企业来","公司来经营"],
+"督导指导":["有人教","在旁边教","指导","盯着分","教大家分","值守"],
+"积分激励":["攒分","换东西","奖励","给积分","换日用品","激励"],
+"撤桶":["拿走","撤掉","撤除","去掉楼道","楼道里的桶全"],
+"集中设站":["统一放","集中放","分类箱","投放站","分类站","门口统一"],
+"信息化查车":["看车到哪","手机上能看","查车","实时位置","小程序"],
+"增设站点":["添了上车","新增站点","多设站","增设","添了站","上车的地方"],
+"加密班次":["发得更密","车次变多","班次变密","多发车","加密","一班接一班"],
+"间隔/候车":["半个钟头","半小时","等车不用","候车","间隔","三十分钟"],
+"车位供需矛盾":["停车的地方太少","车位太少","没地方停","停不下","车多位少","供需"],
+"消防通道被占用":["救火的路","消防通道","被堵住","通道被占","堵住通道"],
+"规划预留不足":["没留够","预留不够","规划标准低","当初没留","留的地方少"],
+"周边车位未共享":["不让居民停","不对外开放","未开放","不开放","没共享","空着的位置也不让"],
+"依托阵地建点":["活动屋子","活动室","办食堂","建助餐点","用村里的"],
+"引入企业运营":["公司来经营","企业运营","请做饭的公司","公司经营","引入企业"],
+"补贴困难老人":["少付","补助","困难的每顿","补贴","帮困难老人"],
+"表态：数字化只是手段":["不等于就方便","只是手段","搬到网上不等于","光上网不够","数字化只是"],
+"依据：操作与重复提交问题":["不会用手机","交好几遍","重复提交","不会操作","材料交"],
+"流程再造":["流程改顺","改顺流程","一次提交","各部门都能看","共享","流程再造"],
+"兜底服务":["留人帮忙","线下也要留","帮办","兜底","帮忙办"],
+"分论点：组织群众参与":["大家一起商量","居民先议","群众参与","组织群众","一起议"],
+"论据：楼栋议事会":["楼里就能开会","议事会","楼栋","当场定","开到楼"],
+"力量下沉":["下来帮忙","力量下沉","部门就到","沉下去","喊一声部门"],
+"办结成效":["几天就能解决","三天办结","办结","很快解决","难事有人管"],
+"增建停车场":["新修","多层停车","立体停车场","新建停车","修了两处"],
+"错时共享开放车位":["借用","空着的位置","错时共享","开放车位","三百个","300个"],
+"投诉下降":["抱怨少了","投诉少了","投诉下降","抱怨少","少了一大半"],
+"通道占用消除":["不再被堵","占用消除","通道畅通","基本消除","不堵了"],
+"表态：不复制城市":["不能照着城里","不是复制城市","不照搬城市","别学城市","不复制"],
+"依据：大拆大建的教训":["拆了重建","欠一屁股债","债台高筑","大拆大建","往外跑","外流"],
+"立足乡土资源":["山水田园","乡土","采摘","民宿","本地资源","靠村里自己"],
+"产业留人":["挣得多了","收入翻番","愿意留下来","留下来","人留"],
+"分论点：奋斗融入国家需要":["国家最需要","融入国家","奋斗","国家需要","使在国家"],
+"论据：青年航天":["探月","卫星组网","挑大梁","打头阵","北斗"],
+"肯吃苦钻研":["能吃苦","肯下功夫","钻研","扎根","吃苦"],
+"普通岗位出成绩":["平凡的活儿","普通岗位","大成绩","不普通的成绩","做出成绩"],
+"加强巡查":["盯紧河堤","多转几圈","巡查","巡逻","查堤坝"],
+"险情上报":["马上报告","立即上报","危险马上","险情","报告"],
+"转移安置":["挪到安全","转移","安置","提前准备把人","疏散"],
+"严禁下河":["不许游泳","严禁","禁止下河","不许下河","游泳钓鱼"],
+"开协调会协商":["坐下来商量","协商","协调会","商量","开会商量"],
+"按楼层分摊":["住得高的多出","低的少出","分摊","按楼层","多出一点"],
+"政府补贴":["公家再帮","政府出","补贴","公家出钱","帮着出一部分"],
+"连廊式方案":["带走廊","连廊","声音小","噪音小","不挡光"],
+"纳入村规民约":["村里的规矩","村规民约","写进村规","规矩里","制度"],
+"专人巡查":["安排一个人","养护员","每月去看","巡查","专人看"],
+"小修包干限时修复":["包给人","限期修好","包干","限时修复","坏了就修"],
+"公示监督":["公告墙","公示","贴在","公开栏","给大家看"],
+"排队等候":["等很久","排长队","排队","等候久","挤到现场"],
+"多次跑办不完":["来回跑","跑好几回","办不完","多趟","没办成"],
+"人员业务不熟":["不熟悉","业务不熟","办得慢","不熟练","速度慢"],
+"线上预约推广不足":["约号","宣传开","预约","宣传不到位","网上先约"],
+"盘活闲置用房建点":["空着的屋子","闲置","改成带娃","托育点","空房改"],
+"引入专业机构运营":["懂行的人来管","专业机构","请人来管","机构运营","专业的人"],
+"补贴低收入家庭":["收入低的给","补助","低收入","补贴","给点补助"],
+"培训育婴员":["学带娃","育婴员","培训","教社区里的人","就近上岗"],
+"表态：便利不替代判断":["不能替人自己想","不能替代","不替代判断","替不了判断","便利不能"],
+"依据：视野变窄":["眼界会变窄","视野变窄","带偏","标题","一类东西"],
+"平台优化规则":["改推送的规矩","推荐规则","优化规则","多给不一样","多元"],
+"用户主动验证":["自己查","多方对一对","主动检索","交叉验证","自己核对"],
+"招募人数":["二十位","20名","招募","二十名","招二十"],
+"健康与时间条件":["身子骨要好","身体健康","两个钟头","2小时","每星期能来"],
+"报名渠道":["填表","打电话","登记","电话报名","服务站填"],
+"报名截止":["月底截止","截止","本月底","这个月月底","报名到"],
+"分论点：专注坚持":["一门心思","专注","坚持","做到最好","做到极致"],
+"论据：老师傅磨精度":["几十年","三十年","磨一个零件","老师傅","精度"],
+"制度托举":["上升的路","晋升通道","制度托举","留上升","通道"],
+"钻研有奔头":["有盼头","有奔头","肯下功夫","钻研","盼头"]
+};
+var KG_GENERIC=["是好的","也是好的","很重要","是抓手","是方向","是问题","也是问题","是原因","也是原因","是观点","也是依据","是依据","统筹","推进","落实","加强","认真","大家感受都要照顾好","事情要","方方面面","各个环节","越努力越好","要努力","提升水平","效果很好","大家都很满意","日子越过越好","以人民为中心","久久为功","问题导向","落地见效","获得感","幸福感","安全感","高质量发展","新发展理念","守正创新","担当作为","真抓实干","凝心聚力","砥砺前行","不忘初心","牢记使命"];
+var KG_CLICHE=["以人民为中心","久久为功","问题导向","落地见效","获得感","幸福感","安全感","高质量发展","新发展理念","守正创新","担当作为","真抓实干","凝心聚力","砥砺前行","不忘初心","牢记使命","努力提升","越努力越好","大家都很满意","日子越过越好","水平不断提高","迈上新台阶","谱写新篇章","开创新局面"];
+var KG_VERB=/把|被|给|让|使|通过|采取|建立|完善|推进|推行|实行|开展|提供|发放|培训|巡查|公示|补贴|运营|经营|解决|缓解|提升|减少|增加|降低|改善|导致|造成|因为|由于|靠|做到|安排|给予|优化|撤除|设置|值守|指导|奖励|新建|协调|开放|共享|验证|检索|纳入|盘活|引入|组织|推动|坚持|专注|招募|登记|报名|改造|送餐|分摊|协商|选择|保留|发展|留住|扎根|修复|预约|宣传|提交|办理|照护|改建|就业|推荐|供给|判断|晋升|钻研|服务|参与|缺少|不足|困难|存在|面临|出现|发生|需要|应当|应该|建议|要求|增长|下降|消失|方便|增至|覆盖|加密|缩短|开通|增设|便利|化解|照顾|议事|吹哨|报到|办结|下沉|奋斗|融入|吃苦|上报|转移|安置|严禁|消除|占用|改成|拿走|教|攒|换|看|添|等|堵|留|商量|出|盯|转|报告|挪|写|包|贴|跑|约|带|查|磨|做|选|定|改|建|设|开|办|管|治|收|付|送|停|借|修|学|想|议|喊|到|挣|盖|欠|跑/;
+function kgGroups(jg){
+ var groups=[],labels=[];
+ [jg.p1,jg.p2].forEach(function(pr){pr.need.forEach(function(g,gi){
+  var words=g.slice();(KG_SYN[pr.labels[gi]]||[]).forEach(function(w){if(words.indexOf(w)<0)words.push(w)});
+  groups.push(words);labels.push(pr.labels[gi]);});});
+ return{groups:groups,labels:labels};
+}
+function kgCover6(txt,mat){
+ var norm=function(x){return String(x||"").replace(/[\s，。；：、？！「」《》,.!?;:"'()（）【】]/g,"")};
+ var nt=norm(txt),nm=norm(mat);if(nt.length<12)return 0;
+ var covered=0,i=0;
+ while(i<nt.length){
+  var found=0;
+  for(var len=Math.min(12,nt.length-i);len>=6;len--){if(nm.indexOf(nt.slice(i,i+len))>=0){found=len;break}}
+  if(found){covered+=found;i+=found}else i++;
+ }
+ return covered/nt.length;
+}
+/* v139改二轮 申论出口降格:两轮独立对抗集证明词表判分不泛化(43.8%),不再凭词表判同义过关。
+   三闸只拦明显问题:整句重复/整段抄材料/明显堆词串词/套话堆砌/太短。
+   采分点齐不齐改由学生逐点对照自查(材料原句+同义说法示例,点写了/没写);
+   完成只算「出口自查完成(未验证会写)」,不算过关、不作掌握证据。明确否定/写串只提示不拦。 */
+function kgExitPoints(jg){
+ var G=kgGroups(jg),sents=String(jg.mat||"").split(/[。；]/).map(function(x){return x.trim()}).filter(Boolean);
+ return G.labels.map(function(label,i){
+  var need=[];[jg.p1,jg.p2].forEach(function(pr){pr.labels.forEach(function(lb,gi){if(lb===label)need=pr.need[gi]})});
+  var mat=sents.filter(function(s){return need.some(function(w){return s.indexOf(w)>=0})})[0]
+    ||sents.filter(function(s){return G.groups[i].some(function(w){return s.indexOf(w)>=0})})[0]||sents[0]||"";
+  return{label:label,mat:mat,syn:(KG_SYN[label]||[]).slice(0,2)};
+ });
+}
 function kgJudgeExitWrite(txt,jg){
  txt=String(txt||"").trim();
- /* 分维评分(GPT判据):成句/采分/防堆词/防抄/不写串五维,任一维不及格总评不过 */
- var dims={成句:0,采分:0,防堆词:100,防抄材料:100,不写串:100};
- var fail=function(msg){return{ok:false,msg:msg+"（分维：成句"+dims.成句+" 采分"+dims.采分+" 防堆词"+dims.防堆词+" 防抄"+dims.防抄材料+" 不写串"+dims.不写串+"）",dims:dims}};
- if(txt.length<40)return fail("出口自写至少40字：管方向的话＋分条写"+jg.want+"，现在"+txt.length+"字。回新材料划原句再拼。");
- var forb=((jg.p1.forbid||[]).concat(jg.p2.forbid||[])).filter(function(w){return txt.indexOf(w)>=0});
- if(forb.length){dims.不写串=0;return fail("出口写串了：把不该写的「"+forb.join("、")+"」删掉，只写"+jg.want+"。")}
- var clauses=txt.split(/[。；;\n]/).map(function(x){return x.trim()}).filter(function(x){return x.length>=4});
- var verb=/是|为|有|把|将|让|使|通过|采取|建立|完善|加强|推进|推行|实行|开展|提供|发放|培训|巡查|公示|补贴|运营|解决|缓解|提升|减少|增加|降低|改善|导致|造成|因为|由于|靠|凭|做到|安排|给予|优化|撤除|设置|值守|指导|奖励|新建|协调|开放|共享|验证|检索|纳入|盘活|引入|组织|推动|坚持|专注|招募|截止|登记|报名|改造|引入|送餐|分摊|协商|补贴|选择|保留|发展|留住|扎根|巡查|修复|公示|预约|宣传|共享|提交|办理|照护|改建|培训|就业|推荐|供给|判断|晋升|钻研|磨|做|写|选|定|查|改|建|设|开|办|管|治|服务|参与|缺少|不足|困难|存在|面临|出现|发生|需要|应当|应该|建议|要求|拟|增长|下降|消失|方便|提升|达|增至|升到|覆盖|打包|反推|对应|写清|领起|加密|缩短|开通|增设|便利|查车|停靠|候车|覆盖|触达|上门|送餐|补贴|分摊|化解|照顾|采光|噪音|连廊|议事|吹哨|报到|办结|下沉|组织|参与|奋斗|融入|挑大梁|探月|组网|扎根|吃苦|钻研|巡查|上报|转移|安置|严禁|游泳|垂钓|新建|共享|开放|投诉|下降|消除|占用/;
- var sentClauses=clauses.filter(function(c){return verb.test(c)&&(c.match(/、/g)||[]).length<4}); /* 顿号串词不算成句 */
- if(clauses.length<2||sentClauses.length<2){
-  dims.成句=sentClauses.length*30;dims.防堆词=20;return fail("这还不算成段：至少写2句完整的话（管方向的话一句、具体内容一句），每句要有动词，别把词堆在一起。例：「"+jg.p1.model+"」照这个样子写。")}
- var groups=[],labels=[];
- [jg.p1,jg.p2].forEach(function(pr){pr.need.forEach(function(g,gi){groups.push(g);labels.push(pr.labels[gi])})});
- var miss=[],hitChars=0;
- groups.forEach(function(g,gi){
-  var hit=g.filter(function(w){return sentClauses.some(function(c){return c.indexOf(w)>=0})})[0];
-  if(hit)hitChars+=hit.length;else miss.push(labels[gi]);
+ var G=kgGroups(jg),groups=G.groups,labels=G.labels;
+ var clauses=txt.split(/[。；;\n]/).map(function(x){return x.trim()}).filter(function(x){return x.length>=2});
+ var normC=function(x){return x.replace(/[\s，。；：、？！]/g,"")};
+ var seen={},dup="";
+ clauses.forEach(function(c){var n=normC(c);if(n.length>=8&&seen[n]&&!dup)dup=c;seen[n]=1});
+ /* 明确否定提示(只提示不拦):否定词只在同一分句内、紧挨给分词前才算,跨句号/逗号不误伤 */
+ var exempt=["不开放","不会","不熟练","不到位","不便","不足","不复制","不能替代","不替代","不等于","不照搬","不挡光","不堵","不许","不是复制","不能照着","没留够","没共享","没办成","没宣传","不熟悉","不让居民停","不再被堵"];
+ var reversed=[];
+ groups.forEach(function(words,gi){
+  var rev=false;
+  words.forEach(function(w){
+   var idx=txt.indexOf(w);
+   while(idx>=0){
+    var segStart=Math.max(txt.lastIndexOf("。",idx-1),txt.lastIndexOf("；",idx-1),txt.lastIndexOf("，",idx-1),txt.lastIndexOf("\n",idx-1));
+    var win=txt.slice(Math.max(segStart+1,idx-8),idx);
+    exempt.forEach(function(e){win=win.split(e).join("")});
+    if(/(不要|不再|取消|停止|关掉|禁止|别再|不用)/.test(win))rev=true;
+    idx=txt.indexOf(w,idx+1);
+   }
+  });
+  if(rev)reversed.push(labels[gi]);
  });
- dims.成句=100;dims.采分=Math.round((groups.length-miss.length)/groups.length*100);
- var cram=clauses.some(function(c){return groups.filter(function(g){return g.some(function(w){return c.indexOf(w)>=0})}).length>=4});
- if(cram||(txt.match(/、/g)||[]).length>=7){dims.防堆词=25;return fail("给分小点堆在一句里串词了。分条写：一个给分小点一句完整的话，管方向的话在前、具体内容在后。")}
- if(miss.length>1)return fail("出口还缺给分小点："+miss.join("、")+"。回新材料定位原句，提取意思再转化，别照抄整句。");
- if(hitChars/Math.max(1,txt.replace(/[\s，。；：、]/g,"").length)>0.42){
-  dims.防堆词=30;return fail("采分词堆得太密，像把关键词串在一起。每个给分小点写成一句完整的话：谁做了什么、结果怎样。")}
- var mat=String(jg.mat||""),norm=function(x){return x.replace(/[\s，。；：、？！「」《》]/g,"")};
- var nt=norm(txt),nm=norm(mat),lcs=0;
- for(var i=0;i<nt.length;i++){var lo=0,hi=Math.min(60,nt.length-i);
-   while(lo<hi){var mid=(lo+hi+1)>>1;if(nm.indexOf(nt.slice(i,i+mid))>=0)lo=mid;else hi=mid-1}
-   if(lo>lcs)lcs=lo;if(lcs>42)break}
- var grams=0,hitGrams=0;
- for(var j=0;j+8<=nt.length;j+=4){grams++;if(nm.indexOf(nt.slice(j,j+8))>=0)hitGrams++}
- if(lcs>42||(grams>=6&&hitGrams/grams>0.65)){
-  dims.防抄材料=20;return fail("和材料原文重合太多，像整段照抄。答案要划出来抄原词、再删一删改成自己的句子：保留给分原词，句式自己组织。")}
- return{ok:true,msg:"成句、给分小点齐、不是照抄，出口过。（分维：成句"+dims.成句+" 采分"+dims.采分+" 防堆词"+dims.防堆词+" 防抄"+dims.防抄材料+" 不写串"+dims.不写串+"）",miss:miss,dims:dims};
+ var fail=function(problem,extra){var o={ok:false,msg:problem,reversed:reversed,points:kgExitPoints(jg)};if(extra)for(var k in extra)o[k]=extra[k];return o};
+ if(txt.length<12)return fail("太短了：现在"+txt.length+"字，至少写成一整句（谁做了什么/是什么情况），简短但完整就行，不用凑字数。");
+ if(dup)return fail("「"+dup+"」这句重复了，意思相同的话只留一句，删掉重复的那句，空出来的地方补别的点。");
+ var cover=kgCover6(txt,jg.mat);
+ if(cover>0.92)return fail("和材料原文重合太多，像整段照抄。保留给分原词，句式自己组织：划原句、删一删、再拼成自己的话。这次不算失败次数，改完再交。",{copyOnly:true,cover:cover});
+ /* 明显堆词:一小段塞≥4个给分词且没动词,或顿号串词≥5 */
+ var cramSeg=txt.split(/[，。；;\n]/).some(function(seg){
+  return groups.filter(function(g){return g.some(function(w){return seg.indexOf(w)>=0})}).length>=4&&!KG_VERB.test(seg)});
+ var dunhao=clauses.some(function(c){return (c.match(/、/g)||[]).length>=5});
+ if(cramSeg||dunhao)return fail("给分词堆在一起串词了，不成句。分条写：一个点一句完整的话，写清谁做了什么。");
+ var clicheN=KG_CLICHE.filter(function(w){return txt.indexOf(w)>=0}).length;
+ if(clicheN>=3){
+  var detail=0;
+  if(/\d/.test(txt))detail++;
+  if(/社区|物业|政府|企业|志愿者|乡镇|部门|平台|用户|学校|村|县|老人|居民|群众|住户|村民|青年|老师傅|窗口|单位/.test(txt))detail++;
+  if(KG_VERB.test(txt.replace(/推进|落实|加强|提升/g,"")))detail++;
+  if(detail<2)return fail("套话太多、具体内容太少。把口号换成材料里的具体事：谁做了什么、数字是多少。");
+ }
+ /* 同义重复凑字提示:两句命中同一批给分词 */
+ var dupHint="";
+ for(var a=0;a<clauses.length&&!dupHint;a++)for(var b=a+1;b<clauses.length;b++){
+  var shared=groups.filter(function(g){return g.some(function(w){return clauses[a].indexOf(w)>=0})&&g.some(function(w){return clauses[b].indexOf(w)>=0})}).length;
+  if(shared>=2){dupHint="有两句在说同一件事（换说法重复），意思相同只留一句。";break}
+ }
+ var forb=((jg.p1.forbid||[]).concat(jg.p2.forbid||[])).filter(function(w){return txt.indexOf(w)>=0});
+ var warns=[];
+ if(reversed.length)warns.push("注意：「"+reversed.join("、")+"」你写成了不要/取消，和材料原意反了——自查时对照原句，改回来再点「写了」。");
+ if(forb.length)warns.push("写串提示：把不该写的「"+forb.join("、")+"」删掉，只写"+jg.want+"。");
+ if(dupHint)warns.push(dupHint);
+ var msg="没明显堆词、重复或抄材料。下一步逐个采分点对照自查：系统不凭词表判你写没写（换同义说法也算写了），你对照材料原句自己点「写了/没写」。自查完成只算出口自查，未验证会写，复测和智能批改才查真水平。";
+ if(warns.length)msg+="\n"+warns.join("\n");
+ return{ok:true,msg:msg,reversed:reversed,forbid:forb,points:kgExitPoints(jg),cover:cover,unverified:true};
 }
 function drillFor(l,seed){for(var i=0;i<DRILLS.length;i++){if(DRILLS[i].ids.indexOf(l.id)>=0){var g=DRILLS[i];
  var it=g.items[Math.abs(seed||0)%g.items.length];
@@ -11388,8 +11582,7 @@ function drillFor(l,seed){for(var i=0;i<DRILLS.length;i++){if(DRILLS[i].ids.inde
  return{title:g.title,item:item}}}return null}
 function buildSteps(l,bankQs,seed){
  var quiz=l.quiz||[],steps=[];seed=seed||1;
- var broken=function(q){if(!q)return true;var t=String(q.s||"")+" "+String(q.w||"")+" "+(q.o||[]).join(" ");
-  return t.indexOf("<img")<0&&/(（1-）|\(1-\)|×[；，]|的后[，。；]|卖出，则|为：，|=[；，])/.test(t)};
+ var broken=function(q){return !q||(typeof kgBrokenStem==="function"&&kgBrokenStem(q))}; /* v139改二轮 残题不进示范/独立/出口计分 */
  var stemKey=function(q){return String(q&&q.s||"").replace(/[\s，。；：、？！（）()]/g,"")};
  var seenStem={},front=[l.ex,l.ex2].concat(quiz).filter(function(q){
   if(!q||broken(q))return false;
@@ -11416,56 +11609,69 @@ function buildSteps(l,bankQs,seed){
    if(best)usedStems[stemKey(best)]=1;return best};
  var pickTier=function(target){
    return pickNear(bankSame,target)||pickNear(front,target)||pickNear(bankOther,target)};
- var demoQ=pickTier(_demoScore),mimicQ=pickTier(_demoScore),variantQq=pickTier(_demoScore);
+ /* v139 示范题与本课方法对齐:同型池里优先选解析/题干能对上方法关键词、且难度不封顶难档的题 */
+ var _methodWords=((l.method||[]).join(" ")+" "+l.title).split(/[，。；：、\s「」]/).filter(function(w){return w.length>=3&&w.length<=8});
+ var _demoCands=_sameSorted.filter(function(q){return !usedStems[stemKey(q)]});
+ var _demoBest=null,_demoBestScore=1e18;
+ _demoCands.forEach(function(q){
+  var txt=String(q.s||"")+" "+String(q.w||"");
+  var overlap=_methodWords.filter(function(w){return txt.indexOf(w)>=0}).length;
+  var sc=Math.abs(kgDiffScore(q)-_demoScore)-overlap*18+(kgDiffLevel(q)===2?60:0)+Math.max(0,String(q.s||'').replace(/<[^>]+>/g,'').length-220)*0.6+Math.max(0,String(q.d||'').length-200)*0.4;
+  if(sc<_demoBestScore){_demoBestScore=sc;_demoBest=q}});
+ var demoQ=_demoBest?(usedStems[stemKey(_demoBest)]=1,_demoBest):pickTier(_demoScore);
+ var mimicQ=pickTier(_demoScore),variantQq=pickTier(_demoScore);
  var _demoLv=demoQ?kgDiffLevel(demoQ):1;
  var srcLabel=function(q){return q._kgSrcKind==="same"?"真同型题库题":q._kgSrcKind==="near"?"同小类近型题（非本子型）":q._kgSrcKind==="pool"?"题包混入题（非同型）":q._kgSrcKind==="fallback"?"模块补位题（非同型）":"课内题"};
  /* ① 概念卡回主路径:人话标题在前,术语后置,intro前两段说清这课干嘛 */
  var _plain=(typeof kgPlainTitle==="function")?kgPlainTitle(l):l.title;
  var _intro=(l.intro||[]).slice(0,2).join("\n");
+ if(_intro.length>300)_intro=_intro.slice(0,300)+"…"; /* v139 ①屏不堆墙,细节在示范里带 */
+ if(l.mod==="申论")_intro+="\n例子：材料说「社区把闲置房改成助餐点」，答案句就写「盘活闲置资源，改造闲置房为助餐点」——抄原词、删一删，就是给分小点。";
  steps.push({tag:"① 先说人话 · 这课干嘛",kind:"say",say:"今天只练一件事：<b>"+escH(_plain)+"</b>（课名："+escH(l.title)+"）。\n"+escH(_intro)+"\n不用先猜题：先看老师做一遍，你照着点，再自己做。中途随时暂停，回来接着走。"});
- if(demoQ)steps.push({tag:"② 只看老师做 · 示范（"+srcLabel(demoQ)+"，难度"+kgDiffLabel(demoQ)+"，和后面自己做的题一个档）",kind:"demo",q:variantQ(demoQ,seed,"demo"),src:demoQ._kgSrcKind==="same"?"bank":"ex",bank:demoQ._kgSrcKind==="same",material:demoQ.d||l.data||""});
- if(mimicQ)steps.push(qStep("③ 照着点 · "+srcLabel(mimicQ)+"（难度"+kgDiffLabel(mimicQ)+"）跟老师一样选",variantQ(mimicQ,seed,"mimic"),{score:true,hint:"照刚才老师的第一步走：先看题目问什么，再逐个对选项。",src:mimicQ._kgSrcKind==="same"?"bank":"ex2",bank:mimicQ._kgSrcKind==="same",material:mimicQ.d||l.data||""}));
+ if(demoQ)steps.push({tag:"② 只看老师做 · 示范（和后面自己做的题一个档）",kind:"demo",q:variantQ(demoQ,seed,"demo"),src:demoQ._kgSrcKind==="same"?"bank":"ex",bank:demoQ._kgSrcKind==="same",material:demoQ.d||l.data||""});
+ if(mimicQ)steps.push(qStep("③ 照着点 · 跟老师一样选",variantQ(mimicQ,seed,"mimic"),{score:true,hint:"照刚才老师的第一步走：先看题目问什么，再逐个对选项。",src:mimicQ._kgSrcKind==="same"?"bank":"ex2",bank:mimicQ._kgSrcKind==="same",material:mimicQ.d||l.data||""}));
  var dr=drillFor(l,seed);
- if(dr)steps.push({tag:"④ 半成品 · 点选填上",kind:"drill",drill:dr.item,say:"半成品给你一半，剩下点选填上（点错我纠偏，点对才走）：\n"+dr.item.q});
- else if(l.method&&l.method[0]){var _halfRaw2=[String(l.method[0]).slice(0,60),String((l.traps&&l.traps[0])||"凭感觉选最顺眼的").slice(0,60),String(l.sum||"先看选项再猜").slice(0,60)];
+ if(dr)steps.push({tag:"④ 半成品 · 点选填上",kind:"drill",drill:dr.item,say:(l.mod==="申论"?"先用一个小例子练（不是本课材料，别和材料混）：\n":"半成品给你一半，剩下点选填上（点错我纠偏，点对才走）：\n")+dr.item.q});
+ else if(l.method&&l.method[0]){var _cutOpt=function(x){x=String(x||"").split(/[。；]/)[0].trim();return x}; /* v139改二轮 半成品选项不截断成半句 */
+  var _halfRaw2=[_cutOpt(l.method[0]),_cutOpt((l.traps&&l.traps[0])||"凭感觉选最顺眼的"),_cutOpt(l.method[1]||l.sum||"先看选项再猜")];
   var _halfQ=(typeof kgShuffleItem==="function")?kgShuffleItem({s:"half",o:_halfRaw2,a:0,w:""},String(seed)+"|half|"+l.id):{o:_halfRaw2,a:0};
-  steps.push({tag:"④ 半成品 · 点选填上",kind:"drill",drill:{q:"老师刚才第一步做的是哪件？点选填进空里：第一步先___。",o:_halfQ.o,a:_halfQ.a,why:"对，就是老师示范的第一步。后面自己做也先走这一步。",wrong:"回想老师示范：先做的不是猜答案，是这一步。"},say:"半成品给你一半，剩下点选填上："});}
- if(variantQq)steps.push(qStep("⑤ 举一反三 · "+srcLabel(variantQq)+"（难度"+kgDiffLabel(variantQq)+"）换一道照着做",variantQ(variantQq,seed,"variant"),{score:true,hint:(l.method&&l.method[1])||"",src:variantQq._kgSrcKind==="same"?"bank":"quiz",bank:variantQq._kgSrcKind==="same",material:variantQq.d||l.data||""}));
+  steps.push({tag:"④ 半成品 · 点选填上",kind:"drill",drill:{q:"老师刚才第一步做的是哪件？点选填进空里：第一步先___。",o:_halfQ.o,a:_halfQ.a,why:"对，就是老师示范的第一步。后面自己做也先走这一步。",wrong:"回想老师示范：先做的不是猜答案，是这一步。"},say:"半成品给你一半，剩下点选填上：\n老师刚才第一步做的是哪件？点选填进空里：第一步先___。"});}
+ if(variantQq)steps.push(qStep("⑤ 举一反三 · 换一道照着做",variantQ(variantQq,seed,"variant"),{score:true,hint:(l.method&&l.method[1])||"",src:variantQq._kgSrcKind==="same"?"bank":"quiz",bank:variantQq._kgSrcKind==="same",material:variantQq.d||l.data||""}));
  var sc=sampleCard(l);
  steps.push({tag:"⑥ 这才给名字 · 方法一句话",kind:"say",dynamicExplain:true,say:"",cardSay:sc?sc.say:""});
  var reserve=[];
  if(l.mod==="申论"){
-  steps.push({tag:"⑦ 先看题目要什么",kind:"shenti",phase:1,say:"先别读材料。只看题干最后一句：它到底要你写什么？点一个最像的。\n例子：题干说「概括做法」，就只写已经做的事；说「提出对策」，才写应该怎么做。"});
-  steps.push({tag:"⑦ 圈住不能丢的要求",kind:"shenti",phase:2,say:"题干里不能丢的要求已预选好3个（对象、材料范围、身份），可改选，确认一次就行。\n例子：「你是社区工作人员，根据材料2，只写做法，不超过300字」——身份、材料范围、只写做法、字数，都要圈。\n带着任务读材料：题干要哪类句先找哪类（问题/原因/做法/成效只是分类，不用找齐）；最后只交题干要的部分，多写不加分还挤字数。"});
   var jg=jiagongSet(seed,l.id);
+  steps.push({tag:"⑦ 先看题目要什么",kind:"shenti",phase:1,say:"先别读材料。题干原文：「根据给定材料，概括"+jg.want+"。要求：紧扣材料，条理清楚。」只看最后一句要你写什么，点一个最像的。\n例子：题干说「概括做法」，就只写已经做的事；说「提出对策」，才写应该怎么做。"});
+  steps.push({tag:"⑦ 圈住不能丢的要求",kind:"shenti",phase:2,say:"题干里不能丢的要求已预选好3个（对象、材料范围、身份），可改选，确认一次就行。\n例子：「你是社区工作人员，根据材料2，只写做法，不超过300字」——身份、材料范围、只写做法、字数，都要圈。\n带着任务读材料：题干要哪类句先找哪类（问题/原因/做法/成效只是分类，不用找齐）；最后只交题干要的部分，多写不加分还挤字数。"});
   steps.push({tag:"⑦ 只看老师把原句改成答案句",kind:"say",say:"审题定任务，加工决定怎么写。五步：①定位原文 ②提取意思 ③转化规范概括 ④合并同类 ⑤总括词+具体内容成句。\n材料（"+jg.title+"，原创练手，本课只写"+jg.want+"）："+jg.mat+"\n"+jg.demo+"\n下面你亲手加工两条；出口还要换一份新材料自己写，写不出不算过。"});
   steps.push({tag:"⑦ 照着点 · 这句是哪类",kind:"drill",drill:jg.q1,say:"先定位判要素（点错纠偏）：\n"+jg.q1.q});
   steps.push({tag:"⑦ 分清是哪类句",kind:"liulei",n:0,say:"分清是哪类句：负面现状=问题，因为=原因，应/建议=对策，结果变化=成效，后果=影响，谁做了什么=做法。下面这句是哪一类？选完看依据，错了当场纠偏。"});
   steps.push({tag:"⑦ 半成品拼装 · 已拼好可改选",kind:"scaffold",say:"不用空白写：原句→缩短版→成段已预选拼好。看懂为什么这样拼，确认一次继续；想改选点别的，改错会拦下。"});
   steps.push({tag:"⑦ 拼装两条 · 已预选可改选",kind:"produce",produceList:[jg.p1,jg.p2],produce:jg.p1,say:"两条都已预选拼好（管方向的话＋材料原词，只写"+jg.want+"）。看懂就确认一次；改选点别的句，选错会拦下讲清。"});
   steps.push({tag:"⑦ 独立 · 照拼好的写一段（要自己补一句）",kind:"write",say:"照你刚拼好的句子写一段：框里是拼好的半成品，你必须自己再补/改至少一句（原样提交不算写）。先写一句管方向的，再分条写"+jg.want+"。写完逐条查漏，再改一遍。",field:"draft1"});
-  steps.push({tag:"⑦ 查漏 · 看看写全没",kind:"checklist",items:["题目要求对上了：题型没答偏、限定没丢","没写串：只写题干要的部分（"+jg.want+"）","给分的小点没漏：对照任务单逐部分数过","每点有材料依据：没有自己编的内容","没有重复：意思相同的话已合并","管方向的话（总括词）+具体内容成句","字数合规：先保要的部分全，再删次要的","表达规范、条理清楚"],say:"系统已按你的稿子默认标「已写」，每项旁边有材料依据句对照。只标例外：哪项没写就点「未写」，用不上的点「不适用」，都没问题直接确认。查漏不判分。"});
+  steps.push({tag:"⑦ 查漏 · 看看写全没",kind:"checklist",items:["给分的小点没漏：对照任务单逐部分数过","没写串：只写题干要的部分（"+jg.want+"）","管方向的话+具体内容成句，没有重复"],say:"只查最关键的3项。默认值按系统核对你的稿子走（稿子太短/点没对上/有重复的项默认「未写」），每项旁边有材料依据句对照。核对错了就改点，确认无误再继续。查漏不判分。"});
   steps.push({tag:"⑦ 错因自查",kind:"jcause",say:"系统已按查漏结果预选主因，看一眼对不对，可改选，确认一次去重写。别都归审题错误。"});
-  steps.push({tag:"⑧ 半成品改一遍",kind:"write",say:"半成品改一遍：框里第一句留着、后面挖空，凭记忆补齐（挖空处不许原样留着）。示范句对照：「"+jg.p1.model+"」管方向的话有没有、给分小点齐不齐、有没有自己编的，一眼看清。",field:"draft2"});
+  steps.push({tag:"⑧ 半成品改一遍",kind:"write",say:"半成品改一遍：框里只挖1-2句，凭记忆补齐（挖空处不许原样留着），其余句子留着对照改顺。示范句对照：「"+jg.p1.model+"」管方向的话有没有、给分小点齐不齐、有没有自己编的，一眼看清。",field:"draft2"});
   /* v137 出口必须自写:换新材料(同题型另一套),空框自己写,系统查采分点;选择题不再冒充出口过关 */
   var jg2=jiagongSet(seed,l.id,1);
-  steps.push({tag:"⑨ 出口 · 换新材料自己写（不写不算过）",kind:"write",field:"exitDraft",jgAlt:1,
-   say:"出口换一份没见过的新材料（"+jg2.title+"），框里是空的，自己写一段"+jg2.want+"，至少40字、给分小点要齐。\n新材料："+jg2.mat+"\n句式照课内示范：「"+jg.p1.model+"」——先写一句管方向的话（这就是总括词，如「办事等候久」），再分条写具体内容。先划要写的原句，删一删，再拼。写完系统查漏，漏点会告诉你缺哪类。"});
-  steps.push({tag:"⑨ 出口查漏 · 对照新材料",kind:"checklist",jgAlt:1,draftField:"exitDraft",items:["只写"+jg2.want+"，没写串","给分的小点没漏：对照新材料逐部分数过","每点有材料依据：没有自己编的内容","管方向的话（总括词）+具体内容成句","没有重复、表达规范"],say:"对照你刚写的出口稿查漏：默认已写，只标例外。查漏不判分，但出口稿本身已查过采分点。"});
+  steps.push({tag:"⑨ 出口 · 换新材料自己写",kind:"write",field:"exitDraft",jgAlt:1,
+   say:"出口换一份没见过的新材料（"+jg2.title+"），框里是空的，自己写一段"+jg2.want+"。简短完整就行，不用凑字数。\n新材料："+jg2.mat+"\n句式照课内示范：「"+jg.p1.model+"」——先写一句管方向的话，再分条写具体内容。先划要写的原句，删一删，再拼。写完逐个采分点对照自查，系统不凭词表判你写没写。"});
+  steps.push({tag:"⑨ 出口自查 · 逐个采分点对照",kind:"exitcheck",jgAlt:1,draftField:"exitDraft",say:"逐个采分点对照：左边是材料原句和同义说法示例（换说法写了也算写了）。在你的稿子里找到这一点的，点「写了」；找不到的，点「没写」，回去补。诚实点没写不吃亏，补完再查。这一步完成只算出口自查，未验证会写。"});
  }else{
   /* ⑦ 带做:贴示范分带做一道(给第一步提示),独立前不跳档 */
   var guidedQ=pickTier(_demoScore);
   if(guidedQ){
-   var _gs=qStep("⑦ 带做 · "+srcLabel(guidedQ)+"（难度"+kgDiffLabel(guidedQ)+"，和示范一个档，老师给第一步，你接着选）",variantQ(guidedQ,seed,"guided"),
+   var _gs=qStep("⑦ 带做 · 老师给第一步，你接着选",variantQ(guidedQ,seed,"guided"),
     {score:true,hint:"第一步："+kgModuleSteps(l)[0]+"。第二步："+(kgModuleSteps(l)[1]||"")+"。照着走再选。",src:guidedQ._kgSrcKind==="same"?"bank":"quiz",bank:guidedQ._kgSrcKind==="same",material:guidedQ.d||l.data||""});
    _gs.guided=true;steps.push(_gs);}
   /* ⑧ 独立阶梯:略易→同档→略难,第三题不低于示范分,不拿易题冒充独立掌握 */
   var indepList=[0.82,0.95,1.08].map(function(r){return pickTier(_demoScore*r)}).filter(Boolean);
   indepList.forEach(function(q,i){
-   steps.push(qStep("⑧ 独立 · 自己做第"+(i+1)+"题（"+srcLabel(q)+"·陌生题，不给提示，难度"+kgDiffLabel(q)+"，"+(i===0?"先略易热身":i===1?"和示范一个档":"比示范略难")+"）",
-    variantQ(q,seed,"ind"+i),{score:true,indep:true,bank:q._kgSrcKind!=="lesson",stranger:true,src:q._kgSrcKind==="lesson"?"quiz":"bank",material:q.d||(q._kgSrcKind==="lesson"?(l.data||""):"")}));
+   var _iq=qStep("⑧ 独立 · 自己做第"+(i+1)+"题（陌生题，不给提示，"+(i===0?"先略易热身":i===1?"和示范一个档":"比示范略难")+"）",
+    variantQ(q,seed,"ind"+i),{score:true,indep:true,bank:q._kgSrcKind!=="lesson",stranger:true,src:q._kgSrcKind==="lesson"?"quiz":"bank",material:q.d||(q._kgSrcKind==="lesson"?(l.data||""):"")});
+   _iq.indepIdx=i;steps.push(_iq);
   });
-  steps.push({tag:"⑨ 纠错 · 易错点",kind:"say",say:"这课最容易栽在这：\n"+(l.traps||[]).map(function(t){return"· "+escH(t)}).join("\n")});
   /* ⑩ 出口3题:陌生真同型优先,难度贴示范分(教多难考多难),不降档放水 */
   var exitList=[0.95,1.0,1.05].map(function(r){return pickTier(_demoScore*r)}).filter(Boolean);
   if(exitList.length<3){var _seenQ=steps.filter(function(x){return x.q}).map(function(x){return x.q});
@@ -11473,7 +11679,7 @@ function buildSteps(l,bankQs,seed){
     if(exitList.indexOf(_rq)<0){_rq=variantQ(_rq,seed,"exitrev"+_ri);_rq._kgReview=true;exitList.push(_rq)}}}
   exitList.forEach(function(q,i){
    var stranger=!q._kgReview;
-   var es=qStep("⑩ 最后自己做 · 第"+(i+1)+"/3题（"+srcLabel(q)+"·"+(stranger?"陌生题·没见过":"回看题·刚见过，不算独立掌握")+"，难度"+kgDiffLabel(q)+"，和示范一个档，不给提示）",
+   var es=qStep("⑩ 最后自己做 · 第"+(i+1)+"/3题（"+(stranger?"陌生题·没见过":"回看题·刚见过，不算独立掌握")+"，不给提示）",
     q._kgReview?q:variantQ(q,seed,"exit"+i),{score:false,bank:q._kgSrcKind!=="lesson",src:q._kgSrcKind==="lesson"?"quiz":"bank",material:q.d||(q._kgSrcKind==="lesson"?(l.data||""):"")});
    es.exit=true;es.exitIdx=i;es.stranger=stranger;steps.push(es);
   });
@@ -11482,7 +11688,7 @@ function buildSteps(l,bankQs,seed){
    .sort(function(a,b){return Math.abs(kgDiffScore(a)-_demoScore)-Math.abs(kgDiffScore(b)-_demoScore)})
    .concat(front.filter(function(q){return !usedStems[stemKey(q)]}));
  }
- steps.push({tag:"复测排期",kind:"say",say:"收尾记住：<b>"+escH(l.sum||"")+"</b>\n"+(l.mod==="申论"?"出口自写过关只算「出口过」，还不算真掌握：复测排 1天、3天、7天，到期换新材料再写，复测过了才算掌握。":"最后3题过关只算「出口过」，还不算真掌握：复测排 1天、3天、7天，到期用陌生题再查，复测过了才算掌握。")});
+ /* v139改二轮 复测排期并入结课屏,不单独占一屏点继续 */
  steps.reserveQs=reserve;steps.capLevel=_demoLv;steps.targetLevel=_target;steps.demoScore=_demoScore;
  return steps;
 }
@@ -11503,7 +11709,7 @@ function coachPass(){ /* 无独立题不自动放行;独立题实际只有1道(�
  return cur.score>=need&&cur.indepScore>=Math.min(2,cur.indepAnswered);
 }
 function finalPass(){if(!cur||cur.unmastered)return false;
- if(cur.lesson&&cur.lesson.mod==="申论")return !!cur.exitWriteOk; /* v137 申论出口只认自写过关,选择题不冒充 */
+ if(cur.lesson&&cur.lesson.mod==="申论")return !!cur.exitSelfChecked; /* v139改二轮 申论出口=逐点自查完成放行,未验证会写,不算过关/掌握 */
  if(cur.exit&&cur.exit.passed===true)return true;
  if(cur.exit&&cur.exit.n>=3)return false;
  return coachPass()&&cur.answered>0}
@@ -11528,15 +11734,15 @@ function openCoach(id,segment){
  document.getElementById("coachDirBtn").onclick=showDir;
  function start(bankQs){
   var rec=DB.lessons[l.id]||{step:0,score:0,answered:0,done:false};
-   if(rec.step>0&&!rec.done&&!rec.v138){rec.step=0;rec.checkSel={};rec.shenti={};rec.scaffold={};rec.exitWriteOk=false} /* v138 同型/难度/解疑/申论出口判分已变,旧续学从头走这课不落错步、不带旧出口过关 */
-   rec.v137=1;rec.v138=1;
+   if(rec.step>0&&!rec.done&&!rec.v139){rec.step=0;rec.checkSel={};rec.shenti={};rec.scaffold={};rec.exitSelfChecked=false;rec.exitWriteFails=0;rec.exitForbidWarned=false} /* v139 新判分/同型上限/依据前置:旧续学不带旧出口过关 */ /* v138 同型/难度/解疑/申论出口判分已变,旧续学从头走这课不落错步、不带旧出口过关 */
+   rec.v137=1;rec.v138=1;rec.v139=1;
   var fresh=!(rec.step>0&&!rec.done);
-  if(fresh){rec.attempts=(rec.attempts||0)+1;rec.seed=seedHash(l.id+"|"+rec.attempts+"|"+todayStr(0)+"|"+Math.random()+"|"+Date.now()) /* v112 每轮随机种子:示范/模仿/变式从同课题池轮换,不固定例题;续学锁定种子不换题 */;rec.step=0;rec.score=0;rec.answered=0;rec.indepScore=0;rec.indepAnswered=0;rec.guessRight=0;rec.hintedCount=0;rec.diag=null;rec.checkSel={};rec.shenti={};rec.retry=null;rec.exitWriteOk=false;rec.exitDraft=""}
+  if(fresh){rec.attempts=(rec.attempts||0)+1;rec.seed=seedHash(l.id+"|"+rec.attempts+"|"+todayStr(0)+"|"+Math.random()+"|"+Date.now()) /* v112 每轮随机种子:示范/模仿/变式从同课题池轮换,不固定例题;续学锁定种子不换题 */;rec.step=0;rec.score=0;rec.answered=0;rec.indepScore=0;rec.indepAnswered=0;rec.guessRight=0;rec.hintedCount=0;rec.diag=null;rec.checkSel={};rec.shenti={};rec.retry=null;rec.exitSelfChecked=false;rec.exitDraft=""}
   else if(!rec.seed)rec.seed=seedHash(l.id+"|"+(rec.attempts||1));
   if(bankQs&&bankQs.length){rec.bankQs=(typeof isoStoreItems==="function")?isoStoreItems(bankQs):bankQs} /* v133 题包题落盘只存qid */
   DB.lessons[l.id]=rec;save();
   var _steps137=buildSteps(l,bankQs,rec.seed);
-  cur={lesson:l,seed:rec.seed,attempts:rec.attempts||1,steps:_steps137,reserve:(_steps137.reserveQs||[]).slice(),exitWriteOk:!!rec.exitWriteOk,i:Math.min(rec.step||0,99),score:rec.score||0,answered:rec.answered||0,indepScore:rec.indepScore||0,indepAnswered:rec.indepAnswered||0,guessRight:rec.guessRight||0,hintedCount:rec.hintedCount||0,diag:rec.diag||null,checkSel:rec.checkSel||{},shenti:rec.shenti||{},scaffold:rec.scaffold||{},assembled:rec.assembled||[],feed:null,causeSel:null,confidence:null,confidenceReason:null,hintLevel:(rec.hintStep===Math.min(rec.step||0,99)?(rec.hintLevel||0):0),hinted:(rec.hintStep===Math.min(rec.step||0,99)&&(rec.hintLevel||0)>0),retry:(rec.retry&&rec.retry.step===Math.min(rec.step||0,99)?rec.retry:null),retryDone:null,demoPicked:null,stepSeen:-1,stepAt:Date.now()};
+  cur={lesson:l,seed:rec.seed,attempts:rec.attempts||1,steps:_steps137,reserve:(_steps137.reserveQs||[]).slice(),exitSelfChecked:!!rec.exitSelfChecked,i:Math.min(rec.step||0,99),score:rec.score||0,answered:rec.answered||0,indepScore:rec.indepScore||0,indepAnswered:rec.indepAnswered||0,guessRight:rec.guessRight||0,hintedCount:rec.hintedCount||0,diag:rec.diag||null,checkSel:rec.checkSel||{},shenti:rec.shenti||{},scaffold:rec.scaffold||{},assembled:rec.assembled||[],feed:null,causeSel:null,confidence:null,confidenceReason:null,hintLevel:(rec.hintStep===Math.min(rec.step||0,99)?(rec.hintLevel||0):0),hinted:(rec.hintStep===Math.min(rec.step||0,99)&&(rec.hintLevel||0)>0),retry:(rec.retry&&rec.retry.step===Math.min(rec.step||0,99)?rec.retry:null),retryDone:null,demoPicked:null,stepSeen:-1,stepAt:Date.now()};
   if(cur.i>=cur.steps.length)cur.i=0;
   var _segIdx=coachSegmentIndex(cur.steps,segment);
   if(_segIdx>=0&&cur.i<_segIdx)cur.i=_segIdx;
@@ -11547,6 +11753,7 @@ function openCoach(id,segment){
  else if(l.mod!=="申论"&&typeof drawLessonQuiz==="function"){
   var done=false;var timer=setTimeout(function(){if(!done){done=true;start([])}},8000);
   var coachFilter=function(items){return (items||[]).filter(function(q){if(isDisputedQ(q))return false; if(!(q&&q.o&&q.o.length>=2&&typeof q.a==="number"&&q.w))return false;
+    if(typeof kgBrokenStem==="function"&&kgBrokenStem(q))return false; /* 残题不进带练计分 */
     var stem=String(q.s||"");if(stem.length>560)return false; /* 独立题防长文墙/难度跳变 */
     if(q.o.some(function(o){return String(o).length>120}))return false;
     if(l.title.indexOf("逻辑填空")>=0&&q.o.some(function(o){return String(o).length>30}))return false;
@@ -11575,10 +11782,10 @@ function persistSoon(){clearTimeout(_persistTimer);_persistTimer=setTimeout(pers
 function persist(){
  if(!cur)return;var l=cur.lesson;
  DB.lessons[l.id]=DB.lessons[l.id]||{};
- var r=DB.lessons[l.id];r.step=cur.i;r.exitWriteOk=!!cur.exitWriteOk;r.seed=cur.seed;r.attempts=cur.attempts;r.score=cur.score;r.answered=cur.answered;r.indepScore=cur.indepScore;r.indepAnswered=cur.indepAnswered;r.guessRight=cur.guessRight;r.hintedCount=cur.hintedCount;if(cur.diag)r.diag=cur.diag;r.checkSel=cur.checkSel||{};r.shenti=cur.shenti||{};r.scaffold=cur.scaffold||{};r.assembled=cur.assembled||[];r.hintLevel=cur.hintLevel||0;r.hintStep=cur.i;r.retry=cur.retry||null;
+ var r=DB.lessons[l.id];r.step=cur.i;r.exitWriteOk=!!cur.exitSelfChecked;r.exitSelfChecked=!!cur.exitSelfChecked;r.exitUnverified=!!(cur.lesson.mod==="申论"&&cur.exitSelfChecked);r.seed=cur.seed;r.attempts=cur.attempts;r.score=cur.score;r.answered=cur.answered;r.indepScore=cur.indepScore;r.indepAnswered=cur.indepAnswered;r.guessRight=cur.guessRight;r.hintedCount=cur.hintedCount;if(cur.diag)r.diag=cur.diag;r.checkSel=cur.checkSel||{};r.shenti=cur.shenti||{};r.scaffold=cur.scaffold||{};r.assembled=cur.assembled||[];r.hintLevel=cur.hintLevel||0;r.hintStep=cur.i;r.retry=cur.retry||null;
  if(cur.i>=cur.steps.length&&!cur.reviewAdvanced){cur.reviewAdvanced=true;var pass=finalPass();
   r.done=pass||!!cur.unmastered;r.unmastered=!!cur.unmastered;r.doneDay=todayStr(0);r.lastPass=pass;
-   r.exitPassed=!!(cur.exit&&cur.exit.passed);r.mastery=!!(r.exitPassed&&r.reviewDone); /* v135 exit_passed≠mastery,延迟复测过才算掌握 */
+   r.exitPassed=cur.lesson.mod==="申论"?false:!!(cur.exit&&cur.exit.passed); /* 申论自查不写exitPassed,防冒充过关 */r.mastery=!!(r.exitPassed&&r.reviewDone); /* v135 exit_passed≠mastery,延迟复测过才算掌握 */
   try{if(pass){if(window.__kgUnified)window.__kgUnified.passLesson(l.id);
     if(typeof kgScheduleExitReview==="function")kgScheduleExitReview(l.id);
     if(typeof S!=="undefined"&&S.unmastered)delete S.unmastered[l.id];}
@@ -11600,49 +11807,71 @@ function showDir(){
   var elec=(typeof kgIsElective==="function"&&kgIsElective(l));
   var un=(typeof kgLessonUnlocked!=="function")||kgLessonUnlocked(l,0);
   var plain=(typeof kgPlainTitle==="function")?kgPlainTitle(l):"";
-  var st=r&&r.unmastered?" · 未掌握（已放行）":r&&r.done?" · 已过关":(r&&r.step>0?" · 学到第"+(r.step+1)+"步":"");
+  var st=r&&r.unmastered?" · 未掌握（已放行）":r&&r.done?(l.mod==="申论"?" · 已学完放行（出口自查，未验证）":" · 已过关"):(r&&r.step>0?" · 学到第"+(r.step+1)+"步":"");
   if(!un)st+=" · 🔒 "+(elec?"先开练习再任意学":"学完上一节必修开");
   h+='<button data-coach-lesson="'+l.id+'">'+l.id+" "+escH(l.title)+(elec?"（选修）":"")+(plain?" · "+escH(plain):"")+escH(st)+"</button>";});}
  h+="</div>";app.innerHTML=h;
  app.querySelectorAll("[data-coach-lesson]").forEach(function(b){b.onclick=function(){openCoach(b.getAttribute("data-coach-lesson"))}});
 }
-function tagsHtml(st){ /* v137 标签如实:真同型/模块补位/题包混入分开标 */
- var kindTxt=st.srcKind==="same"?"真同型题库题":st.srcKind==="near"?"同小类近型题（非本子型）":st.srcKind==="pool"?"题包混入题（非同型）":st.srcKind==="fallback"?"模块补位题（非同型）":"课内题";
- return '<div><span class="coach-tag">'+kindTxt+'</span><span class="coach-tag">知识点：'+escH(cur.lesson.title)+'</span><span class="coach-tag">'+(st.indep?"自己做，不给提示":st.guided?"带做：有第一步提示":"照着老师的方法选")+'</span><span class="coach-tag">难度：'+diffEst(st.q)+'</span></div>';
+function tagsHtml(st){ /* v139 学生屏只留人话标签:干嘛+难度档,不甩术语 */
+ var diffTxt=st.indep?((st.indepIdx||0)===0?"先略易热身":(st.indepIdx||0)===2?"比示范略难":"和示范一个档"):"和示范一个档";
+ return '<div><span class="coach-tag">'+(st.indep?"自己做，不给提示":st.guided?"带做：有第一步提示":"照着老师的方法选")+'</span><span class="coach-tag">'+diffTxt+'</span></div>';
+}
+function advanceWithCarry(head,html){ /* v139改二轮 合并继续点击:解析折叠带到下一屏,不单独占一屏点继续 */
+ cur.carry=html||null;cur.carryHead=head||"上一题解析（点开看）";cur.carryStep=cur.i+1;
+ cur.feed=null;cur.retry=null;cur.retryDone=null;cur.hintText=null;cur.hintLevel=0;cur.hinted=false;
+ cur.needCause=false;cur.causeSel=null;cur.needSelf=false;cur.selfSel=null;cur.needNote=false;cur.noteText="";
+ cur.confidence=null;cur.confidenceReason=null;cur.demoPicked=null;cur.demoStage=0;cur.warn=null;
+ cur.i++;persist();render();
 }
 function render(){
  var app=document.getElementById("coachApp");if(!app||!cur)return;
- var _totalSteps=cur.steps.length+1; /* v135 步数标称统一:总步数含结课,进度条与第x/y步同一分母 */
+ if(!cur.baseSteps)cur.baseSteps=cur.steps.length;
+ var _totalSteps=cur.baseSteps+1; /* 分母=主线步+结课;加练/降档再测是额外步,单独标注不冒充主线进度 */
  document.getElementById("coachBar").style.width=Math.round(Math.min(cur.i+1,_totalSteps)/_totalSteps*100)+"%";
  if(cur.i>=cur.steps.length){
   persist();var pass=finalPass();var noScore=cur.answered===0;
   app.innerHTML='<div class="coach-teacher"><div class="coach-avatar">师</div><div class="coach-bubble"><div class="coach-step">结课 · 第'+_totalSteps+'/'+_totalSteps+'步</div>'
-   +(pass?"<p><b>今天拿下了。</b></p>"+paras(cur.lesson.sum||"")+"<p>最后3题出口过关（还不算真掌握），复测已排 1/3/7 天用陌生题再查，复测过了才算掌握。</p>"
-    :cur.unmastered?"<p><b>这课先标「未掌握」，放行不锁死。</b></p><p>出口没达到过关（选择题最后3题或申论自写），先往下学，复测用陌生题/新材料再查，也可从课程目录随时重学这课。</p>"
+   +((cur.carry&&cur.carryStep>=cur.steps.length)?'<details><summary>'+escH(cur.carryHead||"最后一题解析（点开看）")+'</summary>'+cur.carry+"</details>":"")
+   +(pass&&cur.lesson.mod==="申论"?"<p><b>这课学完放行。</b></p>"+paras(cur.lesson.sum||"")+"<p>出口自查完成（未验证会写，不算过关、不算掌握）。复测已排 1/3/7 天换新材料再写，去申论页智能批改逐采分点查，才知道真水平。</p>"
+    :pass?"<p><b>今天拿下了。</b></p>"+paras(cur.lesson.sum||"")+"<p>最后3题出口过关（还不算真掌握），复测已排 1/3/7 天用陌生题再查，复测过了才算掌握。</p>"
+    :cur.unmastered?"<p><b>这课先标「未掌握」，放行不锁死。</b></p>"+paras(cur.lesson.sum||"")+"<p>出口没达到要求，先往下学，复测用陌生题/新材料再查，也可从课程目录随时重学这课。复测排 1/3/7 天。</p>"
     :noScore?"<p><b>今天写完了。</b></p><p>申论不判分，逐采分查漏为准；去申论页 智能批改看漏了哪点。</p>":"<p><b>还没稳。</b></p><p>先别进新课，明天我拿同型题再带你一遍。</p>")
    +'</div></div><div class="coach-done-grid">'
    +'<div class="coach-done-stat"><b>'+(cur.answered?cur.score+" / "+cur.answered:"—")+'</b><span>计分题答对</span></div>'
    +'<div class="coach-done-stat"><b>'+(cur.indepAnswered?cur.indepScore+" / "+cur.indepAnswered:"—")+'</b><span>自己做的题答对</span></div></div>'
    +(cur.guessRight||cur.hintedCount?'<p class="coach-small">蒙对 '+cur.guessRight+' 道 · 用提示 '+cur.hintedCount+' 道：这些不算独立掌握，复测用新题再查。</p>':"")
-   +'<div class="coach-opts"><button class="primary" id="coachHome">回 App，今天到这</button><button class="ghost" id="coachAgain">再练一遍这课</button></div>';
+   +(function(){var _L=lessons(),_ix=_L.findIndex(function(x){return x.id===cur.lesson.id}),_nx=_ix>=0?_L[_ix+1]:null;
+     return (_nx?'<p>下一课学「'+escH(_nx.title)+'」。这课明天打开先用一道新题查，查过了才算真会。</p>':'<p>这是最后一课。明天打开先用新题查这课。</p>')
+     +'<div class="coach-opts">'+(_nx?'<button class="primary" id="coachNextLesson">去学下一课：'+escH(_nx.title)+' ›</button>':'')
+     +'<button class="'+(_nx?"ghost":"primary")+'" id="coachHome">回 App，今天到这</button><button class="ghost" id="coachAgain">再练一遍这课</button></div>'})();
   document.getElementById("coachHome").onclick=closeCoach;
+  var _nl=document.getElementById("coachNextLesson");
+  if(_nl)_nl.onclick=function(){var _L=lessons(),_ix=_L.findIndex(function(x){return x.id===cur.lesson.id});if(_L[_ix+1])openCoach(_L[_ix+1].id)};
   document.getElementById("coachAgain").onclick=function(){DB.lessons[cur.lesson.id]={step:0,score:0,answered:0,indepScore:0,indepAnswered:0,guessRight:0,hintedCount:0,done:false,attempts:cur.attempts||0,reviews:(DB.lessons[cur.lesson.id]||{}).reviews,reviewDone:(DB.lessons[cur.lesson.id]||{}).reviewDone};save();openCoach(cur.lesson.id)};
   return;
  }
  var st=cur.steps[cur.i],dueN=dueReviews().length;
  if(cur.stepSeen!==cur.i){cur.stepSeen=cur.i;cur.stepAt=Date.now()}
  var h=(cur.i===0&&dueN?'<div class="coach-due-strip">到期复测 '+dueN+' 课在首页等你 · 先走完这课，不用每步惦记</div>':"")
+  +((cur.carry&&cur.carryStep===cur.i)?'<details class="coach-feed"><summary>'+escH(cur.carryHead||"上一题解析（点开看）")+'</summary>'+cur.carry+"</details>":"")
   +coachTaskBarHtml(st)
-  +'<div class="coach-teacher"><div class="coach-avatar">师</div><div class="coach-bubble"><div class="coach-step">'+escH(st.tag)+" · 第"+(cur.i+1)+"/"+_totalSteps+"步</div>";
+  +'<div class="coach-teacher"><div class="coach-avatar">师</div><div class="coach-bubble"><div class="coach-step">'+escH(String(st.tag||"").replace(/真同型题库题|同小类近型题（非本子型）|题包混入题（非同型）|模块补位题（非同型）|课内题/g,"").replace(/，?难度[易中难]\(估\)/g,"").replace(/（\s*[·，]/g,"（").replace(/和示范一个档，和示范一个档/g,"和示范一个档").replace(/\s{2,}/g," "))
+   +(st._extra?" · 额外加练/再测（不计主线步数，主线第"+cur.steps.slice(0,cur.i+1).filter(function(x){return !x._extra}).length+"/"+_totalSteps+"步）":" · 第"+Math.min(cur.steps.slice(0,cur.i+1).filter(function(x){return !x._extra}).length,_totalSteps)+"/"+_totalSteps+"步")+"</div>";
  if(st.kind==="say")h+=(st.dynamicExplain?explainHtml(cur.lesson):sayParas(st.say))+(st.cardSay?sayParas(st.cardSay):"");
  else if(st.kind==="demo"){
-  h+=(st.say?sayParas(st.say):"")+"<p><b>只看老师做，不用选。</b>先看题目问什么，再看老师选哪个、为什么。</p>"+(st.material?'<div class="coach-material">'+paras(st.material)+"</div>":"")+paras(st.q.s)
-   +multiOptTagC(st.q)+'<div class="coach-demo-opts">'+st.q.o.map(function(o,i){return '<div class="coach-demo-opt'+(i===st.q.a?" is-answer":"")+'"><span class="coach-ol">'+optLetterC(i)+'</span><span class="coach-ot">'+escH(o)+(i===st.q.a?"（老师选这个）":"")+"</span></div>"}).join("")+"</div>"
-   +'<p class="coach-answer">老师选「'+escH(kgOptContent(st.q.o[st.q.a]))+'」</p>'+coachExplainHtml(st,null);
+  /* v139改二轮 示范三屏替换不累加:①题+老师选 ②为什么选/不选 ③正确步骤,每屏只留本屏 */
+  var _ds=cur.demoStage||0;
+  if(_ds===0)h+=(st.say?sayParas(st.say):"")+"<p><b>只看老师做，不用选。</b>先看题目问什么，再看老师选哪个。</p>"+(st.material?'<div class="coach-material">'+paras(st.material)+"</div>":"")+paras(st.q.s)
+   +multiOptTagC(st.q)+'<div class="coach-demo-opts">'+st.q.o.map(function(o,i){var _od=kgOptDisplay(o,i);return '<div class="coach-demo-opt'+(i===st.q.a?" is-answer":"")+'"><span class="coach-ol">'+_od.letter+'</span><span class="coach-ot">'+escH(_od.text)+(i===st.q.a?"（老师选这个）":"")+"</span></div>"}).join("")+"</div>"
+   +'<p class="coach-answer">老师选「'+escH(kgOptContent(st.q.o[st.q.a]))+'」。先想一想为什么，点下面看排除。</p>';
+  else if(_ds===1)h+='<p><b>老师怎么排除</b>（题干在上一屏，老师选「'+escH(kgOptContent(st.q.o[st.q.a]))+'」）</p>'+coachExplainHtml(st,null,null,{part:1});
+  else h+='<p><b>正确步骤</b>（老师选「'+escH(kgOptContent(st.q.o[st.q.a]))+'」）</p>'+coachExplainHtml(st,null,null,{part:2});
  }
- else if(st.kind==="q")h+=tagsHtml(st)+multiOptTagC(st.q)+(st.material?'<div class="coach-material">'+paras(st.material)+"</div>":"")+paras(st.q.s);
+ else if(st.kind==="q")h+=tagsHtml(st)+((st.exit&&st.exitIdx===0&&(cur.lesson.traps||[]).length)?'<details><summary>先扫一眼这课易错点（点开）</summary>'+(cur.lesson.traps||[]).map(function(x){return "<p>· "+escH(x)+"</p>"}).join("")+"</details>":"")+multiOptTagC(st.q)+(st.material?'<div class="coach-material">'+paras(st.material)+"</div>":"")+paras(st.q.s);
  else h+=sayParas(st.say);
  h+="</div></div>";
+ if(cur.warn&&!cur.feed)h+='<div class="coach-feed"><p>'+escH(cur.warn)+"</p></div>";
  if(cur.feed){
   var causeGate=cur.needCause&&!cur.causeSel;
   if(causeGate)h+='<div class="coach-feed"><p class="feed-head">'+escH(cur.causeGateHead||"先自报错因")+'</p><p>先点你觉得栽在哪（7 类选 1），选完才展开解析和纠错。</p></div>';
@@ -11679,24 +11908,38 @@ function render(){
    var v=b.getAttribute("data-basis");
    cur.exit=cur.exit||{attempt:0,n:0,ok:0,basisOk:0,strangerOk:0,strangerN:0};
    if(v==="题干/材料里有依据")cur.exit.basisOk++;
-   cur.exitPending=null;
-   cur.feed=(cur.feed||"")+"<p>依据点选："+escH(v)+(v==="题干/材料里有依据"?" ✓":" ✗ 猜的不算会，下题回题干找依据。")+"</p>";
+   var _ep=cur.exitPending;cur.exitPending=null;
+   var _carry='<p class="feed-head">'+(_ep&&_ep.ok?"✅ 对":"❌ 错")+" · "+(_ep&&_ep.stranger?"陌生题":"回看题（刚见过，不算独立掌握）")+"</p>"
+    +(_ep?coachExplainHtml(st,_ep.picked):"")
+    +"<p>依据点选："+escH(v)+(v==="题干/材料里有依据"?" ✓":" ✗ 猜的不算会，下题回题干找依据。")+"</p>";
    if(cur.exit.n>=3){
     /* v135 出口口径统一:3题放行需题对>=2+依据>=2+陌生题对>=1;回看题不算独立掌握,只有回看则标未掌握放行排复测 */
     if(cur.exit.ok>=2&&cur.exit.basisOk>=2&&(cur.exit.strangerOk||0)>=1){cur.exit.passed=true;
-     cur.feed+="<p><b>出口过关</b>（题对 "+cur.exit.ok+"/3，依据对 "+cur.exit.basisOk+"/3，陌生题对 "+(cur.exit.strangerOk||0)+"/"+(cur.exit.strangerN||0)+"）。还不算真掌握，复测排 1/3/7 天用陌生题再查。</p>";}
+     _carry+="<p><b>出口过关</b>（题对 "+cur.exit.ok+"/3，依据对 "+cur.exit.basisOk+"/3，陌生题对 "+(cur.exit.strangerOk||0)+"/"+(cur.exit.strangerN||0)+"）。还不算真掌握，复测排 1/3/7 天用陌生题再查。</p>";}
     else if(cur.exit.ok>=2&&cur.exit.basisOk>=2){cur.unmastered=true;cur.exit.passed=false;
-     cur.feed+="<p><b>这组多是回看题，不算出口过关</b>（陌生题对 "+(cur.exit.strangerOk||0)+" 道，需≥1）。先标「未掌握」放行，复测用陌生题再查，不冒充掌握。</p>";}
+     _carry+="<p><b>这组多是回看题，不算出口过关</b>（陌生题对 "+(cur.exit.strangerOk||0)+" 道，需≥1）。先标「未掌握」放行，复测用陌生题再查，不冒充掌握。</p>";}
     else if((cur.exit.attempt||0)<1){cur.exitAction="retry";
-     cur.feed+="<p><b>出口没过</b>（题对 "+cur.exit.ok+"/3，依据对 "+cur.exit.basisOk+"/3，需各≥2）。降档回示范看一遍，再测3题（再测多为回看题，只练手感不算掌握）。</p>";}
+     _carry+="<p><b>出口没过</b>（题对 "+cur.exit.ok+"/3，依据对 "+cur.exit.basisOk+"/3，需各≥2）。降档回示范看一遍，再测3题（再测多为回看题，只练手感不算掌握）。</p>";}
     else{cur.unmastered=true;cur.exit.passed=false;
-     cur.feed+="<p><b>第二轮仍没过，标「未掌握」放行</b>，不锁死，之后可重学这课。</p>";}
-    persist();render();return;
+     _carry+="<p><b>第二轮仍没过，标「未掌握」放行</b>，不锁死，之后可重学这课。</p>";}
+    if(cur.exitAction==="retry"){
+     cur.exitAction=null;
+     var _demo=cur.steps.filter(function(x){return x.kind==="demo"})[0];
+     var _ins=[];
+     if(_demo){var _ds2={tag:"降档回示范 · 只看老师做（额外）",kind:"demo",q:_demo.q,src:"ex",material:_demo.material||""};_ds2._extra=true;_ins.push(_ds2)}
+     var _pool2=(cur.lesson.quiz||[]).filter(function(q){return q&&q.o&&q.o.length>=2&&!(typeof kgBrokenStem==="function"&&kgBrokenStem(q))});
+     if(_pool2.length<3)_pool2=_pool2.concat([cur.lesson.ex,cur.lesson.ex2].filter(Boolean));
+     for(var _ri=0;_ri<3&&_pool2.length;_ri++){
+      var _rq=_pool2[(Math.abs(cur.seed||1)+_ri)%_pool2.length];
+      var _rs=qStep("出口再测 · 第"+(_ri+1)+"/3题（回看题·练手感，不算独立掌握）",variantQ(_rq,cur.seed,"exit2-"+_ri),{score:false,src:"quiz",material:cur.lesson.data||""});
+      _rs.exit=true;_rs.exitIdx=_ri;_rs.stranger=false;_rs._extra=true;_ins.push(_rs);
+     }
+     cur.steps.splice.apply(cur.steps,[cur.i+1,0].concat(_ins));
+     cur.exit={attempt:1,n:0,ok:0,basisOk:0,strangerOk:0,strangerN:0};
+    }
+    advanceWithCarry("出口第3题解析（点开看）",_carry);return;
    }
-   /* 前2题点完依据自动进下一题,少一次确认点击;解析已在上面看过 */
-   cur.feed=null;cur.retry=null;cur.hintText=null;cur.hintLevel=0;cur.hinted=false;
-   cur.needCause=false;cur.causeSel=null;cur.needSelf=false;cur.selfSel=null;cur.needNote=false;cur.noteText="";
-   cur.confidence=null;cur.confidenceReason=null;cur.demoPicked=null;cur.i++;persist();render()}});
+   advanceWithCarry("上一道出口题解析（点开看）",_carry)}}); /* 依据点完直接进下一题,解析折叠在下一屏顶部 */
   var nt=document.getElementById("coachNote");if(nt)nt.oninput=function(){cur.noteText=nt.value;var nb=document.getElementById("coachNext");if(nb){var ok=nt.value.trim().length>=6&&(!cur.needCause||cur.causeSel);nb.disabled=!ok;nb.textContent=ok?"继续":"补齐上面再继续"}};
   document.getElementById("coachNext").onclick=function(){
    if(cur.needNote&&cur.noteText){var r=DB.lessons[cur.lesson.id]=DB.lessons[cur.lesson.id]||{};r.notes=r.notes||[];r.notes.push({note:cur.noteText.trim(),cause:cur.causeSel||"",day:todayStr(0)});save()}
@@ -11704,18 +11947,18 @@ function render(){
     cur.exitAction=null;
     var _demo=cur.steps.filter(function(x){return x.kind==="demo"})[0];
     var _ins=[];
-    if(_demo)_ins.push({tag:"降档回示范 · 只看老师做",kind:"demo",q:_demo.q,src:"ex",material:_demo.material||""});
+    if(_demo){var _ds3={tag:"降档回示范 · 只看老师做（额外）",kind:"demo",q:_demo.q,src:"ex",material:_demo.material||""};_ds3._extra=true;_ins.push(_ds3)}
     var _pool2=(cur.lesson.quiz||[]).filter(function(q){return q&&q.o&&q.o.length>=2});
     if(_pool2.length<3)_pool2=_pool2.concat([cur.lesson.ex,cur.lesson.ex2].filter(Boolean));
     for(var _ri=0;_ri<3&&_pool2.length;_ri++){
      var _rq=_pool2[(Math.abs(cur.seed||1)+_ri)%_pool2.length];
      var _rs=qStep("出口再测 · 第"+(_ri+1)+"/3题（回看题·练手感，不算独立掌握）",variantQ(_rq,cur.seed,"exit2-"+_ri),{score:false,src:"quiz",material:cur.lesson.data||""});
-     _rs.exit=true;_rs.exitIdx=_ri;_rs.stranger=false;_ins.push(_rs);
+     _rs.exit=true;_rs.exitIdx=_ri;_rs.stranger=false;_rs._extra=true;_ins.push(_rs);
     }
     cur.steps.splice.apply(cur.steps,[cur.i+1,0].concat(_ins));
     cur.exit={attempt:1,n:0,ok:0,basisOk:0,strangerOk:0,strangerN:0};
    }
-   cur.feed=null;cur.retry=null;cur.retryDone=null;cur.hintText=null;cur.hintLevel=0;cur.hinted=false;cur.needCause=false;cur.causeSel=null;cur.causeGateHead=null;cur._causeSavedStep=null;cur.needSelf=false;cur.selfSel=null;cur.needNote=false;cur.noteText="";cur.confidence=null;cur.confidenceReason=null;cur.demoPicked=null;cur.i++;persist();render()};
+   cur.carry=null;cur.feed=null;cur.retry=null;cur.retryDone=null;cur.hintText=null;cur.hintLevel=0;cur.hinted=false;cur.needCause=false;cur.causeSel=null;cur.causeGateHead=null;cur._causeSavedStep=null;cur.needSelf=false;cur.selfSel=null;cur.needNote=false;cur.noteText="";cur.confidence=null;cur.confidenceReason=null;cur.demoPicked=null;cur.i++;persist();render()};
   return;
  }
  if(st.kind==="q"){
@@ -11727,7 +11970,7 @@ function render(){
   var _hl=cur.hintLevel||0;
   var _retry=(cur.retry&&cur.retry.step===cur.i)?cur.retry:null;
   if(_retry)h+='<div class="coach-feed"><p class="feed-head">第一次选错了，先不公布答案</p><p>'+escH(_retry.hint)+'</p><p>再选一次：这次选对也不算自己做对，第一次的成绩已经记下了。</p></div>';
-  h+='<div class="coach-opts">'+st.q.o.map(function(o,i){var _dis=_retry&&i===_retry.first;return '<button data-pick="'+i+'"'+(_dis?" disabled":"")+'><span class="coach-ol">'+optLetterC(i)+'</span><span class="coach-ot">'+escH(o)+(_dis?"（✗ 第一次选的）":"")+"</span></button>"}).join("")
+  h+='<div class="coach-opts">'+st.q.o.map(function(o,i){var _dis=_retry&&i===_retry.first;var _od=kgOptDisplay(o,i);return '<button data-pick="'+i+'"'+(_dis?" disabled":"")+'><span class="coach-ol">'+_od.letter+'</span><span class="coach-ot">'+escH(_od.text)+(_dis?"（✗ 第一次选的）":"")+"</span></button>"}).join("")
    +((st.score&&!st.indep&&!_retry)?'<button class="ghost" data-hint="1"'+(_hl>=3?" disabled":"")+'>'+(_hl>=3?"提示已展开":(_hl===0?"不会，给我提示（第1级：方向）":_hl===1?"再给一级提示（第2级：怎么排除）":"再给一级提示（第3级：关键一步）"))+'</button>':"")+"</div>";
   app.innerHTML=h;
  app.querySelectorAll("[data-conf]").forEach(function(b){b.onclick=function(){var had=!!cur.confidence;cur.confidence=b.getAttribute("data-conf");
@@ -11745,8 +11988,9 @@ app.querySelectorAll("[data-conf-reason]").forEach(function(x){x.classList.toggl
    app.innerHTML=h;
    app.querySelectorAll("[data-shenti-type]").forEach(function(b){b.onclick=function(){
     var j=parseInt(b.getAttribute("data-shenti-type"),10);
-    var exp=SHENTI_EXPECT[cur.lesson.id]||[0,1,2,3,4,5];
-    if(exp.indexOf(j)<0){cur.warn="这课先按「"+exp.map(function(x){return SHENTI_TYPES[x]}).join(" / ")+"」练：说因为不是办法，说要才是对策；问问题只找负面。再选一次。";render();return}
+    var _jgT=jiagongSet(cur.seed,cur.lesson.id);
+    var exp=[_jgT.type]; /* v139改二轮 审题按本课材料题型判,选错纠偏不放行,任务条与只写内容同源 */
+    if(exp.indexOf(j)<0){cur.warn="不对：题干要你写「"+_jgT.want+"」，这是「"+SHENTI_TYPES[_jgT.type]+"」。说因为不是办法，说要才是对策；问问题只找负面。再选一次。";render();return}
     cur.shenti.type=j;cur.shenti.find=j;cur.shenti.output=j;cur.warn=null;cur.i++;persist();render();}});
    var hb2=app.querySelector("[data-shenti-hint]");if(hb2)hb2.onclick=function(){cur.warn="看题干动词：概括问题=问题类；为什么/成因=原因类；建议/怎么办=对策类；做法经验=成效类；谈理解评价=分析类；写一篇/公文=文章公文类。";render()};
   }else if(st.phase===2){
@@ -11778,12 +12022,13 @@ app.querySelectorAll("[data-conf-reason]").forEach(function(x){x.classList.toggl
   }
  }else if(st.kind==="drill"){
   if(cur.warn)h+='<div class="coach-feed"><p>'+escH(cur.warn)+"</p></div>";
+  if(st.drill&&st.drill.q&&String(st.say||"").indexOf(st.drill.q)<0)h+='<p><b>'+escH(st.drill.q)+'</b></p>'; /* v139 半成品必须有题干问题 */
   h+=multiOptTagC(st.drill)+'<div class="coach-opts">'+st.drill.o.map(function(o,i){return '<button data-drill="'+i+'"><span class="coach-ol">'+optLetterC(i)+'</span><span class="coach-ot">'+escH(o)+"</span></button>"}).join("")+"</div>";
   app.innerHTML=h;
   app.querySelectorAll("[data-drill]").forEach(function(b){b.onclick=function(){
    var j=parseInt(b.getAttribute("data-drill"),10);
    if(j!==st.drill.a){cur.warn="不对："+st.drill.wrong+" 再点一次。";render();return}
-   cur.warn=null;cur.feed='<p class="feed-head">✅ 动手练对了</p><p>'+escH(st.drill.why)+"</p>";render();}});
+   advanceWithCarry("✅ 动手练对了（点开看为什么）",'<p>'+escH(st.drill.why)+"</p>");}});
  }else if(st.kind==="liulei"){
    var item=liuleiPick(st.n||0);
   h+='<div class="coach-feed"><p class="feed-head">材料句</p><p>'+escH(item.sent)+'</p></div>';
@@ -11794,7 +12039,7 @@ app.querySelectorAll("[data-conf-reason]").forEach(function(x){x.classList.toggl
     var picked=b.getAttribute("data-liulei");
     recordLiulei(item,picked);
     if(picked!==item.type){cur.warn="纠偏：你选了「"+picked+"」，这句是「"+item.type+"」。"+item.why+" 再选一次。";render();return}
-    cur.warn=null;cur.feed='<p class="feed-head">✅ 分清了：'+escH(item.type)+'</p><p>'+escH(item.why)+'</p>';render();}});
+    advanceWithCarry("✅ 分清了："+item.type+"（点开看为什么）",'<p>'+escH(item.why)+'</p>');}});
  }else if(st.kind==="scaffold"){
    if(cur.warn)h+='<div class="coach-feed"><p>'+escH(cur.warn)+"</p></div>";
   h+=scaffoldHtml()+'<div class="coach-opts"><button class="primary" id="coachNext">就按预选的拼法，继续</button></div>';
@@ -11819,13 +12064,13 @@ app.querySelectorAll("[data-conf-reason]").forEach(function(x){x.classList.toggl
   if(st.field!=="exitDraft"&&cur.scaffold&&cur.scaffold.para)h+='<div class="coach-feed"><p class="feed-head">你拼好的成段（照要点写）</p><p>'+escH(cur.scaffold.para)+'</p></div>';
   var _prefill=r[st.field]||"";
   if(!_prefill&&st.field==="draft1"){var _parts=[];if(cur.scaffold&&cur.scaffold.para)_parts.push(cur.scaffold.para);(cur.assembled||[]).forEach(function(x){if(_parts.indexOf(x)<0)_parts.push(x)});_prefill=_parts.join("\n");if(_prefill)h+='<p class="coach-small">下面已把你刚拼好的句子放进去了，照着补齐、改顺，不用对着空白框。</p>';}
-  if(!_prefill&&st.field==="draft2"&&r.draft1){var _ss=String(r.draft1).split(/(?<=[。；\n])/).filter(function(x){return x.trim()});_prefill=_ss.map(function(x,i){return i===0?x:"____（凭记忆补这一句：管方向的话＋材料原词）"}).join("\n");h+='<p class="coach-small">半成品给你了：第一句留着，后面挖空，凭记忆补齐。</p>';}
+  if(!_prefill&&st.field==="draft2"&&r.draft1){var _ss=String(r.draft1).split(/(?<=[。；\n])/).filter(function(x){return x.trim()});_prefill=_ss.map(function(x,i){return (i===1||(i===_ss.length-1&&_ss.length>3))?"____（凭记忆补这一句：管方向的话＋材料原词）":x}).join("\n");h+='<p class="coach-small">半成品给你了：只挖了1-2句，凭记忆补齐，其余留着对照。</p>';}
   h+='<textarea id="coachWrite" placeholder="自己写：管方向的话＋材料原词，分条写…">'+escH(_prefill)+"</textarea>"
-   +'<p class="coach-write-hint" id="coachWriteHint">'+escH(coachWriteHint(_prefill))+'</p>'
+   +'<p class="coach-write-hint" id="coachWriteHint">'+escH(coachWriteHint(_prefill,st))+'</p>'
    +'<div class="coach-opts"><button class="primary" id="coachNext">写好了，继续</button></div>';
   app.innerHTML=h;
   var ta=document.getElementById("coachWrite");
-  ta.oninput=function(){var rr=DB.lessons[cur.lesson.id]=DB.lessons[cur.lesson.id]||{};rr[st.field]=ta.value;save();var wh=document.getElementById("coachWriteHint");if(wh)wh.textContent=coachWriteHint(ta.value)};
+  ta.oninput=function(){var rr=DB.lessons[cur.lesson.id]=DB.lessons[cur.lesson.id]||{};rr[st.field]=ta.value;save();var wh=document.getElementById("coachWriteHint");if(wh)wh.textContent=coachWriteHint(ta.value,st)};
   document.getElementById("coachNext").onclick=function(){
    var _txt=ta.value.trim();
    if(_txt.length<10){cur.warn="先写一点再继续（至少10个字），写不出来也把想到的要点列出来。";render();return}
@@ -11839,13 +12084,14 @@ app.querySelectorAll("[data-conf-reason]").forEach(function(x){x.classList.toggl
    if(st.field==="exitDraft"){
     var _jg2=jiagongSet(cur.seed,cur.lesson.id,1);
     var _judge=kgJudgeExitWrite(_txt,_jg2);
+    if(!_judge.ok&&_judge.copyOnly){cur.warn=_judge.msg;render();return}
     if(!_judge.ok){
      cur.exitWriteFails=(cur.exitWriteFails||0)+1;
      if(cur.exitWriteFails===2){cur.warn=_judge.msg+" 已试2次，给你示范句对照改：「"+_jg2.p1.model+"」照这个句式把你的材料原词填进去。";render();return}
-     if(cur.exitWriteFails>=3){ /* 失败升级不困死:3次不过标未掌握放行,复测/重学再查,不冒充过关 */
-      cur.unmastered=true;cur.exitWriteOk=false;cur.warn=null;cur.i++;persist();render();return}
+     if(cur.exitWriteFails>=3){ /* 3次被拦标未掌握放行,跳过自查步,不冒充自查完成 */
+      cur.unmastered=true;cur.exitSelfChecked=false;cur.warn=null;cur.i+=2;persist();render();return}
      cur.warn=_judge.msg;render();return}
-    cur.exitWriteOk=true;
+    cur.exitJudgeMsg=_judge.msg; /* 进逐点自查,自查完成才放行 */
    }
    cur.warn=null;cur.i++;persist();render()};
  }else if(st.kind==="produce"){
@@ -11855,20 +12101,23 @@ app.querySelectorAll("[data-conf-reason]").forEach(function(x){x.classList.toggl
   cur.produceSel=cur.produceSel||_plist.map(function(x){return x.model});
   cur._produceOpts=[];
   _plist.forEach(function(pr,gi){
-   var _popts=[pr.model,"要努力提升水平，越努力越好。","效果很好，大家都很满意，日子越过越好。"];
+   var _other=_plist[1-gi]?_plist[1-gi].model:"要努力提升水平，越努力越好。";
+   var _jgP=jiagongSet(cur.seed,cur.lesson&&cur.lesson.id);
+   var _matSent=(_jgP.mat.split("。").filter(function(x){return x.length>=10})[0]||"效果很好，大家都很满意")+"。";
+   var _popts=[pr.model,_other,_matSent];
    if(typeof kgShuffleItem==="function"){var _pq=kgShuffleItem({s:"produce"+gi,o:_popts,a:0,w:""},String(cur.seed)+"|produce|"+cur.i+"|"+gi);
     _popts=(_pq._kgPerm||_popts.map(function(_,ix2){return ix2})).map(function(ix){return _popts[ix]})}
    cur._produceOpts[gi]=_popts;
    h+='<p><b>第'+(gi+1)+'条</b> '+escH(pr.ask)+'<br><span class="coach-small">已预选拼好的那句：管方向的话在前，后跟材料原词。改选点别的，选错会拦下。</span></p><div class="coach-opts">'
     +_popts.map(function(o,i){var sel=cur.produceSel[gi]===o;
-      return '<button data-produce="'+gi+'|'+i+'" class="'+(sel?'sel':'')+'" aria-pressed="'+sel+'"><span class="coach-ol">'+optLetterC(i)+'</span><span class="coach-ot">'+(sel?'✓ 已预选：':'')+escH(o)+'</span></button>'}).join("")+"</div>";
+      return '<button data-produce="'+gi+'|'+i+'" class="'+(sel?'sel':'')+'" aria-pressed="'+sel+'"><span class="coach-ol">'+optLetterC(i)+'</span><span class="coach-ot">'+(sel?'已预选：':'')+escH(o)+'</span></button>'}).join("")+"</div>";
   });
   h+='<div class="coach-opts"><button class="primary" id="coachNext">就按预选的两条，继续写一段</button></div>';
   app.innerHTML=h;
   app.querySelectorAll("[data-produce]").forEach(function(btn){btn.onclick=function(){
    var pp=btn.getAttribute("data-produce").split("|"),gi=+pp[0];
    var pick=(cur._produceOpts[gi]||[])[+pp[1]];
-   if(pick!==_plist[gi].model){cur.warn="改选的这句不对：口号和空话不是材料原词。已预选的那句是管方向的话＋材料原词，点回它或直接确认继续。";render();return}
+   if(pick!==_plist[gi].model){cur.warn="改选的这句不对：它写的是另一条/材料原句，不是这一条要拼的。已预选的那句是管方向的话＋材料原词，点回它或直接确认继续。";render();return}
    cur.warn=null;cur.produceSel[gi]=pick;render();}});
   document.getElementById("coachNext").onclick=function(){
    cur.assembled=cur.assembled||[];
@@ -11877,7 +12126,7 @@ app.querySelectorAll("[data-conf-reason]").forEach(function(x){x.classList.toggl
 
  }else if(st.kind==="jcause"){
   var missItems=(cur.steps.filter(function(x){return x.kind==="checklist"})[0]||{items:[]}).items.filter(function(it){return cur.checkSel[it]==="未写"});
-  var recCause=missItems.some(function(it){return it.indexOf("给分")>=0})?"漏点":missItems.some(function(it){return it.indexOf("写串")>=0})?"找错了":missItems.some(function(it){return it.indexOf("重复")>=0})?"重复":missItems.some(function(it){return it.indexOf("题目要求")>=0})?"答非所问":missItems.some(function(it){return it.indexOf("管方向")>=0})?"不会概括":"找不到";
+  var recCause=missItems.some(function(it){return it.indexOf("给分")>=0})?"漏点":missItems.some(function(it){return it.indexOf("写串")>=0})?"找错了":missItems.some(function(it){return it.indexOf("重复")>=0})?"重复":missItems.some(function(it){return it.indexOf("题目要求")>=0})?"答非所问":missItems.some(function(it){return it.indexOf("管方向")>=0})?"不会概括":"不会概括";
   if(cur.warn)h+='<div class="coach-feed"><p>'+escH(cur.warn)+"</p></div>";
   if(!cur.jcauseSel)cur.jcauseSel=recCause; /* v135 预选主因可改选,确认一次 */
   h+='<p class="coach-small">系统已预选主因：<b>'+escH(cur.jcauseSel)+'</b>（可改选）</p><div class="coach-chips">'
@@ -11899,6 +12148,33 @@ app.querySelectorAll("[data-conf-reason]").forEach(function(x){x.classList.toggl
    +'<div class="coach-opts"><button class="primary" id="coachNext">对照完了，继续</button></div>';
   app.innerHTML=h;
   document.getElementById("coachNext").onclick=function(){cur.i++;persist();render()};
+ }else if(st.kind==="exitcheck"){
+  var _jgE=jiagongSet(cur.seed,cur.lesson&&cur.lesson.id,1);
+  var _draftE=String((DB.lessons[cur.lesson.id]||{}).exitDraft||"");
+  var _points=kgExitPoints(_jgE);
+  cur.exitCheckSel=cur.exitCheckSel||{};
+  if(cur.exitJudgeMsg)h+='<div class="coach-feed"><p>'+escH(cur.exitJudgeMsg)+'</p></div>';
+  if(cur.warn)h+='<div class="coach-feed"><p>'+escH(cur.warn)+"</p></div>";
+  h+='<div class="coach-feed"><p class="feed-head">你的出口稿</p><p>'+escH(_draftE)+'</p></div>'
+   +'<div class="coach-check">'+_points.map(function(p,i){
+     var v=cur.exitCheckSel[i];
+     return '<div class="coach-check-row"><span><b>采分点：'+escH(p.label)+'</b><br><span class="coach-small">材料原句：「'+escH(p.mat)+'」'+(p.syn.length?'<br>同义说法示例：'+escH(p.syn.join(" / "))+'（换这类说法写了也算）':"")+'</span><br><b>'+(v==="写了"?"✓ 我写了":v==="没写"?"✗ 我没写":"还没点")+'</b></span>'
+      +'<span class="coach-chips" style="margin:0"><button data-exit-check="'+i+'" data-val="写了" class="'+(v==="写了"?"sel":"")+'">写了</button>'
+      +'<button data-exit-check="'+i+'" data-val="没写" class="'+(v==="没写"?"sel":"")+'">没写</button></span></div>'}).join("")+"</div>";
+  var _allSel=_points.every(function(p,i){return !!cur.exitCheckSel[i]});
+  h+='<div class="coach-opts"><button class="primary" id="coachNext"'+(_allSel?"":" disabled")+'>'+(_allSel?"自查完了，继续":"逐个点完写了/没写再继续")+'</button></div>';
+  app.innerHTML=h;
+  app.querySelectorAll("[data-exit-check]").forEach(function(btn){btn.onclick=function(){
+   cur.exitCheckSel[btn.getAttribute("data-exit-check")]=btn.getAttribute("data-val");cur.warn=null;render()}});
+  document.getElementById("coachNext").onclick=function(){
+   var _missP=_points.filter(function(p,i){return cur.exitCheckSel[i]==="没写"});
+   if(_missP.length){
+    cur.exitSelfFails=(cur.exitSelfFails||0)+1;
+    if(cur.exitSelfFails>=2){cur.unmastered=true;cur.exitSelfChecked=false;cur.warn=null;cur.exitJudgeMsg=null;cur.i++;persist();render();return}
+    cur.warn="你自查没写："+_missP.map(function(p){return p.label+"（材料原句：「"+p.mat+"」）"}).join("；")+"。回去把这几点补进稿子（抄原词删一删，或换同义说法），再交一次自查。";
+    cur.exitCheckSel={};cur.exitJudgeMsg=null;cur.i--;persist();render();return;
+   }
+   cur.exitSelfChecked=true;cur.warn=null;cur.exitJudgeMsg=null;cur.i++;persist();render()};
  }else if(st.kind==="checklist"){
   /* v135 查漏默认已写只标例外+每项材料依据句+提交前系统核对提示(防盲目默认) */
   /* v138 查漏对象对齐:出口查漏看出口新材料+出口稿,不再拿课内材料/初稿充数 */
@@ -11913,12 +12189,21 @@ app.querySelectorAll("[data-conf-reason]").forEach(function(x){x.classList.toggl
    if(it.indexOf("管方向")>=0)return "示范句："+_jg.p1.model;
    if(it.indexOf("字数")>=0)return "你的稿子现在 "+_draft.length+" 字，先保要的部分全";
    return "示范句："+_jg.p2.model;};
-  st.items.forEach(function(it){if(!cur.checkSel[it])cur.checkSel[it]="已写"});
+  var _kw0=_jg.p1.labels.concat(_jg.p2.labels);
+  var _kwHit0=_kw0.filter(function(k){return k.split("/").some(function(w){return _draft.indexOf(w)>=0})}).length;
+  var _clauses0=_draft.split(/[。；\n]/).map(function(x){return x.trim()}).filter(function(x){return x.length>=8});
+  var _dup0=_clauses0.some(function(c,i){return _clauses0.indexOf(c)!==i});
+  st.items.forEach(function(it){if(!cur.checkSel[it]){
+   /* v139改二轮 查漏默认按系统核对:稿短/点没对上/重复的项默认未写,不教无脑确认 */
+   if(it.indexOf("给分")>=0)cur.checkSel[it]=(_draft.length>=30&&_kwHit0>=2)?"已写":"未写";
+   else if(it.indexOf("重复")>=0||it.indexOf("管方向")>=0)cur.checkSel[it]=(_dup0||_draft.length<30)?"未写":"已写";
+   else cur.checkSel[it]=_draft.length>=20?"已写":"未写";
+  }});
   if(cur.warn)h+='<div class="coach-feed"><p>'+escH(cur.warn)+"</p></div>";
-  h+='<p class="coach-small">默认都标「已写」。只标例外：没写的点「未写」，用不上的点「不适用」，点错再点一次恢复已写。</p>'
+  h+='<p class="coach-small">默认值是系统核对你的稿子后标的（稿子太短、点没对上或有重复的项默认「未写」）。对照依据句看一遍，标错了就改点。</p>'
    +'<div class="coach-check">'+st.items.map(function(it){
     var v=cur.checkSel[it];
-    return '<div class="coach-check-row"><span>'+escH(it)+'<br><span class="coach-small">依据：'+escH(_basis(it))+'</span><br><b>'+(v==="已写"?"✓ 已写（默认）":v==="未写"?"✗ 未写（例外）":"— 不适用（例外）")+'</b></span>'
+    return '<div class="coach-check-row"><span>'+escH(it)+'<br><span class="coach-small">依据：'+escH(_basis(it))+'</span><br><b>'+(v==="已写"?"✓ 已写":v==="未写"?"✗ 未写":"— 不适用")+'</b></span>'
      +'<span class="coach-chips" style="margin:0">'
      +'<button data-check-ex="'+escH(it)+'" data-val="未写" class="'+(v==="未写"?"sel":"")+'">标未写</button>'
      +'<button data-check-ex="'+escH(it)+'" data-val="不适用" class="'+(v==="不适用"?"sel":"")+'">不适用</button>'
@@ -11932,16 +12217,25 @@ app.querySelectorAll("[data-conf-reason]").forEach(function(x){x.classList.toggl
    var _miss=st.items.filter(function(it){return cur.checkSel[it]==="未写"});
    var _kw=_jg.p1.labels.concat(_jg.p2.labels);
    var _kwHit=_kw.filter(function(k){return k.split("/").some(function(w){return _draft.indexOf(w)>=0})}).length;
-   if(!cur.checkWarned&&!_miss.length&&(_draft.length<30||_kwHit<2)){
+   if(false&&!cur.checkWarned&&!_miss.length&&(_draft.length<30||_kwHit<2)){ /* 默认已按核对标未写,不再二次拦 */
     cur.checkWarned=true;
     cur.warn="系统核对提醒：你的稿子"+(_draft.length<30?"偏短（"+_draft.length+"字）":"")+"，给分小点在稿子里只对上 "+_kwHit+"/"+_kw.length+" 个。先对照上面每项依据句看一遍，漏的标「未写」；确认都写了，再点一次继续。";
     render();return}
    cur.warn=null;cur.i++;persist();render()};
 
   }else{
-  h+='<div class="coach-opts"><button class="primary" id="coachNext">'+(cur.i===0?"开始":st.kind==="demo"?"看懂了，照着点 ›":"跟上了，继续")+"</button></div>";
+  var _demoBtn=st.kind==="demo"?((cur.demoStage||0)===0?"下一步：看老师怎么排除 ›":(cur.demoStage||0)===1?"下一步：看正确步骤 ›":"看懂了，照着点 ›"):(cur.i===0?"开始":"跟上了，继续");
+  h+='<div class="coach-opts"><button class="primary" id="coachNext">'+_demoBtn+"</button>"
+   +(st.kind==="demo"?'<button class="ghost" id="coachDemoSwap">没看懂，换个例子</button>':"")+"</div>";
   app.innerHTML=h;
-  document.getElementById("coachNext").onclick=function(){cur.demoPicked=null;cur.i++;persist();render()};
+  document.getElementById("coachNext").onclick=function(){
+   if(st.kind==="demo"&&(cur.demoStage||0)<2){cur.demoStage=(cur.demoStage||0)+1;render();return}
+   cur.demoStage=0;cur.demoPicked=null;cur.carry=null;cur.i++;persist();render()};
+  var _swap=document.getElementById("coachDemoSwap");
+  if(_swap)_swap.onclick=function(){
+   var _rq=(cur.reserve||[]).shift();
+   if(_rq){st.q=variantQ(_rq,cur.seed,"demoswap"+Date.now());st.material=_rq.d||cur.lesson.data||"";cur.demoStage=0;render()}
+   else{cur.warn="这课暂时没有第二个例子。先记第一步："+kgModuleSteps(cur.lesson)[0]+"。点「下一步」看老师怎么排除。";render()}};
  }
 }
 function pick(j){
@@ -11950,9 +12244,9 @@ function pick(j){
   cur.exit=cur.exit||{attempt:0,n:0,ok:0,basisOk:0,strangerOk:0,strangerN:0};
   cur.exit.n++;if(ok)cur.exit.ok++;
   if(st.stranger){cur.exit.strangerN=(cur.exit.strangerN||0)+1;if(ok)cur.exit.strangerOk=(cur.exit.strangerOk||0)+1}
-  cur.exitPending={ok:ok,stranger:!!st.stranger};
+  cur.exitPending={ok:ok,stranger:!!st.stranger,picked:j};
   cur.needCause=false;cur.needNote=false;cur.needSelf=false;
-  cur.feed='<p class="feed-head">'+(ok?"✅ 对":"❌ 错")+" · "+(st.stranger?"陌生题":"回看题（刚见过，不算独立掌握）")+"</p>"+coachExplainHtml(st,j);
+  cur.feed='<p class="feed-head">先别看对错</p><p>这题你凭什么选的？点完依据才公布对错和解析，诚实点不吃亏。</p>'; /* v139 依据在公布对错前点 */
   persistSoon();render();return;
  }
  var isolated=st.q.o&&st.q.o.length>4; /* >4选项题不计分 */
@@ -11990,15 +12284,16 @@ function pick(j){
  var head=st.diag?(ok?"诊断：这题对了":"诊断：起点在这，讲解我会拆细"):wasRetry?(ok?"二次答对了（第一次选错，这题不算自己做对）":"第二次也错了，看解析"):(ok?(conf==="蒙的"?"答对了，已安排一道变式确认":"✅ 对"):"❌ 这题栽在这");
  var pace=st.score&&secs>180?"<p>这题用了约"+secs+"秒，偏慢：先练识别题型和第一步，别硬算。</p>":"";
  var hintNote=wasHinted?"<p>用了提示（"+hintLevelUsed+"/3 级），有提示通过不计独立掌握。</p>":"";
-  if(!ok&&st.kind==="q"&&!st.exit&&!st._sameInserted){
+  if(!ok&&st.kind==="q"&&!st.exit&&!st._sameInserted&&!st.sameRetry&&(cur.sameInserted||0)<2){
    st._sameInserted=true;
    var _rq=(cur.reserve||[]).shift();
-   if(_rq){st.nextSame=true;
-    var _rs=qStep("同型再练 · 刚错的同型题马上再做一道（"+(_rq._kgSrcKind==="same"?"真同型题库题":"课内同型题")+"，难度"+kgDiffLabel(_rq)+"）",
+   if(_rq){st.nextSame=true;cur.sameInserted=(cur.sameInserted||0)+1;
+    var _rs=qStep("加练"+cur.sameInserted+"/2 · 同型再练，做完回主线（和示范一个档）",
      variantQ(_rq,cur.seed,"same"+cur.i),{score:true,hint:"先走第一步："+kgModuleSteps(cur.lesson)[0],src:_rq._kgSrcKind==="same"?"bank":"quiz",bank:_rq._kgSrcKind==="same",material:_rq.d||cur.lesson.data||""});
-    _rs.sameRetry=true;cur.steps.splice(cur.i+1,0,_rs);
+    _rs.sameRetry=true;_rs._extra=true;cur.steps.splice(cur.i+1,0,_rs);
    }else st.noNextSame=true;
-  }
+  }else if(!ok&&st.kind==="q"&&!st.exit)st.noNextSame=true; /* v139 同型链上限2道,加练错不再链式插入 */
+  if(ok){advanceWithCarry(head+"（点开看解析）",pace+hintNote+coachExplainHtml(st,j));return} /* 答对不单独占一屏点继续 */
   cur.feed='<p class="feed-head">'+head+"</p>"+pace+hintNote+coachExplainHtml(st,j);
  render();
 }
@@ -13120,5 +13415,15 @@ body .qstem img,body .why img,body .rev-why img,body .rev-q img,body .coach-feed
  window.__kgImgOpen=open;window.__kgImgClose=close;
 })();
 </script>
+<style id="v139css">
+/* v139 宫格特异性:压过body尾部v124/v127旧2列大卡,4列格高≤90(审计D P0) */
+.kg-tools-sheet .kg-tool-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.kg-tools-sheet .kg-tool{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:84px;max-height:90px;padding:9px 3px 8px;text-align:center}
+.kg-tools-sheet .kg-tool h3{font-size:14px;margin:0}
+@media(max-width:380px){.kg-tools-sheet .kg-tool-grid{gap:7px}.kg-tools-sheet .kg-tool{min-height:80px}}
+@media(min-width:820px){.kg-tools-sheet .kg-tool-grid{grid-template-columns:repeat(4,1fr)}}
+.kg-module-grid .kg-module-wide{grid-column:1/-1}
+.kg-home .kg-duo .kg-cardbtn{min-height:104px}
+</style>
 </body>
 </html>
