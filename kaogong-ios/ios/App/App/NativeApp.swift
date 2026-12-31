@@ -13756,11 +13756,11 @@ func parseAiGrade(_ content: String, detail d: EssayDetail, finishReason: String
             day: webDayString(todayString()),
             providerName: "DeepSeek V4 · deepseek-v4-flash",
             pointsCheck: pcs, validationIssues: issues, missingScore: missingScore,
-            incomplete: truncated || missingScore > 0 || rawPC.count != d.points.count
-                || pcs.contains { !["hit", "partial", "miss"].contains($0.status) },
             technique: raw.technique,
             missing: raw.missing.map { Array($0.prefix(4)) },
-            followUps: raw.followUps.map { Array($0.prefix(2)) })
+            followUps: raw.followUps.map { Array($0.prefix(2)) },
+            incomplete: truncated || missingScore > 0 || rawPC.count != d.points.count
+                || pcs.contains { !["hit", "partial", "miss"].contains($0.status) })
     }
     let svTotal = salvageGradeTotal(content)
     return EssayGrade(scores: nil,
