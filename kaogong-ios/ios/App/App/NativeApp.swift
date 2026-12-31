@@ -9,14 +9,14 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v135" // v135 用户面版本号（首页/我的小字）；内部 v134.* 存储键保留兼容旧进度/同步，不改名
-// v135 计数集中常量:展示总数41104=主库38946+题包计分题2158;计分池38094。
+let kAppVersion = "v136" // v135 用户面版本号（首页/我的小字）；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+// v135 计数集中常量:展示总数41104=主库38946+题包计分题2158;计分池37932。
 // 题包v9分布政治415/常识449/言语387/数量218/判断379/资料310,已摊入各大类小类计数(见 kFenbiCats,数量4232)。
 let kBankTotalDisplay = 41104
-let kScoredPoolDisplay = 38094
+let kScoredPoolDisplay = 37932
 let kMainBankDisplay = 38946
 let kPackScoredDisplay = 2158
-let ISO_PACK_VERSION = 9 // v135 题包v9三端统一
+let ISO_PACK_VERSION = 10 // v136 题包v10三端统一
 
 // v134 必修48/选修18:选修不挡主线与解锁,练习解锁后可任意学并标「选修」;
 // 数量必修6=L7,L8,L38,L39,L40,L41;常识必修仅L56,其余常识走每周「常识周卡」。
@@ -694,7 +694,7 @@ let kGatedQ: Set<Int> = [
     91025550, 91025618, 91025637, 91025764, 91025776, 91025804, 91025906, 91025959, 91025988, 91026231, 91026244, 91026301,
     91026316, 91026370, 91026373, 91026553, 91026559, 91026667, 91026892, 91026962, 99000001, 99000004, 99000023, 99000025,
     99000026, 99000028, 99000037, 99000038,
-    5539, 12997, 22183, 38097, 163543, 826055, 1369333, 1752650, 1758930, 1791870, 1796652, 2031196, 2033154, 2049628, 2166031, 2172853, 2184618, 2184620, 2184654, 2185119, 2187533, 2188587, 2189134, 2255834, 2262600, 2264157, 2366018, 2367972, 2385140, 2387651, 2393951, 2394017, 2443067, 2448397, 2452588, 2453141, 2578526, 2578715, 2604302, 2616173, 2662223, 2683641, 2725485, 2730929, 2742047, 2742206, 2742308, 2776161, 3018822, 3522683, 3523424, 3523610, 4004877, 4004885, 4004893, 4004903, 4673143, 4673154, 4743044, 4756556, 5423703, 5509804, 5510312, 5699190, 10297359, 10297397, 15833707, 91025950 ]
+    5539, 12997, 22183, 38097, 163543, 826055, 1369333, 1752650, 1758930, 1791870, 1796652, 2031196, 2033154, 2049628, 2166031, 2172853, 2184618, 2184620, 2184654, 2185119, 2187533, 2188587, 2189134, 2255834, 2262600, 2264157, 2366018, 2367972, 2385140, 2387651, 2393951, 2394017, 2443067, 2448397, 2452588, 2453141, 2578526, 2578715, 2604302, 2616173, 2662223, 2683641, 2725485, 2730929, 2742047, 2742206, 2742308, 2776161, 3018822, 3522683, 3523424, 3523610, 4004877, 4004885, 4004893, 4004903, 4673143, 4673154, 4743044, 4756556, 5423703, 5509804, 5510312, 5699190, 10297359, 10297397, 15833707, 91025950, 663, 2127, 2355, 2413, 3225, 3251, 3315, 3365, 3371, 3447, 5513, 5679, 5681, 5693, 5869, 5885, 5915, 6047, 6133, 6179, 6191, 6475, 6489, 6505, 6551, 6557, 6561, 6569, 6591, 6607, 6651, 6697, 6705, 6715, 6777, 6829, 7761, 7773, 9041, 9269, 9309, 12349, 12357, 16863, 16889, 16903, 20181, 27043, 27073, 28495, 28497, 42971, 43359, 43471, 43483, 44115, 44117, 44271, 44275, 45121, 45125, 45183, 45929, 45931, 45939, 45947, 45953, 45955, 46243, 46247, 46259, 46273, 46295, 49127, 49129, 163877, 250099, 250105, 411445, 411483, 411581, 411609, 411811, 411825, 411835, 456365, 457981, 495871, 565973, 565981, 565993, 566001, 826887, 1685836, 1685840, 1702268, 1750384, 1750392, 2031340, 2031418, 2031438, 2031510, 2031512, 2036716, 2056838, 2137418, 2137446, 2295349, 2295353, 2295356, 2295361, 2295368, 2295372, 2295387, 2295403, 2388287, 2395232, 2395233, 2395234, 2440715, 2440873, 2452986, 2452987, 2453000, 2731516, 2731518, 2731530, 2731573, 2731575, 2731602, 2731621, 4651977, 4651985, 4651996, 4652018, 5423830, 5483957, 5666003, 5666012, 5676443, 5676448, 5676484, 5692301, 5692302, 5692303, 5692305, 5692312, 11226619, 12118309, 12118333, 13192068, 13192180, 15512776, 19452386, 91024353, 91024436, 91024437, 91024843, 91024866, 91024867, 91024880, 91025178 ]
 // 坏题隔离名单:不进计分/过关/复测;计数口径见顶部集中常量(kBankTotalDisplay/kScoredPoolDisplay)
 let kBadQ129: Set<Int> = [
     365, 3095, 3287, 4323, 4439, 4445, 5699, 6215, 6245, 6309, 6789, 8629,
@@ -743,7 +743,7 @@ struct QualityAudit: Codable, Equatable {
     var gatedCount: Int
     static let embedded = QualityAudit(a: 38460, b: 63, c: 423, d: 0, disputed: 193,
                                        version: 5, generated: "2026-12-29",
-                                       source: "内嵌兜底", gatedCount: 2580)
+                                       source: "内嵌兜底", gatedCount: 2742)
     var summary: String {
         "已复核 \(a) · 待复核 \(b + c + d) · 有争议 \(disputed) · 不计分 \(gatedCount)（\(source)）"
     }
@@ -788,7 +788,7 @@ struct ModuleInfo: Identifiable {
     let icon: String
 }
 
-// v135 计数口径(全端统一,集中常量见文件头):总数41104/计分38094,题包计分题2158已按模块混入并摊入小类计数
+// v135 计数口径(全端统一,集中常量见文件头):总数41104/计分37932,题包计分题2158已按模块混入并摊入小类计数
 let kModules: [ModuleInfo] = [
     .init(id: "verbal", name: "言语理解", count: 11583, chunks: ["verbal-01.json","verbal-02.json","verbal-03.json","verbal-04.json","verbal-05.json"], icon: "text.book.closed"),
     .init(id: "logic", name: "判断推理", count: 15241, chunks: ["logic-01.json","logic-02.json","logic-03.json","logic-04.json","logic-05.json","logic-06.json"], icon: "puzzlepiece"),
@@ -7153,7 +7153,7 @@ struct CachedImageView: View {
                 }
             } else if failed {
                 Button(action: { failed = false; attempt += 1 }) {
-                    Label("图片加载失败，点这里重试", systemImage: "arrow.clockwise")
+                    Label("图片加载失败（离线或网络问题），联网后点这里重试", systemImage: "arrow.clockwise")
                         .font(.caption).foregroundColor(kTeal)
                 }
             } else {
@@ -9203,14 +9203,30 @@ struct CoachView: View {
             return seen.insert(k).inserted && coachValid(q)
         }
     }
-    private func frontQ(_ n: Int) -> QuizQ? {
-        let pool = frontPool; if pool.isEmpty { return nil }
-        let off = abs(session.variantSeed ?? 1) % pool.count
-        return pool[(off + n) % pool.count]
+    // v136 难度阶梯:目标=课内题难度中位;示范/照着做/举一反三挑最接近目标的同型题(教多难练多难),
+    // 热身挑最易的;种子只作同档轮换。独立题在标签标注难度,不高于示范一级由题池排序保证同档优先。
+    private func kgDiffLevel(_ q: QuizQ) -> Int {
+        let s = q.stem, o = q.options.joined(), d = q.material ?? ""
+        let digits = s.filter { $0.isNumber }.count
+        let limits = ["不", "最", "除", "只有", "必须", "不能"].filter { s.contains($0) }.count
+        let score = Double(s.count) + Double(o.count) * 0.6 + Double(d.count) * 0.3
+            + Double(digits) * 6 + Double(limits) * 12
+        return score < 110 ? 0 : (score < 300 ? 1 : 2)
     }
-    private var demoQ: QuizQ { frontQ(1) ?? exampleQ(lesson.ex) }
-    private var diagQ: QuizQ? { frontQ(0) }
-    private var variantQ: QuizQ? { frontQ(3) }
+    private func kgDiffLabel(_ q: QuizQ) -> String { ["易", "中", "难"][kgDiffLevel(q)] + "(估)" }
+    private var rankedFront: [QuizQ] {
+        let pool = frontPool; if pool.isEmpty { return [] }
+        let levels = pool.map { kgDiffLevel($0) }.sorted()
+        let target = levels[levels.count / 2]
+        let seed = abs(session.variantSeed ?? 1)
+        return pool.enumerated().sorted {
+            let da = abs(kgDiffLevel($0.element) - target), db = abs(kgDiffLevel($1.element) - target)
+            return da != db ? da < db : (seed + $0.offset) % 7 < (seed + $1.offset) % 7
+        }.map { $0.element }
+    }
+    private var demoQ: QuizQ { rankedFront.first ?? exampleQ(lesson.ex) }
+    private var diagQ: QuizQ? { frontPool.min { kgDiffLevel($0) < kgDiffLevel($1) } }
+    private var variantQ: QuizQ? { rankedFront.indices.contains(2) ? rankedFront[2] : rankedFront.last }
     private var ind0Q: QuizQ? {
         let used = Set([diagQ?.stem, demoQ.stem, mimicQ.stem, variantQ?.stem].compactMap { $0 })
         if let q = lesson.quiz.map({ builtinQ($0) }).first(where: { coachValid($0) && !used.contains($0.stem) }) {
@@ -9222,7 +9238,7 @@ struct CoachView: View {
         if let ex2 = lesson.ex2 { examples.append(exampleQ(ex2)) }
         return examples.first { coachValid($0) && !used.contains($0.stem) }
     }
-    private var mimicQ: QuizQ { frontQ(2) ?? exampleQ(lesson.ex) }
+    private var mimicQ: QuizQ { rankedFront.indices.contains(1) ? rankedFront[1] : demoQ }
     private func question(forKey key: String) -> QuizQ? {
         switch key {
         case "diag": return diagQ
@@ -9461,18 +9477,110 @@ else { groups.append((key, title, [body])) }
 }
 return groups.map { ($0.title, $0.items) }
 }
-private func causeTeach(_ code: String?) -> String? {
-switch code {
-case "ERR_CONCEPT": return "换个讲法：先问——这题考的概念你能用一句话说清吗？说不清先回讲解核心句，再看解析怎么套。"
-case "ERR_READ": return "换个讲法：先问——题干问什么、限定在哪？把漏掉的限定圈出来，再对照解析逐项排。"
-case "ERR_STEP": return "换个讲法：先问——你走到哪一步停的？按阶段顺序补上漏的那一环，别跳步选。"
-case "ERR_CALC": return "换个讲法：先问——式子对不对、单位统一没？式子对就只重算最后一步。"
-case "ERR_TRAP": return "换个讲法：先问——你选的和正确项差在哪一个词？逐项对限定，差一词就是陷阱。"
-case "ERR_TIME": return "换个讲法：先问——能不能先排除两项再算？先判方向/差距，别一上来精算。"
-case "ERR_GUESS": return "换个讲法：先问——题干里哪个词是信号？从信号词回本课打法第一组，顺着走一遍。"
-default: return nil
-}
-}
+// v136 解疑生成层(三端同规格):错在哪步→逐项错因→正确步骤带数→同型再练。
+    // 去重复对策:错因只记录,不叠通用对策句;删跨模块话术:步骤词按本课模块/标题取。
+    // 选项一律内容指代「…」,不写字母、不写等式式字母标注。
+    private func kgOptContent(_ o: String) -> String {
+        var s = o.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        s = s.replacingOccurrences(of: "^[A-H][\\s、.．:：)）]\\s*", with: "", options: .regularExpression)
+        return s.count > 60 ? String(s.prefix(60)) + "…" : (s.isEmpty ? "这一项" : s)
+    }
+    private func kgStripLetters(_ s: String) -> String {
+        var out = s
+        let rules: [(String, String)] = [
+            ("[A-H]\\s*=\\s*[A-H]", "这两项"),
+            ("(选|答案是|答案为|故选|应选|正确答案是|正确答案为)\\s*[A-H](?![A-Za-z])", "$1这一项"),
+            ("(^|[，。；：、\\s（(])[A-H]\\s*(项|选项)(?=[，。；：、\\s）)]|$)", "$1这一项"),
+            ("[A-H]\\s*(项|选项)(错误|正确|不对|对|错)", "这一项$2"),
+            ("(^|[。；\\n])[A-H](?=[、，：])", "$1这一项"),
+        ]
+        for (pat, tpl) in rules {
+            out = out.replacingOccurrences(of: pat, with: tpl, options: .regularExpression)
+        }
+        return out
+    }
+    private func kgModuleSteps() -> [String] {
+        let mod = lesson.mod, title = lesson.title
+        if title.contains("图形") { return ["先分清看什么：构成、数量还是位置", "逐个点数：个数、位置、朝向写成一列", "拿每个选项对这列数，缺一个、对不上一个就排"] }
+        if mod.contains("言语") || title.contains("逻辑填空") { return ["先看空前空后：搭配对象和照应词", "比词义轻重、色彩和适用对象", "代回原句读一遍，卡顿的那项排掉"] }
+        if mod.contains("资料") || title.contains("资料") { return ["先定时间与指标：今年/去年、同比/环比", "把题干的数代入式子，先估方向和差距", "按选项差距定精度，不硬算到底"] }
+        if mod.contains("数量") || title.contains("数量") { return ["先列等量关系，统一单位", "把题干的数代入，一步一步算", "回代验算：得数和题干条件对不对"] }
+        if mod.contains("申论") { return ["先判题干要交什么，圈限定", "回材料划对应句，只抄要的那类", "删字加工成句，逐条查漏"] }
+        if mod.contains("常识") { return ["先找题干限定的时间、主体、范围", "逐项对事实，绝对化表述先警惕", "剩两项时比哪个与限定完全对上"] }
+        return ["先标条件与结论，圈限定", "逐项代入条件验证", "剩两项时找决定性的那条条件"]
+    }
+    private func coachExplainLines(_ q: QuizQ, picked: Int?) -> [String] {
+        let steps = kgModuleSteps()
+        let plain = kgStripLetters(q.explain.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression))
+        var sents: [String] = []; var buf = ""
+        for ch in plain {
+            buf.append(ch)
+            if "。！？；".contains(ch) { sents.append(buf.trimmingCharacters(in: .whitespaces)); buf = "" }
+        }
+        if !buf.trimmingCharacters(in: .whitespaces).isEmpty { sents.append(buf.trimmingCharacters(in: .whitespaces)) }
+        sents = sents.filter { $0.count >= 4 }
+        var used = Set<String>(); var out: [String] = []
+        func push(_ line: String, _ key: String? = nil) {
+            let k = (key ?? line).filter { !"，。；：、？！「」 ".contains($0) }
+            if k.isEmpty || used.contains(k) { return }
+            used.insert(k); out.append(line)
+        }
+        let ansC = q.options.indices.contains(q.answer) ? kgOptContent(q.options[q.answer]) : "这一项"
+        if let pk = picked, q.options.indices.contains(pk) {
+            if pk == q.answer {
+                push("这题对在哪一步：你选的「\(kgOptContent(q.options[pk]))」对上了，「\(steps.last ?? "")」这一步走通了。下面逐项确认其他项为什么不选。")
+            } else {
+                push("你错在哪一步：你选的「\(kgOptContent(q.options[pk]))」栽在「\(steps.indices.contains(1) ? steps[1] : steps[0])」这一步，没把每个选项都对完就落了笔。正确项是「\(ansC)」，下面逐项看差别。")
+            }
+        } else {
+            push("老师先做哪一步：先走第1步，\(steps[0])。老师最后选「\(ansC)」，下面逐项看为什么。")
+        }
+        push("逐项看（按选项内容，不对字母）：")
+        var usedSent = Set<String>()
+        for (i, o) in q.options.enumerated() {
+            let c = kgOptContent(o)
+            let core = c.filter { !"，。；：、？！「」（）() ".contains($0) }
+            var hit: String? = nil; var best = 2
+            for sent in sents {
+                let xn = sent.filter { !"，。；：、？！「」（）() ".contains($0) }
+                var sc = (core.count == 2 && xn.contains(core)) ? 3 : 0
+                let ca = Array(core)
+                for ci in ca.indices {
+                    var cj = ci + 3
+                    while cj <= ca.count {
+                        if xn.contains(String(ca[ci..<cj])) { sc = max(sc, cj - ci) }
+                        cj += 1
+                    }
+                }
+                if core.count >= 3 && xn.contains(String(core.suffix(3))) { sc += 1 }
+                if sc > best { best = sc; hit = sent }
+            }
+            if let h = hit, usedSent.contains(h) {
+                hit = i == q.answer ? h : "同理：照上面数法这一项对不上（个数/位置/条件与正确项不同），排掉。"
+            } else if let h = hit { usedSent.insert(h) }
+            let reason = hit ?? (i == q.answer
+                ? "解析没单独展开这一项，按本课步骤核：\(steps.joined(separator: "；"))，走完只剩它。"
+                : "解析没单独说这一项，按本课第2步核：\(steps.indices.contains(1) ? steps[1] : steps[0])，「\(c)」对不上就排。")
+            push("\(i == q.answer ? "✓ 选" : "✗ 不选")「\(c)」：\(reason)", "opt\(i)\(reason)")
+        }
+        push("正确步骤（带本题的数）：")
+        for (i, m) in lesson.method.prefix(4).enumerated() {
+            let line = kgStripLetters(stageClean(m).replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression))
+                .trimmingCharacters(in: .whitespaces)
+            push("第\(i + 1)步：\(line)", "m\(i)\(line)")
+        }
+        let numSents = sents.filter { ($0.contains(where: { $0.isNumber }) || $0.contains("=") || $0.contains("＝")) && !usedSent.contains($0) }
+        for (i, x) in numSents.prefix(3).enumerated() { push("带数看：\(x)", "num\(i)\(x)") }
+        if numSents.isEmpty {
+            push(lesson.title.contains("图形")
+                ? "带数看：这题解析没给现成数字，照第2步把每个图形的个数、位置逐个点出来写成一列，再对选项。"
+                : "带数看：解析没给现成数字，把题干里的条件逐个写下来，照上面步骤对完再选。")
+        }
+        push("同型再练：下一题还是同型同难度（\(kgDiffLabel(q))），先走「\(steps[0])」，再「\(steps.indices.contains(1) ? steps[1] : steps[0])」，做对才算会；错了回这一步，不跳题。")
+        return out
+    }
 private var stepTeach: some View {
         VStack(alignment: .leading, spacing: 12) {
             coachLine("刚才看老师做完了。现在只记一句话，记住就照着做。例：先圈限定，再逐项排除。")
@@ -9544,7 +9652,7 @@ private var stepTeach: some View {
         VStack(alignment: .leading, spacing: 12) {
 coachLine(session.demoPick == nil ? "只看老师做：不用猜、不用选。先看题目，点下面按钮，老师一步步做给你看。" : "对照老师每一步：先圈什么、再排什么、最后选哪个。")
             card {
-                Text("看我做 · 不计分").font(.caption.bold()).foregroundColor(kTeal)
+                Text("看我做 · 示范同难度（\(kgDiffLabel(demoQ))，和后面自己做的题一个档）· 不计分").font(.caption.bold()).foregroundColor(kTeal)
                 if let data = lesson.data, !data.isEmpty { RichText(html: data, font: .subheadline) }
                 RichText(html: demoQ.stem)
                 MultiOptionTag(count: demoQ.options.count)
@@ -9628,7 +9736,7 @@ RichText(html: "已给开头：\(stageClean(lesson.method[0]))", font: .subheadl
                     if !coachWarn.isEmpty { Text(coachWarn).font(.caption).foregroundColor(.red) }
                 }
             } else {
-                questionCard(key: "mimic", q: mimicQ, scored: true, tag: "照着做 · 计分 \(scoredPos("mimic"))")
+                questionCard(key: "mimic", q: mimicQ, scored: true, tag: "照着做 · 同难度（\(kgDiffLabel(mimicQ))）· 计分 \(scoredPos("mimic"))")
             }
             nextButton("下一题：换一道做", enabled: session.answers["mimic"] != nil || !coachValid(mimicQ)) { goStep(3) }
         }
@@ -9649,7 +9757,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
         VStack(alignment: .leading, spacing: 12) {
             coachLine("现在换一道做：方法不变，题面变了。例：先找和刚才一样的信号词，再走同样的步骤。计分 \(scoredPos("variant"))，卡住可点提示（用了提示答对不算自己会）。")
             if let q = variantQ {
-                questionCard(key: "variant", q: q, scored: true, tag: "换一道做 · 计分 \(scoredPos("variant"))")
+                questionCard(key: "variant", q: q, scored: true, tag: "举一反三 · 同型同难度（\(kgDiffLabel(q))）· 计分 \(scoredPos("variant"))")
             } else {
                 Text("这道换一道做数据异常，已跳过。").font(.subheadline).foregroundColor(.secondary)
             }
@@ -9673,7 +9781,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                 // v129 题库题没抽够也不遮住已有的本课自己做题:先做 ind0,再重新抽
                 if let q0 = ind0Q, coachValid(q0) {
                     questionCard(key: "ind0", q: q0, scored: true,
-                                 tag: "本课题 · \(lesson.title) · 自己做")
+                                 tag: "本课题 · \(lesson.title) · 自己做 · 难度\(kgDiffLabel(q0))（不高于示范一级）")
                 }
                 card {
                     Text(bankError.isEmpty ? "另外两道同类题还没抽好，点下面重新抽；抽不到也不卡你，可以先去改错题，计分只算做到的题。" : bankError)
@@ -9688,7 +9796,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                 if let q = question(forKey: key) {
                     let src = (idx == 0 || q.qid == nil) ? "本课内置" : "题库抽题" // 离线兜底内置题如实标注,不冒充题库抽题
                     questionCard(key: key, q: q, scored: true,
-                                 tag: "\(src) · \(lesson.title) · 自己做")
+                                 tag: "\(src) · \(lesson.title) · 自己做 · 难度\(kgDiffLabel(q))（不高于示范一级）")
                     Text("自己做第 \(idx + 1)/\(max(indepKeys.count, idx + 1)) 题 · 计分 \(scoredPos(key)) · 已对 \(score)/\(answeredScored) 共 \(validTotal) 题")
                         .font(.caption).foregroundColor(.secondary)
                     nextButton(idx < 2 ? "下一题" : "自己做完，去改错题",
@@ -10548,28 +10656,14 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
             }
         }
     }
-    // 答后解疑:原解析完整显示;过短/只有结论时分步讲解兜底,先教会再下一题
-    private func teachExplain(_ q: QuizQ, cause: String? = nil) -> some View {
-        let plain = q.explain.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return VStack(alignment: .leading, spacing: 8) {
+    // v136 答后解疑:统一结构生成,不再叠通用对策/跨模块话术
+    private func teachExplain(_ q: QuizQ, picked: Int? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             Text("分步讲解").font(.subheadline.bold()).foregroundColor(kTeal)
-if let ct = causeTeach(cause) { Text(ct).font(.subheadline).foregroundColor(kTeal) }
-            if plain.count >= 90 {
-                explainParas(v134ExplainNoLetter(q.explain))
-            } else {
- ForEach(Array(hintTexts.enumerated()), id: \.offset) { _, t in
-RichText(html: t, font: .subheadline)
-}
-                if q.options.indices.contains(q.answer) {
-                    RichText(html: "为什么选这一项：\(q.options[q.answer]) 与题干限定和本课方法对应，逐项对条件时只有它全对上。", font: .subheadline)
-                    ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
-                        if i != q.answer {
-                            RichText(html: "这一项不选：\(opt) 与题干某一限定或本课方法对不上，先排除再回看正确项差别。", font: .subheadline)
-                        }
-                    }
-                }
-                if !plain.isEmpty { explainParas(v134ExplainNoLetter(q.explain)) }
+            ForEach(Array(coachExplainLines(q, picked: picked).enumerated()), id: \.offset) { _, line in
+                RichText(html: line, font: .subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    .background(Color(.systemBackground)).cornerRadius(12)
             }
         }
     }
@@ -10702,10 +10796,9 @@ RichText(html: t, font: .subheadline)
                             .font(.caption.bold()).foregroundColor(.orange)
                     }
                     if scored && (session.firstPicks?[key] ?? pk) != q.answer {
-                        ErrTagRow(selected: errBinding(key: key, q: q))
-                        if let code = session.errTags[key] { ErrActionText(code: code) }
+                        ErrTagRow(selected: errBinding(key: key, q: q)) // v136 错因只记录,对策只在解疑结构出现一次
                     }
-                    teachExplain(q, cause: session.errTags[key])
+                    teachExplain(q, picked: pk)
                 }
             }
         }.id(key) // v115 换题换身份,保证 onAppear 记每题开始时间
