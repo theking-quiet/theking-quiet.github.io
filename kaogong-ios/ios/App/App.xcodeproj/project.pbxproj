@@ -12,6 +12,7 @@
 		B14400010000000000000001 /* KgNativeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B14400010000000000000002 /* KgNativeStore.swift */; };
 		B14400010000000000000003 /* KgBookshelfLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = B14400010000000000000004 /* KgBookshelfLayout.swift */; };
 		B14400010000000000000005 /* KgXingceSlice.swift in Sources */ = {isa = PBXBuildFile; fileRef = B14400010000000000000006 /* KgXingceSlice.swift */; };
+		B14400010000000000000007 /* KgBankImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B14400010000000000000008 /* KgBankImporter.swift */; };
 		B14400010000000000000009 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = B14400010000000000000008 /* GRDB */; };
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
@@ -29,6 +30,7 @@
 		B14400010000000000000002 /* KgNativeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KgNativeStore.swift; sourceTree = "<group>"; };
 		B14400010000000000000004 /* KgBookshelfLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KgBookshelfLayout.swift; sourceTree = "<group>"; };
 		B14400010000000000000006 /* KgXingceSlice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KgXingceSlice.swift; sourceTree = "<group>"; };
+		B14400010000000000000008 /* KgBankImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KgBankImporter.swift; sourceTree = "<group>"; };
 		504EC30E1FED79650016851F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		504EC3111FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -78,6 +80,7 @@
 				B14400010000000000000002 /* KgNativeStore.swift */,
 				B14400010000000000000004 /* KgBookshelfLayout.swift */,
 				B14400010000000000000006 /* KgXingceSlice.swift */,
+				B14400010000000000000008 /* KgBankImporter.swift */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
@@ -177,6 +180,7 @@
 				B14400010000000000000001 /* KgNativeStore.swift in Sources */,
 				B14400010000000000000003 /* KgBookshelfLayout.swift in Sources */,
 				B14400010000000000000005 /* KgXingceSlice.swift in Sources */,
+				B14400010000000000000007 /* KgBankImporter.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
