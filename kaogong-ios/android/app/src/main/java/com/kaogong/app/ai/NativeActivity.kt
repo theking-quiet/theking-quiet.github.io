@@ -970,7 +970,7 @@ class Store(ctx: Context) {
     // v147 用户定:一端一进度,自动同步默认关、启动不自动跑;手动「立即同步」
     // 照常可用,想自动同步在设置里打开(打开后才恢复启动拉取+变更防抖推送)。
     var syncAutoEnabled by mutableStateOf(prefs.getBoolean("sync-auto", false))
-    fun setSyncAutoEnabled(on: Boolean) {
+    fun updateSyncAutoEnabled(on: Boolean) {
         syncAutoEnabled = on
         prefs.edit().putBoolean("sync-auto", on).apply()
         syncNote = if (on) "自动同步已打开" else "自动同步已关闭，仅本机进度（手动同步仍可用）"
@@ -4762,7 +4762,7 @@ fun RootContent(store: Store) {
                 // 其余页签与子页全走旧逻辑。
                 else -> if (sliceOn && kgStore != null && (tab == 0 || tab == 2)) {
                     KgSliceTabContent(
-                        store = kgStore,
+                        store = kgStore!!,
                         tab = tab,
                         onGoTab = { tab = it },
                         onOpenMock = { push(Screen.MockList) },
@@ -8692,7 +8692,7 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                     }
                     Text(when {
                         passed -> "已过关 ✓"
-                        !unlockedL -> main
+                        !unlockedL -> "›"
                         everPassed -> "重学 ›"
                         else -> "›"
                     },
@@ -8722,7 +8722,7 @@ fun LessonListView(store: Store, openLesson: (Lesson) -> Unit, onBack: () -> Uni
                     }
                     Text(when {
                         passed -> "选修 · 已过关 ✓"
-                        !unlockedL -> "选修 · $main"
+                        !unlockedL -> "选修 ›"
                         else -> "选修 ›"
                     }, color = if (passed) Teal
                         else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
@@ -15650,7 +15650,7 @@ Text("共行互通", fontSize = 14.sp)
 }
 Row(verticalAlignment = Alignment.CenterVertically) {
 Checkbox(checked = store.syncAutoEnabled,
-    onCheckedChange = { store.setSyncAutoEnabled(it) })
+    onCheckedChange = { store.updateSyncAutoEnabled(it) })
 Text("自动同步（默认关：一端一进度，启动不自动跑；关着也能点「立即同步」）",
     fontSize = 14.sp)
 }
