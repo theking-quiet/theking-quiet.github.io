@@ -5760,26 +5760,6 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
     BackHandler { requestBack() }
     LaunchedEffect(idx) { scrollState.scrollTo(0) }
 
-    fun load(forceNew: Boolean = false) {
-        if (!forceNew) {
-            // v147:会话恢复移 IO(题包题要回本机题包取题面,主线程只读缓存会丢恢复)
-            loading = true
-            scope.launch {
-                val restored = withContext(Dispatchers.IO) {
-                    parseQuizSession(store.loadQuizSession(sessionKey), store)
-                }
-                if (restored != null) {
-                    questions = restored.questions; idx = restored.idx; score = restored.score
-                    picks.clear(); picks.addAll(restored.picks)
-                    picked = restored.picks.getOrNull(restored.idx)?.takeIf { it >= 0 }
-                    times = restored.times; finished = false; reportedFinish = false
-                    loading = false; error = null; startAt = System.currentTimeMillis()
-                } else loadFresh()
-            }
-            return
-        } else store.clearQuizSession(sessionKey)
-        loadFresh()
-    }
     fun loadFresh() {
         loading = true; error = null; finished = false; idx = 0; score = 0; picked = null
         times = emptyList(); reportedFinish = false; startAt = System.currentTimeMillis()
@@ -5868,6 +5848,26 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                 error = e.message ?: "加载失败"; loading = false
             }
         }
+    }
+    fun load(forceNew: Boolean = false) {
+        if (!forceNew) {
+            // v147:会话恢复移 IO(题包题要回本机题包取题面,主线程只读缓存会丢恢复)
+            loading = true
+            scope.launch {
+                val restored = withContext(Dispatchers.IO) {
+                    parseQuizSession(store.loadQuizSession(sessionKey), store)
+                }
+                if (restored != null) {
+                    questions = restored.questions; idx = restored.idx; score = restored.score
+                    picks.clear(); picks.addAll(restored.picks)
+                    picked = restored.picks.getOrNull(restored.idx)?.takeIf { it >= 0 }
+                    times = restored.times; finished = false; reportedFinish = false
+                    loading = false; error = null; startAt = System.currentTimeMillis()
+                } else loadFresh()
+            }
+            return
+        } else store.clearQuizSession(sessionKey)
+        loadFresh()
     }
     LaunchedEffect(catKey) { if (questions.isEmpty()) load() }
 
