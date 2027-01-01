@@ -397,7 +397,7 @@ class KgBankImporter(
         null
     }
 
-    /** subcategories.json：{"index":{"logic/定义判断":{"logic-01.json":[id...]}}} */
+    // subcategories.json 结构：index 下按模块/小类分组，文件名为键、id 数组为值。
     private suspend fun fetchSubIndex(): Map<Int, String> = try {
         val index = JSONObject(legacyStore.fetchData("subcategories.json"))
             .optJSONObject("index") ?: JSONObject()
