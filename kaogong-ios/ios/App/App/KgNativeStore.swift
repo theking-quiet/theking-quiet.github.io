@@ -210,7 +210,8 @@ enum KgFsrsPilot {
 
 /// GRDB 数据层:DatabasePool(WAL)+ DatabaseMigrator v1。
 /// 线程:pool.read/write 自带并发保护;但大查询请勿在主线程同步调用,集成时用后台 Task 包一层。
-final class KgNativeStore {
+/// @unchecked Sendable:DatabasePool 本身线程安全,本类无其它可变状态,供后台队列捕获。
+final class KgNativeStore: @unchecked Sendable {
     let pool: DatabasePool
 
     /// 默认库文件:Application Support/kg-native.sqlite(不放 Documents,避免被文件共享暴露)。
@@ -424,8 +425,8 @@ final class KgNativeStore {
         guard let kind = items.first?.kind else { return 0 }
         let fetchedEpoch = String(Int64(fetchedAt.timeIntervalSince1970))
         return try pool.write { db in
-            for var item in items {
-                try item.save(db) // 主键冲突即更新
+            for item in items {
+                try item.save(db) // 主键冲突即更新(PersistableRecord 非 mutating save)
             }
             if let etag {
                 try KgMeta(key: "\(kind)_etag", value: etag).save(db)

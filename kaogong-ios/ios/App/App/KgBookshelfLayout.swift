@@ -6,6 +6,7 @@
 // 未编译、未真机验证(见 CHECKS.md)。
 
 import SwiftUI
+import UIKit
 
 // MARK: - 传入数据(值类型,集成层从课程/进度映射过来)
 
@@ -158,7 +159,11 @@ struct KgBookshelfGrid: View {
     var lessons: [KgShelfLesson]
     var onSelect: (KgShelfLesson) -> Void
 
-    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 12)]
+    // 计算属性而非 private let:private 存储属性会把 memberwise init 拖成 private(Swift<6.4),
+    // 跨文件 KgBookshelfGrid(lessons:onSelect:) 构造会报 initializer inaccessible。
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 12)]
+    }
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: 12) {

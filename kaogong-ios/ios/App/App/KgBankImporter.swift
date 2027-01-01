@@ -61,8 +61,12 @@ final class KgBankImporter {
     private let ftsMode: KgFtsMode
     private let batchSize = 1_000
 
-    private static let runLock = NSLock()
-    private static var running = false
+    // 锁保护的运行标志:不用 static var(Swift 6 严格并发下 static 可变状态是错误)。
+    private final class RunningFlag: @unchecked Sendable {
+        let lock = NSLock()
+        var value = false
+    }
+    private static let runningFlag = RunningFlag()
 
     init(nativeStore: KgNativeStore, legacyStore: Store,
          ftsMode: KgFtsMode = .stemOnlyDeferred) {
@@ -74,18 +78,18 @@ final class KgBankImporter {
     /// 首屏出现后调用:延后 2 秒、后台 utility 队列执行,不挡首屏。
     /// 重复调用靠静态 running 锁去重;失败只置 meta 状态,下次启动自动续灌。
     func startInBackground(onProgress: ((KgBankImportProgress) -> Void)? = nil) {
-        Self.runLock.lock()
-        if Self.running { Self.runLock.unlock(); return }
-        Self.running = true
-        Self.runLock.unlock()
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2.0) { [weak self] in
-            guard let self else {
-                Self.runLock.lock(); Self.running = false; Self.runLock.unlock()
-                return
-            }
+        Self.runningFlag.lock.lock()
+        if Self.runningFlag.value { Self.runningFlag.lock.unlock(); return }
+        Self.runningFlag.value = true
+        Self.runningFlag.lock.unlock()
+        // 强捕获 self 直到灌完:调用方常用临时实例 KgBankImporter(...).startInBackground(),
+        // weak 捕获会在 2 秒延后到期前被释放,导入永远不启动。灌完闭包释放即回收,无环。
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2.0) { [self] in
             Task {
                 _ = await self.importAll(onProgress: onProgress)
-                Self.runLock.lock(); Self.running = false; Self.runLock.unlock()
+                Self.runningFlag.lock.lock()
+                Self.runningFlag.value = false
+                Self.runningFlag.lock.unlock()
             }
         }
     }
@@ -392,7 +396,7 @@ final class KgBankImporter {
         while offset < rows.count {
             let batch = Array(rows[offset..<min(offset + batchSize, rows.count)])
             try native.pool.write { db in
-                for var row in batch { try row.save(db) }
+                for row in batch { try row.save(db) }
             }
             offset += batch.count
             setMeta(["bank_imported_count": String(scoredCount())])

@@ -13,7 +13,7 @@
 		B14400010000000000000003 /* KgBookshelfLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = B14400010000000000000004 /* KgBookshelfLayout.swift */; };
 		B14400010000000000000005 /* KgXingceSlice.swift in Sources */ = {isa = PBXBuildFile; fileRef = B14400010000000000000006 /* KgXingceSlice.swift */; };
 		B14400010000000000000007 /* KgBankImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B14400010000000000000008 /* KgBankImporter.swift */; };
-		B14400010000000000000009 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = B14400010000000000000008 /* GRDB */; };
+		B14400010000000000000009 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = B1440001000000000000000B /* GRDB */; };
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		AA11BB22CC33DD44EE55FF68 /* iso-bundle.json in Resources */ = {isa = PBXBuildFile; fileRef = AA11BB22CC33DD44EE55FF69 /* iso-bundle.json */; };
@@ -110,7 +110,7 @@
 			);
 			name = App;
 			packageProductDependencies = (
-				B14400010000000000000008 /* GRDB */,
+				B1440001000000000000000B /* GRDB */,
 			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
@@ -142,7 +142,7 @@
 			);
 			mainGroup = 504EC2FB1FED79650016851F;
 			packageReferences = (
-				B14400010000000000000007 /* XCRemoteSwiftPackageReference "GRDB.swift" */,
+				B1440001000000000000000A /* XCRemoteSwiftPackageReference "GRDB.swift" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
 			projectDirPath = "";
@@ -375,7 +375,7 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		B14400010000000000000007 /* XCRemoteSwiftPackageReference "GRDB.swift" */ = {
+		B1440001000000000000000A /* XCRemoteSwiftPackageReference "GRDB.swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/groue/GRDB.swift";
 			requirement = {
@@ -386,9 +386,9 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		B14400010000000000000008 /* GRDB */ = {
+		B1440001000000000000000B /* GRDB */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = B14400010000000000000007 /* XCRemoteSwiftPackageReference "GRDB.swift" */;
+			package = B1440001000000000000000A /* XCRemoteSwiftPackageReference "GRDB.swift" */;
 			productName = GRDB;
 		};
 /* End XCSwiftPackageProductDependency section */

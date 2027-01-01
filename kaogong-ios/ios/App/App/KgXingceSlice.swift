@@ -7,6 +7,7 @@
 // 未编译、未真机验证(见 REPORT.md / CHECKS.md)。
 
 import SwiftUI
+import UIKit
 
 // MARK: - 数据层持有者(启动延后初始化,失败降级)
 
@@ -16,8 +17,19 @@ final class KgSliceStoreHolder: ObservableObject {
     @Published private(set) var store: KgNativeStore?
     @Published private(set) var failed = false
     private var started = false
+    private var pendingLegacyStore: Store?
+    private var importerStarted = false
 
-    func startDeferred() {
+    /// legacyStore 由根视图传入(RootView 现有 Store 同一实例):建库成功后启动全量灌库。
+    /// 子页无参调用可能先于根视图带参调用,故带参调用晚到时也要补启动导入器,不能被 started 锁吞掉。
+    func startDeferred(legacyStore: Store? = nil) {
+        if let legacyStore { pendingLegacyStore = legacyStore }
+        if let store, let pendingLegacyStore, !importerStarted {
+            importerStarted = true
+            KgBankImporter(nativeStore: store, legacyStore: pendingLegacyStore)
+                .startInBackground()
+            return
+        }
         guard !started else { return }
         started = true
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.2) { [weak self] in
@@ -26,6 +38,13 @@ final class KgSliceStoreHolder: ObservableObject {
                 guard let self else { return }
                 if let made {
                     self.store = made
+                    if let pendingLegacyStore = self.pendingLegacyStore,
+                       !self.importerStarted {
+                        self.importerStarted = true
+                        KgBankImporter(nativeStore: made,
+                                       legacyStore: pendingLegacyStore)
+                            .startInBackground()
+                    }
                 } else {
                     self.failed = true
                 }
@@ -177,8 +196,15 @@ struct KgStudyHomeView: View {
             .navigationDestination(isPresented: $goPractice) {
                 KgXingceHomeView(holder: holder)
             }
-            .navigationDestination(item: $selectedModule) { module in
-                KgQuestionListView(holder: holder, module: module)
+            // navigationDestination(item:) 是 iOS 17 API,工程 deployment target 16.0 会编译失败;
+            // 用 iOS 16 的 isPresented 派生绑定等价实现(选中模块非空即 push,pop 时清空)。
+            .navigationDestination(isPresented: Binding(
+                get: { selectedModule != nil },
+                set: { if !$0 { selectedModule = nil } }
+            )) {
+                if let module = selectedModule {
+                    KgQuestionListView(holder: holder, module: module)
+                }
             }
         }
         .onAppear { holder.startDeferred() }
@@ -249,7 +275,8 @@ struct KgQuestionListView: View {
     @State private var loading = false
     @State private var loadFailed = false
     @State private var reachedEnd = false
-    private let pageSize = 50
+    // 计算属性而非 private let:private 存储属性会把 memberwise init 拖成 private(Swift<6.4)
+    private var pageSize: Int { 50 }
 
     var body: some View {
         Group {
@@ -519,7 +546,8 @@ struct KgShizhengListView: View {
     @State private var loading = false
     @State private var loadFailed = false
     @State private var reachedEnd = false
-    private let pageSize = 50
+    // 计算属性而非 private let:private 存储属性会把 memberwise init 拖成 private(Swift<6.4)
+    private var pageSize: Int { 50 }
 
     var body: some View {
         Group {
@@ -630,6 +658,9 @@ struct KgShizhengListView: View {
 /// 行测/申论/学习(中间默认)/课程/我的。申论、课程、我的三页由集成层把现有页面塞进来;
 /// 本切片只接管行测页与学习页。计时不在底栏,仍在行测页模拟考试内(集成层现有逻辑)。
 struct KgSliceRootView<Essay: View, Courses: View, Mine: View>: View {
+    // RootView 现有 Store 同一实例(ENTRY-PATCH 改动1/2):建库成功后触发全量灌库。
+    // 默认 nil 兼容无参旧调用;memberwise 参数序 legacyStore 在最前,与入口 patch 一致。
+    var legacyStore: Store? = nil
     @StateObject private var holder = KgSliceStoreHolder()
     @State private var selection: Int = KgTabSpec.defaultTab.rawValue
     @ViewBuilder var essay: () -> Essay
@@ -648,7 +679,7 @@ struct KgSliceRootView<Essay: View, Courses: View, Mine: View>: View {
         } mine: {
             mine()
         }
-        .onAppear { holder.startDeferred() }
+        .onAppear { holder.startDeferred(legacyStore: legacyStore) }
     }
 }
 
