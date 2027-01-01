@@ -454,6 +454,7 @@ private fun KgSliceCore(
 
     // 首屏：读进度（续学位置）+ 各模块计分池题数，全走 IO。
     LaunchedEffect(store) {
+      try {
         val loaded = withContext(Dispatchers.IO) {
             val p = KgXingceProgress.fromJson(store.progressGet(KG_XINGCE_PROGRESS_KEY))
             val c = KG_XINGCE_MODULES.associate { m ->
@@ -463,6 +464,7 @@ private fun KgSliceCore(
         }
         progress = loaded.first
         counts = loaded.second
+      } catch (_: Throwable) { /* v145:灌库竞态/锁库不闪退,计数留空 */ }
     }
 
     fun recordAnswer(

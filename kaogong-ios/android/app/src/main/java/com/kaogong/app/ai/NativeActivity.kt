@@ -263,7 +263,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v143" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v145" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -4358,6 +4358,9 @@ fun RootContent(store: Store) {
     // 仍由下方原 LaunchedEffect 跑，不重复补跑。影子期与旧启动链的 IO 竞争、
     // 首屏影响未真机验（见 slices-complete/README.md）。
     LaunchedEffect(store) {
+        // v145 闪退修复:导入器与启动链(prefetch/pullIsoPack解密解析)并发抢内存
+        // 疑似OOM,延后120秒再灌,先保证页面切换可用;灌库断点续灌不丢。
+        delay(120_000)
         KgBankImporter(ctx.applicationContext, store).startInBackground()
     }
     val stackSaver = remember(store) {
@@ -8059,6 +8062,7 @@ fun lessonInProgress(store: Store, lesson: Lesson): Boolean {
         (o.optJSONObject("answered")?.length() ?: 0) > 0)
 }
 fun lessonUnlocked(store: Store, lesson: Lesson, ctx: Context? = null): Boolean {
+    return true // v145 用户定:课程别上锁,全部课程直接可进可学(刷题锁不变)
     if (lessonDoneForUnlock(store, lesson) || lessonInProgress(store, lesson)) return true
     if (isElectiveLesson(lesson.id)) {
         // 选修:练习解锁后任意学,不挡主线;无 ctx 时按过关/已做兜底判定
