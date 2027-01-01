@@ -29,6 +29,7 @@ package com.kaogong.app.ai
 
 import android.content.Context
 import androidx.room.withTransaction
+import androidx.sqlite.db.SimpleSQLiteQuery
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -332,7 +333,9 @@ class KgBankImporter(
             module = module,
             sub = sub,
             stem = stem,
-            optionsJson = JSONArray(options).toString(),
+            // 手工 put 构造，避免 JSONArray(Collection)/JSONArray(Object) 重载歧义
+            // （后者抛 JSONException 且语义是反射数组，与选项列表无关）。
+            optionsJson = JSONArray().apply { options.forEach { put(it) } }.toString(),
             answer = answer.toString(),
             analysis = analysis,
             source = source,
@@ -496,7 +499,9 @@ class KgBankImporter(
         )
 
     private fun rawCount(sql: String, args: Array<Any> = emptyArray()): Int = try {
-        db.openHelper.readableDatabase.query(sql, args).use { cursor ->
+        // 走 SimpleSQLiteQuery 重载（与 KgNativeStore.searchQuestions 同路），
+        // 不用 query(String, Object[]) 的 @Nullable 数组签名。
+        db.openHelper.readableDatabase.query(SimpleSQLiteQuery(sql, args)).use { cursor ->
             if (cursor.moveToFirst()) cursor.getInt(0) else 0
         }
     } catch (_: Exception) {
