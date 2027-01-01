@@ -450,88 +450,20 @@ abstract class KgDatabase : RoomDatabase() {
                             "INSERT OR IGNORE INTO meta (`key`, value) VALUES (?, ?)",
                             arrayOf<Any>("fsrs_mode", "pilot_shadow"),
                         )
-                        ensureFts(db)
+                        // v147 根治闪退:建库/开库绝不建 FTS 表/触发器、绝不 rebuild。
+                        // FTS 只归导入器(KgBankImporter 按策略建/删),开库只读检查;
+                        // 旧版 onOpen 全量重建 trigram FTS 是冷启动闪退/OOM 主因,
+                        // v146 导入器 OFF 后冷启动又被 onOpen 建回,等于没关。
                     }
 
                     override fun onOpen(db: SupportSQLiteDatabase) {
                         super.onOpen(db)
-                        // 旧库/FTS 建失败后重试：虚表不存在且已有题目时补建并 rebuild。
-                        ensureFts(db)
+                        // v147:只读检查,绝不建表/rebuild/写 meta。FTS 缺失时
+                        // searchQuestions 自动回退 LIKE,不阻断开库与首屏。
                     }
                 })
                 .build()
 
-        /**
-         * 原生 SQL 建 FTS5 虚表 + 同步触发器，DDL 与 shared/native-schema-v1.sql 对应段落逐字一致
-         * （external content、content_rowid='rowid'、tokenize='trigram'）。
-         * 设备 SQLite 若未编入 FTS5/trigram，建表会抛异常：此处吞掉并记 meta fts5_available=0，
-         * 搜索自动回退 LIKE，绝不因全文索引让建库/开库失败。真机是否支持未验证（见 WIRING.md）。
-         */
-        private fun ensureFts(db: SupportSQLiteDatabase) {
-            try {
-                val exists = db.query(
-                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'questions_fts'",
-                ).use { cursor -> cursor.moveToFirst() }
-                if (!exists) {
-                    db.execSQL(
-                        """
-                        CREATE VIRTUAL TABLE IF NOT EXISTS questions_fts USING fts5(
-                            stem,
-                            analysis,
-                            content = 'questions',
-                            content_rowid = 'rowid',
-                            tokenize = 'trigram'
-                        )
-                        """.trimIndent(),
-                    )
-                    // 虚表新建时若 questions 已有数据，外部内容表需 rebuild 才有索引。
-                    db.execSQL("INSERT INTO questions_fts(questions_fts) VALUES('rebuild')")
-                }
-                db.execSQL(
-                    """
-                    CREATE TRIGGER IF NOT EXISTS trg_questions_fts_insert
-                    AFTER INSERT ON questions BEGIN
-                        INSERT INTO questions_fts (rowid, stem, analysis)
-                        VALUES (new.rowid, new.stem, new.analysis);
-                    END
-                    """.trimIndent(),
-                )
-                db.execSQL(
-                    """
-                    CREATE TRIGGER IF NOT EXISTS trg_questions_fts_delete
-                    AFTER DELETE ON questions BEGIN
-                        INSERT INTO questions_fts (questions_fts, rowid, stem, analysis)
-                        VALUES ('delete', old.rowid, old.stem, old.analysis);
-                    END
-                    """.trimIndent(),
-                )
-                db.execSQL(
-                    """
-                    CREATE TRIGGER IF NOT EXISTS trg_questions_fts_update
-                    AFTER UPDATE OF stem, analysis ON questions BEGIN
-                        INSERT INTO questions_fts (questions_fts, rowid, stem, analysis)
-                        VALUES ('delete', old.rowid, old.stem, old.analysis);
-                        INSERT INTO questions_fts (rowid, stem, analysis)
-                        VALUES (new.rowid, new.stem, new.analysis);
-                    END
-                    """.trimIndent(),
-                )
-                db.execSQL(
-                    "INSERT OR REPLACE INTO meta (`key`, value) VALUES (?, ?)",
-                    arrayOf<Any>("fts5_available", "1"),
-                )
-            } catch (e: Exception) {
-                // FTS 不可用只降级搜索，不阻断开库；异常细节不外抛，靠 meta 标记排查。
-                try {
-                    db.execSQL(
-                        "INSERT OR REPLACE INTO meta (`key`, value) VALUES (?, ?)",
-                        arrayOf<Any>("fts5_available", "0"),
-                    )
-                } catch (_: Exception) {
-                    // meta 都写不了说明库本身异常，交由 Room 后续操作暴露，不在此掩盖。
-                }
-            }
-        }
     }
 }
 
@@ -707,7 +639,14 @@ class KgNativeStore(private val db: KgDatabase) {
         if (q.isEmpty()) return emptyList()
         val safeLimit = safeLimit(limit)
         val safeOffset = safeOffset(offset)
-        if (q.length >= 3) {
+        // v147:FTS 只在导入器明确建好(mode!=off 且 state=ready)时才用;
+        // OFF/未就绪直接 LIKE,绝不触发建表/rebuild,也不扫旧残留索引。
+        val ftsReady = try {
+            val mode = db.metaDao().get("bank_fts_mode")?.value
+            val state = db.metaDao().get("bank_fts_state")?.value
+            mode != null && mode != "off" && state == "ready"
+        } catch (e: Exception) { false }
+        if (q.length >= 3 && ftsReady) {
             try {
                 val phrase = "\"" + q.replace("\"", "\"\"") + "\""
                 val sql = """
@@ -837,18 +776,18 @@ class KgNativeStore(private val db: KgDatabase) {
 // ---------------------------------------------------------------------------
 // FTS5 选型说明（二选一，本文件已选定：原生 SQL，不用 @Fts5 注解）
 // ---------------------------------------------------------------------------
-// 选定：原生 SQL。questions_fts 虚表 + 三个同步触发器在 KgDatabase.Callback 里
-// 以与 shared/native-schema-v1.sql 逐字一致的 DDL 创建（external content、
-// content_rowid='rowid'、tokenize='trigram'），查询走 @RawQuery 的 MATCH。
+// 选定：原生 SQL。v147 起 questions_fts 虚表 + 三个同步触发器只由导入器
+// KgBankImporter 按策略创建/删除（开库回调只读、绝不建表/rebuild），
+// DDL 与 shared/native-schema-v1.sql 一致，查询走 @RawQuery 的 MATCH。
 // 未选 @Fts5 的原因：
 //   1) @Fts5 生成的影子表结构与触发器由 Room 决定，无法保证与共享 DDL/iOS GRDB 侧
 //      逐字一致，两边容易漂移；共享 schema 已明确两端均以原始 SQL 执行对应段落；
 //   2) trigram 分词器与 external content 的组合在注解里表达不完整（需手写 SQL 兜底），
 //      不如全程原生 SQL 一条路；
-//   3) 设备 SQLite 是否编入 FTS5+trigram 未真机验证：原生 SQL 路可在建表失败时
-//      吞异常、记 meta fts5_available=0 并回退 LIKE，不阻断建库；
+//   3) 设备 SQLite 是否编入 FTS5+trigram 未真机验证：导入器建表失败时
+//      吞异常并回退 LIKE，不阻断建库/开库；
 //      @Fts5 则把虚表纳入 Room schema，建库失败即整库失败。
 // 配套约定（同共享 schema）：
 //   - trigram 只支持 >=3 字子串，1~2 字短词 searchQuestions 自动回退 LIKE；
 //   - questions 不得改 WITHOUT ROWID（FTS 以隐式 rowid 关联 TEXT 主键表）；
-//   - 批量导入靠触发器逐行同步，大包导入后 rebuild 的耗时对照未实测，接入时测。
+//   - 批量导入停触发器、灌完 rebuild 一次（导入器内）；当前策略 OFF 不建 FTS。

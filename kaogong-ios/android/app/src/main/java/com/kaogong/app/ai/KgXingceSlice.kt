@@ -509,13 +509,10 @@ private fun KgSliceCore(
     val legacyDoneTotal = legacyStore?.doneDisplay ?: 0
     val legacyRightTotal = legacyStore?.rightCount ?: 0
 
-    // 子任务 F 练习锁统一守卫（全切片唯一判定点）：旧口径 practiceUnlocked
-    // =必修过关>=1（选修不计、刷题数不绕锁，与旧 PracticeView/栈守卫同源）。
-    // legacyStore 未传（独立灰度未接线）时无法判定过关，fail-closed 只显
-    // 锁卡，不默认放行刷题。roundPassed/lessonPassed 是 mutableState，
-    // 作 remember 键订阅：带练过关回来自动解锁，不用重进 App。
+    // v147 用户定:课程与刷题全部开放,practiceUnlocked 恒 true;
+    // legacyStore 未传时同样放行,不再显锁卡。
     val practiceOk = remember(legacyStore?.roundPassed, legacyStore?.lessonPassed) {
-        legacyStore?.let { practiceUnlocked(ctx, it) } ?: false
+        legacyStore?.let { practiceUnlocked(ctx, it) } ?: true
     }
     // 锁卡「去学」出路：优先今日教学一条线（旧 Coach 带练）；独立灰度未传
     // 回调时回学习页（今日教学卡在那里），不留点了没反应的空按钮。
@@ -772,8 +769,8 @@ private fun KgPrimaryButton(label: String, enabled: Boolean = true, onClick: () 
 @Composable
 private fun KgPracticeLockedCard(onGoLearn: () -> Unit) {
     LockedCard(
-        "行测还没解锁",
-        "先过关 1 节必修课，这里自动解锁。没学会先刷题只会猜，猜对也不算会。",
+        "行测已开放",
+        "课程与刷题已全部开放，直接练。建议先学一课再刷对口题。",
         "去学当前必修课",
         onGoLearn,
     )

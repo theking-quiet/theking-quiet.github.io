@@ -119,10 +119,36 @@ class KgBankImporter(
         }
     }
 
+    /** v147 串行启动队列专用:调用方已等到空闲,这里不再延后;静态锁去重。 */
+    suspend fun runOnce(
+        onProgress: ((KgBankImportProgress) -> Unit)? = null,
+    ): KgBankImportProgress? {
+        if (!running.compareAndSet(false, true)) return null
+        return try {
+            importAll(onProgress)
+        } finally {
+            running.set(false)
+        }
+    }
+
     /** 全量导入（永不抛错）：逐模块灌，单模块失败不拖垮其余模块，下次启动只补未完成模块。 */
     suspend fun importAll(
         onProgress: ((KgBankImportProgress) -> Unit)? = null,
     ): KgBankImportProgress = withContext(Dispatchers.IO) {
+        // v147 快路径:已灌完且题包版本=当前随包版本时直接返回——不读题包、
+        // 不查云、不拉 manifest、不刷新治理名单。旧版每启动整包解析多次+
+        // 解密多份副本,是内存峰值主因之一。只做 meta 小查+计数+清旧 FTS 残留。
+        if (metaValue("bank_import_state") == "complete" &&
+            metaValue("bank_pack_version")?.toIntOrNull() == ISO_PACK_VERSION &&
+            MODULE_ORDER.all { metaValue("bank_module_${it}_state") == "done" } &&
+            scoredCount() >= EXPECTED_SCORED_COUNT
+        ) {
+            if (ftsMode == KgFtsMode.OFF) dropFtsIfPresent()
+            else finalizeFtsIfNeeded()
+            val p = progress("complete", ISO_PACK_VERSION)
+            onProgress?.invoke(p)
+            return@withContext p
+        }
         val now = System.currentTimeMillis() / 1000L
         setMeta(
             mapOf(
@@ -538,8 +564,8 @@ class KgBankImporter(
     /**
      * 灌前：按策略重建 FTS 表（列不一致才重建）并停掉同步触发器，避免逐行维护索引。
      * 崩溃/杀进程后 meta bank_fts_state=importing，下次启动续灌并在收尾恢复（自愈）。
-     * 注意：KgDatabase.Callback.onOpen 会 ensureFts 补建全量表+触发器；若进程在
-     * 导入中途被杀，下次开库可能先补回全量 FTS，本函数随后按策略再收敛。
+     * v147:开库回调已不再建 FTS(onOpen 只读),FTS 建/删只归本导入器;
+     * 进程中途被杀靠 meta bank_fts_state=importing 下次续灌收尾。
      */
     private suspend fun prepareFtsForBulkImport() {
         try {
@@ -583,15 +609,41 @@ class KgBankImporter(
         if (metaValue("bank_fts_state") != "ready") finalizeFts()
     }
 
+    /** v147 OFF 收尾:删旧 FTS 表+触发器(旧版 onOpen 建回的残留),只在存在时删。 */
+    private fun dropFtsIfPresent() {
+        try {
+            val sqlite = db.openHelper.writableDatabase
+            val exists = sqlite.query(
+                "SELECT name FROM sqlite_master WHERE name IN " +
+                    "('questions_fts','trg_questions_fts_insert'," +
+                    "'trg_questions_fts_delete','trg_questions_fts_update')",
+            ).use { it.moveToFirst() }
+            if (!exists) return
+            for (trigger in listOf(
+                "trg_questions_fts_insert", "trg_questions_fts_delete",
+                "trg_questions_fts_update",
+                "questions_fts_ai", "questions_fts_ad", "questions_fts_au",
+            )) {
+                sqlite.execSQL("DROP TRIGGER IF EXISTS $trigger")
+            }
+            sqlite.execSQL("DROP TABLE IF EXISTS questions_fts")
+        } catch (_: Exception) {
+            // 清残留失败只降级搜索(LIKE 回退),不阻断灌库/启动。
+        }
+    }
+
     /** 灌后：rebuild 一次 + 恢复同步触发器；FTS 不可用（设备未编入 trigram）只降级搜索不崩。 */
     private suspend fun finalizeFts() {
         try {
             val sqlite = db.openHelper.writableDatabase
-            if (ftsMode != KgFtsMode.OFF) {
+            if (ftsMode == KgFtsMode.OFF) {
+                // v147:OFF 必须真删表+触发器(旧版只置 ready,残留索引继续占内存/IO)
+                dropFtsIfPresent()
+            } else {
                 val cols = ftsColumns.joinToString(", ")
                 val newCols = ftsColumns.joinToString(", ") { "new.$it" }
                 val oldCols = ftsColumns.joinToString(", ") { "old.$it" }
-                // 先删后建：开库 ensureFts 可能留下全量列触发器，IF NOT EXISTS 会误留坏触发器。
+                // 先删后建：旧残留全量列触发器若留着,IF NOT EXISTS 会误留坏触发器。
                 for (trigger in listOf(
                     "trg_questions_fts_insert", "trg_questions_fts_delete",
                     "trg_questions_fts_update",
