@@ -4074,17 +4074,90 @@ struct RootView: View {
     @StateObject var store = Store()
     @ObservedObject var theme = ThemeStore.shared
     @State private var selectedTab = 2 // v141 默认进中间「学习」
+    // v144 原生切片开关:默认翻开(true)。回滚:「我的」页开关关掉立即回旧五页
+    // (双向),或改此默认值 false 出包。切片只接管行测+学习;申论/课程/我的嵌旧页,
+    // 模考/今日教学/全部工具/每日范文/错题本以槽位嵌旧页,翻入口功能不丢。
+    @AppStorage("kgNativeSlice") private var sliceOn = false
+    // 影子灌库与入口开关解耦:holder 由 RootView 持有(与切片共用同一实例,
+    // 防双开同一库文件),下方 .onAppear 无条件 startDeferred——sliceOn=false
+    // 走旧五页时也后台建库+灌库,将来翻开不用等首次灌库;开关只控制 UI 分流。
+    // 复用现有 legacyStore(即 store),建库在 holder 内延后 1.2 秒后台跑,
+    // 不在此同步建 Store/建库,不挡首屏。导入器静态锁+meta 断点续灌,重复
+    // 启动安全。影子期与旧启动链的 IO 竞争、首屏影响未真机验。
+    @StateObject private var kgHolder = KgSliceStoreHolder()
     var body: some View {
-        // v141 底栏:行测/申论/学习(中间,默认)/课程/我的;原五页功能不变,只换顺序与「练习」改名「行测」
-        TabView(selection: $selectedTab) {
-            PracticeView().tabItem { Label("行测", systemImage: "pencil.and.list.clipboard") }.tag(0)
-            EssayView().tabItem { Label("申论", systemImage: "doc.text") }.tag(1)
-            HomeView().tabItem { Label("学习", systemImage: "house") }.tag(2)
-            NavigationStack { RepeatView() }.tabItem { Label("课程", systemImage: "arrow.triangle.2.circlepath") }.tag(3)
-            MineView().tabItem { Label("我的", systemImage: "person") }.tag(4)
+        Group {
+            if sliceOn {
+                KgSliceRootView(
+                    legacyStore: store,
+                    // 整卷模考:旧 MockListView(120 题限时,锁判定在旧页内)
+                    mock: { AnyView(MockListView()
+                        .environmentObject(store).environmentObject(theme)) },
+                    // 今日教学一条线:与旧 HomeView 主卡同口径(未掌握先重学,
+                    // 否则下一必修课;必修全过关去整卷毕业考),直达 Coach 带练
+                    today: { AnyView(Group {
+                        if let nx = v134FirstUnmasteredRequired(store)
+                            ?? v134NextRequiredLesson(store) {
+                            CoachView(lesson: nx)
+                                .environmentObject(store).environmentObject(theme)
+                        } else {
+                            MockListView()
+                                .environmentObject(store).environmentObject(theme)
+                        }
+                    }) },
+                    tools: { AnyView(AllToolsView()
+                        .environmentObject(store).environmentObject(theme)) },
+                    fanwen: { AnyView(SampleLessonView(kind: "fanwen")
+                        .environmentObject(store).environmentObject(theme)) },
+                    wrong: { AnyView(WrongCategoryView()
+                        .environmentObject(store).environmentObject(theme)) },
+                    // 分类练:旧 CategoryListView(大类/小类/入门5·标准10·强化20),
+                    // 练习锁口径同旧 PracticeView(未过关1节必修只显锁卡+去学入口)
+                    cats: { AnyView(Group {
+                        if v134PracticeUnlocked(store) {
+                            ScrollView {
+                                CategoryListView().padding(16)
+                            }
+                            .navigationTitle("按大类小类练")
+                        } else {
+                            VStack(spacing: 14) {
+                                V134LockedCard(title: "行测还没解锁",
+                                               why: "先过关1节必修课,这里自动解锁。没学会先刷题只会猜,猜对也不算会。")
+                                NextLessonLink()
+                            }
+                            .padding(16)
+                            .navigationTitle("按大类小类练")
+                        }
+                    }.environmentObject(store).environmentObject(theme)) },
+                    // 时政答题链:旧 ShizhengView(带练+条目+刷题+错题重做+记账),
+                    // 切片缓存列表只作离线看条目,不替代答题链
+                    shizheng: { AnyView(ShizhengView()
+                        .environmentObject(store).environmentObject(theme)) },
+                    holder: kgHolder,
+                    essay: {
+                        EssayView()
+                    }, courses: {
+                        NavigationStack { RepeatView() }
+                    }, mine: {
+                        MineView()
+                    })
+            } else {
+                // v141 底栏:行测/申论/学习(中间,默认)/课程/我的(旧界面回滚)
+                TabView(selection: $selectedTab) {
+                    PracticeView().tabItem { Label("行测", systemImage: "pencil.and.list.clipboard") }.tag(0)
+                    EssayView().tabItem { Label("申论", systemImage: "doc.text") }.tag(1)
+                    HomeView().tabItem { Label("学习", systemImage: "house") }.tag(2)
+                    NavigationStack { RepeatView() }.tabItem { Label("课程", systemImage: "arrow.triangle.2.circlepath") }.tag(3)
+                    MineView().tabItem { Label("我的", systemImage: "person") }.tag(4)
+                }
+            }
         }
         .environmentObject(store)
         .environmentObject(theme)
+        // 无条件启动影子灌库(不看 sliceOn):旧五页/切片页都跑,幂等去重在
+        // holder.startDeferred 与导入器静态锁内;切片根视图 onAppear 的同名
+        // 调用保留,只是重复触发、不会双灌。
+        .onAppear { kgHolder.startDeferred(legacyStore: store) }
         .tint(kTeal)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             store.flushPendingSave() // v143 退后台前等齐后台落盘,杀进程不丢最后一批
@@ -6587,6 +6660,7 @@ struct EssayListView: View {
 struct MineView: View {
     @EnvironmentObject var theme: ThemeStore
     @EnvironmentObject var store: Store
+    @AppStorage("kgNativeSlice") private var sliceOn = false // v144 切片开关(影子包默认关)
     @State private var sbKeyInput = ""
     @State private var dsKeyInput = ""
     @State private var keyHint = ""
@@ -6650,6 +6724,9 @@ struct MineView: View {
                             mineGridCard("同步", store.syncStatus.isEmpty ? "未同步" : store.syncStatus)
                         }.buttonStyle(CardPressStyle())
                     }
+                }
+                Section {
+                    Toggle("新版界面（行测/学习切片）", isOn: $sliceOn)
                 }
                 Section(header: Text("目标分与数据")) {
                     UiVersionPicker()

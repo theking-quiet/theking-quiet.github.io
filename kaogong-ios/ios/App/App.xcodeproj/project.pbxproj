@@ -21,6 +21,7 @@
 		AA11BB22CC33DD44EE55FF72 /* iso-bundle-2.json in Resources */ = {isa = PBXBuildFile; fileRef = AA11BB22CC33DD44EE55FF82 /* iso-bundle-2.json */; };
 		AA11BB22CC33DD44EE55FF73 /* iso-bundle-3.json in Resources */ = {isa = PBXBuildFile; fileRef = AA11BB22CC33DD44EE55FF83 /* iso-bundle-3.json */; };
 		AA11BB22CC33DD44EE55FF74 /* iso-bundle-4.json in Resources */ = {isa = PBXBuildFile; fileRef = AA11BB22CC33DD44EE55FF84 /* iso-bundle-4.json */; };
+		AA11BB22CC33DD44EE55FF75 /* iso-bundle-5.json in Resources */ = {isa = PBXBuildFile; fileRef = AA11BB22CC33DD44EE55FF85 /* iso-bundle-5.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -39,6 +40,7 @@
 		AA11BB22CC33DD44EE55FF82 /* iso-bundle-2.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "iso-bundle-2.json"; sourceTree = "<group>"; };
 		AA11BB22CC33DD44EE55FF83 /* iso-bundle-3.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "iso-bundle-3.json"; sourceTree = "<group>"; };
 		AA11BB22CC33DD44EE55FF84 /* iso-bundle-4.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "iso-bundle-4.json"; sourceTree = "<group>"; };
+		AA11BB22CC33DD44EE55FF85 /* iso-bundle-5.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "iso-bundle-5.json"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -89,6 +91,7 @@
 				AA11BB22CC33DD44EE55FF83 /* iso-bundle-3.json */,
 				AA11BB22CC33DD44EE55FF82 /* iso-bundle-2.json */,
 				AA11BB22CC33DD44EE55FF81 /* iso-bundle-1.json */,
+				AA11BB22CC33DD44EE55FF85 /* iso-bundle-5.json */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -165,6 +168,7 @@
 				AA11BB22CC33DD44EE55FF73 /* iso-bundle-3.json in Resources */,
 				AA11BB22CC33DD44EE55FF72 /* iso-bundle-2.json in Resources */,
 				AA11BB22CC33DD44EE55FF71 /* iso-bundle-1.json in Resources */,
+				AA11BB22CC33DD44EE55FF75 /* iso-bundle-5.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

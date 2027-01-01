@@ -4335,6 +4335,31 @@ fun RootContent(store: Store) {
     val ctx = LocalContext.current
     // v141 底栏:0行测 1申论 2学习(中间,默认进入) 3课程 4我的;新key丢弃旧版页签存档防串位
     var tab by rememberSaveable(key = "tab_v141") { mutableIntStateOf(2) }
+    // v144 原生切片开关（默认翻开 true）：只换行测(tab0)/学习(tab2) 两页内容，
+    // 申论/课程/我的与全部子页仍走旧 Screen 栈（带练/模考计时/同步/批改不丢）。
+    // 回滚：「我的」页开关关掉立即回旧五页（双向），或改默认值 false 出包。
+    // 不要按旧 entry patch 在 RootView 尾部整页替换 RootContent——那会丢旧栈。
+    var sliceOn by remember {
+        mutableStateOf(
+            ctx.getSharedPreferences("kaogong", Context.MODE_PRIVATE)
+                .getBoolean("kgNativeSlice", false)
+        )
+    }
+    val kgStore = remember(sliceOn) {
+        if (sliceOn) KgNativeStore.open(ctx.applicationContext) else null
+    }
+    // 影子灌库与入口开关解耦：无条件后台启动，sliceOn 只控制 tab0/tab2 的 UI
+    // 分流、不控制灌库——开关关着走旧五页时也先把新库灌好，将来翻开不用等
+    // 首次灌库（上方 kgStore 仍只在 sliceOn 时建，那是 UI 用的，不影响灌库：
+    // 导入器走 KgDatabase 单例，与 kgStore 同一实例）。复用 RootView 已异步
+    // 建好的 readyStore（即本 store 参数），不在此同步建 Store，防黑屏回归；
+    // 导入器自带延后 2 秒+IO 协程+静态 running 锁去重+meta 断点续灌，
+    // 重复启动安全，失败下次启动续灌。启动链 prefetch/pullIsoPack/cloudPull
+    // 仍由下方原 LaunchedEffect 跑，不重复补跑。影子期与旧启动链的 IO 竞争、
+    // 首屏影响未真机验（见 slices-complete/README.md）。
+    LaunchedEffect(store) {
+        KgBankImporter(ctx.applicationContext, store).startInBackground()
+    }
     val stackSaver = remember(store) {
         listSaver<List<Screen>, String>(
             save = { list -> list.mapNotNull { encodeScreen(it) } },
@@ -4564,7 +4589,36 @@ fun RootContent(store: Store) {
                 is Screen.MockReview -> MockReviewView(store, { pop() },
                     { push(Screen.Coach(it)) }, { k, t, n -> push(Screen.Quiz(k, t, n)) })
                 is Screen.Review -> ReviewQuizView(store) { pop() }
-                else -> when (tab) {
+                // v144 切片：tab0/2 共用同一调用点渲染 KgSliceTabContent（内部 route
+                // 状态切页不重置）。子任务 F：练习锁收进切片 KgSliceCore 统一判定
+                // （行测模块/学习书架/题目/做题同口径，legacyStore=store 为判定源），
+                // 入口层不再另判 tab0，避免双锁口径漂移；分类练仍走旧栈守卫。
+                // 其余页签与子页全走旧逻辑。
+                else -> if (sliceOn && kgStore != null && (tab == 0 || tab == 2)) {
+                    KgSliceTabContent(
+                        store = kgStore,
+                        tab = tab,
+                        onGoTab = { tab = it },
+                        onOpenMock = { push(Screen.MockList) },
+                        onOpenTodayTeaching = {
+                            val today = coachTodayLesson(store)?.first
+                            if (today != null) push(Screen.Coach(today))
+                            else push(Screen.Lessons)
+                        },
+                        onOpenTools = { push(Screen.Tools) },
+                        // 子任务 E:旧 Store 同一实例(出口复测卡/单账写穿/展示互读);
+                        // 分类练/时政答题链进旧 Screen 栈(练习锁由旧守卫判定,
+                        // 时政页不锁先带练,与旧学习页口径一致)
+                        legacyStore = store,
+                        onOpenCats = { push(Screen.Cats) },
+                        onOpenShizhengLegacy = { push(Screen.Shizheng) },
+                        onExitToLegacy = {
+                            ctx.getSharedPreferences("kaogong", Context.MODE_PRIVATE)
+                                .edit().putBoolean("kgNativeSlice", false).apply()
+                            sliceOn = false
+                        },
+                    )
+                } else when (tab) {
                     2 -> HomeView(store,
                         openCats = { push(Screen.Cats) },
                         openLessons = { push(Screen.Lessons) },
@@ -4612,7 +4666,13 @@ fun RootContent(store: Store) {
                         locked = !essayOk,
                         onGoLesson = { tab = 2; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
                     else -> MineView(store, { push(Screen.WrongCats) },
-                        { push(Screen.FavList) }, { push(Screen.Coach(it)) })
+                        { push(Screen.FavList) }, { push(Screen.Coach(it)) },
+                        sliceOn = sliceOn,
+                        onSliceToggle = { on ->
+                            ctx.getSharedPreferences("kaogong", Context.MODE_PRIVATE)
+                                .edit().putBoolean("kgNativeSlice", on).apply()
+                            sliceOn = on
+                        })
                 }
             }
         }
@@ -7512,7 +7572,8 @@ fun EssayListView(cat: String, entries: List<EssayEntry>, openEntry: (EssayEntry
 }
 
 @Composable
-fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, openLesson: (Lesson) -> Unit = {}) {
+fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, openLesson: (Lesson) -> Unit = {},
+             sliceOn: Boolean = true, onSliceToggle: (Boolean) -> Unit = {}) {
     var showSettings by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         TopBar("我的")
@@ -7566,6 +7627,18 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, open
                 }
             }
             item { TargetExportRow(store) }
+            item {
+                // v144 切片开关（双向）：关=行测/学习回旧页，其余页不变；立即生效不用重装。
+                Row(Modifier.fillMaxWidth().cardSurface().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("新版界面（行测/学习切片）", fontWeight = FontWeight.Bold)
+                        Text("申论、课程、我的和模考带练还是原来的页；关掉只把行测和学习换回旧页。",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = sliceOn, onCheckedChange = onSliceToggle)
+                }
+            }
             item {
                 Column(Modifier.fillMaxWidth().cardSurface().padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {

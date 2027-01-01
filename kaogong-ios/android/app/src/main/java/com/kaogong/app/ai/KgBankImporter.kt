@@ -1,8 +1,8 @@
 // 河南考公 App 个人自用 · 原生 v144 安卓全量灌库导入器
 // 拟入仓路径：kaogong-ios/android/app/src/main/java/com/kaogong/app/ai/KgBankImporter.kt
-// 首次启动后台把全量计分池（基线 53,421 题）分模块分批灌入 Room，logic 先行，
+// 首次启动后台把全量计分池（基线 55,957 题）分模块分批灌入 Room，logic 先行，
 // 其余模块随后；断点续灌、幂等、失败降级不崩、不挡首屏。
-// 进度口径：已灌 scored 题数 / 53,421（meta 与回调同口径）。
+// 进度口径：已灌 scored 题数 / 55,957（meta 与回调同口径）。
 //
 // 数据源全部复用现有 App 机制，本文件不新增明文落仓、不复制任何密钥：
 // - 主库分片：legacy Store.fetchData(file) 在线拉取 + 本机缓存
@@ -52,7 +52,7 @@ enum class KgFtsMode(val metaValue: String) {
     OFF("off"),
 }
 
-/** 灌库进度：imported 为库内 scored=1 实数，expected 为基线 53,421。 */
+/** 灌库进度：imported 为库内 scored=1 实数，expected 为基线 55,957。 */
 data class KgBankImportProgress(
     val imported: Int,
     val expected: Int,
@@ -75,8 +75,8 @@ class KgBankImporter(
     private val batchSize = 1_000
 
     companion object {
-        /** 计分池基线：主库计分 35,774 + 题包 pool=true 17,647 = 53,421。 */
-        const val EXPECTED_SCORED_COUNT = 53_421
+        /** 计分池基线：主库计分 35,774 + 题包 pool=true 20,183 = 55,957。 */
+        const val EXPECTED_SCORED_COUNT = 55_957
 
         /** 灌库顺序：logic 先行（题量最大、先打通），其余依次补齐六模块。 */
         val MODULE_ORDER = listOf("logic", "verbal", "math", "data", "common", "politics")

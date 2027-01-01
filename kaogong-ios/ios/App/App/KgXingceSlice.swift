@@ -4,7 +4,22 @@
 // 规则:每屏人话写明干嘛+一句例子;一条线唯一主按钮;不打卡不点卡;把握度不让用户点(系统按对错记)。
 // 数据:只走 KgNativeStore 分页 API,questions() 只出计分池(scored=1);
 //       所有题全混主题库按模块刷,不设任何单独入口。查库一律后台队列,失败降级提示不崩。
-// 未编译、未真机验证(见 REPORT.md / CHECKS.md)。
+// 未编译、未真机验证(见 slices-complete/README.md)。
+// v144 补齐(slices-complete):模考/今日教学/全部工具/每日范文/错题本以 legacy
+// 槽位(AnyView)嵌旧页(MockListView 整卷计时/CoachView 带练/AllToolsView 等),
+// 集成层在入口传满;槽位为空则不显示对应卡(独立灰度兜底,翻入口必须传满)。
+// 学习/行测页出现时补跑旧 HomeView/PracticeView 的题包预载,旧申论/课程页
+// 用题包不靠各自 onAppear 兜底。
+// 子任务 E 功能完全补残余:分类练(cats 槽位嵌旧 CategoryListView 大类/小类/
+// 入门5·标准10·强化20)、时政答题链(shizheng 槽位嵌旧 ShizhengView 带练+刷题+
+// 错题重做,缓存列表只作离线看条目、不替代答题链)、出口到期复测(学习页
+// KgExitRetestCard,到期才出现、1 道变式、做完排下一档,口径同旧 HomeView)、
+// 双账对齐(切片答题写穿旧 Store 单账 + 展示互读,见 kgRecordAnswerToLegacy)。
+// 子任务 F 练习锁统一:切片所有刷题入口(行测模块/学习书架直达/继续刷题/
+// 题目列表/做题页)统一旧 PracticeView 口径——未过关1节必修只显锁卡+去学
+// 入口,判定走旧 v134PracticeUnlocked(必修过关>=1,选修不计),见
+// KgPracticeLockedView 与各页 practiceUnlocked。分类练槽位已在入口加锁、
+// 模考走旧页6课锁、时政/范文首日不锁先带练,均不在此重复加锁。
 
 import SwiftUI
 import UIKit
@@ -17,16 +32,18 @@ final class KgSliceStoreHolder: ObservableObject {
     @Published private(set) var store: KgNativeStore?
     @Published private(set) var failed = false
     private var started = false
-    private var pendingLegacyStore: Store?
+    /// 旧 Store 同一实例(RootView 传入):出口复测/答题写穿单账/展示互读都走它。
+    /// @Published 保证晚到时学习/行测页能刷新出复测卡与旧账计数。
+    @Published private(set) var legacyStore: Store?
     private var importerStarted = false
 
     /// legacyStore 由根视图传入(RootView 现有 Store 同一实例):建库成功后启动全量灌库。
     /// 子页无参调用可能先于根视图带参调用,故带参调用晚到时也要补启动导入器,不能被 started 锁吞掉。
     func startDeferred(legacyStore: Store? = nil) {
-        if let legacyStore { pendingLegacyStore = legacyStore }
-        if let store, let pendingLegacyStore, !importerStarted {
+        if let legacyStore { self.legacyStore = legacyStore }
+        if let store, let legacy = self.legacyStore, !importerStarted {
             importerStarted = true
-            KgBankImporter(nativeStore: store, legacyStore: pendingLegacyStore)
+            KgBankImporter(nativeStore: store, legacyStore: legacy)
                 .startInBackground()
             return
         }
@@ -38,11 +55,11 @@ final class KgSliceStoreHolder: ObservableObject {
                 guard let self else { return }
                 if let made {
                     self.store = made
-                    if let pendingLegacyStore = self.pendingLegacyStore,
+                    if let legacyStore = self.legacyStore,
                        !self.importerStarted {
                         self.importerStarted = true
                         KgBankImporter(nativeStore: made,
-                                       legacyStore: pendingLegacyStore)
+                                       legacyStore: legacyStore)
                             .startInBackground()
                     }
                 } else {
@@ -50,6 +67,29 @@ final class KgSliceStoreHolder: ObservableObject {
                 }
             }
         }
+    }
+
+    /// 补跑旧 HomeView/PracticeView.onAppear 的题包预载(切片接管学习/行测后
+    /// 旧页 onAppear 不再触发):后台备题包、结算缓冲、拉题包,口径与旧页一致
+    /// (延后 0.6 秒不抢首帧)。legacyStore 未传时静默跳过。
+    func legacyPreload() {
+        guard let legacyStore else { return }
+        legacyStore.scheduleIsoBundleLoad()
+        Task {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            if Task.isCancelled { return }
+            legacyStore.flushIsoAnswers()
+            await legacyStore.pullIsoPackIfNeeded()
+        }
+    }
+
+    /// 子任务 F 练习锁判定:旧口径 v134PracticeUnlocked(必修过关>=1)。
+    /// legacyStore 优先用调用方同步传入的同一实例(根视图参数,首帧即有,
+    /// 不等 onAppear 才灌进 holder,免解锁用户冷启动闪锁卡);两处都无
+    /// (独立灰度未接线)时 fail-closed 只显锁卡,不默认放行刷题。
+    func practiceUnlocked(legacyStore passed: Store?) -> Bool {
+        guard let legacy = passed ?? legacyStore else { return false }
+        return v134PracticeUnlocked(legacy)
     }
 
     /// 降级页「再试一次」:清掉失败标记重新延后初始化。
@@ -121,7 +161,7 @@ let kgXingceModules: [KgXingceModule] = [
     KgXingceModule(key: "common", name: "常识判断",
                    humanLine: "练法律、历史、地理这些记住就能选的。",
                    example: "我国面积最大的省级行政区是哪个。"),
-    KgXingceModule(key: "verbal", name: "言语理解",
+    KgXingceModule(key: "verbal", name: "言语理解与表达",
                    humanLine: "练读懂一段话、选最合适的词和句子。",
                    example: "这段话主要在说什么,四个选项选一个。"),
     KgXingceModule(key: "logic", name: "判断推理",
@@ -135,18 +175,178 @@ let kgXingceModules: [KgXingceModule] = [
                    example: "今年收入 90 万、去年 72 万,今年比去年多几成。"),
 ]
 
+// MARK: - 旧页入口卡(模考/今日教学/工具等,嵌旧页不重写)
+
+/// 人话标题+一句副题的整行入口卡;destination 由集成层传旧页(AnyView 槽位)。
+struct KgLegacyEntryCard: View {
+    var title: String
+    var sub: String
+    var destination: () -> AnyView
+
+    var body: some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.body.weight(.semibold))
+                        .foregroundColor(.primary)
+                        .multilineTextAlignment(.leading)
+                    Text(sub).font(.caption).foregroundColor(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .foregroundColor(.secondary)
+            }
+            .padding(16)
+            .background(Color(.secondarySystemBackground))
+            .cornerRadius(14)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 双账对齐(单账写穿 + 展示互读)
+
+/// 旧 Store 是唯一权威账(已做/答对/错题/复测/同步),切片 progress 只留
+/// 续学位置与本机计数兜底。切片每答一题(已判分、选项已锁定,不重复触发)
+/// 同步写穿旧账,口径与旧刷题一致:
+/// - iso:<qid> 题包题:bufferIsoAnswer+flushIsoAnswers,只记题号/勾选/模块长名
+///   + 本地错题计数,题面绝不进 wrong/reviewQueue/同步明文;
+/// - main:<id> 主库题:走旧 recordQuizQ 全套(错题本/1-3-7-14 复测/事件账本),
+///   材料按导入器合并标记拆回 material/stem,module 记「大类/小类」
+///   (小类须在 kFenbiCats 该大类下才记小类,否则记大类),key/qid 用主库 id;
+/// - 未知 id 命名空间:fail-closed 不写旧账(导入器只产 main:/iso: 两类)。
+/// pickedOriginal/correctOriginal 均为洗牌前原下标。展示侧互读:模块已做/答对
+/// 直接读旧账 doneOfCat/rightOfCat(写穿后旧账恒含切片答题)。
+func kgRecordAnswerToLegacy(legacy: Store, moduleKey: String, question q: KgQuestion,
+                            pickedOriginal: Int, correctOriginal: Int, correct: Bool) {
+    let longName = kgXingceModules.first { $0.key == moduleKey }?.name ?? moduleKey
+    if q.id.hasPrefix("iso:") {
+        let qid = String(q.id.dropFirst(4))
+        guard !qid.isEmpty else { return }
+        legacy.bufferIsoAnswer(qid: qid, correct: correct,
+                               picked: pickedOriginal, module: longName)
+        legacy.flushIsoAnswers()
+    } else if q.id.hasPrefix("main:"),
+              let mainId = Int(q.id.dropFirst(5)) {
+        let marker = "\n【材料结束】\n"
+        var material: String? = nil
+        var stemOnly = q.stem
+        if let cut = q.stem.range(of: marker) {
+            material = String(q.stem[..<cut.lowerBound])
+            stemOnly = String(q.stem[cut.upperBound...])
+        }
+        let sub = (q.sub ?? "").trimmingCharacters(in: .whitespaces)
+        let subValid = !sub.isEmpty && (kFenbiCats.first { $0.name == longName }?
+            .subs.contains { $0.name == sub } ?? false)
+        let catKey = subValid ? "\(longName)/\(sub)" : longName
+        var qq = QuizQ(key: mainId, stem: stemOnly, options: q.options,
+                       answer: correctOriginal, explain: q.analysis ?? "",
+                       material: material, module: catKey, qid: mainId)
+        if subValid { qq.subcat = catKey }
+        legacy.recordQuizQ(qq, correct: correct, picked: pickedOriginal)
+    }
+    // 未知命名空间不写旧账,防污染统计/错题
+}
+
+// MARK: - 出口到期复测卡(口径同旧 HomeView.exitRetestCard)
+
+/// 到期才出现:1 道变式(课内题洗牌抽一),点开走旧 quizCover 即时判分,
+/// 做完 v134CompleteExitRetest 排下一档(1/3/7 天)。无到期/无旧 Store 时不占位。
+struct KgExitRetestCard: View {
+    @ObservedObject var holder: KgSliceStoreHolder
+
+    var body: some View {
+        Group {
+            if let legacy = holder.legacyStore, let due = v134DueExitRetest() {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("到期复测 · \(due.lesson.id)「\(due.lesson.title)」")
+                        .font(.headline)
+                    Text("出口复测到期,做 1 道变式确认真会,不挡主线。")
+                        .font(.caption).foregroundColor(.secondary)
+                    Button {
+                        let pool = due.lesson.quiz.map {
+                            QuizQ(key: stableIntKey($0.s, $0.o, $0.a), stem: $0.s, options: $0.o,
+                                  answer: $0.a, explain: $0.w, material: $0.d ?? due.lesson.data,
+                                  module: due.lesson.mod, qid: nil)
+                        }.filter { $0.options.count >= 2 && $0.answer < $0.options.count }
+                        let base = pool.isEmpty
+                            ? QuizQ(key: stableIntKey(due.lesson.ex.s, due.lesson.ex.o, due.lesson.ex.a),
+                                    stem: due.lesson.ex.s, options: due.lesson.ex.o, answer: due.lesson.ex.a,
+                                    explain: due.lesson.ex.w, material: due.lesson.data,
+                                    module: due.lesson.mod, qid: nil)
+                            : pool[v134Permutation(count: pool.count, seedText: "exit-retest-idx-\(due.lesson.id)-\(due.due)").first ?? 0]
+                        let q = v134ShuffledQuizQ(base, seedText: "exit-retest-\(due.lesson.id)-\(due.due)")
+                        legacy.quizCover = QuizCover(title: "出口复测 · \(due.lesson.id) 1道变式",
+                            questions: [q],
+                            onFinish: { _, _ in v134CompleteExitRetest(due.lesson.id) })
+                    } label: {
+                        Text("开始复测 1 道 ›").font(.subheadline.bold())
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(Color(.secondarySystemBackground))
+                            .cornerRadius(12).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.secondarySystemBackground))
+                .cornerRadius(14)
+            }
+        }
+    }
+}
+
+// MARK: - 练习锁卡(子任务 F:双端统一旧口径)
+
+/// 未过关1节必修时的唯一刷题呈现:旧 V134LockedCard + NextLessonLink
+/// 去学入口,文案与旧 PracticeView 一致,不另造一套锁样式。
+/// NextLessonLink 需 EnvironmentObject Store(入口 RootView 已注入;
+/// 独立灰度调用方须同样注入,否则去学入口无法构造)。
+struct KgPracticeLockedView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            V134LockedCard(title: "行测还没解锁",
+                           why: "先过关1节必修课,这里自动解锁。没学会先刷题只会猜,猜对也不算会。")
+            NextLessonLink()
+        }
+    }
+}
+
 // MARK: - 学习首页(书架布局)
 
 /// 学习页(底栏中间,默认页):继续学习主卡(唯一主按钮)+ 书架网格 + 时政入口。
 /// 书架卡点进去直达对应模块题目列表,不进二级页选卡。
 struct KgStudyHomeView: View {
     @ObservedObject var holder: KgSliceStoreHolder
+    // 旧页槽位(集成层传满才不丢功能):今日教学 Coach 直达/全部工具/每日范文/错题本/模考
+    var today: (() -> AnyView)? = nil
+    var tools: (() -> AnyView)? = nil
+    var fanwen: (() -> AnyView)? = nil
+    var wrong: (() -> AnyView)? = nil
+    var mock: (() -> AnyView)? = nil
+    // 时政答题链旧页(带练+刷题+错题重做);缓存列表只作离线看条目
+    var shizheng: (() -> AnyView)? = nil
+    // 分类练旧页(续学进的行测页也要有入口)
+    var cats: (() -> AnyView)? = nil
+    // 子任务 F:旧 Store 同一实例(根视图同步传入),练习锁判定源
+    var legacyStore: Store? = nil
     @State private var goPractice = false
+
+    private var practiceUnlocked: Bool {
+        holder.practiceUnlocked(legacyStore: legacyStore)
+    }
 
     private var shelfLessons: [KgShelfLesson] {
         kgXingceModules.map { m in
-            KgShelfLesson(id: m.key, title: m.name, humanLine: m.humanLine,
-                          module: m.key, progress: 0, isRequired: true)
+            // 展示互读:已做数读旧账(分类练/模考/带练/切片写穿都在旧账)
+            let done = holder.legacyStore?.doneOfCat(m.name) ?? 0
+            return KgShelfLesson(
+                id: m.key, title: m.name,
+                humanLine: m.humanLine + (done > 0 ? " · 已做 \(done) 题" : ""),
+                module: m.key, progress: 0, isRequired: true)
         }
     }
 
@@ -155,27 +355,58 @@ struct KgStudyHomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     KgHumanHeader(title: "今天学什么",
-                                  humanLine: "点下面大按钮接着上次往下学,不用自己挑。",
-                                  example: "上次做到言语理解第 12 题,点一下就回到那道题附近。")
-                    KgContinueLearningCard(
-                        info: KgContinueInfo(
-                            headline: "继续学习",
-                            humanLine: "先看老师做一题,再照着做,最后自己做一题。",
-                            buttonTitle: "继续学习")) {
-                        goPractice = true
+                                  humanLine: practiceUnlocked
+                                      ? "点下面大按钮接着上次往下学,不用自己挑。"
+                                      : "先过关1节必修课,刷题和书架自动开。先点下面今日教学,老师带你做一课。",
+                                  example: practiceUnlocked
+                                      ? "上次做到言语理解第 12 题,点一下就回到那道题附近。"
+                                      : "先看老师做一题,再照着点、填空,过关这一课就能开始刷题。")
+                    // 出口到期复测排最前(到期才出现,不挡主线,同旧学习页)
+                    if holder.legacyStore != nil, v134DueExitRetest() != nil {
+                        KgExitRetestCard(holder: holder)
+                            .padding(.horizontal, 16)
                     }
-                    Text("书架:点一本就开始练这一块")
-                        .font(.headline).padding(.horizontal, 16)
-                    KgBookshelfGrid(lessons: shelfLessons) { lesson in
-                        selectedModule = lesson.id
+                    // 今日教学一条线排在刷题续学之前:教学优先,老师带练不对空白写。
+                    if let today {
+                        KgLegacyEntryCard(
+                            title: "今日教学一条线",
+                            sub: "老师带你做:先看老师做,再照着点、填空,最后自己做一题。点开就是今天这一课。",
+                            destination: today)
+                            .padding(.horizontal, 16)
+                    }
+                    if practiceUnlocked {
+                        KgContinueLearningCard(
+                            info: KgContinueInfo(
+                                headline: "继续学习",
+                                humanLine: "先看老师做一题,再照着做,最后自己做一题。",
+                                buttonTitle: "继续学习")) {
+                            goPractice = true
+                        }
+                        Text("书架:点一本就开始练这一块")
+                            .font(.headline).padding(.horizontal, 16)
+                        KgBookshelfGrid(lessons: shelfLessons) { lesson in
+                            selectedModule = lesson.id
+                        }
+                    } else {
+                        // 书架直达/继续刷题的锁:只显锁卡+去学(今日教学
+                        // 在上方、时政/范文/工具在下方,按旧口径不锁)。
+                        KgPracticeLockedView()
+                            .padding(.horizontal, 16)
+                    }
+                    if let shizheng {
+                        KgLegacyEntryCard(
+                            title: "每月时政(带练 + 做题)",
+                            sub: "先带练怎么记,再看条目做题,错题自动收好可重做。",
+                            destination: shizheng)
+                            .padding(.horizontal, 16)
                     }
                     NavigationLink {
                         KgShizhengListView(holder: holder)
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("每月时政").font(.body.weight(.semibold))
-                                Text("这个月的大事一条条看,看完能认出来就行。")
+                                Text("离线看时政条目").font(.body.weight(.semibold))
+                                Text("已缓存的大事一条条看,没网也能看;做题去上面带练页。")
                                     .font(.caption).foregroundColor(.secondary)
                             }
                             Spacer()
@@ -188,13 +419,42 @@ struct KgStudyHomeView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
+                    if let mock {
+                        KgLegacyEntryCard(
+                            title: "模拟考试(整卷限时)",
+                            sub: "120 题整卷,点开选一套,进考场自动计时;没解锁会告诉你还差几课。",
+                            destination: mock)
+                            .padding(.horizontal, 16)
+                    }
+                    if let fanwen {
+                        KgLegacyEntryCard(
+                            title: "每日范文",
+                            sub: "先带练拆结构,再仿写一句,不一上来就写整篇。",
+                            destination: fanwen)
+                            .padding(.horizontal, 16)
+                    }
+                    if let wrong {
+                        KgLegacyEntryCard(
+                            title: "错题本",
+                            sub: "答错的自动收进来,按类重练,错因看得见。",
+                            destination: wrong)
+                            .padding(.horizontal, 16)
+                    }
+                    if let tools {
+                        KgLegacyEntryCard(
+                            title: "全部工具",
+                            sub: "背诵、弱项、每日一练、申论教程、资料都在这里,先带练再动手。",
+                            destination: tools)
+                            .padding(.horizontal, 16)
+                    }
+                    Spacer(minLength: 0).frame(height: 16)
                 }
                 .padding(.top, 16)
             }
             .navigationTitle("学习")
             .navigationDestination(isPresented: $goPractice) {
-                KgXingceHomeView(holder: holder)
+                KgXingceHomeView(holder: holder, mock: mock, cats: cats,
+                                 legacyStore: legacyStore)
             }
             // navigationDestination(item:) 是 iOS 17 API,工程 deployment target 16.0 会编译失败;
             // 用 iOS 16 的 isPresented 派生绑定等价实现(选中模块非空即 push,pop 时清空)。
@@ -203,11 +463,15 @@ struct KgStudyHomeView: View {
                 set: { if !$0 { selectedModule = nil } }
             )) {
                 if let module = selectedModule {
-                    KgQuestionListView(holder: holder, module: module)
+                    KgQuestionListView(holder: holder, module: module,
+                                       legacyStore: legacyStore)
                 }
             }
         }
-        .onAppear { holder.startDeferred() }
+        .onAppear {
+            holder.startDeferred()
+            holder.legacyPreload()
+        }
     }
 
     @State private var selectedModule: String?
@@ -217,18 +481,52 @@ struct KgStudyHomeView: View {
 
 struct KgXingceHomeView: View {
     @ObservedObject var holder: KgSliceStoreHolder
+    // 旧模考页槽位(MockListView:整卷 120 题限时+锁判定在旧页内),为空不显示入口卡
+    var mock: (() -> AnyView)? = nil
+    // 分类练槽位(旧 CategoryListView:大类/小类/入门5·标准10·强化20),为空不显示
+    var cats: (() -> AnyView)? = nil
+    // 子任务 F:旧 Store 同一实例(根视图同步传入),练习锁判定源
+    var legacyStore: Store? = nil
+
+    private var practiceUnlocked: Bool {
+        holder.practiceUnlocked(legacyStore: legacyStore)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if !practiceUnlocked {
+                        // 行测页练习锁:未过关1节必修只显锁卡+去学(同旧
+                        // PracticeView,模考/分类/模块入口一并藏在锁后;
+                        // 分类练槽位自身的锁在解锁后仍由入口判定,不重复)。
+                        KgPracticeLockedView()
+                            .padding(.horizontal, 16)
+                    } else {
                     KgHumanHeader(title: "行测练哪一块",
                                   humanLine: "点一块就开始做题,做完一道自动下一道,不用打卡。",
                                   example: "点「资料分析」,先找数、再列式、最后算。")
                         .padding(.horizontal, 16)
+                    // 整卷模考入口与旧行测页一致放在模块之前:计时只在模考内,进考场自动计。
+                    if let mock {
+                        KgLegacyEntryCard(
+                            title: "模拟考试(整卷限时)",
+                            sub: "120 题整卷,点开选一套,进考场自动计时;没解锁会告诉你还差几课。",
+                            destination: mock)
+                            .padding(.horizontal, 16)
+                    }
+                    // 分类练走旧页全套(大类→小类→三档练法+建议);模块刷题不替代分类练法
+                    if let cats {
+                        KgLegacyEntryCard(
+                            title: "按大类小类练",
+                            sub: "点开选大类、再选小类,按入门 5 题、标准 10 题、强化 20 题练,哪类弱补哪类。",
+                            destination: cats)
+                            .padding(.horizontal, 16)
+                    }
                     ForEach(kgXingceModules) { m in
                         NavigationLink {
-                            KgQuestionListView(holder: holder, module: m.key)
+                            KgQuestionListView(holder: holder, module: m.key,
+                                               legacyStore: legacyStore)
                         } label: {
                             HStack(spacing: 12) {
                                 Rectangle()
@@ -242,6 +540,12 @@ struct KgXingceHomeView: View {
                                     Text("比如:\(m.example)").font(.caption2)
                                         .foregroundColor(.secondary)
                                         .multilineTextAlignment(.leading)
+                                    // 展示互读:已做/答对读旧账单账
+                                    if let legacy = holder.legacyStore,
+                                       legacy.doneOfCat(m.name) > 0 {
+                                        Text("已做 \(legacy.doneOfCat(m.name)) 题 · 对 \(legacy.rightOfCat(m.name)) 题")
+                                            .font(.caption2).foregroundColor(.secondary)
+                                    }
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right")
@@ -254,13 +558,17 @@ struct KgXingceHomeView: View {
                         .buttonStyle(.plain)
                         .padding(.horizontal, 16)
                     }
+                    }
                     Spacer(minLength: 0)
                 }
                 .padding(.vertical, 16)
             }
             .navigationTitle("行测")
         }
-        .onAppear { holder.startDeferred() }
+        .onAppear {
+            holder.startDeferred()
+            holder.legacyPreload()
+        }
     }
 }
 
@@ -270,6 +578,12 @@ struct KgXingceHomeView: View {
 struct KgQuestionListView: View {
     @ObservedObject var holder: KgSliceStoreHolder
     var module: String
+    // 子任务 F:旧 Store 同一实例,练习锁判定源(直达/恢复导航也守卫)
+    var legacyStore: Store? = nil
+
+    private var practiceUnlocked: Bool {
+        holder.practiceUnlocked(legacyStore: legacyStore)
+    }
 
     @State private var questions: [KgQuestion] = []
     @State private var loading = false
@@ -280,7 +594,14 @@ struct KgQuestionListView: View {
 
     var body: some View {
         Group {
-            if holder.failed || loadFailed {
+            if !practiceUnlocked {
+                // 题目列表守卫:书架直达/恢复导航绕过入口呈现时仍只显
+                // 锁卡+去学,不出题面(与旧 Quiz 页守卫同口径)。
+                ScrollView {
+                    KgPracticeLockedView()
+                        .padding(16)
+                }
+            } else if holder.failed || loadFailed {
                 KgSliceUnavailableView(
                     humanLine: "题库这次没打开,不是你的问题,点下面再试。") {
                     loadFailed = false
@@ -312,7 +633,8 @@ struct KgQuestionListView: View {
                     ForEach(Array(questions.enumerated()), id: \.element.id) { idx, q in
                         NavigationLink {
                             KgQuizView(holder: holder, module: module,
-                                       questions: questions, startIndex: idx)
+                                       questions: questions, startIndex: idx,
+                                       legacyStore: legacyStore)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("第 \(idx + 1) 题").font(.caption)
@@ -343,15 +665,16 @@ struct KgQuestionListView: View {
         .navigationTitle(kgXingceModules.first { $0.key == module }?.name ?? module)
         .onAppear {
             holder.startDeferred()
-            if questions.isEmpty { loadNextPage(reset: true) }
+            // 未解锁不拉题:锁卡页不把题面装进内存列表
+            if practiceUnlocked && questions.isEmpty { loadNextPage(reset: true) }
         }
         .onChange(of: holder.store != nil) { ready in
-            if ready && questions.isEmpty { loadNextPage(reset: true) }
+            if ready && practiceUnlocked && questions.isEmpty { loadNextPage(reset: true) }
         }
     }
 
     private func loadNextPage(reset: Bool) {
-        guard let store = holder.store, !loading else { return }
+        guard practiceUnlocked, let store = holder.store, !loading else { return }
         loading = true
         let offset = reset ? 0 : questions.count
         let moduleName = module
@@ -388,6 +711,12 @@ struct KgQuizView: View {
     var module: String
     var questions: [KgQuestion]
     var startIndex: Int
+    // 子任务 F:旧 Store 同一实例,练习锁判定源(直达/恢复导航也守卫)
+    var legacyStore: Store? = nil
+
+    private var practiceUnlocked: Bool {
+        holder.practiceUnlocked(legacyStore: legacyStore)
+    }
 
     @State private var index: Int = 0
     @State private var picked: Int? = nil        // 洗牌后下标
@@ -403,7 +732,10 @@ struct KgQuizView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if finished || question == nil {
+                if !practiceUnlocked {
+                    // 做题页守卫:未解锁只显锁卡+去学,不出题、不记账
+                    KgPracticeLockedView()
+                } else if finished || question == nil {
                     KgHumanHeader(title: "这一轮做完了",
                                   humanLine: "做了 \(doneCount) 道,对了 \(correctCount) 道。错的已经记下,以后会再出现让你重做。",
                                   example: "点下面按钮回列表,再挑一块接着练。")
@@ -503,12 +835,23 @@ struct KgQuizView: View {
     }
 
     private func pick(_ i: Int, question q: KgQuestion, correctIndex: Int) {
-        guard picked == nil else { return }
+        // 未解锁不判分不记账(呈现层已锁,此处防直达/状态恢复绕过)
+        guard practiceUnlocked, picked == nil else { return }
         picked = i
         doneCount += 1
         let right = correctIndex >= 0 && i == correctIndex
         if right { correctCount += 1 }
         writeProgress(question: q, picked: i, correct: right, judged: correctIndex >= 0)
+        // 单账写穿:已判分才写旧账(答案口径异常不判、不写),原下标入账
+        if correctIndex >= 0, let legacy = holder.legacyStore {
+            let shuffled = kgShuffledOptions(q)
+            kgRecordAnswerToLegacy(
+                legacy: legacy, moduleKey: module, question: q,
+                pickedOriginal: shuffled.order.indices.contains(i) ? shuffled.order[i] : i,
+                correctOriginal: shuffled.order.indices.contains(correctIndex)
+                    ? shuffled.order[correctIndex] : correctIndex,
+                correct: right)
+        }
     }
 
     private func next() {
@@ -661,7 +1004,20 @@ struct KgSliceRootView<Essay: View, Courses: View, Mine: View>: View {
     // RootView 现有 Store 同一实例(ENTRY-PATCH 改动1/2):建库成功后触发全量灌库。
     // 默认 nil 兼容无参旧调用;memberwise 参数序 legacyStore 在最前,与入口 patch 一致。
     var legacyStore: Store? = nil
-    @StateObject private var holder = KgSliceStoreHolder()
+    // 旧页槽位(v144 补齐,翻入口必须传满):模考/今日教学/全部工具/每日范文/错题本。
+    // 用 AnyView 槽位而非再加五个泛型参数,入口构造旧页时包一层 AnyView 即可。
+    var mock: (() -> AnyView)? = nil
+    var today: (() -> AnyView)? = nil
+    var tools: (() -> AnyView)? = nil
+    var fanwen: (() -> AnyView)? = nil
+    var wrong: (() -> AnyView)? = nil
+    // 子任务 E:分类练/时政答题链旧页槽位,翻入口必须传满
+    var cats: (() -> AnyView)? = nil
+    var shizheng: (() -> AnyView)? = nil
+    // holder 由集成层 RootView 持有并传入:RootView 无条件 onAppear 启动影子
+    // 灌库(sliceOn=false 也灌),切片与影子共用同一 holder/同一库文件,防双开。
+    // 独立灰度调用方须自备一个 holder 传入(全 App 只建一个)。
+    @ObservedObject var holder: KgSliceStoreHolder
     @State private var selection: Int = KgTabSpec.defaultTab.rawValue
     @ViewBuilder var essay: () -> Essay
     @ViewBuilder var courses: () -> Courses
@@ -669,11 +1025,15 @@ struct KgSliceRootView<Essay: View, Courses: View, Mine: View>: View {
 
     var body: some View {
         KgFiveTabShell(selection: $selection) {
-            KgXingceHomeView(holder: holder)
+            KgXingceHomeView(holder: holder, mock: mock, cats: cats,
+                             legacyStore: legacyStore)
         } essay: {
             essay()
         } study: {
-            KgStudyHomeView(holder: holder)
+            KgStudyHomeView(holder: holder, today: today, tools: tools,
+                            fanwen: fanwen, wrong: wrong, mock: mock,
+                            shizheng: shizheng, cats: cats,
+                            legacyStore: legacyStore)
         } courses: {
             courses()
         } mine: {
@@ -703,7 +1063,7 @@ func kgCorrectIndex(answer: String, optionCount: Int) -> Int {
 }
 
 /// 选项按题号种子稳定洗牌:同一道题每次进来顺序一致,正解位置不固定。
-func kgShuffledOptions(_ q: KgQuestion) -> (options: [String], correctIndex: Int) {
+func kgShuffledOptions(_ q: KgQuestion) -> (options: [String], correctIndex: Int, order: [Int]) {
     let opts = q.options
     let correct = kgCorrectIndex(answer: q.answer, optionCount: opts.count)
     var order = Array(opts.indices)
@@ -727,5 +1087,5 @@ func kgShuffledOptions(_ q: KgQuestion) -> (options: [String], correctIndex: Int
     }
     let shuffled = order.map { opts[$0] }
     let newCorrect = correct >= 0 ? (order.firstIndex(of: correct) ?? -1) : -1
-    return (shuffled, newCorrect)
+    return (shuffled, newCorrect, order)
 }

@@ -11,7 +11,22 @@
 // 出题只出计分池（scoredOnly=true，未经门禁判定的题不进刷题，fail-closed）。
 // 所有 DAO 调用 suspend + Dispatchers.IO，绝不在主线程查库、不开 allowMainThreadQueries。
 // 红线：同步码 / API Key 绝不写入 progress / meta；本文件不碰同步与共行逻辑。
-// 状态：未编译、未真机验证（见 REPORT.md）。
+// 状态：未编译、未真机验证（见 slices-complete/README.md）。
+// v144 补齐（slices-complete）：申论/课程/我的不再占位/空书架——由集成层把旧页
+// 以 legacy 槽位嵌进来（legacyEssay/legacyCourses/legacyMine，旧页自带同步/批改/
+// 带练/错题收藏）；模考/今日教学/全部工具以回调进旧 Screen 栈（onOpenMock/
+// onOpenTodayTeaching/onOpenTools），不重写。安卓推荐入口是 KgSliceTabContent
+// 嵌进旧 RootContent（旧栈/三锁/底栏全保留），KgXingceSliceRoot 保留给独立灰度。
+// 子任务 E 功能完全补残余：分类练（onOpenCats→旧 CategoryPageView 大类/小类/
+// 入门5·标准10·强化20）、时政答题链（onOpenShizhengLegacy→旧 ShizhengView 带练+
+// 刷题+错题重做，缓存列表只作离线看条目、不替代答题链）、出口到期复测
+// （学习页直接嵌旧 ExitReviewDueCard，无到期自隐藏）、双账对齐（切片答题写穿
+// 旧 Store 单账 + 展示互读取大，见 kgRecordAnswerToLegacy）。
+// 子任务 F 练习锁统一：切片所有刷题入口（行测模块/学习书架直达/继续刷题/
+// 题目列表/做题页）统一旧 PracticeView 口径——未过关 1 节必修只显锁卡+去学
+// 入口，判定走旧 practiceUnlocked（必修过关>=1，选修不计），守卫收在
+// KgSliceCore 一处（入口层不再另判，避免双锁口径漂移）。分类练走旧栈守卫、
+// 模考走旧页 6 课锁、时政/范文首日不锁先带练，均不在此重复加锁。
 package com.kaogong.app.ai
 
 import androidx.activity.compose.BackHandler
@@ -54,6 +69,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -227,6 +243,81 @@ fun kgParseAnswerIndex(answer: String, optionCount: Int): Int {
     return if (idx in 0 until optionCount) idx else -1
 }
 
+/** 原始选项（不剥「A.」前缀）：写穿旧账时用，与旧刷题 record 的 qKey 口径一致。 */
+fun kgRawOptions(optionsJson: String): List<String> = try {
+    val arr = JSONArray(optionsJson)
+    (0 until arr.length()).map { i ->
+        val item = arr.opt(i)
+        when (item) {
+            is String -> item
+            is JSONObject -> item.optString("text")
+                .ifEmpty { item.optString("label") }
+                .ifEmpty { item.optString("content") }
+                .ifEmpty { item.optString("title") }
+            else -> item?.toString() ?: ""
+        }
+    }
+} catch (_: Exception) {
+    emptyList()
+}
+
+/**
+ * 双账对齐（子任务 E）：旧 Store 是唯一权威账（已做/答对/错题/复测/同步），
+ * 切片 progress 只留续学位置与本机计数兜底。切片每答一题（已判分、选项已锁定，
+ * 不重复触发）同步写穿旧账，口径与旧刷题一致：
+ * - iso:<qid> 题包题：只记题号/勾选/模块长名（recordIsoAnswer）+ 本地错题计数
+ *   （recordIsoWrong/clearIsoWrong），题面绝不进 WrongItem/reviewQueue/同步明文；
+ * - main:<id> 主库题：走旧 record() 全套（错题本/1-3-7-14 复测/事件账本），
+ *   材料按导入器合并标记拆回 d/s、选项用原始文本，qKey 与旧刷题同题一致；
+ *   doneByMod 记「大类/小类」（小类须在 FENBI_CATS 该大类下才记小类，否则记大类）；
+ * - 未知 id 命名空间：fail-closed 不写旧账（导入器只产 main:/iso: 两类）。
+ * pickedOriginal/correctOriginal 均为洗牌前原下标。展示侧互读：模块已做/答对
+ * 取 max(旧账 doneOfCat/rightOfCat, 切片 perModule)，写穿后旧账恒不小于切片，
+ * max 只兜写穿上线前的切片本机计数（切片未曾交付，该计数实际为零）。
+ */
+fun kgRecordAnswerToLegacy(
+    ctx: android.content.Context,
+    legacy: Store,
+    moduleKey: String,
+    question: KgQuestionEntity,
+    pickedOriginal: Int,
+    correctOriginal: Int,
+    correct: Boolean,
+) {
+    val longName = kgXingceModule(moduleKey)?.title ?: moduleKey
+    when {
+        question.id.startsWith("iso:") -> {
+            val qid = question.id.removePrefix("iso:")
+            if (qid.isEmpty()) return
+            legacy.recordIsoAnswer(qid, correct, pickedOriginal, longName)
+            val legacyQid = legacy.isoLegacyQid(qid)
+            if (correct) clearIsoWrong(ctx, qid, legacyQid)
+            else recordIsoWrong(ctx, qid, legacyQid)
+        }
+        question.id.startsWith("main:") -> {
+            val mainId = question.id.removePrefix("main:").toIntOrNull() ?: return
+            val marker = "\n【材料结束】\n"
+            val cut = question.stem.indexOf(marker)
+            val material = if (cut >= 0) question.stem.substring(0, cut) else ""
+            val stemOnly = if (cut >= 0) question.stem.substring(cut + marker.length) else question.stem
+            val sub = question.sub?.trim().orEmpty()
+            val subValid = sub.isNotEmpty() && FENBI_CATS.firstOrNull { it.name == longName }
+                ?.subs?.any { it.name == sub } == true
+            val catKey = if (subValid) "$longName/$sub" else longName
+            legacy.record(
+                catKey,
+                Question(
+                    id = mainId, s = stemOnly, o = kgRawOptions(question.optionsJson),
+                    a = correctOriginal, w = question.analysis ?: "", d = material,
+                    mod = longName, subcat = if (subValid) catKey else "",
+                ),
+                correct, pickedOriginal, "新版行测切片",
+            )
+        }
+        else -> Unit // 未知命名空间不写旧账，防污染统计/错题
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 路由（切片内部一条线，不引导航库；返回逐级退）
 // ---------------------------------------------------------------------------
@@ -247,17 +338,114 @@ private sealed interface KgSliceRoute {
 }
 
 /**
- * 行测垂直切片根组件。接入方式（最小 patch，见 nativeactivity.patch.md）：
- * NativeActivity 在开关打开时 setContent 里渲染本组件，store 由
- * KgNativeStore.open(this) 传入；onExitToLegacy 非空时「我的」页提供回旧版入口（灰度回滚）。
+ * 行测垂直切片根组件（独立五页壳，灰度/回滚用）。
+ * 申论/课程/我的优先嵌旧页：legacyEssay/legacyCourses/legacyMine 非空时直接渲染
+ * 旧页（旧页须由集成层用同一 legacy Store 构造并接好其内部导航回调）；
+ * 为空才回退占位/新库书架/新库我的——翻入口时三槽必须传满，否则功能仍丢。
+ * 模考/今日教学/全部工具走回调进旧导航栈，本文件不重写整卷计时与带练。
  */
 @Composable
 fun KgXingceSliceRoot(
     store: KgNativeStore,
     onExitToLegacy: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    legacyEssay: (@Composable () -> Unit)? = null,
+    legacyCourses: (@Composable () -> Unit)? = null,
+    legacyMine: (@Composable () -> Unit)? = null,
+    onOpenMock: (() -> Unit)? = null,
+    onOpenTodayTeaching: (() -> Unit)? = null,
+    onOpenTools: (() -> Unit)? = null,
+    // 子任务 E：旧 Store（出口复测卡+答题写穿单账）与分类练/时政答题链入口，
+    // 独立灰度也须传满，否则对应功能无入口（与模考等回调同口径）。
+    // 子任务 F：legacyStore 也是练习锁判定源，未传时 fail-closed 只显锁卡。
+    legacyStore: Store? = null,
+    onOpenCats: (() -> Unit)? = null,
+    onOpenShizhengLegacy: (() -> Unit)? = null,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(KG_DEFAULT_TAB_INDEX) }
+    KgSliceCore(
+        store = store,
+        tab = tab,
+        onGoTab = { tab = it },
+        showBottomBar = true,
+        legacyEssay = legacyEssay,
+        legacyCourses = legacyCourses,
+        onOpenMock = onOpenMock,
+        onOpenTodayTeaching = onOpenTodayTeaching,
+        onOpenTools = onOpenTools,
+        onExitToLegacy = onExitToLegacy,
+        legacyStore = legacyStore,
+        onOpenCats = onOpenCats,
+        onOpenShizhengLegacy = onOpenShizhengLegacy,
+        modifier = modifier,
+    )
+}
+
+/**
+ * 推荐入口（安卓）：只接管行测(tab=0)/学习(tab=2) 两页内容，不自带 Scaffold/底栏，
+ * 嵌在旧 RootContent 里——旧 Screen 栈（申论详情/课程带练 Coach/模考 MockList+
+ * MockExam 计时/全部工具/错题收藏）、三锁守卫、底栏、启动链全部原样保留，
+ * 翻入口后申论/课程/我的仍是旧页，功能不丢。集成层须在同一调用点渲染本组件
+ * （tab 0/2 共用一处），否则内部 route 状态在切页时重置。
+ * onOpenMock/onOpenTodayTeaching/onOpenTools 由集成层 push 旧 Screen；
+ * onGoTab 切旧底栏页签；onExitToLegacy 写开关 false 并切回旧行测/学习页。
+ */
+@Composable
+fun KgSliceTabContent(
+    store: KgNativeStore,
+    tab: Int,
+    onGoTab: (Int) -> Unit,
+    onOpenMock: () -> Unit,
+    onOpenTodayTeaching: () -> Unit,
+    onOpenTools: () -> Unit,
+    onExitToLegacy: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    // 子任务 E：legacyStore=旧 Store 同一实例（出口复测卡/单账写穿/展示互读）；
+    // onOpenCats/onOpenShizhengLegacy 由集成层 push 旧 Screen.Cats/Screen.Shizheng
+    // （分类练与时政答题链走旧页全套，练习锁由旧栈守卫统一判定）。
+    // 子任务 F：legacyStore 同时是切片刷题练习锁判定源，集成层必须传满。
+    legacyStore: Store? = null,
+    onOpenCats: (() -> Unit)? = null,
+    onOpenShizhengLegacy: (() -> Unit)? = null,
+) {
+    KgSliceCore(
+        store = store,
+        tab = tab,
+        onGoTab = onGoTab,
+        showBottomBar = false,
+        legacyEssay = null,
+        legacyCourses = null,
+        legacyMine = null,
+        onOpenMock = onOpenMock,
+        onOpenTodayTeaching = onOpenTodayTeaching,
+        onOpenTools = onOpenTools,
+        onExitToLegacy = onExitToLegacy,
+        legacyStore = legacyStore,
+        onOpenCats = onOpenCats,
+        onOpenShizhengLegacy = onOpenShizhengLegacy,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun KgSliceCore(
+    store: KgNativeStore,
+    tab: Int,
+    onGoTab: (Int) -> Unit,
+    showBottomBar: Boolean,
+    legacyEssay: (@Composable () -> Unit)?,
+    legacyCourses: (@Composable () -> Unit)?,
+    legacyMine: (@Composable () -> Unit)?,
+    onOpenMock: (() -> Unit)?,
+    onOpenTodayTeaching: (() -> Unit)?,
+    onOpenTools: (() -> Unit)?,
+    onExitToLegacy: (() -> Unit)?,
+    legacyStore: Store?,
+    onOpenCats: (() -> Unit)?,
+    onOpenShizhengLegacy: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val ctx = LocalContext.current
     var route by remember { mutableStateOf<KgSliceRoute>(KgSliceRoute.Root) }
     var progress by remember { mutableStateOf(KgXingceProgress()) }
     var counts by remember { mutableStateOf<Map<String, Int>?>(null) }
@@ -276,14 +464,17 @@ fun KgXingceSliceRoot(
         counts = loaded.second
     }
 
-    fun recordAnswer(moduleKey: String, questionId: String, offset: Int, index: Int, correct: Boolean) {
+    fun recordAnswer(
+        moduleKey: String, question: KgQuestionEntity, offset: Int, index: Int,
+        correct: Boolean, pickedOriginal: Int, correctOriginal: Int,
+    ) {
         val nowSec = System.currentTimeMillis() / 1000L
         val per = progress.perModule.toMutableMap()
         val old = per[moduleKey] ?: (0 to 0)
         per[moduleKey] = (old.first + 1) to (old.second + if (correct) 1 else 0)
         val next = progress.copy(
             module = moduleKey,
-            questionId = questionId,
+            questionId = question.id,
             offset = offset,
             index = index,
             done = progress.done + 1,
@@ -295,6 +486,39 @@ fun KgXingceSliceRoot(
         scope.launch(Dispatchers.IO) {
             store.progressPut(KG_XINGCE_PROGRESS_KEY, next.toJson(), nowSec)
         }
+        // 单账写穿：旧 Store 为权威账（错题/复测/同步都在旧账），切片计数只兜底展示。
+        if (legacyStore != null) {
+            kgRecordAnswerToLegacy(
+                ctx.applicationContext, legacyStore, moduleKey, question,
+                pickedOriginal, correctOriginal, correct,
+            )
+        }
+    }
+
+    // 展示互读：旧账各模块已做/答对（doneVersion 状态变化触发重组刷新）。
+    val legacyCounts: Map<String, Pair<Int, Int>> = if (legacyStore == null) {
+        emptyMap()
+    } else {
+        KG_XINGCE_MODULES.associate { m ->
+            m.key to (legacyStore.doneOfCat(m.title) to legacyStore.rightOfCat(m.title))
+        }
+    }
+    val legacyDoneTotal = legacyStore?.doneDisplay ?: 0
+    val legacyRightTotal = legacyStore?.rightCount ?: 0
+
+    // 子任务 F 练习锁统一守卫（全切片唯一判定点）：旧口径 practiceUnlocked
+    // =必修过关>=1（选修不计、刷题数不绕锁，与旧 PracticeView/栈守卫同源）。
+    // legacyStore 未传（独立灰度未接线）时无法判定过关，fail-closed 只显
+    // 锁卡，不默认放行刷题。roundPassed/lessonPassed 是 mutableState，
+    // 作 remember 键订阅：带练过关回来自动解锁，不用重进 App。
+    val practiceOk = remember(legacyStore?.roundPassed, legacyStore?.lessonPassed) {
+        legacyStore?.let { practiceUnlocked(ctx, it) } ?: false
+    }
+    // 锁卡「去学」出路：优先今日教学一条线（旧 Coach 带练）；独立灰度未传
+    // 回调时回学习页（今日教学卡在那里），不留点了没反应的空按钮。
+    val goLearn: () -> Unit = {
+        if (onOpenTodayTeaching != null) onOpenTodayTeaching()
+        else onGoTab(KG_DEFAULT_TAB_INDEX)
     }
 
     fun back() {
@@ -304,130 +528,171 @@ fun KgXingceSliceRoot(
             else -> KgSliceRoute.Root
         }
     }
+    // 嵌旧 RootContent 时：route 非 Root 本 handler 后注册优先退一层；
+    // route=Root 时禁用，旧栈/切页/双击退出 handler 原样生效。
     BackHandler(enabled = route !is KgSliceRoute.Root) { back() }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            if (route is KgSliceRoute.Root) {
-                KgBottomBar(
-                    selectedIndex = tab,
-                    onSelect = { tab = it },
+    val content: @Composable () -> Unit = {
+        when (val r = route) {
+            is KgSliceRoute.Root -> when (tab) {
+                // 行测页练习锁：未过关 1 节必修只显锁卡+去学（同旧
+                // PracticeView，模考/分类/模块入口一并藏在锁后不绕锁）。
+                0 -> if (!practiceOk) {
+                    KgPracticeLockedScreen(onGoLearn = goLearn)
+                } else KgModuleListScreen(
+                    counts = counts,
+                    progress = progress,
+                    legacyCounts = legacyCounts,
+                    onOpenCats = onOpenCats,
+                    onOpenModule = { route = KgSliceRoute.QuestionList(it) },
+                    onContinue = {
+                        val m = progress.module
+                        if (m != null && kgXingceModule(m) != null) {
+                            route = KgSliceRoute.QuestionList(m)
+                        } else {
+                            onGoTab(KG_DEFAULT_TAB_INDEX)
+                        }
+                    },
+                    onOpenMock = onOpenMock,
+                )
+
+                // 申论：旧页全套（真题/范文/批改/教程）优先，槽空才占位（独立灰度兜底）
+                1 -> if (legacyEssay != null) legacyEssay() else
+                    KgShenlunPlaceholderScreen(onGoStudy = { onGoTab(KG_DEFAULT_TAB_INDEX) })
+                // 课程：旧 RepeatView/Coach 带练优先，不再是可能为空的新库书架
+                3 -> if (legacyCourses != null) legacyCourses() else KgCoursesScreen(
+                    store = store,
+                    onOpenLesson = { route = KgSliceRoute.LessonDetail(it) },
+                    onGoStudy = { onGoTab(KG_DEFAULT_TAB_INDEX) },
+                )
+
+                // 我的：旧 MineView（同步/错题/收藏/设置/版本）优先
+                4 -> if (legacyMine != null) legacyMine() else KgMineScreen(
+                    progress = progress,
+                    onContinue = { onGoTab(KG_DEFAULT_TAB_INDEX) },
+                    onExitToLegacy = onExitToLegacy,
+                )
+
+                else -> KgStudyHomeScreen(
+                    counts = counts,
+                    progress = progress,
+                    practiceOk = practiceOk,
+                    onGoLearn = goLearn,
+                    legacyStore = legacyStore,
+                    legacyCounts = legacyCounts,
+                    legacyDoneTotal = legacyDoneTotal,
+                    legacyRightTotal = legacyRightTotal,
+                    onOpenShizhengLegacy = onOpenShizhengLegacy,
+                    onOpenModule = { key ->
+                        onGoTab(0)
+                        route = KgSliceRoute.QuestionList(key)
+                    },
+                    onContinue = {
+                        val m = progress.module
+                        if (m != null && kgXingceModule(m) != null) {
+                            onGoTab(0)
+                            route = KgSliceRoute.QuestionList(m)
+                        } else {
+                            onGoTab(0)
+                        }
+                    },
+                    onOpenShizheng = { route = KgSliceRoute.ShizhengList },
+                    onOpenTodayTeaching = onOpenTodayTeaching,
+                    onOpenMock = onOpenMock,
+                    onOpenTools = onOpenTools,
                 )
             }
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            when (val r = route) {
-                is KgSliceRoute.Root -> when (tab) {
-                    0 -> KgModuleListScreen(
-                        counts = counts,
-                        progress = progress,
-                        onOpenModule = { route = KgSliceRoute.QuestionList(it) },
-                        onContinue = {
-                            val m = progress.module
-                            if (m != null && kgXingceModule(m) != null) {
-                                route = KgSliceRoute.QuestionList(m)
-                            } else {
-                                tab = KG_DEFAULT_TAB_INDEX
-                            }
-                        },
-                    )
 
-                    1 -> KgShenlunPlaceholderScreen(onGoStudy = { tab = KG_DEFAULT_TAB_INDEX })
-                    3 -> KgCoursesScreen(
-                        store = store,
-                        onOpenLesson = { route = KgSliceRoute.LessonDetail(it) },
-                        onGoStudy = { tab = KG_DEFAULT_TAB_INDEX },
-                    )
+            // 题目列表守卫：书架直达/续学 route/状态恢复绕过入口呈现时，
+            // 这里仍只显锁卡，不出题面（与旧 Quiz 页守卫同口径）。
+            is KgSliceRoute.QuestionList -> if (!practiceOk) {
+                KgPracticeLockedScreen(onGoLearn = goLearn)
+            } else KgQuestionListScreen(
+                store = store,
+                moduleKey = r.moduleKey,
+                resumeOffset = if (progress.module == r.moduleKey) progress.offset else 0,
+                onBack = { back() },
+                onOpenQuiz = { questions, startIndex, baseOffset ->
+                    route = KgSliceRoute.Quiz(r.moduleKey, questions, startIndex, baseOffset)
+                },
+            )
 
-                    4 -> KgMineScreen(
-                        progress = progress,
-                        onContinue = { tab = KG_DEFAULT_TAB_INDEX },
-                        onExitToLegacy = onExitToLegacy,
+            // 做题页守卫：同上，未解锁不进做题、不记账。
+            is KgSliceRoute.Quiz -> if (!practiceOk) {
+                KgPracticeLockedScreen(onGoLearn = goLearn)
+            } else KgQuizScreen(
+                moduleKey = r.moduleKey,
+                questions = r.questions,
+                startIndex = r.startIndex,
+                baseOffset = r.baseOffset,
+                onBack = { back() },
+                onAnswered = { question, offset, index, correct, pickedOriginal, correctOriginal ->
+                    recordAnswer(
+                        r.moduleKey, question, offset, index, correct,
+                        pickedOriginal, correctOriginal,
                     )
+                },
+                onFinished = { back() },
+            )
 
-                    else -> KgStudyHomeScreen(
-                        counts = counts,
-                        progress = progress,
-                        onOpenModule = { key ->
-                            tab = 0
-                            route = KgSliceRoute.QuestionList(key)
-                        },
-                        onContinue = {
-                            val m = progress.module
-                            if (m != null && kgXingceModule(m) != null) {
-                                tab = 0
-                                route = KgSliceRoute.QuestionList(m)
-                            } else {
-                                tab = 0
-                            }
-                        },
-                        onOpenShizheng = { route = KgSliceRoute.ShizhengList },
-                    )
-                }
+            is KgSliceRoute.ShizhengList -> KgShizhengListScreen(
+                store = store,
+                onBack = { back() },
+                onOpen = { route = KgSliceRoute.ShizhengDetail(it) },
+            )
 
-                is KgSliceRoute.QuestionList -> KgQuestionListScreen(
-                    store = store,
-                    moduleKey = r.moduleKey,
-                    resumeOffset = if (progress.module == r.moduleKey) progress.offset else 0,
-                    onBack = { back() },
-                    onOpenQuiz = { questions, startIndex, baseOffset ->
-                        route = KgSliceRoute.Quiz(r.moduleKey, questions, startIndex, baseOffset)
-                    },
+            is KgSliceRoute.ShizhengDetail -> Column(Modifier.fillMaxSize()) {
+                KgTopBar(title = "时政详情", onBack = { back() })
+                KgReadingPage(
+                    title = r.item.title,
+                    humanLine = listOfNotNull(
+                        r.item.date?.takeIf { it.isNotBlank() },
+                        r.item.source?.takeIf { it.isNotBlank() }?.let { "来源：$it" },
+                    ).joinToString(" · ").ifEmpty { "先看标题和第一段，记住时间、地点、做了什么。" },
+                    paragraphs = (r.item.body ?: "")
+                        .split(Regex("\\n+"))
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .ifEmpty { listOf("这条时政暂时只有标题，正文还没缓存下来。先记住标题里的时间和事，正文补上后这里会显示全文。") },
+                    modifier = Modifier.weight(1f),
                 )
+            }
 
-                is KgSliceRoute.Quiz -> KgQuizScreen(
-                    moduleKey = r.moduleKey,
-                    questions = r.questions,
-                    startIndex = r.startIndex,
-                    baseOffset = r.baseOffset,
-                    onBack = { back() },
-                    onAnswered = { qid, offset, index, correct ->
-                        recordAnswer(r.moduleKey, qid, offset, index, correct)
-                    },
-                    onFinished = { back() },
+            is KgSliceRoute.LessonDetail -> Column(Modifier.fillMaxSize()) {
+                KgTopBar(title = "课程", onBack = { back() })
+                KgReadingPage(
+                    title = r.lesson.title,
+                    humanLine = r.lesson.humanLine?.takeIf { it.isNotBlank() }
+                        ?: "这节课先看老师怎么做，再照着点，不用一上来自己写。",
+                    paragraphs = listOf(
+                        "这节课的步骤播放（看老师做 → 照点 → 半成品填空 → 拼装模仿 → 独立短题）下一批接入。",
+                        "例：先看老师把一道题拆成三步，你照着点一遍，再自己做一道短的，过关才刷题。",
+                    ),
+                    modifier = Modifier.weight(1f),
                 )
-
-                is KgSliceRoute.ShizhengList -> KgShizhengListScreen(
-                    store = store,
-                    onBack = { back() },
-                    onOpen = { route = KgSliceRoute.ShizhengDetail(it) },
-                )
-
-                is KgSliceRoute.ShizhengDetail -> Column(Modifier.fillMaxSize()) {
-                    KgTopBar(title = "时政详情", onBack = { back() })
-                    KgReadingPage(
-                        title = r.item.title,
-                        humanLine = listOfNotNull(
-                            r.item.date?.takeIf { it.isNotBlank() },
-                            r.item.source?.takeIf { it.isNotBlank() }?.let { "来源：$it" },
-                        ).joinToString(" · ").ifEmpty { "先看标题和第一段，记住时间、地点、做了什么。" },
-                        paragraphs = (r.item.body ?: "")
-                            .split(Regex("\\n+"))
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() }
-                            .ifEmpty { listOf("这条时政暂时只有标题，正文还没缓存下来。先记住标题里的时间和事，正文补上后这里会显示全文。") },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                is KgSliceRoute.LessonDetail -> Column(Modifier.fillMaxSize()) {
-                    KgTopBar(title = "课程", onBack = { back() })
-                    KgReadingPage(
-                        title = r.lesson.title,
-                        humanLine = r.lesson.humanLine?.takeIf { it.isNotBlank() }
-                            ?: "这节课先看老师怎么做，再照着点，不用一上来自己写。",
-                        paragraphs = listOf(
-                            "这节课的步骤播放（看老师做 → 照点 → 半成品填空 → 拼装模仿 → 独立短题）下一批接入。",
-                            "例：先看老师把一道题拆成三步，你照着点一遍，再自己做一道短的，过关才刷题。",
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
             }
         }
+    }
+
+    if (showBottomBar) {
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                if (route is KgSliceRoute.Root) {
+                    KgBottomBar(
+                        selectedIndex = tab,
+                        onSelect = { onGoTab(it) },
+                    )
+                }
+            },
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) { content() }
+        }
+    } else {
+        // 嵌旧 RootContent：外层 Scaffold 已给底栏与安全区 padding，此处不再套一层，
+        // 避免双底栏/双倍内边距。
+        Box(modifier.fillMaxSize()) { content() }
     }
 }
 
@@ -497,23 +762,93 @@ private fun KgPrimaryButton(label: String, enabled: Boolean = true, onClick: () 
 }
 
 // ---------------------------------------------------------------------------
+// 练习锁卡（子任务 F：双端统一旧口径，未过关 1 节必修只显锁卡+去学入口）
+// ---------------------------------------------------------------------------
+
+/** 锁卡本体：直接用旧 LockedCard，文案双端一致，不另造一套锁样式。 */
+@Composable
+private fun KgPracticeLockedCard(onGoLearn: () -> Unit) {
+    LockedCard(
+        "行测还没解锁",
+        "先过关 1 节必修课，这里自动解锁。没学会先刷题只会猜，猜对也不算会。",
+        "去学当前必修课",
+        onGoLearn,
+    )
+}
+
+/** 整页锁（行测页/题目列表/做题页）：只显锁卡+去学，不出模块与题面。 */
+@Composable
+private fun KgPracticeLockedScreen(onGoLearn: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        KgPracticeLockedCard(onGoLearn = onGoLearn)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // 学习首页（默认页）：继续学习卡（唯一主按钮）+ 模块书架 + 时政入口
 // ---------------------------------------------------------------------------
+
+/** 旧页入口卡（模考/今日教学/全部工具）：人话一行 + 例子式副题，点开进旧页，不重写。 */
+@Composable
+private fun KgLegacyEntryCard(
+    title: String,
+    sub: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth().clickable(role = Role.Button) { onClick() },
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    sub, fontSize = 13.sp, lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
 
 @Composable
 private fun KgStudyHomeScreen(
     counts: Map<String, Int>?,
     progress: KgXingceProgress,
+    // 子任务 F：练习锁状态与去学出路由 KgSliceCore 统一判定后传入；
+    // 未解锁时继续刷题卡+书架直达换成锁卡，今日教学/时政/工具等不锁。
+    practiceOk: Boolean,
+    onGoLearn: () -> Unit,
     onOpenModule: (String) -> Unit,
     onContinue: () -> Unit,
     onOpenShizheng: () -> Unit,
+    onOpenTodayTeaching: (() -> Unit)? = null,
+    onOpenMock: (() -> Unit)? = null,
+    onOpenTools: (() -> Unit)? = null,
+    legacyStore: Store? = null,
+    legacyCounts: Map<String, Pair<Int, Int>> = emptyMap(),
+    legacyDoneTotal: Int = 0,
+    legacyRightTotal: Int = 0,
+    onOpenShizhengLegacy: (() -> Unit)? = null,
 ) {
     val lastModule = progress.module?.let { kgXingceModule(it) }
     val totalScored = counts?.values?.sum() ?: 0
-    val progress01 = if (totalScored > 0) (progress.done.toFloat() / totalScored).coerceIn(0f, 1f) else 0f
+    val progress01 = if (totalScored > 0) {
+        (maxOf(progress.done, legacyDoneTotal).toFloat() / totalScored).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    // 展示互读取大：写穿后旧账为准，切片本机计数只兜上线前存量。
+    val shownDoneTotal = maxOf(progress.done, legacyDoneTotal)
+    val shownRightTotal = maxOf(progress.right, legacyRightTotal)
     val shelfItems = KG_XINGCE_MODULES.map { m ->
         val count = counts?.get(m.key)
-        val done = progress.perModule[m.key]?.first ?: 0
+        val done = maxOf(progress.perModule[m.key]?.first ?: 0, legacyCounts[m.key]?.first ?: 0)
         KgShelfItem(
             id = m.key,
             title = m.title,
@@ -527,22 +862,54 @@ private fun KgStudyHomeScreen(
             progress01 = if (count != null && count > 0) (done.toFloat() / count).coerceIn(0f, 1f) else null,
         )
     }
-    KgBookshelfGrid(
-        items = shelfItems,
-        onOpen = onOpenModule,
-        header = {
+    // 页头抽成一份：解锁时作书架网格 header，未解锁时单独成列
+    // （书架不渲染，刷题入口只剩锁卡），两处不复制今日教学/时政等入口。
+    val headerContent: @Composable () -> Unit = {
             Column {
                 KgHumanHeader(
                     title = "学习",
-                    humanLine = "不用想先学哪、先刷哪。点下面大按钮接着上次走；想换一块，就点书架上的卡。",
-                    example = "例：上次做到言语理解第 5 题，点「继续学习」就回到那一块，不用重新找。",
+                    humanLine = if (practiceOk) {
+                        "不用想先学哪、先刷哪。点下面大按钮接着上次走；想换一块，就点书架上的卡。"
+                    } else {
+                        "先过关 1 节必修课，刷题和书架自动开。先点下面今日教学，老师带你做一课。"
+                    },
+                    example = if (practiceOk) {
+                        "例：上次做到言语理解第 5 题，点「继续学习」就回到那一块，不用重新找。"
+                    } else {
+                        "例：先看老师做一题，再照着点、填空，过关这一课就能开始刷题。"
+                    },
                 )
-                Box(Modifier.padding(horizontal = 16.dp)) {
+                // 出口到期复测（旧 ExitReviewDueCard 原样嵌：无到期自隐藏，有到期
+                // 1 道变式点选、答完按 1/3/7 天推进，与旧学习页同口径不重写）。
+                if (legacyStore != null && exitReviewDueLessons(legacyStore).isNotEmpty()) {
+                    Box(Modifier.padding(horizontal = 16.dp)) {
+                        ExitReviewDueCard(legacyStore)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+                // 今日教学一条线（旧 Coach 带练：看老师做→照点→填空→拼装→独立短题）
+                // 排在刷题续学之前：教学优先，不对空白写。回调为空（独立灰度）不显示。
+                if (onOpenTodayTeaching != null) {
+                    KgLegacyEntryCard(
+                        title = "今日教学一条线",
+                        sub = "老师带你做：先看老师做，再照着点、填空，最后自己做一题。点开就是今天这一课。",
+                        onClick = onOpenTodayTeaching,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                if (!practiceOk) {
+                    // 书架直达/继续刷题的锁：只显锁卡+去学（今日教学卡
+                    // 在上方、时政/工具在下方，均按旧口径不锁先带练）。
+                    Box(Modifier.padding(horizontal = 16.dp)) {
+                        KgPracticeLockedCard(onGoLearn = onGoLearn)
+                    }
+                } else Box(Modifier.padding(horizontal = 16.dp)) {
                     KgContinueLearningCard(
                         state = KgContinueState(
                             title = if (lastModule != null) "接着做：${lastModule.title}" else "从第一块开始",
                             humanLine = if (lastModule != null) {
-                                "已做 ${progress.done} 题、对 ${progress.right} 题。点按钮回到上次那一块，接着往下做。"
+                                "已做 $shownDoneTotal 题、对 $shownRightTotal 题。点按钮回到上次那一块，接着往下做。"
                             } else {
                                 "还没开始过。点按钮先看行测有哪几块，挑一块顺眼的，点进去做第一题。"
                             },
@@ -553,17 +920,61 @@ private fun KgStudyHomeScreen(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
+                if (onOpenMock != null) {
+                    KgLegacyEntryCard(
+                        title = "模拟考试（整卷限时）",
+                        sub = "120 题整卷，点开选一套，进考场自动计时；没解锁会告诉你还差几课。",
+                        onClick = onOpenMock,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                if (onOpenTools != null) {
+                    KgLegacyEntryCard(
+                        title = "全部工具",
+                        sub = "每日范文、错题、弱项、背诵、申论教程都在这里，先带练再动手。",
+                        onClick = onOpenTools,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                // 时政答题链走旧页全套（带练→条目→刷题→错题重做→记账）；
+                // 下方缓存列表只作离线看条目，不替代答题链（功能不等价，见 README）。
+                if (onOpenShizhengLegacy != null) {
+                    KgLegacyEntryCard(
+                        title = "每月时政（带练 + 做题）",
+                        sub = "先带练怎么记，再看条目做题，错题自动收好可重做，原文在 App 内看。",
+                        onClick = onOpenShizhengLegacy,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
                 OutlinedButton(
                     onClick = onOpenShizheng,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(48.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Text("看每月时政（已缓存的，打开不用等）", fontSize = 15.sp)
+                    Text("离线看时政条目（已缓存的，打开不用等）", fontSize = 15.sp)
                 }
                 Spacer(Modifier.height(4.dp))
             }
-        },
-    )
+    }
+    if (practiceOk) {
+        KgBookshelfGrid(
+            items = shelfItems,
+            onOpen = onOpenModule,
+            header = headerContent,
+        )
+    } else {
+        // 未解锁不渲染书架网格（点一本直达刷题的入口整体收起），
+        // 页头单列滚动，锁卡与教学/时政/工具入口照常可达。
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+        ) {
+            item(key = "__kg_study_locked__") { headerContent() }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -576,6 +987,9 @@ private fun KgModuleListScreen(
     progress: KgXingceProgress,
     onOpenModule: (String) -> Unit,
     onContinue: () -> Unit,
+    onOpenMock: (() -> Unit)? = null,
+    legacyCounts: Map<String, Pair<Int, Int>> = emptyMap(),
+    onOpenCats: (() -> Unit)? = null,
 ) {
     val lastModule = progress.module?.let { kgXingceModule(it) }
     Column(Modifier.fillMaxSize()) {
@@ -589,9 +1003,37 @@ private fun KgModuleListScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // 整卷模考入口与旧行测页一致放在模块之前：计时只在模考内，进考场自动计。
+            if (onOpenMock != null) {
+                item(key = "__kg_mock__") {
+                    KgLegacyEntryCard(
+                        title = "模拟考试（整卷限时）",
+                        sub = "120 题整卷，点开选一套，进考场自动计时；没解锁会告诉你还差几课。",
+                        onClick = onOpenMock,
+                    )
+                }
+            }
+            // 分类练走旧 CategoryPageView 全套（大类→小类→入门5/标准10/强化20，
+            // 含题量/已做/正确率与练法建议）；模块刷题不替代分类练法。
+            if (onOpenCats != null) {
+                item(key = "__kg_cats__") {
+                    KgLegacyEntryCard(
+                        title = "按大类小类练",
+                        sub = "点开选大类、再选小类，按入门 5 题、标准 10 题、强化 20 题练，哪类弱补哪类。",
+                        onClick = onOpenCats,
+                    )
+                }
+            }
             items(KG_XINGCE_MODULES, key = { it.key }) { m ->
                 val count = counts?.get(m.key)
-                val doneRight = progress.perModule[m.key]
+                // 展示互读取大：旧账（含分类练/模考/带练）与切片计数谁大显示谁。
+                val sliceDoneRight = progress.perModule[m.key]
+                val legacyDoneRight = legacyCounts[m.key]
+                val doneRight = when {
+                    sliceDoneRight == null && legacyDoneRight == null -> null
+                    else -> maxOf(sliceDoneRight?.first ?: 0, legacyDoneRight?.first ?: 0) to
+                        maxOf(sliceDoneRight?.second ?: 0, legacyDoneRight?.second ?: 0)
+                }
                 Card(
                     modifier = Modifier.fillMaxWidth()
                         .clickable(role = Role.Button) { onOpenModule(m.key) },
@@ -785,7 +1227,10 @@ private fun KgQuizScreen(
     startIndex: Int,
     baseOffset: Int,
     onBack: () -> Unit,
-    onAnswered: (questionId: String, offset: Int, index: Int, correct: Boolean) -> Unit,
+    onAnswered: (
+        question: KgQuestionEntity, offset: Int, index: Int, correct: Boolean,
+        pickedOriginal: Int, correctOriginal: Int,
+    ) -> Unit,
     onFinished: () -> Unit,
 ) {
     val module = kgXingceModule(moduleKey)
@@ -877,7 +1322,10 @@ private fun KgQuizScreen(
                                 val correct = displayIdx == correctDisplay
                                 sessionDone += 1
                                 if (correct) sessionRight += 1
-                                onAnswered(question.id, baseOffset, index, correct)
+                                onAnswered(
+                                    question, baseOffset, index, correct,
+                                    originalIdx, correctOriginal,
+                                )
                             }
                         },
                     shape = RoundedCornerShape(12.dp),
@@ -1154,7 +1602,7 @@ private fun KgShenlunPlaceholderScreen(onGoStudy: () -> Unit) {
         )
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(
-                "这一版先把行测一条线跑通，申论带练下一批接进来。在此之前先在学习页把行测手感练起来，申论不落下、只是排队接入。",
+                "申论旧页还没接进来（集成层未传 legacyEssay 槽位）。正式翻入口的包里这里是申论全套：真题、范文、批改、教程。先回学习页，看到这页说明接线没接满，不要当成申论没了。",
                 fontSize = 14.sp, lineHeight = 21.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
