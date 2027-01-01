@@ -1,8 +1,8 @@
 // KgBankImporter.swift
 // 拟入仓路径: kaogong-ios/ios/App/App/KgBankImporter.swift
-// 原生 v144 全量灌库(个人自用):首次启动后台把全量计分池(基线 48,251 题)
+// 原生 v144 全量灌库(个人自用):首次启动后台把全量计分池(基线 53,421 题)
 // 分模块分批灌入 KgNativeStore(GRDB),logic 先行,其余模块随后;断点续灌、幂等、
-// 失败降级不崩、不挡首屏。进度口径:已灌 scored 题数 / 48,251(见 meta 与回调)。
+// 失败降级不崩、不挡首屏。进度口径:已灌 scored 题数 / 53,421(见 meta 与回调)。
 //
 // 数据源全部复用现有 App 机制,本文件不新增明文落仓、不复制任何密钥:
 // - 主库分片:legacy Store.fetchData(file) 在线拉取+本机缓存
@@ -34,7 +34,7 @@ enum KgFtsMode: String {
     case off = "off"
 }
 
-/// 灌库进度:imported 为库内 scored=1 实数,expected 为基线 48,251。
+/// 灌库进度:imported 为库内 scored=1 实数,expected 为基线 53,421。
 /// 数据在线更新后 imported 可能与 expected 不等,以 meta 的 mismatch 标记为准,不硬失败。
 struct KgBankImportProgress {
     var imported: Int
@@ -48,8 +48,8 @@ struct KgBankImportProgress {
 // MARK: - 导入器
 
 final class KgBankImporter {
-    /// 计分池基线:主库计分 35,774 + 题包 pool=true 12,477 = 48,251(IMPORT-SPEC 计数闭合)。
-    static let expectedScoredCount = 48_251
+    /// 计分池基线:主库计分 35,774 + 题包 pool=true 17,647 = 53,421(IMPORT-SPEC 计数闭合)。
+    static let expectedScoredCount = 53_421
     /// 灌库顺序:logic 先行(题量最大、先打通),其余依次补齐六模块。
     static let moduleOrder = ["logic", "verbal", "math", "data", "common", "politics"]
     static let licenseText = "personal-use-only; 不外传不商用，题面版权归原平台与命题机构，保留 source 署名"
