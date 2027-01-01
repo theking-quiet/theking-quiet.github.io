@@ -1,6 +1,7 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+apply plugin: 'com.google.devtools.ksp' // v144 原生切片：Room 注解处理走 KSP，不用 kapt
 
 android {
     namespace "com.kaogong.app.ai"
@@ -66,6 +67,10 @@ dependencies {
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.activity:activity-compose:1.9.3'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+    // v144 原生切片：Room 2.6.1（Apache-2.0，AndroidX）与 Kotlin 2.0.21 / KSP 2.0.21-1.0.28 / compileSdk 35 兼容
+    implementation 'androidx.room:room-runtime:2.6.1'
+    implementation 'androidx.room:room-ktx:2.6.1'
+    ksp 'androidx.room:room-compiler:2.6.1'
 }
 
 try {
@@ -75,4 +80,9 @@ try {
     }
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
+
+// v144 原生切片：Room schema 导出落盘（exportSchema=true），导出的 JSON 入仓供 iOS 对照 DDL
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }

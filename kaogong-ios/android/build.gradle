@@ -11,6 +11,9 @@ buildscript {
         classpath 'com.google.gms:google-services:4.4.0'
         classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21'
         classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.0.21'
+        // v144 原生切片：KSP 前缀必须与 Kotlin 2.0.21 对齐（2.0.21-1.0.28）。
+        // KSP / Room 均为 Apache-2.0（AndroidX / Google），保留署名、个人自用。
+        classpath 'com.google.devtools.ksp:symbol-processing-gradle-plugin:2.0.21-1.0.28'
 
         // NOTE: Do not place your application dependencies here; they belong
         // in the individual module build.gradle files
