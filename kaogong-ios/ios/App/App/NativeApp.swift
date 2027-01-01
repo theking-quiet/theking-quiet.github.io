@@ -7109,7 +7109,7 @@ final class ImageCache {
         if let img = mem.object(forKey: urlString as NSString) { return img }
         let file = fileURL(urlString)
         if let data = try? Data(contentsOf: file), let raw = UIImage(data: data) {
-            let img = raw.byPreparingForDisplay() ?? raw // v143 后台预解码,首帧不卡解码
+            let img = await raw.byPreparingForDisplay() ?? raw // v143 后台预解码,首帧不卡解码
             mem.setObject(img, forKey: urlString as NSString); return img
         }
         guard let url = URL(string: urlString) else { throw NSError(domain: "img", code: 0) }
@@ -7117,7 +7117,7 @@ final class ImageCache {
         let (data, resp) = try await URLSession.shared.data(for: req)
         guard let http = resp as? HTTPURLResponse, http.statusCode == 200,
               let raw = UIImage(data: data) else { throw NSError(domain: "img", code: 1) }
-        let img = raw.byPreparingForDisplay() ?? raw
+        let img = await raw.byPreparingForDisplay() ?? raw
         try? data.write(to: file, options: .atomic)
         mem.setObject(img, forKey: urlString as NSString)
         return img
