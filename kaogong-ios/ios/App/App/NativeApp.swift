@@ -4542,7 +4542,7 @@ struct CategoryListView: View {
                         }.buttonStyle(.plain)
                         if openSubId == allKey {
                             tierRow(catKey: cat.name, title: cat.name,
-                                    done: doneN, right: rightN))
+                                    done: doneN, right: rightN)
                         }
                         ForEach(cat.subs) { sub in
                             let key = cat.name + "/" + sub.name
