@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v143" // v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v147" // v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -135,11 +135,11 @@ func v134CompleteExitRetest(_ id: String) {
     UserDefaults.standard.set(m, forKey: "v134.exitRetests")
 }
 
-// v138 锁定统一规格(三端一致,同网页 kgUnlocked):入口不藏、内容真锁;阈值只数必修过关,选修不计。
-// 练习=必修过关>=1;申论=申论课过关或已有草稿/批改;模考=必修过关>=6或已有模考记录(不回锁);
-// 刷题数不再绕教学(已做20/200绕锁已删);毕业考只认必修48全过。同步逻辑与同步码/共行不变。
+// v147 用户定:课程与课程内刷题全部开放(练习/课锁取消);
+// 申论=申论课过关或已有草稿/批改;模考=必修过关>=6或已有模考记录(不回锁);
+// 毕业考只认必修48全过。申论/模考/毕业考锁保留。
 func v134PracticeUnlocked(_ s: Store) -> Bool {
-    v134RequiredPassedCount(s) >= 1
+    return true
 }
 func v134MockUnlocked(_ s: Store) -> Bool {
     v134RequiredPassedCount(s) >= 6 || !s.mockHistory.isEmpty
@@ -149,21 +149,12 @@ func v134EssayUnlocked(_ s: Store) -> Bool {
         || s.localEssayDrafts.values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         || kLessons.contains { $0.mod == "申论" && s.isRoundPassed($0.id) }
 }
-// 课锁:已过关/已开始/未掌握放行不回锁;必修只开主线下一课;选修练习解锁后任意学。
+// v147 课锁取消:全部课程直接可进可学
 func v134LessonUnlocked(_ s: Store, _ l: Lesson) -> Bool {
-    if s.isRoundPassed(l.id) || (s.lessonProg[l.id]?.attempts ?? 0) > 0 { return true }
-    if v134ReleasedIds().contains(l.id) { return true }
-    if v134IsElective(l) { return v134PracticeUnlocked(s) }
-    return v134NextRequiredLesson(s)?.id == l.id
+    return true
 }
 func v134LessonLockText(_ s: Store, _ l: Lesson) -> String {
-    if v134IsElective(l) {
-        return "🔒 选修课：先过关1节必修课解锁练习，之后选修课随时可学，不挡主线。"
-    }
-    if let nx = v134NextRequiredLesson(s) {
-        return "🔒 还没轮到这课：先学完并过关必修 \(nx.id)「\(nx.title)」，这课自动解锁。不用选，先点「学习」大按钮跟着学。"
-    }
-    return "🔒 还没解锁：先按顺序学前面的必修课，过关后自动解锁。"
+    return "课程已全部开放，直接点进去学。"
 }
 // 旧名保留为别名,调用处逐步迁移,口径只有上面一套
 func v133PracticeUnlocked(_ s: Store) -> Bool { v134PracticeUnlocked(s) }
@@ -336,7 +327,7 @@ extension View {
     // 卡内边距标尺:横14纵12(替代处处 .padding()=16)
     func tightCardPadding() -> some View { self.padding(.horizontal, 14).padding(.vertical, 12) }
     // v124 全页卡片化:每块有框(底色+1px边框+圆角14),内容铺满宽度靠调用处 frame(maxWidth:.infinity)
-    func v124Card(radius: CGFloat = 14,
+    func v124Card(radius: CGFloat = 18,
                   fill: Color = Color(.secondarySystemBackground)) -> some View {
         self.background(fill)
             .clipShape(RoundedRectangle(cornerRadius: radius))
@@ -344,7 +335,7 @@ extension View {
                 .stroke(Color(.separator).opacity(0.65), lineWidth: 1))
     }
     // 已有底色的卡只补边框,不叠第二层底色
-    func v124CardBorder(radius: CGFloat = 14) -> some View {
+    func v124CardBorder(radius: CGFloat = 18) -> some View {
         self.clipShape(RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius)
                 .stroke(Color(.separator).opacity(0.65), lineWidth: 1))
@@ -354,9 +345,9 @@ extension View {
         self.listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
             .listRowSeparator(.hidden)
             .listRowBackground(
-                RoundedRectangle(cornerRadius: 14)
+                RoundedRectangle(cornerRadius: 18)
                     .fill(Color(.secondarySystemBackground))
-                    .overlay(RoundedRectangle(cornerRadius: 14)
+                    .overlay(RoundedRectangle(cornerRadius: 18)
                         .stroke(Color(.separator).opacity(0.65), lineWidth: 1))
                     .padding(.horizontal, 16).padding(.vertical, 5))
     }
@@ -1384,7 +1375,7 @@ final class Store: ObservableObject {
     var unknownFields: [String: JSONValue] = [:] // v90 未知字段透传
     var subcatById: [Int: String] = [:] // 粉笔子类索引内存缓存(qid->大类/小类)
     var reviewDrawing = false
-    @Published var syncEnabled: Bool = true
+    @Published var syncEnabled: Bool = false // v147 自动同步默认关(一端一进度)
     @Published var syncStatus: String = "未同步"
     // 题包题包(题包):明文只存本机 Documents,云端只有 AES-GCM 密文(见文件后部 Iso 段)
     @Published var isoPack: IsoPack? = nil
@@ -1465,7 +1456,12 @@ final class Store: ObservableObject {
             localEssayDraftUpdated = st.localEssayDraftUpdated ?? st.essayDraftUpdated ?? [:]
             essayGrades = st.essayGrades ?? [:]; szHistory = st.szHistory ?? []
             szWrong = st.szWrong ?? [:]; doneByMod = st.doneByMod ?? [:]; rightByMod = st.rightByMod ?? [:]; log = st.log ?? []
-            syncEnabled = st.syncEnabled ?? true
+            syncEnabled = st.syncEnabled ?? false
+            // v147 一次性迁移:旧版默认开的用户也先关掉自动同步,想开在设置里打开
+            if !UserDefaults.standard.bool(forKey: "v147.syncDefaultOffApplied") {
+                syncEnabled = false
+                UserDefaults.standard.set(true, forKey: "v147.syncDefaultOffApplied")
+            }
             errTags = st.errTags ?? [:]; reviewQueue = st.reviewQueue ?? []
             kpStats = st.kpStats ?? [:]; essayDue = st.essayDue ?? []
             reviewDeleted = st.reviewDeleted ?? [:]; flushedSessionIds = st.flushedSessionIds ?? []
@@ -3919,7 +3915,7 @@ struct TodayTaskRowView: View {
         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
     }
     func startDailyCheck() async {
-        guard v134PracticeUnlocked(store) else { dailyHint = "先过关1节必修课解锁练习，再做独立验收。"; return }
+        guard v134PracticeUnlocked(store) else { dailyHint = "练习已开放，直接做独立验收。"; return }
         if let r = store.teach5.resume, r.kind == "dailycheck",
            let qs = r.questions, !qs.isEmpty {
             store.quizCover = QuizCover(title: "每日独立验收 · 5题", questions: qs, passLine: 4,
@@ -4121,8 +4117,8 @@ struct RootView: View {
                             .navigationTitle("按大类小类练")
                         } else {
                             VStack(spacing: 14) {
-                                V134LockedCard(title: "行测还没解锁",
-                                               why: "先过关1节必修课,这里自动解锁。没学会先刷题只会猜,猜对也不算会。")
+                                V134LockedCard(title: "行测已开放",
+                                               why: "课程与刷题已全部开放，直接练。")
                                 NextLessonLink()
                             }
                             .padding(16)
@@ -4158,6 +4154,8 @@ struct RootView: View {
         // holder.startDeferred 与导入器静态锁内;切片根视图 onAppear 的同名
         // 调用保留,只是重复触发、不会双灌。
         .onAppear { kgHolder.startDeferred(legacyStore: store) }
+        .toolbarBackground(.ultraThinMaterial, for: .tabBar) // v147 毛玻璃底栏
+        .toolbarBackground(.visible, for: .tabBar)
         .tint(kTeal)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             store.flushPendingSave() // v143 退后台前等齐后台落盘,杀进程不丢最后一批
@@ -4180,10 +4178,14 @@ struct RootView: View {
             defer { if Task.isCancelled { store.startupWorkStarted = false } }
             try? await Task.sleep(nanoseconds: 1_200_000_000)
             if Task.isCancelled { store.startupWorkStarted = false; return }
-            async let quality: Void = store.refreshQualityIndex()
-            async let manifest: Void = store.refreshBankManifest()
-            await store.syncNow()
-            _ = await (quality, manifest)
+            // v147 串行启动:治理名单→题库版本依次跑,不并发抢内存/IO;
+            // 自动同步默认关,启动不再自动 syncNow(手动同步照常)。
+            await store.refreshQualityIndex()
+            if Task.isCancelled { store.startupWorkStarted = false; return }
+            await store.refreshBankManifest()
+            if store.syncEnabled {
+                await store.syncNow()
+            }
         }
     }
 }
@@ -4203,7 +4205,7 @@ struct HomeView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("考公学习")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large) // v147 苹果风大标题
             .onAppear {
                 // v140 首屏先出今日学习卡:题包后台加载(零操作不变),缓冲结算/云端拉取延后0.6秒
                 store.scheduleIsoBundleLoad()
@@ -4491,7 +4493,7 @@ struct RepeatView: View {
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle("课程（必修48+选修18）")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large) // v147 苹果风大标题
     }
     private var essayLineText: String {
         let today: String = todayString()
@@ -4534,8 +4536,8 @@ struct PracticeView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     if !v133PracticeUnlocked(store) {
-                        V134LockedCard(title: "行测还没解锁",
-                                       why: "先过关1节必修课,这里自动解锁。没学会先刷题只会猜,猜对也不算会。")
+                        V134LockedCard(title: "行测已开放",
+                                       why: "课程与刷题已全部开放，直接练。")
                         NextLessonLink()
                     } else {
                     practiceLink("整卷模考", "timer",
@@ -4549,7 +4551,7 @@ struct PracticeView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("行测")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large) // v147 苹果风大标题
             .onAppear {
                 store.scheduleIsoBundleLoad() // v140 后台备题包,不堵切页
                 Task { await store.pullIsoPackIfNeeded() }
@@ -4711,8 +4713,8 @@ struct QuizView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        V134LockedCard(title: "行测还没解锁",
-                                       why: "先过关1节必修课，这里自动解锁。所有练习入口同一把锁，没学会先刷题只会猜。")
+                        V134LockedCard(title: "行测已开放",
+                                       why: "课程与刷题已全部开放，直接练。")
                         NextLessonLink()
                     }.padding(.horizontal, 16).padding(.top, 12)
                 }
@@ -5953,7 +5955,7 @@ struct EssayView: View {
                         HStack(spacing: 10) { ProgressView(); Text("正在加载诊断与二稿…").foregroundColor(.secondary) }
                     }
                     if let l = lesson, !v134LessonUnlocked(store, l) {
-                        Text("🔒 申论必修下一课 \(l.id) 还没轮到：先回「学习」按必修顺序学，轮到它自动解锁，不用跳课。")
+                        Text("申论课已全部开放：\(l.id) 直接点进去学。")
                             .font(.subheadline).foregroundColor(.secondary).lineSpacing(3)
                     }
                     if let l = lesson, v134LessonUnlocked(store, l) {
@@ -6080,7 +6082,7 @@ struct EssayView: View {
         .tightList()
         .navigationTitle("申论")
         .keyboardDone()
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large) // v147 苹果风大标题
         .toolbarBackground(.visible, for:.navigationBar)
         .task { await load() }
         .task(id: search) { await updateSearch() }
@@ -6888,7 +6890,7 @@ struct MineView: View {
             }
         .navigationTitle("我的")
         .keyboardDone()
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large) // v147 苹果风大标题
             .onAppear { syncSharedInput = store.syncShared }
             .toolbarBackground(.visible, for: .navigationBar)
         }
@@ -7959,7 +7961,7 @@ struct LessonDetailView: View {
                             .contentShape(Rectangle())
                     }.buttonStyle(CardPressStyle())
                 } else {
-                    V134LockedCard(title: "这课还没解锁", why: v134LessonLockText(store, lesson))
+                    V134LockedCard(title: "课程已开放", why: v134LessonLockText(store, lesson))
                 }
             }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
              .frame(maxWidth: 860).frame(maxWidth: .infinity)
@@ -7993,7 +7995,7 @@ struct LessonDetailView: View {
                         .font(.subheadline)
                     if let prev = prevLessonInSequence(lesson),
                        !store.isRoundPassed(prev.id) {
-                        Text("⚠️ 先过关上一课 \(prev.id)「\(prev.title)」（本轮），地基没打好这课会越学越糊涂。没轮到的课在目录里锁定。")
+                        Text("建议先学上一课 \(prev.id)「\(prev.title)」，地基更稳；课程已全部开放，这课也能直接学。")
                             .font(.subheadline).foregroundColor(kTeal)
                     }
                 }
@@ -9183,7 +9185,7 @@ struct CoachPickerView: View {
     var body: some View {
         List {
             Section {
-                Text("一对一带练：先看老师做一遍→照着做→换一道做→自己做。没轮到的课先锁定，过关上一课自动解锁，不用自己挑。")
+                Text("一对一带练：先看老师做一遍→照着做→换一道做→自己做。课程已全部开放，任意挑一课开始。")
                     .font(.caption).foregroundColor(.secondary).lineLimit(2)
             }
 if let s = CoachStore.load(), !s.finished,
@@ -15708,6 +15710,11 @@ extension Store {
     @MainActor
     func pullIsoPackIfNeeded() async {
         await scheduleIsoBundleLoad().value // v140 等后台加载,不在主线程同步解密题包
+        // v147 快路径:本机题包已是最新版直接返回,不查云、不解密整包
+        if let local = isoPack, local.version >= ISO_PACK_VERSION {
+            isoStatus = "题包已就绪（v\(local.version)），计分题已按模块混入刷题、教学与模考"
+            return
+        }
         guard !isoPulling else { return }
         guard syncEnabled else {
             isoStatus = "云同步已关闭，题包只存本机；打开同步且三端设同一同步码（不必开共行）后自动同步。"

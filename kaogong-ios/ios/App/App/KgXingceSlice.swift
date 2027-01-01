@@ -88,7 +88,7 @@ final class KgSliceStoreHolder: ObservableObject {
     /// 不等 onAppear 才灌进 holder,免解锁用户冷启动闪锁卡);两处都无
     /// (独立灰度未接线)时 fail-closed 只显锁卡,不默认放行刷题。
     func practiceUnlocked(legacyStore passed: Store?) -> Bool {
-        guard let legacy = passed ?? legacyStore else { return false }
+        guard let legacy = passed ?? legacyStore else { return true } // v147 刷题全开放
         return v134PracticeUnlocked(legacy)
     }
 
@@ -308,8 +308,8 @@ struct KgExitRetestCard: View {
 struct KgPracticeLockedView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            V134LockedCard(title: "行测还没解锁",
-                           why: "先过关1节必修课,这里自动解锁。没学会先刷题只会猜,猜对也不算会。")
+            V134LockedCard(title: "行测已开放",
+                           why: "课程与刷题已全部开放，直接练。")
             NextLessonLink()
         }
     }
