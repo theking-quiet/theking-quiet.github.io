@@ -4077,7 +4077,7 @@ struct RootView: View {
     // v144 原生切片开关:默认翻开(true)。回滚:「我的」页开关关掉立即回旧五页
     // (双向),或改此默认值 false 出包。切片只接管行测+学习;申论/课程/我的嵌旧页,
     // 模考/今日教学/全部工具/每日范文/错题本以槽位嵌旧页,翻入口功能不丢。
-    @AppStorage("kgNativeSlice") private var sliceOn = false
+    @AppStorage("kgNativeSlice") private var sliceOn = true
     // 影子灌库与入口开关解耦:holder 由 RootView 持有(与切片共用同一实例,
     // 防双开同一库文件),下方 .onAppear 无条件 startDeferred——sliceOn=false
     // 走旧五页时也后台建库+灌库,将来翻开不用等首次灌库;开关只控制 UI 分流。
@@ -6660,7 +6660,7 @@ struct EssayListView: View {
 struct MineView: View {
     @EnvironmentObject var theme: ThemeStore
     @EnvironmentObject var store: Store
-    @AppStorage("kgNativeSlice") private var sliceOn = false // v144 切片开关(影子包默认关)
+    @AppStorage("kgNativeSlice") private var sliceOn = true // v144 切片开关(默认开)
     @State private var sbKeyInput = ""
     @State private var dsKeyInput = ""
     @State private var keyHint = ""

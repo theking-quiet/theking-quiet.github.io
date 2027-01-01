@@ -4342,7 +4342,7 @@ fun RootContent(store: Store) {
     var sliceOn by remember {
         mutableStateOf(
             ctx.getSharedPreferences("kaogong", Context.MODE_PRIVATE)
-                .getBoolean("kgNativeSlice", false)
+                .getBoolean("kgNativeSlice", true)
         )
     }
     val kgStore = remember(sliceOn) {
