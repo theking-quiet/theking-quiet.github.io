@@ -1,5 +1,5 @@
 /* 考公学习 · 反复学 — offline cache */
-var CACHE = 'kaogong100-v142-shizheng-dec31'; /* v142:12月时政补齐至31日(82条/全年225条),其余同v141;v141:申论进页骨架分段/索引先行全文限并发分片/底栏五行测申论学习课程我的/删手动计时模考自动计时;题包v11不变 */
+var CACHE = 'kaogong100-v143-perf-shizheng-fanwen'; /* v143:按键先响应重活下一帧/时政月壳懒渲染+App内详情/范文拆结构6步带练接入口/错题收藏分页/保存同任务合并;题包v11不变 */
 var PRECACHE = ['index.html', 'ciyu.html', 'data/manifest.json', 'data/iso-bundle.json', 'data/subcategories.json', 'data/lesson-questions.json', 'data/daily-essays-v1.json']; /* v140 预缓存只留首屏/离线必需小文件;题包4分片(约14MB)与quality-index不再安装期并行抢带宽,页面空闲/进练习按需拉取后走SWR入缓存,单个失败不拖垮整包 */
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all(PRECACHE.map(function (u) { return c.add(u).catch(function () {}); })); }).catch(function () {})); /* 逐个预缓存:单个失败不拖垮整包 */

@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v142" // v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v143" // v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -1049,9 +1049,15 @@ func stableIntKey(_ stem: String, _ options: [String], _ answer: Int) -> Int {
     let v = Int(UInt32(bitPattern: h) & 0x3fffffff)
     return -(v + 1) // 负数，避免和题库正 id 撞
 }
-func todayString() -> String {
+// v143 DateFormatter 创建很贵且 todayString 在 body/状态判定里被反复调用:单例+锁复用
+private let kTodayFormatter: DateFormatter = {
     let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
-    return f.string(from: Date())
+    return f
+}()
+private let kTodayFormatterLock = NSLock()
+func todayString() -> String {
+    kTodayFormatterLock.lock(); defer { kTodayFormatterLock.unlock() }
+    return kTodayFormatter.string(from: Date())
 }
 // 网页版 todayKey 格式：2026-12-4（月日不补零），云端 checkins/log 用这个格式
 func webDayString(_ yyyyMMdd: String) -> String {
@@ -1409,6 +1415,14 @@ final class Store: ObservableObject {
     var syncPending = false
     var applyingCloud = false
     private var syncTask: Task<Void, Never>? = nil
+    // v143 saveAll 后台合并落盘:点击路径只组装快照(COW引用),编码+原子写移出主线程;
+    // 连点只写最新一份,串行队列保序。退后台/同步前 flushPendingSave 同步等齐,不丢进度。
+    private let saveQueue = DispatchQueue(label: "kaogong.saveAll", qos: .utility)
+    private let saveLock = NSLock()
+    private var pendingSaveState: NativeState? = nil
+    private var saveScheduled = false
+    private var sessionCache: [PendingAnswer]? = nil // v143 会话缓冲内存镜像,答题点击不再整文件读+解码
+    private let sessionLock = NSLock()
 
     // 目录只解析/创建一次:saveAll 与每次下载都走这里,别反复 createDirectory
     lazy var dir: URL = {
@@ -1595,17 +1609,7 @@ final class Store: ObservableObject {
                              unknownFields: unknownFields, essayDraftRecs: essayDraftRecs,
                              tombstoneSeq: tombstoneSeq, rejoinSeq: rejoinSeq,
                              tombstoneClock: tombstoneClock, writerId: writerId)
-        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
-        do {
-            let data = try enc.encode(st)
-            try data.write(to: dir.appendingPathComponent("state.json"), options: .atomic)
-            if saveError != nil { saveError = nil }
-            if syncStatus.hasPrefix("⚠️ 本机保存失败") { syncStatus = "未同步" }
-        } catch {
-            // v45 不再静默:「我的」设置区常显 saveError,并借已有 syncStatus 文案即时可见
-            saveError = "本机保存失败（\(error.localizedDescription)），进度可能未落盘，请检查存储空间后重开应用。"
-            syncStatus = "⚠️ 本机保存失败，详见「我的」设置区"
-        }
+        enqueueSave(st) // v143 编码+写盘后台合并,点击即时返回(见 saveQueue)
         if !applyingCloud { dirtyGen += 1 } // markDirty:所有经 saveAll 的变更路径统一记脏
         let ud = UserDefaults.standard
         ud.set(doneCount, forKey: "native.done"); ud.set(rightCount, forKey: "native.right")
@@ -1613,6 +1617,44 @@ final class Store: ObservableObject {
         scheduleSync()
     }
     func saveWrong() { saveAll() }
+    private func enqueueSave(_ st: NativeState) {
+        saveLock.lock()
+        pendingSaveState = st
+        if saveScheduled { saveLock.unlock(); return }
+        saveScheduled = true
+        saveLock.unlock()
+        let file = dir.appendingPathComponent("state.json")
+        saveQueue.async { [weak self] in
+            while true {
+                guard let self else { return }
+                self.saveLock.lock()
+                let next = self.pendingSaveState
+                self.pendingSaveState = nil
+                if next == nil { self.saveScheduled = false }
+                self.saveLock.unlock()
+                guard let next else { return }
+                let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+                do {
+                    let data = try enc.encode(next)
+                    try data.write(to: file, options: .atomic)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self else { return }
+                        if self.saveError != nil { self.saveError = nil }
+                        if self.syncStatus.hasPrefix("⚠️ 本机保存失败") { self.syncStatus = "未同步" }
+                    }
+                } catch {
+                    // v45 不再静默:「我的」设置区常显 saveError,并借已有 syncStatus 文案即时可见
+                    let msg = "本机保存失败（\(error.localizedDescription)），进度可能未落盘，请检查存储空间后重开应用。"
+                    DispatchQueue.main.async { [weak self] in
+                        self?.saveError = msg
+                        self?.syncStatus = "⚠️ 本机保存失败，详见「我的」设置区"
+                    }
+                }
+            }
+        }
+    }
+    // v143 退后台/同步快照前等齐后台落盘(只在这两个非点击时机短暂阻塞)
+    func flushPendingSave() { saveQueue.sync {} }
     func doneOf(_ key: String) -> Int { doneByMod[key] ?? 0 }
     func doneOfCat(_ name: String) -> Int {
         doneByMod.reduce(0) { $0 + ($1.key == name || $1.key.hasPrefix(name + "/") ? $1.value : 0) }
@@ -1655,20 +1697,28 @@ final class Store: ObservableObject {
     // MARK: v45 逐题会话缓冲(独立文件,与UI/@Published解耦)
     var sessionFile: URL { dir.appendingPathComponent("session-pending.json") }
     func readSessionAnswers() -> [PendingAnswer] {
-        guard let data = try? Data(contentsOf: sessionFile),
-              let v = try? JSONDecoder().decode([PendingAnswer].self, from: data) else { return [] }
+        sessionLock.lock(); defer { sessionLock.unlock() }
+        if let c = sessionCache { return c }
+        let v: [PendingAnswer]
+        if let data = try? Data(contentsOf: sessionFile),
+           let decoded = try? JSONDecoder().decode([PendingAnswer].self, from: data) {
+            v = decoded
+        } else { v = [] }
+        sessionCache = v
         return v
     }
     func writeSessionAnswers(_ v: [PendingAnswer]) {
+        sessionLock.lock(); sessionCache = v; sessionLock.unlock()
         if v.isEmpty { try? FileManager.default.removeItem(at: sessionFile); return }
         if let data = try? JSONEncoder().encode(v) { try? data.write(to: sessionFile, options: .atomic) }
     }
     @discardableResult
     func appendSessionAnswer(q: QuizQ, correct: Bool, secs: Int, kind: String,
+                             errTag: String? = nil,
                              confidence: String? = nil, seenAnswer: Bool? = nil,
                              fallback: Bool? = nil, hint: Bool? = nil,
                              stage: String? = nil, picked: Int? = nil) -> String {
-        let item = PendingAnswer(id: UUID().uuidString, q: q, correct: correct, secs: secs, kind: kind,
+        let item = PendingAnswer(id: UUID().uuidString, q: q, correct: correct, secs: secs, errTag: errTag, kind: kind,
                                  confidence: confidence, seenAnswer: seenAnswer,
                                  fallback: fallback, hint: hint, stage: stage, picked: picked)
         var v = readSessionAnswers(); v.append(item); writeSessionAnswers(v)
@@ -2771,16 +2821,18 @@ final class Store: ObservableObject {
     }
     // 建议下一课:弱项未清优先→待复测到期→顺序第一个未过关;无待办返回 nil(提示复测/模考自检)
     func suggestedLesson() -> (lesson: Lesson, reason: String)? {
-        let seq = lessonSequence()
-        if let l = seq.first(where: { lessonProgressStatus($0).priority == 0 }) {
-            return (l, "弱项未清")
+        // v143 单趟扫描(原三趟各扫66课、每课重算状态)
+        var firstReview: Lesson? = nil, firstLearning: Lesson? = nil
+        for l in lessonSequence() {
+            switch lessonProgressStatus(l).priority {
+            case 0: return (l, "弱项未清")
+            case 1: if firstReview == nil { firstReview = l }
+            case 2: if firstLearning == nil { firstLearning = l }
+            default: break
+            }
         }
-        if let l = seq.first(where: { lessonProgressStatus($0).priority == 1 }) {
-            return (l, "待复测到期")
-        }
-        if let l = seq.first(where: { lessonProgressStatus($0).priority == 2 }) {
-            return (l, "继续在学")
-        }
+        if let l = firstReview { return (l, "待复测到期") }
+        if let l = firstLearning { return (l, "继续在学") }
         if let l = nextRoundLesson { return (l, "顺序下一课") }
         return nil
     }
@@ -3027,7 +3079,8 @@ struct NoFlashButtonStyle: ButtonStyle {
         configuration.label
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.65 : 1)
-            .scaleEffect(1)
+            .scaleEffect(configuration.isPressed ? 0.99 : 1)
+            .animation(.easeOut(duration: 0.08), value: configuration.isPressed) // v143 按下即时反馈
     }
 }
 struct RichText: View {
@@ -3160,7 +3213,10 @@ struct LessonCatalogCard: View {
         return parts.joined(separator: " · ")
     }
     var body: some View {
-        Group {
+        // v143 状态/详情每帧只算一次(原 status 三处访问各重扫错题/复测队列)
+        let st = status
+        let dt = detail
+        return Group {
         if !v133LessonUnlocked(store, lesson) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
@@ -3168,7 +3224,7 @@ struct LessonCatalogCard: View {
                         .frame(width: 30, height: 30).background(Color.gray).cornerRadius(9)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(lesson.title).font(.subheadline.bold()).foregroundColor(.secondary).lineLimit(2)
-                        Text(detail).font(.caption).foregroundColor(.secondary).lineLimit(2)
+                        Text(dt).font(.caption).foregroundColor(.secondary).lineLimit(2)
                     }
                     Spacer(minLength: 4)
                     if v134IsElective(lesson) { StatusBadge(text: "选修", color: .secondary) }
@@ -3182,26 +3238,26 @@ struct LessonCatalogCard: View {
                 HStack(spacing: 10) {
                     Text("\(lessonNumber(lesson.id))").font(.caption).bold().foregroundColor(.white)
                         .frame(width: 30, height: 30)
-                        .background(status.1 == .secondary ? kTeal : status.1)
+                        .background(st.1 == .secondary ? kTeal : st.1)
                         .cornerRadius(9)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(lesson.title).font(.subheadline.bold())
                             .foregroundColor(.primary).lineLimit(2)
                             .multilineTextAlignment(.leading)
-                        Text(detail).font(.caption).foregroundColor(.secondary).lineLimit(2)
+                        Text(dt).font(.caption).foregroundColor(.secondary).lineLimit(2)
                             .multilineTextAlignment(.leading)
                     }
                     Spacer(minLength: 4)
                     VStack(alignment: .trailing, spacing: 4) {
                         if !badge.isEmpty { StatusBadge(text: badge, color: kTeal) }
                         if v134IsElective(lesson) { StatusBadge(text: "选修", color: .secondary) }
-                        StatusBadge(text: status.0, color: status.1)
+                        StatusBadge(text: st.0, color: st.1)
                     }
                 }
                 HStack {
                     Text("\(lesson.id) · \(v134IsElective(lesson) ? "选修" : "必修") · 点开直接带练").font(.caption).foregroundColor(.secondary)
                     Spacer()
-                    Text("\(status.2) ›").font(.caption.bold()).foregroundColor(kTeal)
+                    Text("\(st.2) ›").font(.caption.bold()).foregroundColor(kTeal)
                 }
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
              .v124Card().contentShape(Rectangle())
@@ -3235,7 +3291,7 @@ struct CourseSectionsView: View {
         return nil
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        LazyVStack(alignment: .leading, spacing: 14) { // v143 懒构建,展开模块才建课卡
           if showTop {
             V124SectionTitle(title: "正在学习", sub: "接着上次停下的地方学，不用重新选课")
             if let cur = currentLesson {
@@ -3359,10 +3415,18 @@ struct CourseSectionsView: View {
         }.padding(14).frame(maxWidth: .infinity, alignment: .leading).v124Card()
     }
     @ViewBuilder private func moduleBlock(_ mod: String, _ lessons: [Lesson]) -> some View {
-        let passed = lessons.filter { store.isRoundPassed($0.id) }.count
-        let weak = lessons.filter { store.lessonProgressStatus($0).priority == 0 }.count
-        let review = lessons.filter { store.lessonProgressStatus($0).priority == 1 }.count
-        VStack(alignment: .leading, spacing: 10) {
+        // v143 单趟计数(原每课状态算两遍+必修选修各 filter 一遍,每帧重演)
+        var passed = 0, weak = 0, review = 0, requiredN = 0
+        for l in lessons {
+            if store.isRoundPassed(l.id) { passed += 1 }
+            switch store.lessonProgressStatus(l).priority {
+            case 0: weak += 1
+            case 1: review += 1
+            default: break
+            }
+            if !v134IsElective(l) { requiredN += 1 }
+        }
+        return VStack(alignment: .leading, spacing: 10) {
             Button {
                 withAnimation {
                     if expandedMods.contains(mod) { expandedMods.remove(mod) }
@@ -3372,7 +3436,7 @@ struct CourseSectionsView: View {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(mod).font(.subheadline.bold()).foregroundColor(.primary)
-                        Text("已过关 \(passed)/\(lessons.count) 课（必修 \(lessons.filter { !v134IsElective($0) }.count) · 选修 \(lessons.filter { v134IsElective($0) }.count)）"
+                        Text("已过关 \(passed)/\(lessons.count) 课（必修 \(requiredN) · 选修 \(lessons.count - requiredN)）"
                              + (weak > 0 ? " · 弱项 \(weak)" : "")
                              + (review > 0 ? " · 待复测 \(review)" : ""))
                             .font(.caption).foregroundColor(.secondary)
@@ -4022,6 +4086,9 @@ struct RootView: View {
         .environmentObject(store)
         .environmentObject(theme)
         .tint(kTeal)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            store.flushPendingSave() // v143 退后台前等齐后台落盘,杀进程不丢最后一批
+        }
         .fullScreenCover(item: $store.quizCover) { c in
             NavigationStack {
                 InstantQuizView(title: c.title, questions: c.questions, passLine: c.passLine,
@@ -4054,7 +4121,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     // v141 一条线唯一主按钮+范文/时政+错题/弱项+背诵/周卡/每日+全部工具(首页计时卡已删,计时归模拟考试自动计)
                     if v134DueExitRetest() != nil { exitRetestCard } else { todayCard }
                     toolsRow
@@ -4342,7 +4409,7 @@ struct RepeatView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 14) {
                 // v137精简:课程页只留目录;申论二稿到期才出现
                 if !store.essayDueToday.isEmpty { essayDueCard }
                 CourseSectionsView(showTop: false)
@@ -4392,7 +4459,7 @@ struct PracticeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     if !v133PracticeUnlocked(store) {
                         V134LockedCard(title: "行测还没解锁",
                                        why: "先过关1节必修课,这里自动解锁。没学会先刷题只会猜,猜对也不算会。")
@@ -4441,8 +4508,14 @@ struct CategoryListView: View {
     @State var openId: String = ""  // 默认全收起,一屏看全大类;点开才展开小类
     @State var openSubId: String = ""  // 第三层练法:一次只展开一个小类(含「全部」),点小类不直接进题
     var body: some View {
-        VStack(spacing: 10) {
+        // v143 大类已做/答对每帧预聚合一次(原每类 doneOfCat/rightOfCat 各 reduce 三遍)
+        var catDone: [String: Int] = [:], catRight: [String: Int] = [:]
+        for (k, v) in store.doneByMod { catDone[String(k.split(separator: "/").first ?? ""), default: 0] += v }
+        for (k, v) in store.rightByMod { catRight[String(k.split(separator: "/").first ?? ""), default: 0] += v }
+        return LazyVStack(spacing: 10) {
             ForEach(kFenbiCats) { cat in
+                let doneN = catDone[cat.name] ?? 0
+                let rightN = catRight[cat.name] ?? 0
                 VStack(spacing: 0) {
                     Button(action: { withAnimation { openSubId = ""; openId = openId == cat.id ? "" : cat.id } }) {
                         HStack(spacing: 12) {
@@ -4451,9 +4524,9 @@ struct CategoryListView: View {
                                 .background(kTeal).cornerRadius(10)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(cat.name).font(.headline).foregroundColor(.primary)
-                                Text("题量 \(cat.count) · 已做 \(store.doneOfCat(cat.name))\(store.accText(done: store.doneOfCat(cat.name), right: store.rightOfCat(cat.name)))")
+                                Text("题量 \(cat.count) · 已做 \(doneN)\(store.accText(done: doneN, right: rightN))")
                                     .font(.caption).foregroundColor(.secondary)
-                                SafeProgressBar(value: Double(store.doneOfCat(cat.name)), total: Double(max(cat.count, 1)))
+                                SafeProgressBar(value: Double(doneN), total: Double(max(cat.count, 1)))
                             }
                             Spacer()
                             Image(systemName: openId == cat.id ? "chevron.up" : "chevron.down")
@@ -4464,12 +4537,12 @@ struct CategoryListView: View {
                         let allKey = cat.name + "/__all__"
                         Divider().padding(.leading, 62)
                         Button(action: { withAnimation { openSubId = openSubId == allKey ? "" : allKey } }) {
-                            subRow("全部题目", done: store.doneOfCat(cat.name), count: cat.count, bold: true,
-                                   right: store.rightOfCat(cat.name), expanded: openSubId == allKey)
+                            subRow("全部题目", done: doneN, count: cat.count, bold: true,
+                                   right: rightN, expanded: openSubId == allKey)
                         }.buttonStyle(.plain)
                         if openSubId == allKey {
                             tierRow(catKey: cat.name, title: cat.name,
-                                    done: store.doneOfCat(cat.name), right: store.rightOfCat(cat.name))
+                                    done: doneN, right: rightN))
                         }
                         ForEach(cat.subs) { sub in
                             let key = cat.name + "/" + sub.name
@@ -4588,10 +4661,15 @@ struct QuizView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Color.clear.frame(height: 1).id("sampleTop")
                 if loading {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                        Text("正在加载题目…第一次要联网，之后离线也能练").foregroundColor(.secondary)
-                    }.frame(maxWidth: .infinity).padding(.top, 24)
+                    // v143 骨架先出:题干+选项占位,加载中页面不空白不跳
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 10) { ProgressView()
+                            Text("正在加载题目…第一次要联网，之后离线也能练").foregroundColor(.secondary) }
+                        ForEach(0..<5, id: \.self) { i in
+                            RoundedRectangle(cornerRadius: 10).fill(Color(.tertiarySystemFill))
+                                .frame(height: i == 0 ? 72 : 52)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
                 } else if let e = error {
                     Text("加载失败：\(e)").foregroundColor(.red)
                     Button("重试") { Task { await load() } }
@@ -4753,15 +4831,13 @@ struct QuizView: View {
         qq.subcat = catKey.contains("/") ? catKey : nil
         let conf = v115Confidence(correct: ok, secs: secs) // v115 系统把握度
         let err = v115ErrTag(module: catKey, correct: ok, secs: secs) // v115 系统错因
+        // v143 错因随首写一并落盘,省第二次整文件读改写(点击路径去重活)
         let sid = store.appendSessionAnswer(
-            q: qq, correct: ok, secs: secs, kind: "record",
+            q: qq, correct: ok, secs: secs, kind: "record", errTag: err,
             confidence: conf, stage: "quiz", picked: i) // 只写文件,不碰@Published
         pending.append((sid, q, ok, secs, conf))
         pickedErr = err
-        if let err = err {
-            pendingErr[q.id] = err
-            store.updateSessionErr(id: sid, code: err)
-        }
+        if let err = err { pendingErr[q.id] = err }
         if ok && store.autoNext {
             let at = idx
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { if idx == at && picked != nil { next() } }
@@ -4793,7 +4869,10 @@ struct QuizView: View {
         loading = true; error = nil; finished = false; idx = 0; score = 0; picked = nil; times = []; reportedFinish = false; startAt = Date()
         do {
             let data = try await store.fetchData("fenbi-categories.json")
-            let fenbi = try JSONDecoder().decode(FenbiIndex.self, from: data)
+            // v143 索引/分片解码+过滤移后台,进二级页首帧先出骨架不卡
+            let fenbi = try await Task.detached(priority: .userInitiated) {
+                try JSONDecoder().decode(FenbiIndex.self, from: data)
+            }.value
             var byChunk: [String: Set<Int>] = [:]
             for (key, chunks) in fenbi.index where catKey == "__daily__" || key == catKey || key.hasPrefix(catKey + "/") {
                 for (chunk, ids) in chunks { byChunk[chunk, default: []].formUnion(ids) }
@@ -4812,11 +4891,13 @@ struct QuizView: View {
                 for (c, ids) in entries { if r < ids.count { chunk = c; break }; r -= ids.count }
                 tried.insert(chunk)
                 let chunkData = try await store.fetchData(chunk)
-                let all = try JSONDecoder().decode([Question].self, from: chunkData)
                 let want = byChunk[chunk] ?? []
                 let scoredEntry = catKey == "__daily__" || title.contains("自定义") || title.contains("弱项") || title.contains("相似") || title.contains("验收") || title.contains("诊断")
-                pool += all.filter { want.contains($0.id) && $0.o.count >= 2 && $0.a >= 0 && $0.a < $0.o.count && !$0.s.isEmpty && !kBadQ83.contains($0.id) && !kBadQ129.contains($0.id) && !kDeletedQ330.contains($0.id) && !(scoredEntry && isIsolatedQ($0.id)) } // v139 BADQ自由刷题三端同为不可见,已删330不进池
-                    .map { q in kFixQ[q.id].map { Question(id: q.id, s: q.s, o: q.o, a: $0.0, w: $0.1, d: q.d, real: q.real) } ?? q }
+                pool += try await Task.detached(priority: .userInitiated) { () -> [Question] in
+                    let all = try JSONDecoder().decode([Question].self, from: chunkData)
+                    return all.filter { want.contains($0.id) && $0.o.count >= 2 && $0.a >= 0 && $0.a < $0.o.count && !$0.s.isEmpty && !kBadQ83.contains($0.id) && !kBadQ129.contains($0.id) && !kDeletedQ330.contains($0.id) && !(scoredEntry && isIsolatedQ($0.id)) } // v139 BADQ自由刷题三端同为不可见,已删330不进池
+                        .map { q in kFixQ[q.id].map { Question(id: q.id, s: q.s, o: q.o, a: $0.0, w: $0.1, d: q.d, real: q.real) } ?? q }
+                }.value
             }
             questions = Array(pool.shuffled().prefix(count))
             // v128 槽位注入题包 pool 题:10题占2道(1/5,封顶4),按本组模块长名抽;
@@ -5390,6 +5471,7 @@ struct ResourcesView: View {
 }
 struct ResourceDetailView: View {
     let entry: ResourceEntry
+    @State private var safariURL: IdentifiableURL? = nil // v143 来源应用内打开,不跳外部浏览器
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -5397,13 +5479,18 @@ struct ResourceDetailView: View {
                 if let b = entry.body { RichText(html: b, font: .subheadline) }
                 ForEach(Array((entry.sources ?? []).enumerated()), id: \.offset) { _, src in
                     if let u = src.url, let url = URL(string: u) {
-                        Link(src.name ?? u, destination: url).font(.caption)
+                        Button { safariURL = IdentifiableURL(url: url) } label: {
+                            Text((src.name ?? u) + " · 应用内看 ›").font(.caption.bold()).foregroundColor(kTeal)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(CardPressStyle())
                     }
                 }
             }.padding()
         }.hideTabBar()
         .navigationTitle("资料")
         .chineseBack()
+        .sheet(item: $safariURL) { item in SafariSheet(url: item.url).ignoresSafeArea() }
     }
 }
 
@@ -6217,6 +6304,8 @@ struct DailyEssayDetailView: View {
     @State var rubricText: [String] = []
     @State private var pickCenter: Int? = nil // v133 点选半成品:中心句
     @State private var pickPoint: Int? = nil  // v133 点选半成品:分论点句
+    @State private var pickHalf: Int? = nil   // v143 半仿:骨架给一半,换第二分论点照仿
+    @State private var pickWhole: Int? = nil  // v143 整仿:不给骨架,选合格整段
     @State var note = ""
     @State var history: [(String, DailyCard)] = []
     @State var entry: EssayEntry? = nil
@@ -6332,9 +6421,48 @@ struct DailyEssayDetailView: View {
                 if pickCenter == 1 && pickPoint == 2 {
                     Text("拼好了：\(card.thesis) \(card.subPoints.first ?? "")")
                         .font(.subheadline).foregroundColor(kTeal)
-                    Button("拼好了，完成") { finishPick() }.bold().foregroundColor(kTeal)
                 }
                 if !note.isEmpty { Text(note).font(.caption).foregroundColor(.orange) }
+            }
+            // v143 补半仿→整仿(原拼完一句就结束):骨架给一半换第二分论点,再不给骨架选整段
+            if pickCenter == 1 && pickPoint == 2 {
+                Section(header: Text("半仿一句（骨架给你一半，照着换）")) {
+                    Text("骨架：小标题 + 材料原词做法。例：\(card.subPoints.first ?? card.thesis)")
+                        .font(.caption).foregroundColor(.secondary)
+                    Text("换第二条，照这个骨架选：").font(.subheadline)
+                    ForEach(Array(v134Permutation(count: 3, seedText: "daily-half-\(card.cardId)-\(dayKey)").enumerated()), id: \.offset) { _, i in
+                        let o = ["要努力提升服务水平。", card.subPoints.count > 1 ? card.subPoints[1] : (card.subPoints.first ?? card.thesis), "群众更满意了。"][i]
+                        Button { pickHalf = i } label: {
+                            HStack { Text(pickHalf == i ? "✓" : "○").bold()
+                                Text(o).multilineTextAlignment(.leading); Spacer() }
+                        }.foregroundColor(pickHalf == i ? kTeal : .primary)
+                    }
+                    if let ph = pickHalf {
+                        Text(ph == 1 ? "✓ 照骨架换对了：有小标题又有材料原词。" : "这句是口号/效果，照骨架选带小标题和做法的。")
+                            .font(.caption).foregroundColor(ph == 1 ? .green : .red)
+                    }
+                }
+            }
+            if pickHalf == 1 {
+                Section(header: Text("整仿一段（不给骨架，自己选合格的）")) {
+                    Text("自检3条：①中心句定方向 ②分论点有小标题+材料原词 ③不写口号和效果。")
+                        .font(.caption).foregroundColor(.secondary)
+                    ForEach(Array(v134Permutation(count: 3, seedText: "daily-whole-\(card.cardId)-\(dayKey)").enumerated()), id: \.offset) { _, i in
+                        let whole = card.thesis + " " + card.subPoints.joined(separator: " ")
+                        let o = ["要努力提升服务水平，让群众更满意。", whole, "群众出行更方便了，办事少跑腿了。"][i]
+                        Button { pickWhole = i } label: {
+                            HStack { Text(pickWhole == i ? "✓" : "○").bold()
+                                Text(o).multilineTextAlignment(.leading); Spacer() }
+                        }.foregroundColor(pickWhole == i ? kTeal : .primary)
+                    }
+                    if let pw = pickWhole {
+                        Text(pw == 1 ? "✓ 整段合格：中心句+分论点齐了，没混口号效果。" : "这段只有口号/效果，选中心句带分论点的整段。")
+                            .font(.caption).foregroundColor(pw == 1 ? .green : .red)
+                    }
+                    if pickWhole == 1 {
+                        Button("整仿完成") { finishPick() }.bold().foregroundColor(kTeal)
+                    }
+                }
             }
         }
         .listStyle(.insetGrouped)
@@ -6356,25 +6484,32 @@ struct DailyEssayDetailView: View {
         let st = state
         text = st.text; checks = st.checks
         rubricText = st.rubric.map { $0.map { String($0) } ?? "" }
-        if let data = try? await store.fetchData("daily-essays-v1.json"),
-           let file = try? JSONDecoder().decode(DailyEssayFile.self, from: data) {
-            history = (1...7).compactMap { i in
-                let d = beijingDay(offset: -i)
-                return dailyEssayPick(file.cards, days: d.days).map { (d.key, $0) }
-            }
+        // v143 三份数据解码全移后台,详情首帧先出拆解带练,不被大文件解码堵住
+        if let data = try? await store.fetchData("daily-essays-v1.json") {
+            history = await Task.detached(priority: .userInitiated) {
+                guard let file = try? JSONDecoder().decode(DailyEssayFile.self, from: data) else { return [] }
+                return (1...7).compactMap { i in
+                    let d = beijingDay(offset: -i)
+                    return dailyEssayPick(file.cards, days: d.days).map { (d.key, $0) }
+                }
+            }.value
         }
-        if !card.essayId.isEmpty,
-           let data = try? await store.fetchData("essays-index.json"),
-           let idx = try? JSONDecoder().decode(EssayIndex.self, from: data) {
-            entry = idx.entries.first { $0.id == card.essayId }
+        if !card.essayId.isEmpty, let data = try? await store.fetchData("essays-index.json") {
+            let eid = card.essayId
+            entry = await Task.detached(priority: .userInitiated) {
+                (try? JSONDecoder().decode(EssayIndex.self, from: data))?.entries.first { $0.id == eid }
+            }.value
         }
         if !card.essayId.isEmpty {
             for file in ["essay-fulltexts-1.json", "essay-fulltexts-2.json"] {
-                if let d = try? await store.fetchData(file),
-                   let ff = try? JSONDecoder().decode(EssayFullFile.self, from: d),
-                   let item = ff.items[card.essayId] {
-                    fullText = item.full ?? [item.q1, item.q2].compactMap { $0 }.joined(separator: "\n\n")
-                    break
+                if let d = try? await store.fetchData(file) {
+                    let eid = card.essayId
+                    let found = await Task.detached(priority: .userInitiated) { () -> String? in
+                        guard let ff = try? JSONDecoder().decode(EssayFullFile.self, from: d),
+                              let item = ff.items[eid] else { return nil }
+                        return item.full ?? [item.q1, item.q2].compactMap { $0 }.joined(separator: "\n\n")
+                    }.value
+                    if let found { fullText = found; break }
                 }
             }
         }
@@ -6387,7 +6522,7 @@ struct DailyEssayDetailView: View {
         if st.seen == 0 { st.seen = st.updatedAt }
         store.dailyEssay[dayKey] = st
         store.saveAll()
-        note = "已拼好，不用打卡。明天换一篇再拼。"
+        note = "已走完拆→拼→半仿→整仿，不用打卡。明天换一篇再练。"
     }
 }
 
@@ -6476,17 +6611,22 @@ struct MineView: View {
          .v124Card(radius: 14).contentShape(Rectangle())
     }
     var body: some View {
-        NavigationStack {
+        // v143 派生计数每帧只算一次(原 wrongUnique/doneDisplay 等在概览+宫格重复全量去重)
+        let wrongN = store.wrongUnique
+        let pendingN = store.reviewPendingDisplay
+        let doneN = store.doneDisplay
+        let accText = store.accuracyDisplayText
+        return NavigationStack {
             List {
                 Section(header: Text("学习概览")) {
                     HStack(spacing: 10) {
                         mineStat("\(v134RequiredPassedCount(store))/\(v134RequiredLessons().count) 课", "必修学完放行 · 弱项 \(store.redSpotCount)")
-                        mineStat("\(store.reviewPendingDisplay) 道", "待复测")
-                        mineStat("\(store.wrongUnique) 道", "错题本")
+                        mineStat("\(pendingN) 道", "待复测")
+                        mineStat("\(wrongN) 道", "错题本")
                     }
                     HStack(spacing: 10) {
-                        mineStat("\(store.doneDisplay) 题", "累计已做")
-                        mineStat(store.accuracyDisplayText, "正确率")
+                        mineStat("\(doneN) 题", "累计已做")
+                        mineStat(accText, "正确率")
                         mineStat("\(store.fav.count) 条", "收藏与笔记")
                     }
                     Text(store.reviewDue.isEmpty ? "今天没有到期复测，继续当前微课一课即可。" : "先清到期复测，再继续当前微课。")
@@ -6496,7 +6636,7 @@ struct MineView: View {
                 Section {
                     HStack(spacing: 10) {
                         NavigationLink(destination: WrongCategoryView().environmentObject(store)) {
-                            mineGridCard("错题本", "\(store.wrongUnique) 道 · 待复测 \(store.reviewPendingDisplay)")
+                            mineGridCard("错题本", "\(wrongN) 道 · 待复测 \(pendingN)")
                         }.buttonStyle(CardPressStyle())
                         NavigationLink(destination: FavListView().environmentObject(store)) {
                             mineGridCard("收藏与笔记", "\(store.fav.count) 条")
@@ -6504,7 +6644,7 @@ struct MineView: View {
                     }
                     HStack(spacing: 10) {
                         NavigationLink(destination: StatsDetailView().environmentObject(store)) {
-                            mineGridCard("学习数据", "已做 \(store.doneDisplay) 题 · \(store.accuracyDisplayText)")
+                            mineGridCard("学习数据", "已做 \(doneN) 题 · \(accText)")
                         }.buttonStyle(CardPressStyle())
                         Button { showSettings = true } label: {
                             mineGridCard("同步", store.syncStatus.isEmpty ? "未同步" : store.syncStatus)
@@ -6952,12 +7092,13 @@ struct WrongDetailView: View {
 final class ImageCache {
     static let shared = ImageCache()
     private let mem = NSCache<NSString, UIImage>()
-    private var dir: URL {
+    // v143 目录只建一次(原每张图 fileURL 都 createDirectory)
+    private lazy var dir: URL = {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("kaogong-native/images", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
-    }
+    }()
     private func fileURL(_ url: String) -> URL {
         var h: UInt64 = 5381
         for b in url.utf8 { h = (h << 5) &+ h &+ UInt64(b) }
@@ -6967,14 +7108,16 @@ final class ImageCache {
     func load(_ urlString: String) async throws -> UIImage {
         if let img = mem.object(forKey: urlString as NSString) { return img }
         let file = fileURL(urlString)
-        if let data = try? Data(contentsOf: file), let img = UIImage(data: data) {
+        if let data = try? Data(contentsOf: file), let raw = UIImage(data: data) {
+            let img = raw.byPreparingForDisplay() ?? raw // v143 后台预解码,首帧不卡解码
             mem.setObject(img, forKey: urlString as NSString); return img
         }
         guard let url = URL(string: urlString) else { throw NSError(domain: "img", code: 0) }
         var req = URLRequest(url: url); req.timeoutInterval = 20
         let (data, resp) = try await URLSession.shared.data(for: req)
         guard let http = resp as? HTTPURLResponse, http.statusCode == 200,
-              let img = UIImage(data: data) else { throw NSError(domain: "img", code: 1) }
+              let raw = UIImage(data: data) else { throw NSError(domain: "img", code: 1) }
+        let img = raw.byPreparingForDisplay() ?? raw
         try? data.write(to: file, options: .atomic)
         mem.setObject(img, forKey: urlString as NSString)
         return img
@@ -7293,16 +7436,13 @@ struct InstantQuizView: View {
         let conf = (hintTier[idx] ?? 0) >= 2 ? "guess" : v115Confidence(correct: ok, secs: lastSecs) // v130 用满提示不算独立掌握
         let err = v115ErrTag(module: q.module, correct: ok, secs: lastSecs) // v115 系统错因
         let sid = store.appendSessionAnswer(q: q, correct: ok, secs: lastSecs, kind: kind,
-                                            confidence: conf,
+                                            errTag: err, confidence: conf,
                                             seenAnswer: !hideExplain, fallback: q.fallback,
                                             stage: q.reviewKey != nil ? "review" : "instant",
-                                            picked: i)
+                                            picked: i) // v143 错因首写带上,省第二次读改写
         pending.append((sid, q, ok, lastSecs, conf))
         pickedErr = err
-        if let err = err {
-            pendingErr[q.key] = err
-            store.updateSessionErr(id: sid, code: err)
-        }
+        if let err = err { pendingErr[q.key] = err }
     }
     func flush() {
         // 幂等:flushedSessionIds防重复;笔记sheet等引起的onDisappear后还能继续答、再落盘
@@ -8296,18 +8436,35 @@ struct CoachSession: Codable {
 enum CoachStore {
     static let sessionKey = "native.coach.session.v1"
     static let retestKey = "native.coach.retest.v1" // lessonId -> 一对一带练复测日期yyyy-MM-dd
+    // v143 内存缓存:lessonProgressStatus 每课每帧都 load()+retests(),原先每课读盘解码+读字典,
+    // 课程页66课一帧上百次。写入只走 save/setRetest,同步更新缓存,口径不变。
+    private static let cacheLock = NSLock()
+    private static var sessionCache: CoachSession?? = nil // 外层 nil=未加载,内层 nil=无会话
+    private static var retestCache: [String: String]? = nil
     static func load() -> CoachSession? {
-        guard let d = UserDefaults.standard.data(forKey: sessionKey) else { return nil }
-        return try? JSONDecoder().decode(CoachSession.self, from: d)
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        if let c = sessionCache { return c }
+        let v: CoachSession?
+        if let d = UserDefaults.standard.data(forKey: sessionKey) {
+            v = try? JSONDecoder().decode(CoachSession.self, from: d)
+        } else { v = nil }
+        sessionCache = .some(v)
+        return v
     }
     static func save(_ s: CoachSession) {
+        cacheLock.lock(); sessionCache = .some(s); cacheLock.unlock()
         if let d = try? JSONEncoder().encode(s) { UserDefaults.standard.set(d, forKey: sessionKey) }
     }
     static func retests() -> [String: String] {
-        UserDefaults.standard.dictionary(forKey: retestKey) as? [String: String] ?? [:]
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        if let c = retestCache { return c }
+        let v = UserDefaults.standard.dictionary(forKey: retestKey) as? [String: String] ?? [:]
+        retestCache = v
+        return v
     }
     static func setRetest(_ id: String, _ day: String) {
         var m = retests(); m[id] = day
+        cacheLock.lock(); retestCache = m; cacheLock.unlock()
         UserDefaults.standard.set(m, forKey: retestKey)
     }
     static func dueRetestLessonId() -> String? {
@@ -8513,7 +8670,7 @@ struct SampleLessonView: View {
     init(kind: String) {
         self.kind = kind
         let d = UserDefaults.standard, k = kind == "today" ? "v132.sample.today." : "v117.sample.\(kind)."
-        _idx = State(initialValue: min(max(d.integer(forKey: k + "idx"), 0), kind == "today" ? 14 : (kind == "fanwen" ? 2 : 1)))
+        _idx = State(initialValue: (kind == "fanwen" && d.string(forKey: k + "contentVersion") != kAppVersion) ? 0 : min(max(d.integer(forKey: k + "idx"), 0), kind == "today" ? 14 : (kind == "fanwen" ? 5 : 1))) // v143 范文3步扩6步,旧进度从头带练不落半截
         _banner = State(initialValue: d.string(forKey: k + "banner") ?? "")
         _hint = State(initialValue: d.string(forKey: k + "hint") ?? "")
         _wrongPicks = State(initialValue: []) // 答错标红不恢复,重进干净可答;attempt字段照常恢复
@@ -8564,9 +8721,14 @@ struct SampleLessonView: View {
     private var toolScreens: [V115Screen] {
         switch kind {
         case "fanwen": return [
-            V115Screen(top: "范文1/3 现在做：先看两句，点出定方向的那句。做完自动到：填关键句。", card: "范文两句：「完善公共服务，要在设施上补短板。设候车亭、开通预约乘车，让群众出行更方便。」第一句定方向，后面是具体做法。学完才给名字：定方向那句叫中心句。", q: "哪句是定方向的中心句？", opts: ["完善公共服务，要在设施上补短板", "让群众出行更方便"], ans: 0, why: "中心句定方向，后面是材料原词细节。", hint: "定方向的带小标题，效果句不是中心句。"),
-            V115Screen(top: "范文2/3 现在做：只挖1空填分论点。做完自动到：点选一句合格的分论点。", card: "总论点：优化公共服务。分论点一：___。", q: "选填法", opts: ["完善设施：设候车亭、开通预约乘车", "要努力提升服务水平"], ans: 0, why: "有小标题又有材料细节。", hint: "「努力提升」是口号，找带小标题和具体做法的那句。"),
-            V115Screen(top: "范文3/3 现在做：点选一句合格的分论点，不用空白写。", card: "自检3条：①有小标题 ②有材料原词 ③只写做法。材料：村里设了候车亭，开通预约乘车，老人出门不用等。", q: "哪句能当分论点？点它。", opts: ["完善设施：设候车亭、开通预约乘车", "要努力提升服务水平", "老人出门不用等"], ans: 0, why: "有小标题「完善设施」，又有材料原词「设候车亭、开通预约乘车」，只写做法。", hint: "「努力提升」是口号，「不用等」是效果；找带小标题和具体做法的那句。")
+            // v143 范文拆结构补全6步:看拆→照点→填空→拼装→半仿→整仿(原只有3步就结束);
+            // 每步先给例子/半成品点选,不空白写;术语学完才给名字。
+            V115Screen(top: "范文1/6 看拆：先只看老师拆，不用写。做完自动到：照着点。", card: "范文一段：「完善公共服务，要在设施上补短板。设候车亭、开通预约乘车，让群众出行更方便。也要在服务上提质量，开通热线、限时办结，让群众办事少跑腿。」老师拆给你看：第一句定方向（后面学完才叫中心句）；「设候车亭、开通预约乘车」是具体做法；「让群众出行更方便」是效果，不当分论点。", q: "看懂老师怎么拆了，点下面。", opts: ["看懂了，照着点"], ans: 0, why: "拆法：先找定方向的中心句，再找带小标题和具体做法的分论点句，效果句不写。", hint: "只看三样：定方向的、具体做法、效果。效果句不当分论点。"),
+            V115Screen(top: "范文2/6 照点：点出定方向的那句。做完自动到：填空。", card: "还是这段：「完善公共服务，要在设施上补短板。设候车亭、开通预约乘车，让群众出行更方便。」第一句定方向，后面是具体做法和效果。", q: "哪句是定方向的中心句？点它。", opts: ["完善公共服务，要在设施上补短板", "让群众出行更方便", "设候车亭、开通预约乘车"], ans: 0, why: "中心句定方向；「设候车亭」是具体做法，「更方便」是效果。", hint: "定方向的带小标题，效果句和做法句都不是中心句。"),
+            V115Screen(top: "范文3/6 填空：只挖1空，选填法填分论点。做完自动到：拼装。", card: "总论点：优化公共服务。分论点一：___。材料原词：村里设了候车亭，开通预约乘车。", q: "空里填哪句？点它。", opts: ["完善设施：设候车亭、开通预约乘车", "要努力提升服务水平", "老人出门不用等了"], ans: 0, why: "有小标题「完善设施」，又有材料原词「设候车亭、开通预约乘车」，只写做法。", hint: "「努力提升」是口号，「不用等」是效果；找带小标题和具体做法的那句。"),
+            V115Screen(top: "范文4/6 拼装：把中心句和分论点拼成一段，选拼对的。做完自动到：半仿。", card: "零件：中心句「完善公共服务，要在设施上补短板。」分论点「完善设施：设候车亭、开通预约乘车。」效果句「让群众出行更方便。」拼的时候中心句在前、分论点在后，效果句不进分论点。", q: "哪种拼法对？点它。", opts: ["完善公共服务，要在设施上补短板。完善设施：设候车亭、开通预约乘车。", "让群众出行更方便。完善公共服务，要在设施上补短板。", "要努力提升服务水平。让群众出行更方便。"], ans: 0, why: "中心句定方向在前，分论点带小标题和做法在后，效果句没混进来。", hint: "顺序：先定方向，再写做法；效果句放前面就不对。"),
+            V115Screen(top: "范文5/6 半仿：骨架给你一半，换个材料照着仿一句。做完自动到：整仿。", card: "骨架：提升服务质量，要在___上做细。材料：镇里开通服务热线，承诺3个工作日办结，群众办事少跑腿。半成品：「提升服务质量，要在服务上提质量。优化服务：开通服务热线、限时办结。」", q: "半仿选哪句？点它。", opts: ["优化服务：开通服务热线、限时办结", "要努力提升服务水平", "群众办事少跑腿了"], ans: 0, why: "照骨架仿：小标题「优化服务」+材料原词「开通服务热线、限时办结」。", hint: "换材料不换骨架：小标题+材料里的做法原词，口号和效果都不选。"),
+            V115Screen(top: "范文6/6 整仿：不给骨架，自己选一句合格的整段。选对完成。", card: "新材料：社区建了养老食堂，老人就近吃饭；又组织志愿者上门送餐。自检3条：①中心句定方向 ②分论点有小标题+材料原词 ③不写口号和效果。", q: "哪段能当范文段？点它。", opts: ["完善养老服务，要在供给上补短板。建好食堂：社区建养老食堂、组织志愿者上门送餐。", "要努力提升养老服务水平，让老人更幸福。", "老人就近吃饭更方便了，群众很满意。"], ans: 0, why: "中心句定方向，分论点「建好食堂」带材料原词，没有口号和效果句。这就是整仿。", hint: "逐条自检：定方向了吗？有小标题和材料原词吗？混进口号或效果了吗？")
         ]
         case "shizheng": return [
             V115Screen(top: "时政1/2 现在做：本月主题3条结论+带练题。做完自动到：记忆卡。", card: "结论1：记「主题+可引用做法」不背原文。结论2：每条看出处与日期。结论3：做法对上材料原词才用得进申论。带练做法（练归类用，不是新闻条目）：开通城乡公交线路12条，票价降至2元，设候车亭并开通预约乘车。", q: "这条最适合用在哪类题？", opts: ["公共服务/民生保障类", "科技创新类"], ans: 0, why: "主题是公共服务，做法是开通线路、降票价、设候车亭。", hint: "先定主题：公交出行是公共服务。"),
@@ -11594,12 +11756,31 @@ struct ShizhengView: View {
     @State private var szQuery = ""
     @State private var starOnly = false
     @State private var szLimit = 20
+    @State private var szWrongLimit = 20 // v143 时政错题分页构建,不全量铺列表
 
     var totalItems: Int { data?.months.reduce(0) { $0 + $1.items.count } ?? 0 }
     var body: some View {
         Group {
-            if loading { // v138 每月时政首日不锁:先总结带练再刷题
-                VStack(spacing: 12) { ProgressView(); Text("加载时政…").foregroundColor(.secondary) }
+            if loading { // v143 骨架先出+带练入口可点,不等数据才有反应
+                List {
+                    Section(header: Text("每月时政")) {
+                        NavigationLink(destination: SampleLessonView(kind: "shizheng")) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("先带练1题").font(.subheadline.bold()).foregroundColor(.primary)
+                                Text("先总结带练教会，再看条目刷题（条目加载中）").font(.caption).foregroundColor(.secondary)
+                            }.padding(.vertical, 4).contentShape(Rectangle())
+                        }
+                        HStack(spacing: 10) { ProgressView(); Text("时政条目加载中…").foregroundColor(.secondary) }
+                    }
+                    Section(header: Text("本月条目")) {
+                        ForEach(0..<6, id: \.self) { _ in
+                            VStack(alignment: .leading, spacing: 6) {
+                                RoundedRectangle(cornerRadius: 6).fill(Color(.tertiarySystemFill)).frame(height: 16)
+                                RoundedRectangle(cornerRadius: 6).fill(Color(.tertiarySystemFill)).frame(height: 12).padding(.trailing, 60)
+                            }.padding(.vertical, 4)
+                        }
+                    }
+                }
             } else if failed || data == nil {
                 VStack(spacing: 12) {
                     Text("时政数据没加载到，首次打开需要联网").foregroundColor(.secondary)
@@ -11706,7 +11887,7 @@ struct ShizhengView: View {
                     }
                     if !store.szWrong.isEmpty {
                         Section(header: Text("时政错题本（\(store.szWrong.count) 道）")) {
-                            ForEach(store.szWrong.keys.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }, id: \.self) { k in
+                            ForEach(Array(store.szWrong.keys.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }.prefix(szWrongLimit)), id: \.self) { k in
                                 if let id = Int(k), id < d.questions.count {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(d.questions[id].q).font(.subheadline)
@@ -11715,6 +11896,10 @@ struct ShizhengView: View {
                                         Text(d.questions[id].e).font(.caption).foregroundColor(.secondary)
                                     }
                                 }
+                            }
+                            if store.szWrong.count > szWrongLimit {
+                                Button("加载更多错题（已显示 \(szWrongLimit)/\(store.szWrong.count)）") { szWrongLimit += 20 }
+                                    .foregroundColor(kTeal).bold()
                             }
                         }
                     }
@@ -11763,13 +11948,20 @@ struct ShizhengView: View {
         loading = true; failed = false
         do {
             let snapData = try await store.fetchData("shizheng.json", fresh: true)
-            let snap = try JSONDecoder().decode(SZData.self, from: snapData)
+            // v143 解码+读缓存移后台,进页首帧不被整包解码堵住
+            let cacheFile = store.cacheDir.appendingPathComponent("shizheng-cloud-cache.json")
+            let decoded = try await Task.detached(priority: .userInitiated) { () -> (SZData, SZData?) in
+                let snap = try JSONDecoder().decode(SZData.self, from: snapData)
+                var cached: SZData? = nil
+                if let cd = try? Data(contentsOf: cacheFile) {
+                    cached = try? JSONDecoder().decode(SZData.self, from: cd)
+                }
+                return (snap, cached)
+            }.value
+            let snap = decoded.0
             var merged = snap
             source = "内置快照（联网后重新进入会自动拉云端最新）"
-            // 云端缓存先兜底
-            let cacheFile = store.cacheDir.appendingPathComponent("shizheng-cloud-cache.json")
-            if let cd = try? Data(contentsOf: cacheFile),
-               let cached = try? JSONDecoder().decode(SZData.self, from: cd) {
+            if let cached = decoded.1 {
                 merged = cached; source = "本机缓存（上次拉取，离线也能看）"
             }
             if !store.syncKey.isEmpty {
@@ -11817,6 +12009,7 @@ struct SZItemView: View {
     @EnvironmentObject var theme: ThemeStore
     let month: String
     let item: SZItem
+    @State private var safariURL: IdentifiableURL? = nil // v143 来源在应用内打开,不跳外部Safari
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
@@ -11832,7 +12025,11 @@ struct SZItemView: View {
                     Text("⚠ \(c)").font(.caption).foregroundColor(kTeal)
                 }
                 if let url = URL(string: item.url), !item.url.isEmpty {
-                    Link("来源：\(item.src) ↗", destination: url).font(.caption)
+                    Button { safariURL = IdentifiableURL(url: url) } label: {
+                        Text("来源：\(item.src) · 在应用内看原文 ›").font(.caption.bold()).foregroundColor(kTeal)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(CardPressStyle())
                 } else {
                     Text("来源：\(item.src)（未取得确切全文链接）").font(.caption).foregroundColor(.secondary)
                 }
@@ -11840,6 +12037,7 @@ struct SZItemView: View {
         }.hideTabBar()
         .navigationTitle("时政条目")
         .chineseBack()
+        .sheet(item: $safariURL) { item in SafariSheet(url: item.url).ignoresSafeArea() }
     }
 }
 
@@ -14216,6 +14414,7 @@ extension Store {
                 syncPending = false; Task { await self.syncNow() }
             }
         }
+        flushPendingSave() // v143 快照/推送前等齐后台落盘,快照不旧于内存
         snapshotStateBeforeSync() // P0 push 前本地快照(保留最近3份)
         var attempt = 0
         while attempt < 3 { // P0 CAS 冲突重合并重试上限 3

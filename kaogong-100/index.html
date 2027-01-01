@@ -1984,7 +1984,7 @@
         box.dataset.sig = _sig;
         box.innerHTML = '<div class="kg-home">' +
           '<div class="kg-duo">' +
-            '<button type="button" class="kg-cardbtn" data-act="daily-essay-home"><span class="kg-ic">范</span><b>每日范文</b><span id="kgFanwenSub">先看拆解，再点选仿写一句</span></button>' +
+            '<button type="button" class="kg-cardbtn" data-act="daily-essay-home"><span class="kg-ic">范</span><b>每日范文</b><span id="kgFanwenSub">拆结构带练6步，再看全文整仿</span></button>' +
             '<button type="button" class="kg-cardbtn" data-act="tab" data-arg="shizheng"><span class="kg-ic">时</span><b>每月时政</b><span>先做 1 道题，再看本月条目</span></button>' +
           '</div>' +
           '<button type="button" class="kg-cardbtn kg-weakbar" data-act="tab" data-arg="weak"><span class="kg-ic">弱</span><b>弱项强化</b><span>' + esc(weakTxt) + '</span></button>' +
@@ -3969,7 +3969,7 @@ function renderDistilled() {
 document.addEventListener("click", function (e) {
   var t = e.target.closest("[data-act]");
   if (!t) return;
-  var act = t.getAttribute("data-act");
+  var act = t.getAttribute("data-act"), arg = t.getAttribute("data-arg"); /* v143:补 arg,此前 t130-route/one-more/tool-one/step 与 sync-snap-restore 读未定义变量抛错=死按钮 */
   if (act === "report-q") {
     var rkind = t.getAttribute("data-kind");
     if (Q && Q.items && Q.items[Q.idx]) reportQuestion(Q.items[Q.idx]);
@@ -4034,13 +4034,20 @@ document.addEventListener("click", function (e) {
     try { localStorage.setItem(THEME_LS, tm); } catch (e) {}
     applyTheme();
   }
-  else if (act === "sz-start") { SZQ = null; szQuizStart(); }
+  else if (act === "sz-start") { SZQ = null; SZ_DETAIL = null; szQuizStart(); }
   else if (act === "sz-redo") { SZQ = null; szQuizRedo(); }
   else if (act === "sz-opt") szAnswer(parseInt(t.getAttribute("data-arg"), 10));
   else if (act === "sz-next") { if (SZQ) { SZQ.idx++; SZQ.answered = false; szRenderQuiz(); } }
-  else if (act === "sz-back") { SZQ = null; renderShizheng(); }
+  else if (act === "sz-back") { SZQ = null; SZ_DETAIL = null; renderShizheng(); }
   else if (act === "sz-clear") { var _stc = szLoadStore(); _stc.wrongs = []; szSaveStore(_stc); renderShizheng(); }
   else if (act === "sz-rm") { var _rid = parseInt(t.getAttribute("data-arg"), 10); var _str = szLoadStore(); _str.wrongs = _str.wrongs.filter(function (w) { return w.id !== _rid; }); szSaveStore(_str); renderShizheng(); }
+  else if (act === "sz-month") { var _m = parseInt(arg, 10); SZ_OPEN_MONTH = (SZ_OPEN_MONTH === _m ? -2 : _m); if (SZ_OPEN_MONTH >= 0 && !SZ_MONTH_SHOWN[SZ_OPEN_MONTH]) SZ_MONTH_SHOWN[SZ_OPEN_MONTH] = 15; renderShizheng(); }
+  else if (act === "sz-month-more") { var _mm = parseInt(arg, 10); SZ_MONTH_SHOWN[_mm] = (SZ_MONTH_SHOWN[_mm] || 15) + 20; renderShizheng(); }
+  else if (act === "sz-wrong-more") { SZ_WRONG_SHOWN += 20; renderShizheng(); }
+  else if (act === "sz-item") { var _p = String(arg || "").split(":"); SZ_DETAIL = { m: parseInt(_p[0], 10) || 0, j: parseInt(_p[1], 10) || 0 }; szRenderDetail(); }
+  else if (act === "sz-detail-back") { if (SZ_DETAIL) SZ_OPEN_MONTH = SZ_DETAIL.m; SZ_DETAIL = null; renderShizheng(); }
+  else if (act === "sz-detail-prev") { if (SZ_DETAIL && SZ_DETAIL.j > 0) { SZ_DETAIL.j--; szRenderDetail(); } }
+  else if (act === "sz-detail-next") { if (SZ_DETAIL) { SZ_DETAIL.j++; szRenderDetail(); } }
   else if (act === "sb-key-save") {
     var sbin = $("sbKeyInput"), sv = sbin ? sbin.value.trim() : "";
     if (!sv) { updateSyncUI("不用填，云同步已内置。"); }
@@ -4124,8 +4131,8 @@ function renderGuide() {
     '<div class="card" style="margin-top:16px;"><h3>数据来源</h3><p class="set-note">题库 51,423 道（基础题库 38,946 道 + 题包计分题 12,477 道，题包 v11；计分 48,251 道，不计分 3,172 道 = 核对隔离 2,742 道（质量 C 级 2,466 + 争议 276）+ 坏题隔离 430 道，只供参考）：言语 / 判断 / 数量 / 常识来自「没钱考什么公」（ERRRC/kaogong-shuati），已筛掉无答案、坏选项与重复题；资料分析 3,673 道、图形推理 1,879 道来自 GongkaoNaoku（ERRRC/xingcezhenti 加工版）；仅限个人学习。解析为原库解析与第三方参考（题包题为第三方参考答案，非官方，已混入各主题库不单独列）；其中 1,013 道资料分析题与 135 道图形推理题带原库“疑点待复核”标注，原样保留。数量关系原库 2,199 道中 1,144 道的题干或解析带公式图，其余公式仍为空缺，未编造；资料分析解析中的公式图、图形推理答案解析中的小插图未随题部署，解析文字保留。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>申论 智能批改</h3><p class="set-note">写完申论点「智能批改」，AI 会按评分标准逐项打分、指出丢分原因并给改写建议。用 DeepSeek 大模型批改（约 1 分钱一篇）。先在「我的」→「智能批改密钥」里粘贴你的密钥（Key，只存在这台设备上，不进进度备份）；离线时批改不可用。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>字体大小</h3><p class="set-note">「我的」→「字体大小」三档可调：标准 / 大 / 特大，点一下即时生效，题目、选项、解析、教学、资料库、时政、申论写作的字都会跟着变大；选择只存在这台设备上。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>薄弱点与强化</h3><p class="set-note">「我的」→「薄弱点」按模块算正确率，列出最弱的 3 个模块；点「开始薄弱强化」抽 10 道题（最弱模块 6 道、其他模块随机 4 道），练对了，这个模块的正确率上去、权重就下来。</p></div>' +
-    '<div class="card" style="margin-top:16px;"><h3>每月时政</h3><p class="set-note">「学习」→「资料」→「每月时政」里是 2026 年每月时政条目（按月分组，带考点提示与来源）和刷题；云端实时更新，打开就拉最新，不用等重装，离线时显示上次的缓存或内置快照。刷题成绩与错题本存在这台设备上，和独立时政页共用同一份记录。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>薄弱点与强化</h3><p class="set-note">「学习」页点「弱项强化」卡，按模块算正确率，列出最弱的 3 个模块；点「开始薄弱强化」抽 10 道题（最弱模块 6 道、其他模块随机 4 道），练对了，这个模块的正确率上去、权重就下来。</p></div>' +
+    '<div class="card" style="margin-top:16px;"><h3>每月时政</h3><p class="set-note">「学习」页点「每月时政」卡，里面是 2026 年每月时政条目（按月分组，带考点提示与来源）和刷题；云端实时更新，打开就拉最新，不用等重装，离线时显示上次的缓存或内置快照。刷题成绩与错题本存在这台设备上，和独立时政页共用同一份记录。</p></div>' +
     '<div class="card" style="margin-top:16px;"><h3>进度与备份</h3><p class="set-note">进度、成绩、错题本、申论草稿默认只存在这台设备的浏览器里；清浏览器数据或换设备会丢。进度会自动同步到你自己的云数据库（Supabase，密钥一般已内置；没内置时在「我的」→「高级设置」里粘贴一次也行），换设备打开会自动拉取；也可以在「我的」导出备份文件，换设备后导入恢复。云同步只同步学习进度、成绩、错题本（题包题只同步题号）、申论草稿；智能批改密钥、字体大小、时政刷题进度不同步，只存在这台设备上，卸载或清除浏览器数据会丢。</p></div>';
 }
 
@@ -6120,14 +6127,43 @@ function szMonthTotal(d) {
   return n;
 }
 function szSrcName(x){var m={xinhua_gov_work_report_2026:'新华社 · 政府工作报告',gov_2026_policy:'中国政府网 · 政策文件',gov_henan_work_report_2026:'河南省政府工作报告'};x=String(x||'');return m[x]||(/^[a-z0-9_]+$/.test(x)?'官方发布':x)}
-      function renderShizheng() {
+      /* v143 时政页:月壳+懒渲染+分页(旧版225条全拼一个166KB innerHTML,进二级页卡死主因);
+   条目点开先在 App 内看要点全文+来源,原文链接降为次级入口,不默认跳浏览器。 */
+var SZ_OPEN_MONTH = -1; /* 当前展开月(默认最新月) */
+var SZ_MONTH_SHOWN = {}; /* monthIdx -> 已渲染条数 */
+var SZ_WRONG_SHOWN = 10;
+var SZ_DETAIL = null; /* {m,j} App内详情 */
+function szItemRowHtml(mo, m, j) {
+  var it = mo.items[j];
+  return '<button type="button" class="sz-row" data-act="sz-item" data-arg="' + m + ':' + j + '">' +
+    '<span class="sz-row-date"><b>' + esc(it.d) + '</b><span>' + esc(mo.label) + '</span></span>' +
+    '<span class="sz-row-main"><b>' + esc(it.t) + (it.star ? ' <span class="tag-star">★ 本月最重要</span>' : '') + '</b>' +
+    '<span>' + esc(String(it.s || "").slice(0, 72)) + (String(it.s || "").length > 72 ? "…" : "") + '</span>' +
+    '<span class="sz-row-src">来源：' + esc(szSrcName(it.src)) + ' · 点开在 App 里看要点 ›</span></span></button>';
+}
+function szMonthItemsHtml(d, m, from, to) {
+  var mo = d.months[m], h = "";
+  for (var j = from; j < Math.min(to, mo.items.length); j++) h += szItemRowHtml(mo, m, j);
+  return h;
+}
+function szMonthMoreHtml(d, m) {
+  var shown = SZ_MONTH_SHOWN[m] || 0, total = d.months[m].items.length;
+  if (shown >= total) return "";
+  return '<button type="button" class="btn ghost sz-more" data-act="sz-month-more" data-arg="' + m + '">看本月更多（已看 ' + shown + ' / ' + total + ' 条，还剩 ' + (total - shown) + ' 条）</button>';
+}
+function renderShizheng() {
   var box = $("shizhengBody");
   if (!box) return;
-  /* v138 时政首日不锁:先做1题带练,再看条目 */
-  if (SZQ) { szRenderQuiz(); return; } // 刷题中途切回来，继续当前这组
+  if (SZQ) { szRenderQuiz(); return; }
+  if (SZ_DETAIL) { szRenderDetail(); return; }
+  if (!box.innerHTML.replace(/\s/g, "") || box.querySelector(".kg-skel")) {
+    box.innerHTML = '<div class="kg-skel"><b>每月时政</b>正在打开本月条目…</div>';
+  }
   szLoadData(function (d) {
+    var b = $("shizhengBody");
+    if (!b || SZQ || SZ_DETAIL || __shownView !== "shizheng") return;
     if (!d) {
-      box.innerHTML = '<div class="card"><h3>每月时政</h3><p class="set-note">这次没加载到时政数据（可能离线）。首次打开需要联网加载一次，之后缓存在手机里离线可看。先回首页学下一课，不用等。</p><button type="button" class="btn accent" data-act="tab" data-arg="learn">回首页学下一课 ›</button></div>';
+      b.innerHTML = '<div class="card"><h3>每月时政</h3><p class="set-note">这次没加载到时政数据（可能离线）。首次打开需要联网加载一次，之后缓存在手机里离线可看。先回首页学下一课，不用等。</p><button type="button" class="btn accent" data-act="tab" data-arg="learn">回首页学下一课 ›</button></div>';
       return;
     }
     var st = szLoadStore();
@@ -6136,14 +6172,15 @@ function szSrcName(x){var m={xinhua_gov_work_report_2026:'新华社 · 政府工
     if (st.history.length) { var lh = st.history[st.history.length - 1]; lastScore = lh.score + " / " + lh.total; }
     var latest = -1;
     for (var mi = 0; mi < d.months.length; mi++) if (d.months[mi].items.length) latest = mi;
+    if (SZ_OPEN_MONTH === -1 || (SZ_OPEN_MONTH >= 0 && (!d.months[SZ_OPEN_MONTH] || !d.months[SZ_OPEN_MONTH].items.length))) SZ_OPEN_MONTH = latest; /* -2=用户主动全收起,不自动重开 */
     var latestDate = "";
     if (latest >= 0) { var lmo = d.months[latest], lit = lmo.items[lmo.items.length - 1]; latestDate = "最新条目 " + lmo.label + " " + parseInt(lit.d, 10) + " 日。"; }
-    /* 未配置云端同步 key 时明确提示原因（否则只看"内置快照/本机缓存"不知道为什么拉不到云端） */
     var noKey = (typeof syncKey !== "function") || !syncKey();
     var keyNote = (noKey && SZ.src !== "cloud") ? "未配置云同步密钥，显示的可能不是最新；去「我的」→「高级设置」里粘贴密钥即可自动更新。" : "";
     var h = t130ToolBar("shizheng") + '<div class="card"><h3>2026 年时政 · ' + total + ' 条 · 刷题 ' + d.questions.length + ' 道</h3>' +
-      '<p class="muted">数据来源：' + (SZ.src === "cloud" ? "云端最新（打开自动拉取，不用等重装）" : SZ.src === "cache" ? "本机缓存（" + szCacheDate() + "拉取，离线也能看）" : "内置快照（离线时显示；联网后重新进入本页会自动拉最新）") + '。' + latestDate + keyNote + '看完条目去刷题，答错自动进错题本。</p>' +
+      '<p class="muted">先看例子怎么记：一条只记「主题 + 做法 + 能用在哪类题」，不用背原文。点任意条目，先在 App 里看要点和来源，不跳浏览器。数据来源：' + (SZ.src === "cloud" ? "云端最新（打开自动拉取，不用等重装）" : SZ.src === "cache" ? "本机缓存（" + szCacheDate() + "拉取，离线也能看）" : "内置快照（离线时显示；联网后重新进入本页会自动拉最新）") + '。' + latestDate + keyNote + '看完条目去刷题，答错自动进错题本。</p>' +
       '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">' +
+      '<button type="button" class="btn tint" data-sample-open="shizheng">先带练怎么记（2步）›</button>' +
       '<button type="button" class="btn accent" data-act="sz-start">开始刷题（10 道）</button>' +
       (st.wrongs.length ? '<button type="button" class="btn" data-act="sz-redo">错题重做（' + st.wrongs.length + ' 道）</button>' : '') +
       '</div>' +
@@ -6162,24 +6199,20 @@ function szSrcName(x){var m={xinhua_gov_work_report_2026:'新华社 · 政府工
       h += '</p>';
     }
     h += '</div>';
-    for (var m = 0; m < d.months.length; m++) {
+    /* 月份只出壳:展开哪月才拼哪月前15条,更多分页20条;折叠月零条目 DOM */
+    for (var m = d.months.length - 1; m >= 0; m--) {
       var mo = d.months[m];
       if (!mo.items.length) continue;
-      h += '<details class="plan-day sz-month"' + (m === latest ? ' open' : '') + '><summary><b>2026 年 ' + mo.label + '</b> · ' + mo.items.length + ' 条</summary>';
-      for (var j = 0; j < mo.items.length; j++) {
-        var it = mo.items[j];
-        h += '<article class="sz-item"><div class="sz-date"><div class="d">' + esc(it.d) + '</div><div class="m">' + mo.label + '</div></div><div>' +
-          '<h3>' + esc(it.t) + (it.star ? '<span class="tag-star">★ 本月最重要</span>' : '') + '</h3>' +
-          '<p class="sz-sum">' + esc(it.s) + '</p>' +
-          '<p class="sz-point"><span class="lab">议题</span>' + esc(it.t) + '</p>' +
-          '<p class="sz-point"><span class="lab">可命题角度</span>可能怎么出题：' + esc(it.p) + '</p>' +
-          '<p class="sz-sum">短引：' + esc(String(it.s || "").slice(0, 60)) + (String(it.s || "").length > 60 ? "…" : "") + '</p>' +
-          (it.c ? '<p class="sz-caveat">⚠ ' + esc(it.c) + '</p>' : '') +
-          (it.url ? '<p class="sz-src">来源：<a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(szSrcName(it.src)) + ' ↗</a></p>'
-                  : '<p class="sz-src">来源：' + esc(szSrcName(it.src)) + '（未取得确切全文链接）</p>') +
-          '</div></article>';
+      var open = (m === SZ_OPEN_MONTH);
+      if (open && !SZ_MONTH_SHOWN[m]) SZ_MONTH_SHOWN[m] = Math.min(15, mo.items.length);
+      h += '<div class="card sz-month-card">' +
+        '<button type="button" class="sz-month-head" data-act="sz-month" data-arg="' + m + '" aria-expanded="' + (open ? "true" : "false") + '">' +
+        '<b>2026 年 ' + esc(mo.label) + '</b><span>' + mo.items.length + ' 条 · ' + (open ? "收起 ▴" : "点开看条目 ›") + '</span></button>';
+      if (open) {
+        h += '<div class="sz-month-items" id="szMonthItems-' + m + '">' + szMonthItemsHtml(d, m, 0, SZ_MONTH_SHOWN[m]) + '</div>' +
+          '<div id="szMonthMore-' + m + '">' + szMonthMoreHtml(d, m) + '</div>';
       }
-      h += '</details>';
+      h += '</div>';
     }
     h += '<div class="card" style="margin-top:16px;"><h3>错题本（' + st.wrongs.length + ' 道）</h3>';
     if (!st.wrongs.length) {
@@ -6188,7 +6221,8 @@ function szSrcName(x){var m={xinhua_gov_work_report_2026:'新华社 · 政府工
       h += '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;"><button type="button" class="btn" data-act="sz-redo">错题重做</button>' +
         '<button type="button" class="btn ghost" data-act="sz-clear">清空错题本</button></div>';
       var ws = st.wrongs.slice().sort(function (a, b) { return b.ts - a.ts; });
-      for (var wi = 0; wi < ws.length; wi++) {
+      var wShow = Math.min(SZ_WRONG_SHOWN, ws.length);
+      for (var wi = 0; wi < wShow; wi++) {
         var wq = d.questions[ws[wi].id];
         if (!wq) continue;
         h += '<div class="sz-wrong"><p class="wq">' + esc(wq.q) + '</p>' +
@@ -6196,17 +6230,49 @@ function szSrcName(x){var m={xinhua_gov_work_report_2026:'新华社 · 政府工
           '<div class="wb-meta"><span class="cnt">答错 ' + ws[wi].count + ' 次</span>' +
           '<button type="button" class="rm" data-act="sz-rm" data-arg="' + ws[wi].id + '">移出</button></div></div>';
       }
+      if (ws.length > wShow) h += '<button type="button" class="btn ghost sz-more" data-act="sz-wrong-more">看更多错题（已看 ' + wShow + ' / ' + ws.length + ' 道）</button>';
     }
     h += '</div>';
-    box.innerHTML = h;
-    /* 不是云端最新时，后台再试拉一次云端再重画（今早云端挂掉、首次加载失败就一直停在快照的教训）：
-       拉到了就换成云端版；拉不到什么也不做。同一会话只试一次，不反复等 6 秒。 */
-    if (SZ.src === "snapshot" && !SZ.bgRetry && !SZQ) { /* cache/cloud 已由 szLoadData 后台更新，不重复拉 */
+    b.innerHTML = h;
+    if (SZ.src === "snapshot" && !SZ.bgRetry && !SZQ) {
       SZ.bgRetry = true;
       szCloudFetch(SZ.data, function (merged) {
-        if (merged) { SZ.data = merged; SZ.src = "cloud"; if (!SZQ) renderShizheng(); }
+        if (merged) { SZ.data = merged; SZ.src = "cloud"; if (!SZQ && !SZ_DETAIL && __shownView === "shizheng") renderShizheng(); }
       });
     }
+  });
+}
+function szRenderDetail() {
+  var box = $("shizhengBody");
+  if (!box || !SZ_DETAIL) return;
+  szLoadData(function (d) {
+    var b = $("shizhengBody");
+    if (!b || !SZ_DETAIL) return;
+    if (!d || !d.months[SZ_DETAIL.m] || !d.months[SZ_DETAIL.m].items[SZ_DETAIL.j]) {
+      SZ_DETAIL = null; renderShizheng(); return;
+    }
+    var mo = d.months[SZ_DETAIL.m], it = mo.items[SZ_DETAIL.j];
+    var hasPrev = SZ_DETAIL.j > 0, hasNext = SZ_DETAIL.j < mo.items.length - 1;
+    b.innerHTML =
+      '<button type="button" class="btn ghost" data-act="sz-detail-back" style="margin-bottom:8px;">‹ 返回时政条目</button>' +
+      '<div class="card sz-detail">' +
+      '<p class="set-note">2026 年 ' + esc(mo.label) + ' ' + esc(it.d) + ' 日' + (it.star ? ' · <span class="tag-star">★ 本月最重要</span>' : '') + ' · 第 ' + (SZ_DETAIL.j + 1) + ' / ' + mo.items.length + ' 条</p>' +
+      '<h3>' + esc(it.t) + '</h3>' +
+      '<p><b>先看要点（在 App 里看完，不用跳出去）</b></p><p class="sz-detail-sum">' + esc(it.s) + '</p>' +
+      '<p class="sz-point"><span class="lab">议题</span>' + esc(it.t) + '</p>' +
+      '<p class="sz-point"><span class="lab">可能怎么出题</span>' + esc(it.p) + '</p>' +
+      '<p><b>怎么用进申论</b></p><p>照这个例子记：先定主题「' + esc(it.t) + '」，再记上面要点里的做法原词，最后想它能用在哪类题（公共服务、基层治理、经济发展等）。考场上做法要对材料原词，不硬套口号。</p>' +
+      (it.c ? '<p class="sz-caveat">⚠ ' + esc(it.c) + '</p>' : '') +
+      '<p class="sz-src">来源：' + esc(szSrcName(it.src)) + ' · 2026 年 ' + esc(mo.label) + ' ' + esc(it.d) + ' 日</p>' +
+      (it.url ? '<p class="set-note">要点已在上面看完。还要核对原文时再点这个次级入口（会打开浏览器）：<a href="' + esc(it.url) + '" target="_blank" rel="noopener">去原文站看 ↗</a></p>'
+              : '<p class="set-note">这条未取得确切全文链接，要点和来源已在上面，不用跳出去找。</p>') +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">' +
+      (hasPrev ? '<button type="button" class="btn ghost" data-act="sz-detail-prev">‹ 上一条</button>' : '') +
+      (hasNext ? '<button type="button" class="btn accent" data-act="sz-detail-next">下一条 ›</button>'
+               : '<button type="button" class="btn accent" data-act="sz-detail-back">看完本月，回条目列表</button>') +
+      '<button type="button" class="btn" data-act="sz-start">做 10 道时政题 ›</button>' +
+      '</div></div>';
+    window.scrollTo(0, 0);
   });
 }
 function szMakeRound(entries) {
@@ -7218,12 +7284,16 @@ renderCourse = renderCourseV11;
       };
       var checkinDates = {};   // "YYYY-M-D" -> true，全部历史打卡
       var _saveFailAt = 0;
-      function saveState() {
+      var _saveQueued = false, _saveResult = true;
+      function saveStateFlush() {
+        if (!_saveQueued) return _saveResult;
+        _saveQueued = false;
         try {
           var _raw = JSON.stringify(snapshotState());
           if (_raw.length > 4500000 && Date.now() - _saveFailAt > 86400000) { _saveFailAt = Date.now(); if (typeof showQToast === "function") showQToast("⚠️ 本机进度已约 " + Math.round(_raw.length/1048576*10)/10 + "MB，接近浏览器上限，请导出备份。", 6000); }
           localStorage.setItem(LS_KEY, _raw);
           if (typeof onLocalSave === "function") { try { onLocalSave(); } catch (e) {} }
+          _saveResult = true;
           return true;
         } catch (e) {
           /* v45：写入失败必须可见（原来静默吞掉，刷新才发现进度没存）。
@@ -7233,9 +7303,23 @@ renderCourse = renderCourseV11;
             _saveFailAt = now;
             if (typeof showQToast === "function") showQToast("⚠️ 本机保存失败（存储空间不足或浏览器禁用），进度刷新后可能丢失。请到「我的」导出备份，或清理浏览器存储。", 6000);
           }
+          _saveResult = false;
           return false;
         }
       }
+      /* v143:同一点击里多次 saveState 只在微任务末尾真写一次(全量 stringify+localStorage 同步写是按键卡顿源之一);
+         计数/同步口径不变,落盘仍在下一帧/下一任务前;切后台/关页同步 flush,不丢进度。 */
+      function saveState() {
+        if (_saveQueued) return true;
+        _saveQueued = true; _saveResult = true;
+        if (window.queueMicrotask) queueMicrotask(saveStateFlush);
+        else Promise.resolve().then(saveStateFlush);
+        return true;
+      }
+      window.__kgSaveFlush = saveStateFlush;
+      window.__kgSaveCancel = function () { _saveQueued = false; }; /* v143 清空重来前取消待写,防 pagehide 回写复活旧档 */
+      window.addEventListener("pagehide", saveStateFlush);
+      document.addEventListener("visibilitychange", function () { if (document.hidden) saveStateFlush(); });
       (function loadState() {
         try {
           var raw = localStorage.getItem(LS_KEY);
@@ -7425,6 +7509,7 @@ renderCourse = renderCourseV11;
         return S.wrong[S.wrong.length-1];
       }
       var wrongFilter = "全部";
+      var WRONG_SHOWN = 15, FAV_SHOWN = 15; /* v143 错题/收藏分页:旧版全部条目+隐藏解析一次全拼,条目多时进页卡 */
       var wrongIdxPending = false; // v16：考点索引（课名）未加载时先按解析分组，加载完再重分
       function wrongFilteredList() {
         var base = wrongFilter === "红标" ? wrongRedList() : S.wrong;
@@ -7599,7 +7684,7 @@ renderCourse = renderCourseV11;
         // v16：考点索引未加载时先按解析分组渲染，加载完按课名再重分一组
         if (!LESSON_QIDX && !wrongIdxPending) {
           wrongIdxPending = true;
-          loadLessonIndex(function () { wrongIdxPending = false; buildQidLesson(); if ($("view-wrong") && $("view-wrong").classList.contains("on")) renderWrong(); });
+          loadLessonIndex(function (d) { if (!d) { wrongIdxPending = false; return; } /* v143:索引加载失败不重渲染,否则 fetch→render→fetch 无限循环卡死错题页;已按解析分组显示,下次进页再试 */ wrongIdxPending = false; buildQidLesson(); if ($("view-wrong") && $("view-wrong").classList.contains("on")) renderWrong(); });
         }
         // v16：按考点分组（课名即考点；无题号的按解析推断，再无则按模块）
         var groups = [], gmap = {};
@@ -7628,7 +7713,8 @@ renderCourse = renderCourseV11;
               '<div class="card"><h3>错题回看</h3><p class="muted">最近高频错题单题回看：我的选项「' + esc(String(myOpt)) + '」· 正确项「' + esc(String(rightOpt)) + '」· 系统已排1/3/7/14复测，不用你选错因。</p></div>';
           }
         })();
-        for (var g = 0; g < groups.length; g++) {
+        var _wBudget = WRONG_SHOWN, _wRendered = 0;
+        for (var g = 0; g < groups.length && _wBudget > 0; g++) {
           var gr = groups[g];
           var mastered = (S.topicMaster && S.topicMaster[gr.topic]) || 0;
           html += '<div class="wb-group"><h4>' + esc(gr.topic) + " · " + gr.items.length + " 道" +
@@ -7637,7 +7723,7 @@ renderCourse = renderCourseV11;
             '<button class="btn sm" data-act="wrong-redo-group" data-arg="' + esc(gr.topic) + '">重做本组（' + gr.items.length + ' 道）</button>' +
             '<button class="btn sm" data-act="wrong-similar" data-arg="' + esc(gr.topic) + '">练同类题（5 道）</button>' +
             "</div>";
-          for (var k = 0; k < gr.items.length; k++) {
+          for (var k = 0; k < gr.items.length && _wBudget > 0; k++, _wBudget--, _wRendered++) {
             var en = gr.items[k];
             var dataHtml = en.d ? '<div class="qdata">' + en.d + "</div>" : "";
             var stemShow = en.isoOnly ? "题包题（题面在本机题包，点「看解析」或重做查看）" : (realBadge(en) + stemHtml(en));
@@ -7653,11 +7739,12 @@ renderCourse = renderCourseV11;
               '<button class="btn ghost sm" data-act="exp-edit" data-arg="' + en.key + '">' + (en.exp ? "改拼经验" : "点选拼经验") + '</button>' +
               '<button class="btn sm" data-act="wrong-redo-one" data-arg="' + en.key + '">重做这道</button>' +
               "</div>" +
-              '<div class="wb-detail" id="wbD-' + en.key + '">' + wbDetailHtml(en) + "</div>" +
+              '<div class="wb-detail" id="wbD-' + en.key + '"></div>' + /* v143 解析点开才拼,不预拼隐藏 DOM */
               "</div>";
           }
           html += "</div>";
         }
+        if (list.length > _wRendered) html += '<button type="button" class="btn ghost" data-act="wrong-more" style="display:block;width:100%;margin:12px 0;">看更多错题（已看 ' + _wRendered + ' / ' + list.length + ' 道）</button>';
         body.innerHTML = html;
       }
 
@@ -7691,10 +7778,11 @@ renderCourse = renderCourseV11;
           '<button class="btn accent" data-act="fav-practice">抽 10 道练</button>' +
           '<button class="btn" data-act="recite-fav">背题复习</button>' +
           "</div></div>";
-        for (var g = 0; g < groups.length; g++) {
+        var _fBudget = FAV_SHOWN, _fRendered = 0;
+        for (var g = 0; g < groups.length && _fBudget > 0; g++) {
           var gr = groups[g];
           h += '<div class="wb-group"><h4>' + esc(gr.mod) + " · " + gr.items.length + " 道</h4>";
-          for (var k = 0; k < gr.items.length; k++) {
+          for (var k = 0; k < gr.items.length && _fBudget > 0; k++, _fBudget--, _fRendered++) {
             var en = gr.items[k];
             var dataHtml = en.d ? '<div class="qdata">' + en.d + "</div>" : "";
             h += '<div class="card wb-item">' +
@@ -7707,11 +7795,12 @@ renderCourse = renderCourseV11;
               '<button class="btn ghost sm" data-act="fav-note" data-arg="' + en.key + '">记笔记</button>' +
               '<button class="btn ghost sm" data-act="fav-remove" data-arg="' + en.key + '">取消收藏</button>' +
               "</div>" +
-              '<div class="wb-detail" id="favD-' + en.key + '">' + favDetailHtml(en) + "</div>" +
+              '<div class="wb-detail" id="favD-' + en.key + '"></div>' + /* v143 解析点开才拼 */
               "</div>";
           }
           h += "</div>";
         }
+        if (S.fav.length > _fRendered) h += '<button type="button" class="btn ghost" data-act="fav-more" style="display:block;width:100%;margin:12px 0;">看更多收藏（已看 ' + _fRendered + ' / ' + S.fav.length + ' 道）</button>';
         body.innerHTML = h;
       }
       function favToItem(en) {
@@ -7939,20 +8028,23 @@ renderCourse = renderCourseV11;
           if (tbEl) tbEl.setAttribute("aria-selected", tabs[j] === tabFor ? "true" : "false");
         }
         if (name !== "player") currentTab = name;
-        /* v141 只渲染看得见的面板:今天不连带整表渲染课程,课程不连带渲染今天,切页不做无用重活 */
+        var appNav = document.querySelector(".tabs.appnav");
+        if (appNav) appNav.style.display = (name === "player") ? "none" : "";
+        // §34 v18：答题时也隐藏顶部 appbar（做题页顶栏 .quiz-top 自己带安全区、钉在最上；
+        // 否则两个 sticky 顶栏会叠在一起，且通用标题会抢掉“退出/进度”的位置）
+        var appBar = document.querySelector(".appbar");
+        if (appBar) appBar.style.display = (name === "player") ? "none" : "";
+        /* v123:页签切换一律回顶部,不恢复旧滚动位置(避免切页落在半截) */
+        window.scrollTo(0, 0);
+        __shownView = name;
+        /* v143 按键先响应:上面切页/高亮/回顶同步完成,用户立刻看见动了;下面重渲染(整页 innerHTML+
+           计数扫描+保存)挪到下一帧再跑,连点切页只跑最后一页(gen 守卫),旧内容先顶着不闪白,
+           空页先出骨架。申论本身已是骨架分段,保持同步出骨架。 */
+        var gen = ++__kgViewGen;
         if (learnSubTarget === "course") switchLearnSub("course");
-        else if (learnSubTarget === "today") { switchLearnSub("today"); renderToday(); }
-        if (name === "practice") renderPractice();
-        if (name === "guide") renderGuide();
-        if (name === "resources") renderResources();
-        if (name === "distilled") renderDistilled();
-        if (name === "weak") renderWeak();
-        if (name === "shizheng") renderShizheng();
-        if (name === "eval") { renderEval(); if (S.log.length) { S.flags.reviewed = true; saveState(); renderToday(); } }
-        if (name === "exam") renderExamIntro();
-        /* v141 申论进页不再同步连跑带练+范文+列表+素材+36个全文文件:先骨架,分段异步填充(kgRenderEssayPage)。
-           原来任意页首次切换还会空闲预取全部申论全文,后台解析合并抢主线程,点申论正撞上=卡死。 */
+        else if (learnSubTarget === "today") switchLearnSub("today");
         if (name === "essay") kgRenderEssayPage();
+        else if (name !== "player") kgViewSkeleton(name);
         /* v141 空闲只预取申论索引(分类/题单/计数),全文进申论页后限并发分片补;省流量/慢网跳过 */
         if (!window.__essayPrefetch) { window.__essayPrefetch = 1;
           var prefetchEssay = function () {
@@ -7963,18 +8055,38 @@ renderCourse = renderCourseV11;
           if ("requestIdleCallback" in window) requestIdleCallback(prefetchEssay, { timeout: 8000 });
           else setTimeout(prefetchEssay, 4000);
         }
-        if (name === "settings") renderSettings();
-        if (name === "wrong") { renderWrong(); if (S.log.length) { S.flags.reviewed = true; saveState(); } }
-        if (name === "fav") renderFav();
-        var appNav = document.querySelector(".tabs.appnav");
-        if (appNav) appNav.style.display = (name === "player") ? "none" : "";
-        // §34 v18：答题时也隐藏顶部 appbar（做题页顶栏 .quiz-top 自己带安全区、钉在最上；
-        // 否则两个 sticky 顶栏会叠在一起，且通用标题会抢掉“退出/进度”的位置）
-        var appBar = document.querySelector(".appbar");
-        if (appBar) appBar.style.display = (name === "player") ? "none" : "";
-        /* v123:页签切换一律回顶部,不恢复旧滚动位置(避免切页落在半截) */
-        window.scrollTo(0, 0);
-        __shownView = name;
+        if (name === "player" || name === "essay") return;
+        kgAfterPaint(function () {
+          if (gen !== __kgViewGen || __shownView !== name) return; /* 已切走,旧页重活不跑 */
+          if (learnSubTarget === "today") renderToday();
+          if (name === "practice") renderPractice();
+          if (name === "guide") renderGuide();
+          if (name === "resources") renderResources();
+          if (name === "distilled") renderDistilled();
+          if (name === "weak") renderWeak();
+          if (name === "shizheng") renderShizheng();
+          if (name === "eval") { renderEval(); if (S.log.length && !S.flags.reviewed) { S.flags.reviewed = true; saveState(); } }
+          if (name === "exam") renderExamIntro();
+          if (name === "settings") renderSettings();
+          if (name === "wrong") { renderWrong(); if (S.log.length && !S.flags.reviewed) { S.flags.reviewed = true; saveState(); } }
+          if (name === "fav") renderFav();
+        });
+      }
+      var __kgViewGen = 0;
+      function kgAfterPaint(fn) {
+        if (window.requestAnimationFrame) requestAnimationFrame(function () { setTimeout(fn, 0); });
+        else setTimeout(fn, 0);
+      }
+      window.__kgAfterPaint = kgAfterPaint;
+      function kgViewSkeleton(name) {
+        var map = { practice: ["practiceBody", "行测"], settings: ["settingsBody", "我的"],
+          shizheng: ["shizhengBody", "每月时政"], exam: ["examBody", "模拟考试"],
+          wrong: ["wrongBody", "错题本"], fav: ["favBody", "收藏夹"], weak: ["weakBody", "弱项强化"],
+          resources: ["resourcesBody", "资料讲解"], guide: ["guideBody", "使用说明"],
+          eval: ["evalBody", "学习数据"], distilled: ["distilledBody", "文字精炼版"] };
+        var m = map[name]; if (!m) return;
+        var b = $(m[0]);
+        if (b && !b.innerHTML.replace(/\s/g, "")) b.innerHTML = '<div class="kg-skel"><b>' + m[1] + '</b>正在打开…</div>';
       }
 
       /* ---- 学习页两区切换（今天 / 课程）:v141 入口在底栏中间「学习」与「课程」,页内二级页签已隐藏只留状态 ---- */
@@ -7994,9 +8106,16 @@ renderCourse = renderCourseV11;
           var p = $("learnPanel-" + panels[j]);
           if (p) p.classList.toggle("on", panels[j] === name);
         }
-        if (name === "course") renderCourse();
         window.scrollTo(0, 0);
+        if (name === "course") {
+          /* v143 课程页骨架先出,整表渲染下一帧;连点只跑最后一次 */
+          var cm = $("courseMap");
+          if (cm && !cm.innerHTML.replace(/\s/g, "")) cm.innerHTML = '<div class="kg-skel"><b>课程</b>正在打开课程目录…</div>';
+          var cgen = ++__kgCourseGen;
+          kgAfterPaint(function () { if (cgen === __kgCourseGen && learnSub === "course") renderCourse(); });
+        }
       }
+      var __kgCourseGen = 0;
 
       /* ================= 顶部状态 ================= */
       /* v15：顶栏状态条已拿掉，progText / progBar / statDone / statStreak 节点不存在；各处判空，进度只在「今天」页与「课程」页。 */
@@ -9248,10 +9367,10 @@ function renderDailyEssayHome() {
   if (!$("kgFanwenSub")) return;
   loadDailyEssays(function (d) {
     var b = $("kgFanwenSub"); if (!b) return;
-    if (!d || !d.cards || !d.cards.length) { b.textContent = "先看拆解，再点选仿写一句 · 首日可看"; return; }
+    if (!d || !d.cards || !d.cards.length) { b.textContent = "拆结构带练6步，再看全文整仿 · 首日可看"; return; }
     var today = beijingDays(0), card = dailyEssayPick(d.cards, today.days);
     var st = (S.dailyEssay && S.dailyEssay[today.key]) || {};
-    b.textContent = (st.imitated ? "今天练过 ✓ · " : "先看拆解再仿写 · ") + card.title;
+    b.textContent = (st.imitated ? "今天练过 ✓ · " : "拆结构6步再整仿 · ") + card.title;
   });
 }
 /* v64：旧缓存的 daily-essays-v1.json 可能没有 url 字段，官方卡按 cardId 兜底（抄自 data/daily-essays-v1.json OF-01..12） */
@@ -9287,10 +9406,18 @@ function dailyEssayFullCard(card, scope) {
       '<div id="' + boxId + '"></div>';
   }
   var u = dailyEssayUrl(card);
-  var foot = '<span style="display:block;margin-top:8px;color:var(--brand);font-weight:800;font-size:16px;">去官方站原文看全文（新窗口打开，部分官方站为 http） <span style="font-size:19px;">↗</span></span>' +
+  /* v143:官方范文先在 App 内展开拆解要点看,不整卡跳浏览器;原文降为次级入口 */
+  var foot = '<span style="display:block;margin-top:8px;color:var(--brand);font-weight:800;">' + (open ? "收起要点 ▴" : "点开在 App 里看拆解要点 ›") + '</span>' +
     '<span class="set-note" style="display:block;margin-top:4px;">官方文本 · 版权原因只做拆解＋短摘录，不转载全文</span>';
-  if (!u) return '<div class="essay-full-card" style="' + style + 'cursor:default;">' + head + foot + '</div>';
-  return '<a class="essay-full-card" href="' + esc(u) + '" target="_blank" rel="noopener" style="' + style + '">' + head + foot + '</a>';
+  var detailHtml = open ? '<div class="card" style="margin:0 0 10px;"><p><b>立意</b>：' + esc(card.thesis || "") + '</p>' +
+    '<p><b>分论点</b></p><ul>' + (card.subPoints || []).map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + '</ul>' +
+    '<p><b>采分点</b></p><ul>' + (card.scoringPoints || []).map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + '</ul>' +
+    '<p><b>范文思路</b>：' + esc(card.modelIdea || "") + '</p>' +
+    '<p><b>规范词</b>：' + (card.normWords || []).map(esc).join(" · ") + '</p>' +
+    '<p class="set-note">' + esc(card.note || "") + '</p>' +
+    (u ? '<p class="set-note">要点看完还要核对原文时再点次级入口（会打开浏览器）：<a href="' + esc(u) + '" target="_blank" rel="noopener">去官方站原文 ↗</a></p>' : '') +
+    '</div>' : "";
+  return '<button type="button" class="essay-full-card" data-act="daily-essay-full-toggle" data-arg="' + scope + '" aria-expanded="' + (open ? "true" : "false") + '" style="' + style + '">' + head + foot + '</button>' + detailHtml;
 }
 function renderDailyEssay() {
   var box = $("dailyEssay"); if (!box) return;
@@ -9315,7 +9442,7 @@ function renderDailyEssay() {
       var rub = card.selfRubric.map(function (r) {
         return '<div class="rub-row"><span class="rn2">' + esc(r.name) + '</span><span class="rd">' + esc(r.desc) + '</span><span class="rmax">满分 ' + r.max + " 分</span></div>";
       }).join("");
-      detail = '<div style="margin-top:10px;"><p><b>拆解</b>（全文在上面整卡里，先看全文再拆）</p>' +
+      detail = '<div style="margin-top:10px;"><p><b>拆解</b>（先点上面「带练拆结构6步」走一遍，再看这里对今日范文；全文在上面整卡里）</p>' +
         '<p><b>题目</b>（' + esc(card.source) + '）</p><p>' + esc(card.prompt).replace(/\n/g, "<br>") + "</p>" +
         '<p><b>立意</b>：' + esc(card.thesis) + "</p>" +
         '<p><b>分论点</b></p><ul>' + subs + "</ul>" +
@@ -9323,7 +9450,11 @@ function renderDailyEssay() {
         '<p><b>范文思路</b>：' + esc(card.modelIdea) + "</p>" +
         '<p><b>3个规范词（分论点总括语）</b>：' + card.normWords.map(esc).join(" · ") + "</p>" +
         '<p><b>点选仿写</b>（不用空白写）：' + esc(card.task) + "</p>" +
-        '<p class="set-note">点选仿写得对的一句；点错会提示，不锁。</p>' +
+        '<p class="set-note">点选仿写得对的一句；点错会提示，不锁。选对就解锁整仿，去写作页照结构整段仿（有半成品拼装，不空白写）。</p>' +
+        (st.imitated ? '<p><b>✓ 点选仿写已过，整仿解锁</b></p><div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0;">' +
+          (card.essayId ? '<button type="button" class="btn accent" data-act="open-essay" data-arg="' + esc(card.essayId) + '">去整仿这篇 ›</button>'
+                        : '<button type="button" class="btn accent" data-act="tab" data-arg="essay">去申论带练整仿 ›</button>') +
+          '<button type="button" class="btn tint" data-sample-open="fanwen">再走一遍拆结构6步</button></div>' : '') +
         (function () { var _opts = [
           { k: 0, t: "用规范词「" + ((card.normWords && card.normWords[0]) || "完善") + "」带分论点：" + ((card.subPoints && card.subPoints[0]) || card.thesis) },
           { k: 1, t: "只写口号：要努力提升水平，越努力越好。" },
@@ -9343,8 +9474,10 @@ function renderDailyEssay() {
       "" + "</p>" +
       dailyEssayFullCard(card, "today") +
       '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">' +
+      '<button type="button" class="btn accent" data-sample-open="fanwen">先带练拆结构（6步）›</button>' +
       '<button type="button" class="btn tint" data-act="daily-essay-toggle">' + (DAILY_ESSAY_OPEN ? "收起拆解＋点选仿写" : "展开拆解＋点选仿写") + "</button>" +
       '</div>' +
+      '<p class="set-note">顺序照着走：看老师拆 → 照点结构 → 填空 → 拼装 → 半仿一句 → 整仿解锁。不用空白写，每步点选。</p>' +
       '<p class="note-line" id="dailyEssayNote"></p>' + detail +
       '<details class="more-stages" style="margin-top:10px;"' + (DAILY_ESSAY_HIST ? " open" : "") + '><summary><span class="ms-title">最近7天回看</span><span class="ms-chev">▸</span></summary>' +
       '<div style="margin-top:8px;">' + hist + "</div></details></div>";
@@ -9898,7 +10031,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<p class="set-note" style="margin-top:14px;"><b>题包</b> · 随 App 自动加载，一般不用动。只有自动加载失败时，才在这里手动导入题包。</p>' +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><label class="btn ghost" style="display:inline-flex;align-items:center;cursor:pointer;">导入题包<input type="file" id="kgIsoFileSettings" accept=".json,application/json" style="display:none"></label></div>' +
           '<p class="set-note" id="kgIsoSettingsNote" style="margin-top:8px;"></p>' +
-          qualityAuditHtml() + '<p class="set-note">本机进度约 ' + Math.round(JSON.stringify(snapshotState()).length/1024) + ' KB · 数据版本 v' + (S.schemaVersion||4) + ' · 同步序号 ' + (S.revision||0) + (S.syncConflicts&&S.syncConflicts.length ? ' · 同步冲突已合并 ' + S.syncConflicts.length + ' 次' : '') + '</p>' +
+          qualityAuditHtml() + '<p class="set-note">本机进度约 <span id="kgStateKb">…</span> KB · 数据版本 v' + (S.schemaVersion||4) + ' · 同步序号 ' + (S.revision||0) + (S.syncConflicts&&S.syncConflicts.length ? ' · 同步冲突已合并 ' + S.syncConflicts.length + ' 次' : '') + '</p>' + /* v143:KB 数空闲时再算,不在进设置页同步全量 stringify */
           syncSnapshotsHtml() + '</details></div>' +
           '<div class="card" style="margin-top:16px;"><h3>外观与字体</h3>' +
           '<p class="set-note">深色模式</p>' +
@@ -9913,7 +10046,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           '<button class="wb-fbtn" data-act="font-set" data-arg="xl">A++ · 特大</button></div></div>' +
           '<div class="card" style="margin-top:16px;"><h3>关于</h3>' +
           '<p class="set-note">考公学习 · 个人自用，不外传、不商用。</p>' +
-          '<p class="set-note">版本 <b>v142</b></p></div>';
+          '<p class="set-note">版本 <b>v143</b></p></div>';
         var imp = $("importFile");
         if (imp) imp.addEventListener("change", function () {
           var f = imp.files && imp.files[0];
@@ -10582,10 +10715,15 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
             }
           }
         }
-        else if (act === "wrong-filter") { wrongFilter = arg; renderWrong(); }
+        else if (act === "wrong-filter") { wrongFilter = arg; WRONG_SHOWN = 15; renderWrong(); }
+        else if (act === "wrong-more") { WRONG_SHOWN += 20; renderWrong(); }
+        else if (act === "fav-more") { FAV_SHOWN += 20; renderFav(); }
         else if (act === "wrong-toggle") {
           var wd = $("wbD-" + arg);
-          if (wd) { var won = wd.classList.toggle("show"); t.textContent = won ? "收起解析" : "看解析"; }
+          if (wd) {
+            if (!wd.innerHTML) { var _wen = findWrong(arg); if (_wen) wd.innerHTML = wbDetailHtml(_wen); }
+            var won = wd.classList.toggle("show"); t.textContent = won ? "收起解析" : "看解析";
+          }
         }
         else if (act === "wrong-redo-one") { var wen2 = findWrong(arg); if (wen2) startWrongQuiz([wen2]); }
         else if (act === "wrong-redo") startWrongQuiz(wrongFilteredList());
@@ -10625,6 +10763,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
           if (!confirm("再确认一次：清空前会自动备份并下载一份 JSON，可恢复。确定清空？")) return;
           autoBackup("clear-all");
           downloadFile("考公进度备份-清空前-" + todayKey() + ".json", JSON.stringify({ schema: 1, kind: "kaogong-closedloop-backup", app: snapshotState(), shared: (function () { try { return JSON.parse(localStorage.getItem(SHARED_KEY) || "null"); } catch (e) { return null; } })() }, null, 2), "application/json;charset=utf-8");
+          if (window.__kgSaveCancel) window.__kgSaveCancel();
           try { localStorage.removeItem(LS_KEY); localStorage.removeItem(SHARED_KEY); try{localStorage.removeItem("kaogong-coach-v71");}catch(e){}; localStorage.removeItem("pilotDone"); localStorage.removeItem("pilotErr"); localStorage.removeItem("pilotEssay"); } catch (e) {}
           location.reload();
         }
@@ -10645,7 +10784,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
         else if (act === "fav-remove") { var fen = favFind(arg); if (fen && fen.note && !confirm("这道题记了笔记，取消收藏会连笔记一起删，确定？")) return; favRemove(arg); renderFav(); }
         else if (act === "fav-note") openNoteEditor(arg);
         else if (act === "fav-redo-one") { var fe = favFind(arg); if (fe) startFavQuiz([fe]); }
-        else if (act === "fav-toggle-detail") { var fd = $("favD-" + arg); if (fd) { var fon = fd.classList.toggle("show"); t.textContent = fon ? "收起解析" : "看解析"; } }
+        else if (act === "fav-toggle-detail") { var fd = $("favD-" + arg); if (fd) { if (!fd.innerHTML) { var _fen = null; for (var _fi = 0; _fi < S.fav.length; _fi++) if (S.fav[_fi].key === arg) { _fen = S.fav[_fi]; break; } if (_fen) fd.innerHTML = favDetailHtml(_fen); } var fon = fd.classList.toggle("show"); t.textContent = fon ? "收起解析" : "看解析"; } }
         else if (act === "fav-practice") { if (S.fav.length) startFavQuiz(shuffleArr(S.fav.slice()).slice(0, 10)); }
         else if (act === "recite-mod") startRecite("mod", arg);
         /* ---- v17：练习页两级（教学优先） ---- */
@@ -10771,7 +10910,7 @@ if (note) note.textContent = "已保存：自评 " + sum + " / " + st.max + " �
             h=Math.max(h, window.innerHeight-r.top);}
           document.documentElement.style.setProperty('--action-bar-h', Math.max(0,Math.round(h))+'px');
         }
-        var t; function soon(){clearTimeout(t);t=setTimeout(measure,60);}
+        var t; function soon(){if(document.hidden)return;clearTimeout(t);t=setTimeout(measure,120);} /* v143 底栏测量降频+后台不量,少强制布局 */
         window.addEventListener('resize',soon); window.addEventListener('orientationchange',soon);
         if(window.MutationObserver) new MutationObserver(function(recs){
           for(var i=0;i<recs.length;i++){var r=recs[i],tg=r.target;
@@ -11004,7 +11143,10 @@ function walk(root){
   for(var i=0;i<nodes.length;i++){var v=fixText(nodes[i].nodeValue);if(v!==nodes[i].nodeValue)nodes[i].nodeValue=v;}
 }
 var pending=false,queue=[];
-function schedule(){if(pending)return;pending=true;requestAnimationFrame(function(){pending=false;var q=queue;queue=[];for(var i=0;i<q.length;i++)walk(q[i]);});}
+function schedule(){if(pending)return;pending=true;requestAnimationFrame(function(){pending=false;var q=queue;queue=[];
+ /* v143:祖先节点已覆盖子孙时去重,大 innerHTML 不再逐层重复遍历文本节点 */
+ q=q.filter(function(n,i){return q.indexOf(n)===i&&!q.some(function(m){return m!==n&&m.contains&&m.contains(n)})});
+ for(var i=0;i<q.length;i++)walk(q[i]);});}
 function scheduleAll(){queue=[document.body];schedule();}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',scheduleAll);else scheduleAll();
 if(window.MutationObserver)new MutationObserver(function(recs){
@@ -12696,14 +12838,17 @@ img{max-width:100%;height:auto}
 (function(){
 /* v117:答对自动推进只推进一次(重复提交幂等,无固定全局锁,点选立即反馈);答错READY→WRONG→READY立即重试;会话级进度(屏ID/已完成/尝试/草稿/更新时间/内容版本)每步立即落盘。 */
 var LESSONS={
- fanwen:{title:'每日范文 · 拆结构点选仿写',steps:[
-  {name:'先看老师拆',now:'只看：先有一句管方向的话，后面跟具体做法',cards:['范文段：<b>完善公共服务，要在设施上补短板。</b>设候车亭、开通预约乘车，让群众出行更方便。','老师拆：第一句管方向，后面「设候车亭、开通预约乘车」是具体做法。','照这个句式能换着用：「完善___，要在___上补短板。」这句管方向的话，后面才叫它中心句。'],q:'哪句是管方向的中心句？',o:['完善公共服务，要在设施上补短板','让群众出行更方便'],a:0,why:'中心句定方向，后面是材料原词细节。'},
-  {name:'半成品填空',now:'只挖1空：点选填一句带具体做法的话',cards:['管方向的话：优化公共服务。下面第一条：___。','填完才给名字：这种一条一条的，叫分论点。'],q:'选填法',o:['完善设施：设候车亭、开通预约乘车','要努力提升服务水平'],a:0,why:'有总括词又有材料细节。'},
-  {name:'仿写点选',now:'不用空白写，点选仿写得对的一句',cards:['材料：某镇建农产品集散中心，统一收购，冷链配送到县城。','自检3条：①有总括词 ②有材料原词 ③只写做法不写效果。下面哪句三条都占？'],q:'哪句仿写对？',o:['完善销售渠道：建农产品集散中心，统一收购，冷链配送。','村民收入增加，日子越过越好。','应该多建几个集散中心。'],a:0,why:'这句有总括词「完善销售渠道」，有材料原词，只写做法。做完可去申论页看今日范文全文。',hints:['','那是效果（收入增加），不是做法。选有总括词＋材料原词的那句。','「应该」是还没做的建议，不是仿写的做法句。']}
+ fanwen:{title:'每日范文 · 拆结构带练（6步）',steps:[
+  {name:'第1步 · 先看老师拆',now:'只看，不用写：先看老师把一段范文拆成三块',cards:['范文段：<b>完善公共服务，要在设施上补短板。</b>设候车亭、开通预约乘车，让群众出行更方便。','老师拆给你看：第1块「完善公共服务，要在设施上补短板」管方向；第2块「设候车亭、开通预约乘车」是具体做法（材料原词）；第3块「让群众出行更方便」是效果。','照这个句式能换着用：「完善___，要在___上补短板。」这句管方向的话，后面才叫它中心句；一条一条的做法，后面才叫它分论点。'],q:'哪句是管方向的中心句？',o:['完善公共服务，要在设施上补短板','让群众出行更方便','设候车亭、开通预约乘车'],a:0,why:'中心句定方向，后面跟具体做法，效果放最后。',hints:['','那是效果，不是管方向的话。选带「完善…补短板」的那句。','那是具体做法。管方向的是第一句。']},
+  {name:'第2步 · 照点结构',now:'照老师的样子点：这段里哪句是具体做法',cards:['新段子：<b>健全养老服务，要在照护上补短板。</b>建社区食堂、派助浴员上门，让老人吃得上热饭。','照第1步的拆法：第一句管方向，最后一句是效果，中间那句就是做法。'],q:'哪句是具体做法？',o:['建社区食堂、派助浴员上门','健全养老服务，要在照护上补短板','让老人吃得上热饭'],a:0,why:'做法就是动手干的事：建食堂、派助浴员，都是材料原词。',hints:['','那是管方向的中心句。做法在中间。','那是效果。做法是动手干的那句。']},
+  {name:'第3步 · 半成品填空',now:'只挖1空：点选把这句填完整',cards:['管方向的话已经给你：优化公共服务。下面第一条做法挖了空：___。','例子先看：完善设施：设候车亭、开通预约乘车——前面是总括词，后面是材料原词。'],q:'选填法，把空填上',o:['完善设施：设候车亭、开通预约乘车','要努力提升服务水平','群众出行更方便了'],a:0,why:'有总括词又有材料细节，这才叫一条分论点。',hints:['','只喊口号没有做法。选带总括词+材料原词的。','那是效果，不是做法。']},
+  {name:'第4步 · 拼装成句',now:'碎片都给你，点选拼对的那一句',cards:['碎片1（总括词）：畅通销售渠道。碎片2（材料原词）：建农产品集散中心、统一收购、冷链配送。碎片3（效果）：村民收入增加。','拼装顺序照例子：总括词在前，冒号，后面跟材料原词；效果不拼进做法句。'],q:'哪句拼对了？',o:['畅通销售渠道：建农产品集散中心，统一收购，冷链配送。','村民收入增加：畅通销售渠道，建集散中心。','应该畅通销售渠道，让村民收入增加。'],a:0,why:'总括词+冒号+材料原词，效果不混进来，拼装就对了。',hints:['','效果放前面就反了。先总括词，再做法。','「应该」是建议不是做法，效果也混进来了。']},
+  {name:'第5步 · 半仿一句',now:'换个材料，半句给你，点选补完它',cards:['新材料：某村修通灌溉渠，铺设滴灌管，旱地能浇上水。','半句已经起好头：完善水利设施：___。你只补后面做法那半句。'],q:'选补法',o:['修通灌溉渠，铺设滴灌管','旱地能浇上水，收成更好','要重视水利建设'],a:0,why:'补的是材料原词做法，这叫半仿：头给你，你补做法。',hints:['','那是效果。补动手干的事。','口号不算做法。选材料原词。']},
+  {name:'第6步 · 整仿解锁',now:'整句自己选：三条都占的才算整仿过关',cards:['新材料：某镇建农产品集散中心，统一收购，冷链配送到县城。','自检3条：①有总括词 ②有材料原词 ③只写做法不写效果。下面哪句三条都占？','选对就解锁整仿：去申论页看今日范文全文，照这个结构整段仿。'],q:'哪句整仿对？',o:['完善销售渠道：建农产品集散中心，统一收购，冷链配送。','村民收入增加，日子越过越好。','应该多建几个集散中心。'],a:0,why:'这句有总括词「完善销售渠道」，有材料原词，只写做法。整仿已解锁：点下面按钮去申论页看今日范文全文，照结构整段仿。',hints:['','那是效果（收入增加），不是做法。选有总括词＋材料原词的那句。','「应该」是还没做的建议，不是仿写的做法句。']}
  ]},
  shizheng:{title:'每月时政 · 总结带练',steps:[
   {name:'本月主题',now:'先看结论：3条主题+1道带练题',cards:['结论1：时政记「主题+可引用做法」，不背条目原文。','结论2：每条看出处与日期（新华社/中国政府网/河南省政府工作报告等）。','结论3：做法要能对上材料原词，才用得进申论。','带练做法（练归类用，不是新闻条目）：某地开通城乡公交线路12条，票价降至2元，设候车亭并开通预约乘车。'],q:'这条最适合用在哪类题？',o:['公共服务/民生保障类','科技创新类'],a:0,why:'主题是公共服务，做法是开通线路、降票价、设候车亭。'},
-  {name:'记忆卡',now:'错题记忆卡：选项、正确项、错因一句',cards:['记忆1：主题先行——先定主题，再记做法。','记忆2：出处必看——没出处的条目不引用。','记忆3：原词落点——引用要对材料原词，不硬套。','去每月时政页按这个方法记本月条目，64条不展开背，后台抽题练。'],q:'一条时政最该记什么？',o:['整段原文背下来','主题 + 做法 + 能用在哪类题'],a:1,why:'记住做法和适用题型，考场才用得上。'}
+  {name:'记忆卡',now:'错题记忆卡：选项、正确项、错因一句',cards:['记忆1：主题先行——先定主题，再记做法。','记忆2：出处必看——没出处的条目不引用。','记忆3：原词落点——引用要对材料原词，不硬套。','去每月时政页按这个方法记本月条目：点条目先在 App 里看要点，不用跳浏览器；不展开背，后台抽题练。'],q:'一条时政最该记什么？',o:['整段原文背下来','主题 + 做法 + 能用在哪类题'],a:1,why:'记住做法和适用题型，考场才用得上。'}
  ]},
  bili:{title:'看课方法带练 · 先总结再看片',steps:[
   {name:'先看老师做',now:'只看：今年的数知道了，怎么倒回去算去年的数',cards:['例题：今年收入90万元，比去年增长25%。去年是多少？','老师做：去年是1份，今年就是1.25份。90 ÷ 1.25 = 72，去年72万元。','算完才给名字：去年的数叫基期，今年的数叫现期。以后见这两个词，就是去年和今年。'],q:'照老师的算法，去年收入是多少万元？',o:['72','67.5','112.5'],a:0,why:'90÷1.25=72。能独立做对，才算这节课学会。'},
@@ -12747,8 +12892,8 @@ function judgeText(){if(!stats||!stats.total)return'已完成';var r=stats.first
 function render(keepScroll){
  var ov=document.getElementById('sampleOverlay');if(!cur){ov.className='';ov.innerHTML='';return}
  var L=LESSONS[cur],g=L.steps[gate];
- var _eN=LESSONS.essay.steps.length,totalStep=chain?((cur==='quantity'?_eN:0)+gate+1):(gate+1), totalAll=chain?(_eN+LESSONS.quantity.steps.length):L.steps.length; /* v133 申论9+资料6=15屏,步数按实际 steps 动态算 */
- var segTxt=chain?('（'+(cur==='essay'?'申论':'资料')+'第'+(gate+1)+'/'+L.steps.length+'屏）'):'';
+ var totalStep=gate+1,totalAll=L.steps.length; /* v143:样板课已删,旧式引用 LESSONS.essay/quantity 一打开带练就抛错;步数按实际 steps 算 */
+ var segTxt='';
  var doneTxt=completed.length?(' · ✓已完成'+completed.length+'/'+totalAll+'屏'):'';
  var h='<div class="sample-wrap"><div class="sample-top"><button data-s="close">‹ 返回</button><span class="sample-tag">'+esc(g.name)+' · 第'+totalStep+'/'+totalAll+'屏'+segTxt+doneTxt+'</span></div>';
  h+='<div class="sample-bar"><i style="width:'+Math.round(totalStep/totalAll*100)+'%"></i></div><h2>'+esc(L.title)+'</h2>';
@@ -12786,7 +12931,8 @@ function advance(why){
  if(gate>=L.steps.length-1){
   var ov=document.getElementById('sampleOverlay');
   doneTitle='✓ '+L.title+' 完成';
-  ov.innerHTML='<div class="sample-wrap"><h2>'+esc(doneTitle)+'</h2><div class="sample-card"><p>'+esc(banner)+'</p><p>这组带练做完了。</p></div><button class="sample-btn" data-s="close">回首页</button></div>';
+  var _unlock=(cur==='fanwen')?'<button class="sample-btn" data-s="close" data-act="daily-essay-home">整仿解锁：去看今日范文全文，照结构整段仿 ›</button>':'';
+  ov.innerHTML='<div class="sample-wrap"><h2>'+esc(doneTitle)+'</h2><div class="sample-card"><p>'+esc(banner)+'</p><p>这组带练做完了。</p></div>'+_unlock+'<button class="sample-btn" data-s="close">回首页</button></div>';
   ov.className='on';cur=null;chain=false;return;
  }
  gate++;resetStep();render();
@@ -12802,7 +12948,7 @@ document.addEventListener('click',function(e){
  var g=LESSONS[cur].steps[gate];
  if(act==='pick'){
   var g0=LESSONS[cur].steps[gate];
-  if(!g0.multi&&isDuplicateSubmit('pick-'+x.getAttribute('data-i')))return;
+  if(!g0.multi&&isDuplicateSubmit('pick-'+cur+'-'+gate+'-'+x.getAttribute('data-i')))return; /* v143 防重复键带课+步号,跨步同位置选项不被吞 */
   var i=+x.getAttribute('data-i'),secs=(Date.now()-stepAt)/1000;
    if(g.multi){
     /* 只改 sel 并重渲染;不自动判、不删已选,计数永远等于 sel.length */
@@ -12986,7 +13132,10 @@ function injectSoon(){if(injectQueued)return;injectQueued=true;
  if(window.requestAnimationFrame)requestAnimationFrame(run);else setTimeout(run,16);}
 document.addEventListener('visibilitychange',function(){if(document.hidden)save()});window.addEventListener('pagehide',save);
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',inject);else inject();
-new MutationObserver(injectSoon).observe(document.documentElement,{childList:true,subtree:true}); /* v140 同帧多次 DOM 变动合并成一次主卡检查 */
+new MutationObserver(function(recs){ /* v143:只在学习页可见时查主卡,其它页的 DOM 变动不再触发首页重算 */
+ var lv=document.getElementById('view-learn'); if(!lv||!lv.classList.contains('on'))return;
+ for(var i=0;i<recs.length;i++){var tg=recs[i].target; if(tg&&tg.id==='todayMainCard')continue; injectSoon(); return;}
+}).observe(document.documentElement,{childList:true,subtree:true});
 })();
 </script>
 <!-- v118 申论方格答题卡并入书写屏：逻辑文本与视觉格子分离，方格只做显示层，
@@ -13207,9 +13356,14 @@ document.addEventListener("input",function(e){
 });
 if(window.MutationObserver){
  var scanQueued=false;
- new MutationObserver(function(){
-  if(scanQueued)return;scanQueued=true;
-  setTimeout(function(){scanQueued=false;scan()},60);
+  new MutationObserver(function(recs){ /* v143:只有新增书写框/旧格子按钮时才扫,普通渲染变动不触发方格扫描 */
+   if(scanQueued)return;
+   var hit=false;
+   for(var i=0;i<recs.length&&!hit;i++)for(var j=0;j<recs[i].addedNodes.length;j++){var nd=recs[i].addedNodes[j];
+     if(nd.nodeType===1&&(nd.id==='essayText'||nd.id==='coachWrite'||nd.id==='v50GridBtn'||(nd.querySelector&&nd.querySelector('#essayText,#coachWrite,#v50GridBtn')))){hit=true;break}}
+   if(!hit)return;
+   scanQueued=true;
+   setTimeout(function(){scanQueued=false;scan()},60);
  }).observe(document.documentElement,{childList:true,subtree:true});
 }
 setInterval(function(){if(attached.length&&!document.hidden)scan()},700); /* 草稿恢复等程序回填输入框时同步方格;无挂载/后台不扫 */
@@ -13617,7 +13771,9 @@ body .qstem img,body .why img,body .rev-why img,body .rev-q img,body .coach-feed
   new MutationObserver(function(recs){
    for(var i=0;i<recs.length;i++)for(var j=0;j<recs[i].addedNodes.length;j++){var nd=recs[i].addedNodes[j];if(nd.nodeType===1)imgQueue.push(nd)}
    if(pending||!imgQueue.length)return;pending=true;
-   setTimeout(function(){pending=false;var q=imgQueue;imgQueue=[];q.forEach(function(root){tagImgs(root)});},300);
+   setTimeout(function(){pending=false;var q=imgQueue;imgQueue=[];
+   q=q.filter(function(n,i){return q.indexOf(n)===i&&!q.some(function(m){return m!==n&&m.contains&&m.contains(n)})}); /* v143 祖先去重 */
+   q.forEach(function(root){tagImgs(root)});},300);
   }).observe(document.documentElement,{childList:true,subtree:true}); /* v140 只给新增节点里的图打标,不再全页 querySelectorAll */
  window.__kgImgOpen=open;window.__kgImgClose=close;
 })();
@@ -13634,5 +13790,89 @@ body .qstem img,body .why img,body .rev-why img,body .rev-q img,body .coach-feed
 .kg-duo>*{min-width:0}.kg-cardbtn b,.kg-cardbtn span{overflow-wrap:anywhere}
 .kg-home button:empty,.kg-me-grid button:empty,.kg-tools-sheet button:empty{display:none}
 </style>
+<style id="v143css">
+/* v143 按键即时反馈:按下立刻看得见,不等重渲染;只动 filter/transform,不触发重排 */
+button:active,[data-act]:active,a:active{filter:brightness(.94)}
+.kg-tap{filter:brightness(.92)!important}
+.tabs.appnav button:active,.kg-cardbtn:active,.kg-tool:active,.lesson-row:active,.sz-row:active,.sz-month-head:active{transform:scale(.985)}
+@media(prefers-reduced-motion:reduce){.tabs.appnav button:active,.kg-cardbtn:active,.kg-tool:active,.lesson-row:active,.sz-row:active,.sz-month-head:active{transform:none}}
+/* v143 长列表离屏不渲染,滚动/进页更顺 */
+.sz-row,.wb-item,.lesson-row,.progress-node{content-visibility:auto;contain-intrinsic-size:auto 72px}
+.wb-item{contain-intrinsic-size:auto 180px}
+/* v143 时政月壳+条目行+App内详情 */
+.sz-month-card{margin-top:12px;padding:6px 14px}
+.sz-month-head{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:52px;background:none;border:0;color:inherit;font:inherit;cursor:pointer;text-align:left;padding:6px 0}
+.sz-month-head span{color:var(--muted);font-size:13px;white-space:nowrap}
+.sz-row{display:flex;gap:12px;width:100%;box-sizing:border-box;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;margin:0 0 10px;color:inherit;font:inherit;cursor:pointer;min-height:64px}
+.sz-row-date{flex:0 0 44px;text-align:center;color:var(--muted);font-size:12px}
+.sz-row-date b{display:block;font-size:20px;color:var(--brand)}
+.sz-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;line-height:1.5;overflow-wrap:anywhere}
+.sz-row-main>span{color:var(--muted);font-size:13px}
+.sz-row-main .sz-row-src{color:var(--brand);font-size:12px;font-weight:700}
+.sz-more{display:block;width:100%;margin:4px 0 12px;min-height:48px}
+.sz-detail-sum{line-height:1.75;overflow-wrap:anywhere}
+.sz-detail p{line-height:1.7}
+</style>
+<script id="v143js">
+(function(){
+"use strict";
+/* v143 即时按压反馈:pointerdown 当帧加深,松手/取消/移出即恢复;不吞点击 */
+var tapEl=null,tapTimer=null;
+function tapOff(){if(tapEl)tapEl.classList.remove("kg-tap");tapEl=null;if(tapTimer){clearTimeout(tapTimer);tapTimer=null}}
+document.addEventListener("pointerdown",function(e){
+ var t=e.target&&e.target.closest?e.target.closest("button,[data-act],a,summary"):null;
+ if(!t||t.disabled)return;
+ tapOff();tapEl=t;t.classList.add("kg-tap");
+ tapTimer=setTimeout(tapOff,600);
+},{passive:true});
+["pointerup","pointercancel"].forEach(function(ev){document.addEventListener(ev,function(){setTimeout(tapOff,60)},{passive:true})});
+/* v143 防连点只防重复提交:提交/开始/同步类同一动作600ms内第二次才拦,并给反馈;普通点选/切页/答题不拦 */
+var GUARD={"q-submit-force":1,"ai-grade":1,"sync-now":1,"export-json":1,"offline-download":1,
+ "start-exam":1,"grad-xingce":1,"grad-essay":1,"daily-start":1,"sz-start":1,"sz-redo":1,
+ "wrong-redo":1,"fav-practice":1,"custom-start":1,"essay-draft2-save":1,"cache-refresh":1};
+var lastGuard={};
+document.addEventListener("click",function(e){
+ var t=e.target&&e.target.closest?e.target.closest("[data-act]"):null;
+ if(!t)return;
+ var act=t.getAttribute("data-act");
+ if(!GUARD[act])return;
+ var key=act+"|"+(t.getAttribute("data-arg")||""),now=Date.now();
+ if(lastGuard[key]&&now-lastGuard[key]<600){
+   e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+   t.classList.add("kg-tap");setTimeout(function(){t.classList.remove("kg-tap")},180);
+   if(typeof window.showQToast==="function")try{window.showQToast("已收到，正在处理，不用连点",1200)}catch(_){}
+   return;
+ }
+ lastGuard[key]=now;
+},true);
+/* v143 设置页本机进度KB:空闲时算,不堵进页 */
+function fillKb(){
+ var el=document.getElementById("kgStateKb");
+ if(!el||el.textContent!=="…")return;
+ var run=function(){try{var e2=document.getElementById("kgStateKb");
+   if(e2&&typeof window.snapshotState==="function")e2.textContent=Math.round(JSON.stringify(window.snapshotState()).length/1024);}catch(_){}};
+ if(window.requestIdleCallback)requestIdleCallback(run,{timeout:3000});else setTimeout(run,600);
+}
+var sb=document.getElementById("settingsBody");
+if(sb&&window.MutationObserver)new MutationObserver(fillKb).observe(sb,{childList:true});
+/* v143 性能证据:长任务+点击到下一帧耗时,只记录不拦截(供自测/真机排查) */
+var perf={longtasks:[],clicks:[]};
+window.__kgPerf=perf;
+try{
+ if(window.PerformanceObserver){
+   var po=new PerformanceObserver(function(list){
+     list.getEntries().forEach(function(en){perf.longtasks.push(Math.round(en.duration));if(perf.longtasks.length>50)perf.longtasks.shift();});
+   });
+   po.observe({entryTypes:["longtask"]});
+ }
+}catch(_){}
+document.addEventListener("pointerdown",function(e){
+ var t0=performance.now();
+ if(window.requestAnimationFrame)requestAnimationFrame(function(){
+   perf.clicks.push(Math.round(performance.now()-t0));if(perf.clicks.length>50)perf.clicks.shift();
+ });
+},{passive:true});
+})();
+</script>
 </body>
 </html>
