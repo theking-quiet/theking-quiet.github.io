@@ -487,7 +487,7 @@ private fun KgSliceCore(
         )
         progress = next
         scope.launch(Dispatchers.IO) {
-            store.progressPut(KG_XINGCE_PROGRESS_KEY, next.toJson(), nowSec)
+            try { store.progressPut(KG_XINGCE_PROGRESS_KEY, next.toJson(), nowSec) } catch (_: Throwable) {}
         }
         // 单账写穿：旧 Store 为权威账（错题/复测/同步都在旧账），切片计数只兜底展示。
         if (legacyStore != null) {
@@ -724,7 +724,7 @@ private fun KgHumanHeader(title: String, humanLine: String, example: String) {
         Text(humanLine, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surfaceVariant,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -758,7 +758,7 @@ private fun KgPrimaryButton(label: String, enabled: Boolean = true, onClick: () 
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(52.dp),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(18.dp),
     ) {
         Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
@@ -801,7 +801,7 @@ private fun KgLegacyEntryCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth().clickable(role = Role.Button) { onClick() },
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
@@ -955,7 +955,7 @@ private fun KgStudyHomeScreen(
                 OutlinedButton(
                     onClick = onOpenShizheng,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(18.dp),
                 ) {
                     Text("离线看时政条目（已缓存的，打开不用等）", fontSize = 15.sp)
                 }
@@ -1040,14 +1040,14 @@ private fun KgModuleListScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth()
                         .clickable(role = Role.Button) { onOpenModule(m.key) },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 ) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier.width(52.dp).height(52.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .background(MaterialTheme.colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -1158,7 +1158,7 @@ private fun KgQuestionListScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -1182,7 +1182,7 @@ private fun KgQuestionListScreen(
                             .clickable(role = Role.Button) {
                                 onOpenQuiz(questions, index, resumeOffset)
                             },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     ) {
@@ -1297,7 +1297,7 @@ private fun KgQuizScreen(
             }
             item(key = "__kg_quiz_stem_${question.id}__") {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -1331,7 +1331,7 @@ private fun KgQuizScreen(
                                 )
                             }
                         },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = container),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 ) {
@@ -1352,7 +1352,7 @@ private fun KgQuizScreen(
             if (answered) {
                 item(key = "__kg_quiz_feedback_${question.id}__") {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -1480,7 +1480,7 @@ private fun KgShizhengListScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth()
                             .clickable(role = Role.Button) { onOpen(item) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     ) {
@@ -1640,7 +1640,7 @@ private fun KgMineScreen(
             item(key = "__kg_mine_total__") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 ) {
@@ -1663,7 +1663,7 @@ private fun KgMineScreen(
                 val doneRight = progress.perModule[m.key]
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 ) {
@@ -1682,7 +1682,7 @@ private fun KgMineScreen(
                     OutlinedButton(
                         onClick = onExitToLegacy,
                         modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(18.dp),
                     ) {
                         Text("回旧版界面（灰度回滚）", fontSize = 15.sp)
                     }

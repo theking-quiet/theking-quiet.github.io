@@ -151,18 +151,18 @@ fun appLightColors() = lightColorScheme(
     secondaryContainer = Color(0xFFE2E8F0), onSecondaryContainer = Color(0xFF334155),
     tertiary = Color(0xFF475569), onTertiary = Color.White,
     tertiaryContainer = Color(0xFFE2E8F0), onTertiaryContainer = Color(0xFF334155),
-    background = Color(0xFFF5F7FA), onBackground = Color(0xFF111827),
-    surface = Color.White, onSurface = Color(0xFF111827),
-    surfaceVariant = Color(0xFFEEF2F7), onSurfaceVariant = Color(0xFF64748B),
+    background = Color(0xFFF2F2F7), onBackground = Color(0xFF1C1C1E),
+    surface = Color.White, onSurface = Color(0xFF1C1C1E),
+    surfaceVariant = Color(0xFFE5E5EA), onSurfaceVariant = Color(0xFF8E8E93),
     surfaceTint = Color.Transparent,
-    surfaceBright = Color.White, surfaceDim = Color(0xFFEEF2F7),
+    surfaceBright = Color.White, surfaceDim = Color(0xFFE5E5EA),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF8FAFC),
-    surfaceContainer = Color(0xFFF1F5F9), surfaceContainerHigh = Color(0xFFEEF2F7),
+    surfaceContainer = Color(0xFFF1F5F9), surfaceContainerHigh = Color(0xFFE5E5EA),
     surfaceContainerHighest = Color(0xFFE2E8F0),
-    outline = Color(0xFFCBD5E1), outlineVariant = Color(0xFFE2E8F0),
+    outline = Color(0xFFD1D1D6), outlineVariant = Color(0xFFE2E8F0),
     error = Color(0xFFC62828), onError = Color.White,
     errorContainer = Color(0xFFFEE2E2), onErrorContainer = Color(0xFF7F1D1D),
-    inverseSurface = Color(0xFF111827), inverseOnSurface = Color(0xFFF8FAFC),
+    inverseSurface = Color(0xFF1C1C1E), inverseOnSurface = Color(0xFFF8FAFC),
     inversePrimary = Color(0xFF93C5FD), scrim = Color(0xFF0F172A)
 )
 fun appDarkColors() = darkColorScheme(
@@ -184,7 +184,7 @@ fun appDarkColors() = darkColorScheme(
     outline = Color(0xFF334155), outlineVariant = Color(0xFF243041),
     error = Color(0xFFF87171), onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF7F1D1D), onErrorContainer = Color(0xFFFEE2E2),
-    inverseSurface = Color(0xFFE5E7EB), inverseOnSurface = Color(0xFF111827),
+    inverseSurface = Color(0xFFE5E7EB), inverseOnSurface = Color(0xFF1C1C1E),
     inversePrimary = Teal, scrim = Color.Black
 )
 // 字号层级对齐 iOS 精致感：标题 20/17/15，正文 14/13，辅助 12，行高约 1.45 倍
@@ -202,7 +202,7 @@ val AppTypography = Typography(
 )
 // 卡片统一：白/深面 + 1dp 细边框 + 16dp 圆角（iOS 式细分隔、克制层次）
 @Composable
-fun Modifier.cardSurface(radius: Dp = 14.dp): Modifier = this
+fun Modifier.cardSurface(radius: Dp = 20.dp): Modifier = this
     .clip(RoundedCornerShape(radius))
     .background(MaterialTheme.colorScheme.surface)
     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(radius))
@@ -263,7 +263,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v145" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v146" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -4361,7 +4361,7 @@ fun RootContent(store: Store) {
         // v145 闪退修复:导入器与启动链(prefetch/pullIsoPack解密解析)并发抢内存
         // 疑似OOM,延后120秒再灌,先保证页面切换可用;灌库断点续灌不丢。
         delay(120_000)
-        KgBankImporter(ctx.applicationContext, store).startInBackground()
+        KgBankImporter(ctx.applicationContext, store, KgFtsMode.OFF).startInBackground()
     }
     val stackSaver = remember(store) {
         listSaver<List<Screen>, String>(
