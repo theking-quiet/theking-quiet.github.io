@@ -40,11 +40,18 @@ CHECKS = [
         slice(NATIVE_SWIFT, "struct CourseSectionsView: View", "// MARK: -", 60),
     ])),
     ("iOS底栏毛玻璃规格", lambda: ".toolbarBackground(.ultraThinMaterial, for: .tabBar)" in SHELL_SWIFT),
-    ("无账户赞助新增", lambda: not re.search(r"赞助|账户卡|VIP会员", "\n".join(
-        subprocess.check_output(["git", "diff", "-U0"], cwd=ROOT, text=True).splitlines()))),
+    ("无账户赞助新增", lambda: not re.search(r"赞助|账户卡|VIP会员", branch_diff())),
     ("未触碰同步/题库/教学与计分逻辑", lambda: not re.search(r'^[+-][^+-].*(syncNow|recordQuizQ|APP_VERSION|kAppVersion|isIsolatedQ|flushIsoAnswers|correctIndex|saveAll\()',
-        "\n".join(subprocess.check_output(["git", "diff", "-U0"], cwd=ROOT, text=True).splitlines()), re.M)),
+        branch_diff(), re.M)),
 ]
+
+def branch_diff():
+    """对比本分支与 main 的差异（提交后仍可复跑）。"""
+    try:
+        return subprocess.check_output(["git", "diff", "-U0", "origin/main...HEAD", "--", "kaogong-ios/"],
+                                       cwd=ROOT, text=True, stderr=subprocess.DEVNULL)
+    except Exception:
+        return subprocess.check_output(["git", "diff", "-U0", "--", "kaogong-ios/"], cwd=ROOT, text=True)
 
 def slice(text, start, end, max_lines=100):
     i = text.find(start)
