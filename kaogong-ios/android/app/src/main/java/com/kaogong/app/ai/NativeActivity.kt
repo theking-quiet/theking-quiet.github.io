@@ -267,7 +267,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v158" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v159" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -1561,8 +1561,12 @@ class Store(ctx: Context) {
         prefs.edit().putStringSet("bad-questions", cur).apply()
     }
     // 坏题暂缓：标记过的题库题不再进一对一带练抽题池
-    fun isBad(qid: Int): Boolean =
-        qid != 0 && (prefs.getStringSet("bad-questions", emptySet())?.contains(qid.toString()) == true)
+    private var badCache: Set<String>? = null // v159 坏题内存缓存,不每次读prefs
+    fun isBad(qid: Int): Boolean {
+        if (qid == 0) return false
+        val c = badCache ?: (prefs.getStringSet("bad-questions", emptySet()) ?: emptySet()).also { badCache = it }
+        return c.contains(qid.toString())
+    }
     fun doneOf(key: String): Int { doneVersion; return doneByModJson.optInt(key) }
     fun doneOfCat(name: String): Int {
         doneVersion
@@ -5012,7 +5016,7 @@ fun TodayRow(icon: String, title: String, detail: String,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp))
                     .background(Teal.copy(alpha = 0.12f))
                     .clickable(role = Role.Button) { onAction() }
-                    .padding(horizontal = 14.dp, vertical = 10.dp))
+                    .padding(horizontal = 16.dp, vertical = 14.dp))
         }
     }
 }
@@ -8596,7 +8600,7 @@ fun InstantQuizView(
                                 lastSecs = maxOf(1,
                                     ((System.currentTimeMillis() - startAt) / 1000).toInt())
                                 // v149 选项跟手:选中先反馈,记账/落盘移后台线程
-                                Thread {
+                                Thread { try {
                                 if (recordMain) {
                                     store.record(moduleOf(q), q, ok, i, src,
                                         secs = lastSecs, kpId = kpId.ifEmpty { q.kpId },
@@ -8608,7 +8612,7 @@ fun InstantQuizView(
                                 }
                                 store.markSeenAnswer(q)
                                 saveSession()
-                                }.start()
+                                } catch (e: Exception) { } }.start() // v159 记账异常不杀进程
                                 onAnswer(idx, q, ok)
                             }.padding(16.dp)) {
                             Text(optLetter(i),
@@ -11975,7 +11979,8 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
     // v134 出口闸门:独立步后3道无提示变式(真洗牌)+依据二选一;
     // 对>=2且依据>=2过关,不过回示范降档一轮,仍不过标未掌握放行
     val exitRound = st.optInt("exitRound")
-    val exitCandidate: List<Question> = run {
+    val exitCandidate: List<Question> = remember(lesson.id, drawn, exitRound) { // v159 候选池缓存不每重组重算
+    run {
         val seen = ((0..3).mapNotNull { frontQ(it)?.s } + indQs.map { it.first.s })
             .map { normStem(it) }.toMutableSet()
         // v138 出口优先drawn真同型储备(重试轮次在储备内后移),储备不够才退课内变式,不冒充同型
@@ -12001,7 +12006,7 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
             }
         }
         out
-    }
+    } }
     val exitFrozenArr = st.optJSONArray("exitFrozen")
     val exitQs: List<Question> = if (exitFrozenArr != null && exitFrozenArr.length() > 0)
         (0 until exitFrozenArr.length()).mapNotNull { i ->
@@ -12075,7 +12080,7 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
         }
     }
     // 改错题:优先没露过面的题(本课/题库备用/同模块),不拿刚做过的题充数
-    val fixQ: Question? = run {
+    val fixQ: Question? = remember(lesson.id, drawn) { run {
         val seen = ((0..3).mapNotNull { frontQ(it)?.s } + indQs.map { it.first.s })
             .map { normStem(it) }.toSet()
         val pool = (frontPool + drawn + lessonSequence()
@@ -12085,6 +12090,7 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
         pool.firstOrNull { coachValidQ(store, it) && normStem(it.s) !in seen }
             ?.let { coachVariant(it, vSeed) }
             ?: lesson.quiz.firstOrNull()
+    }
     }
     val scoredTotal = (if (frontQ(2)?.let { coachValidQ(store, it) } == true) 1 else 0) +
         (if (frontQ(3)?.let { coachValidQ(store, it) } == true) 1 else 0) +
@@ -12178,7 +12184,7 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
         TopBar("一对一带练 · ${lesson.id} ${lesson.title}", onBack)
         Column(Modifier.weight(1f).fillMaxWidth()
             .align(Alignment.CenterHorizontally)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(remember(step) { androidx.compose.foundation.ScrollState(0) }) // v159 换步回顶
             .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // v135 步数统一:总步数按实际展开算(自己做+出口逐题计),不再标8步走十几步
@@ -12204,16 +12210,16 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
                 Text("选课", color = Teal, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .clickable(role = Role.Button) { openCoachPick() }
-                        .padding(horizontal = 8.dp, vertical = 6.dp))
+                        .padding(horizontal = 12.dp, vertical = 12.dp))
                 Text("回看讲解", color = Teal, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .clickable(role = Role.Button) { openDetail(lesson) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp))
+                        .padding(horizontal = 12.dp, vertical = 12.dp))
                 Text("暂停续学", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .clickable(role = Role.Button) { onBack() }
-                        .padding(horizontal = 8.dp, vertical = 6.dp))
+                        .padding(horizontal = 12.dp, vertical = 12.dp))
             }
             AppProgress(coachNowStep.toFloat() / coachTotalSteps.coerceAtLeast(1), Modifier.fillMaxWidth())
             if (step == 0 && store.reviewDue.isNotEmpty()) {
@@ -12432,7 +12438,7 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                                     fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
                                 ShentiOpts(SHENTI_FIND) { i ->
                                     val ty = if (st.has("shentiType")) st.optInt("shentiType") else -1
-                                    if (ty >= 0 && i != ty) {
+                                    if (ty in SHENTI_TYPES.indices && i != ty) {
                                         coachWarn = "找点要对题型：你判的是「${SHENTI_TYPES[ty]}」，先找对应句，别把原因当对策、表现当原因。再选。"
                                     } else {
                                         coachWarn = ""
@@ -12445,7 +12451,7 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                                     fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
                                 ShentiOpts(SHENTI_OUTPUT) { i ->
                                     val ty = if (st.has("shentiType")) st.optInt("shentiType") else -1
-                                    if (ty >= 0 && i != ty) {
+                                    if (ty in SHENTI_TYPES.indices && i != ty) {
                                         coachWarn = "输出要对题型：你判的是「${SHENTI_TYPES[ty]}」，交「${SHENTI_OUTPUT[ty]}」。问题/原因/对策别混交。再选。"
                                     } else {
                                         coachWarn = ""
@@ -14343,7 +14349,7 @@ fun MockExamView(mock: MockInfo?, resume: Boolean, store: Store, onBack: () -> U
                                 remaining = maxOf(0, kotlin.math.ceil(
                                     (deadline - System.currentTimeMillis()) / 1000.0).toInt())
                                 stampQ(); paused = true; saveProgress(force = true)
-                            }.padding(horizontal = 8.dp, vertical = 6.dp))
+                            }.padding(horizontal = 12.dp, vertical = 12.dp))
                     }
                     MockTimeWarn { remaining }
                     AppProgress((idx + 1).toFloat() / items.size.coerceAtLeast(1),

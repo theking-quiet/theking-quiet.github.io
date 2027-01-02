@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v158" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v159" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -3122,11 +3122,13 @@ struct RichText: View {
     struct Seg: Identifiable { let id: Int; let text: String?; let img: String?; let imgW: CGFloat }
     // 解析结果在 init 算一次存下:SwiftUI 重绘频繁,不能每次重编译正则重解析
     let segs: [Seg]
+    private static var segCache: [Int: [Seg]] = [:] // v159 解析缓存,重绘不重跑正则
     private static let imgRe = try! NSRegularExpression(pattern: "<img[^>]*src=\\\"([^\\\"]+)\\\"[^>]*>", options: .caseInsensitive)
     private static let widthRe = try! NSRegularExpression(pattern: "width=\\\"(\\d+)")
     init(html: String, font: Font = .body, imgMaxHeight: CGFloat = 240) {
         self.font = font
         self.imgMaxHeight = imgMaxHeight
+        if let c = Self.segCache[html.hashValue] { segs = c; return }
         var out: [Seg] = []
         let ns = html as NSString
         let re = Self.imgRe
@@ -3149,7 +3151,7 @@ struct RichText: View {
             if !t.isEmpty { out.append(Seg(id: out.count, text: t, img: nil, imgW: 0)) }
         }
         if out.isEmpty { out.append(Seg(id: 0, text: Self.clean(html), img: nil, imgW: 0)) }
-        segs = out
+        segs = out; Self.segCache[html.hashValue] = out
     }
     static func clean(_ raw: String) -> String {
         var t = raw
@@ -8603,7 +8605,10 @@ enum CoachStore {
     }
     static func save(_ s: CoachSession) {
         cacheLock.lock(); sessionCache = .some(s); cacheLock.unlock()
-        if let d = try? JSONEncoder().encode(s) { UserDefaults.standard.set(d, forKey: sessionKey) }
+        // v159 带练按钮灵敏:编码落盘移后台串行队列,点击先反馈不堵主线程
+        DispatchQueue.global(qos: .utility).async {
+            if let d = try? JSONEncoder().encode(s) { UserDefaults.standard.set(d, forKey: sessionKey) }
+        }
     }
     static func retests() -> [String: String] {
         cacheLock.lock(); defer { cacheLock.unlock() }
@@ -9860,7 +9865,13 @@ struct CoachView: View {
         return shuffledQ(q)
     }
     // v82 角色轮换(同步网页v77):诊断/示范/模仿/变式题池按本轮种子错位,背位置没用;独立首题不轮换(申论写作题面)
+    private static var frontCache: [String: [QuizQ]] = [:]
     private var frontPool: [QuizQ] {
+        let ck = lesson.id + ":" + String(session.variantSeed ?? 1)
+        if let v = Self.frontCache[ck] { return v }
+        let v = frontPoolRaw; Self.frontCache[ck] = v; return v
+    }
+    private var frontPoolRaw: [QuizQ] {
         var pool: [QuizQ] = [exampleQ(lesson.ex)]
         if let ex2 = lesson.ex2 { pool.append(exampleQ(ex2)) }
         for b in lesson.quiz { pool.append(builtinQ(b)) }
@@ -9875,7 +9886,13 @@ struct CoachView: View {
     // 热身挑最易的;种子只作同档轮换。独立题在标签标注难度,不高于示范一级由题池排序保证同档优先。
     // v138 难度标尺(同步网页A P0-3):多特征估分替代纯长度——长度封顶+选项相似度+
     // 数字个数/数值接近度+否定限定+问法类型+图数+解析步数;阈值与网页同(95/175)。
+    private static var diffCache: [Int: Int] = [:]
     private func kgDiffScore(_ q: QuizQ) -> Int {
+        let ck = q.stem.hashValue ^ q.options.count ^ q.answer
+        if let v = Self.diffCache[ck] { return v }
+        let v = kgDiffScoreRaw(q); Self.diffCache[ck] = v; return v
+    }
+    private func kgDiffScoreRaw(_ q: QuizQ) -> Int {
         let stem = kgCleanTxt(q.stem), mat = kgCleanTxt(q.material ?? "")
         let opts = q.options.map { kgCleanTxt($0) }
         let joined = opts.joined()
@@ -10057,6 +10074,7 @@ struct CoachView: View {
             Button { dismiss() } label: { Label("返回", systemImage: "chevron.left") }
         } }
         .onAppear { loadOnce() }
+        .sensoryFeedback(.selection, trigger: session.answers.count) // v159 大厂式即时触感反馈
         .confirmationDialog("重开本课？当前一对一带练进度清零", isPresented: $confirmRestart,
                             titleVisibility: .visible) {
             Button("重开本课", role: .destructive) { restart() }
@@ -10075,10 +10093,11 @@ struct CoachView: View {
                 }
                 Spacer()
                 NavigationLink(destination: CoachPickerView().environmentObject(store)) {
-                    Text("换一课").font(.caption.bold()).foregroundColor(kTeal)
+                    Text("换一课").font(.caption.bold()).foregroundColor(kTeal).padding(.horizontal, 10).padding(.vertical, 12).contentShape(Rectangle())
                 }
                 Button("重开") { confirmRestart = true }
                     .font(.caption.bold()).foregroundColor(.secondary)
+                    .padding(.horizontal, 10).padding(.vertical, 12).contentShape(Rectangle())
             }
             SafeProgressBar(value: Double(session.step), total: 8)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 6)], alignment: .leading, spacing: 6) {
@@ -11095,6 +11114,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
         }
         for q in frontPool { add(q) }
         for l in lessonSequence() where l.mod == lesson.mod && l.id != lesson.id {
+            if pool.count >= 6 { break } // v159 只取3道,够了就停不全量扫
             for b in l.quiz {
                 var q = QuizQ(key: stableIntKey(b.s, b.o, b.a), stem: b.s, options: b.o,
                               answer: b.a, explain: b.w, material: b.d ?? l.data,
@@ -11512,7 +11532,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
     private func nextButton(_ title: String, enabled: Bool,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.headline).frame(maxWidth: .infinity).padding()
+            Text(title).font(.headline).frame(maxWidth: .infinity, minHeight: 56).padding(.horizontal)
                 .background(enabled ? kTeal : Color.gray.opacity(0.35))
                 .foregroundColor(.white).cornerRadius(16).contentShape(Rectangle())
         }.buttonStyle(NoFlashButtonStyle()).disabled(!enabled)
@@ -11564,6 +11584,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                             if key == "mimic" { session.hintUsed = true }
                             persist()
                         }.font(.subheadline.bold()).foregroundColor(kTeal)
+                         .padding(.horizontal, 14).padding(.vertical, 12).contentShape(Rectangle())
                          .buttonStyle(NoFlashButtonStyle())
                     }
                 } else if !scored {
@@ -11660,6 +11681,8 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
         loaded = true
         if let s = CoachStore.load(), s.lessonId == lesson.id, !s.finished || s.day == todayString() {
             session = s
+            session.step = min(max(session.step, 0), 8) // v159 损坏存档防越界
+            session.indIdx = min(max(session.indIdx, 0), 2)
         }
         // v82 自查清单前置3项:旧勾选下标后移3,防错位(只迁一次,迁后shentiPhase落盘标记)
         if isShenlun && session.shentiPhase == nil && !session.essayChecks.isEmpty {
@@ -11732,7 +11755,7 @@ session.variantSeed = Int.random(in: 1...999999) // v112 每轮随机种子:示�
             let conf = session.confidence?[key], hl = hintLevel(key)
             let err = session.errTags[key]
             let storeRef = store
-            DispatchQueue.main.async {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { // v159 先出对错反馈,记账延后不堵帧
                 var tx2 = Transaction(); tx2.disablesAnimations = true
                 withTransaction(tx2) {
                     storeRef.recordQuizQ(qq, correct: correct, secs: secs, errTag: err,
@@ -12697,7 +12720,7 @@ struct MockExamView: View {
 
     var resultView: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 12) { // v159 120题懒建不冻交卷
                 VStack(spacing: 8) {
                     Text("模考成绩").font(.title).bold()
                     Text("\(score) / \(prog.items.count)").font(.largeTitle).bold().foregroundColor(kTeal)
@@ -15613,10 +15636,8 @@ extension Store {
         return t
     }
     func loadIsoBundleIfNeeded() {
-        if let local = isoPack, isoBundleCheckedForVersion == local.version { return }
-        let cand = Store.isoBundleCandidate(localVersion: isoPack?.version ?? -1,
-                                            localFile: isoPackFileURL)
-        applyIsoCandidate(cand)
+        // v159 点击路径绝不同步解题包(冻结主因),只调度后台单飞,未就绪显示加载中
+        scheduleIsoBundleLoad()
     }
     private func applyIsoCandidate(_ cand: (pack: IsoPack, plain: Data?)?) {
         guard let cand = cand else {
