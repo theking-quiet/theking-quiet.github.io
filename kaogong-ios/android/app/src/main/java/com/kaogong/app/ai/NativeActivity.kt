@@ -72,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -277,7 +278,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v173" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v174" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -2443,10 +2444,10 @@ class Store(ctx: Context) {
         val o = JSONObject(text); val arr = o.getJSONArray("questions")
         (0 until arr.length()).map { i ->
             val e = arr.getJSONObject(i); val ops = e.getJSONArray("options")
-            Question(e.getString("qid"), e.getString("stem"),
+            Question(isoStableId(e.getString("qid")), e.getString("stem"),
                 (0 until ops.length()).map { ops.getString(it) },
                 e.getString("answer").toCharArray()[0] - 'A',
-                e.getString("explanation"), "", e.getString("module"))
+                e.getString("explanation"), "", e.getString("module"), isoQid = e.getString("qid"))
         }
     }
     suspend fun daanMethodsDocs(): List<List<String>> = withContext(Dispatchers.IO) {
@@ -4716,7 +4717,7 @@ fun RootContent(store: Store) {
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(if (selected) Brush.horizontalGradient(
                                     listOf(Color(0xFF3ECF7E), Color(0xFF1FA55C)))
-                                    else Color.Transparent)
+                                    else SolidColor(Color.Transparent))
                                 .clickable {
                                     if (tab != i) haptic.performHapticFeedback(
                                         HapticFeedbackType.TextHandleMove)
@@ -4800,7 +4801,7 @@ fun RootContent(store: Store) {
                 is Screen.Tools -> ToolsView(store, { push(it) }, { pop() },
                     openEssay = { stack = emptyList(); tab = 1 })
                 is Screen.Stats -> StatsView(store) { pop() }
-                is Screen.MinePage -> MineSectionView(sc.page, store, sliceOn, onSliceToggle,
+                is Screen.MinePage -> MineSectionView(current.page, store, sliceOn, onSliceToggle,
                     onStartCandidate = { push(Screen.Quiz("__candidate__", "新题候选 · 试练", 14, noStats = true)) },
                     openDoc = { t2, b2 -> push(Screen.ResourceDetail(t2, b2, "答岸 wookat/daan (MIT)", "https://github.com/wookat/daan")) }) { pop() }
                 is Screen.Daily -> QuizView("__daily__", "每日一练", 10, store,
@@ -6012,7 +6013,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                     val qsC = store.daanCandidateQuestions()
                     if (qsC.isEmpty()) throw Exception("候选池为空或未下载，请稍后重试")
                     questions = qsC.mapIndexed { i, q -> coachVariant(q, catKey.hashCode() + i * 1000003L) }
-                    picks = MutableList(questions.size) { -1 }
+                    picks.clear(); repeat(questions.size) { picks.add(-1) }
                     saveSession()
                     loading = false
                     return@launch
@@ -8220,7 +8221,7 @@ fun MineCandidateView(store: Store, onStart: () -> Unit, onBack: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     qs.forEachIndexed { i, q ->
                         Column(Modifier.fillMaxWidth().cardSurface(18.dp).padding(12.dp)) {
-                            Text("${i + 1}. [${q.module}] ${q.stem}", fontSize = 12.sp, maxLines = 3,
+                            Text("${i + 1}. [${q.mod}] ${q.s}", fontSize = 12.sp, maxLines = 3,
                                 overflow = TextOverflow.Ellipsis)
                         }
                     }
