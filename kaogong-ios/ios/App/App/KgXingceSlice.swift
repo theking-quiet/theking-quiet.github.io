@@ -534,6 +534,21 @@ struct KgXingceHomeView: View {
                             destination: cats)
                             .padding(.horizontal, 16)
                     }
+                    // v150 粉笔风用户报告卡(借结构):已做/答对/错题一眼看清
+                    if let legacy = holder.legacyStore {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("我的报告").font(.body.weight(.semibold))
+                                Text("已做 \(legacy.doneDisplay) 题 · 答对 \(legacy.rightCount) 题 · 错题 \(legacy.wrongUnique) 道")
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                            Spacer()
+                        }
+                        .padding(14)
+                        .background(Color(.secondarySystemBackground))
+                        .cornerRadius(16)
+                        .padding(.horizontal, 16)
+                    }
                     ForEach(kgXingceModules) { m in
                         NavigationLink {
                             KgQuestionListView(holder: holder, module: m.key,
@@ -673,7 +688,7 @@ struct KgQuestionListView: View {
                 .listStyle(.plain)
             }
         }
-        .navigationTitle(kgXingceModules.first { $0.key == module }?.name ?? module)
+        .navigationTitle(kgXingceModules.first { $0.key == module }?.name ?? "行测")
         .onAppear {
             holder.startDeferred()
             // 未解锁不拉题:锁卡页不把题面装进内存列表
@@ -830,7 +845,7 @@ struct KgQuizView: View {
             }
             .padding(16)
         }
-        .navigationTitle(kgXingceModules.first { $0.key == module }?.name ?? module)
+        .navigationTitle(kgXingceModules.first { $0.key == module }?.name ?? "行测")
         .onAppear {
             if index == 0 && doneCount == 0 {
                 index = min(max(startIndex, 0), max(questions.count - 1, 0))

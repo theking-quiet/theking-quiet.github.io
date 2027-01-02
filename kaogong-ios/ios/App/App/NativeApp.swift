@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v149" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v150" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -15377,7 +15377,12 @@ func isoLongModule(_ m: String) -> String {
     case "数量": return "数量关系"
     case "资料": return "资料分析"
     case "常识": return "常识判断"
-    case "政治": return "政治理论"
+    case "政治", "politics": return "政治理论"
+    case "common": return "常识判断"
+    case "verbal": return "言语理解与表达"
+    case "logic", "graphic": return "判断推理"
+    case "math": return "数量关系"
+    case "data": return "资料分析"
     case "": return "综合"
     default: return head
     }
