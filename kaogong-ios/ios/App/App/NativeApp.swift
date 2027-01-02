@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v164" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v165" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -6730,16 +6730,22 @@ struct MineView: View {
          .v124Card(radius: 18).contentShape(Rectangle())
     }
     // v154 文库8我的页大圆角列表卡(只借布局):标题+副题+箭头
+    // v165 文库8我的页精致度(只借布局):左图标+标题副标题+独立细边框卡,无账户无赞助
     private func mineListCard(_ title: String, _ sub: String, _ open: Bool) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.title3.bold()).foregroundColor(.primary)
+        let icon = ["统计": "chart.bar", "书签": "bookmark", "设置": "gearshape", "关于": "info.circle"][title] ?? "circle"
+        return HStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundColor(kTeal)
+                .frame(width: 38, height: 38)
+                .background(kTeal.opacity(0.10)).clipShape(RoundedRectangle(cornerRadius: 11))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).foregroundColor(.primary)
                 Text(sub).font(.caption).foregroundColor(.secondary).lineLimit(2)
             }
             Spacer()
-            Text(open ? "▾" : "›").font(.title3.bold()).foregroundColor(.secondary)
-        }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-         .v124Card(radius: 22).contentShape(Rectangle())
+            Image(systemName: open ? "chevron.down" : "chevron.right")
+                .font(.caption.bold()).foregroundColor(.secondary)
+        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+         .v124Card(radius: 18).contentShape(Rectangle())
     }
     var body: some View {
         // v143 派生计数每帧只算一次(原 wrongUnique/doneDisplay 等在概览+宫格重复全量去重)
@@ -6750,11 +6756,17 @@ struct MineView: View {
         return NavigationStack {
             List {
                 // v154 我的页按文库8截图定版(只借布局不复制GPL):无账户无赞助入口
-                // v164 去重复:导航大标题已是「我的」,不再叠卡片标题
+                // v164/v165 单标题:导航大标题「我的」+英文小字一行,不叠卡片标题
+                Text("04 / PERSONAL ARCHIVE").font(.caption2.weight(.medium)).tracking(2.4)
+                    .foregroundColor(.secondary)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 2, trailing: 16))
                 Section {
                     Button { showStats.toggle() } label: {
                         mineListCard("统计", "已做 \(doneN) 题 · 答对 \(store.rightDisplay) 题 · 答错 \(store.wrongAnswerDisplay) 题 · 正确率 \(accText)", showStats)
                     }.buttonStyle(CardPressStyle())
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
                     if showStats {
                         HStack(spacing: 10) {
                             mineStat("\(doneN) 题", "已做")
@@ -6777,6 +6789,8 @@ struct MineView: View {
                     Button { showBookmarks.toggle() } label: {
                         mineListCard("书签", "错题本 \(wrongN) 道 · 收藏与笔记 \(store.fav.count) 条", showBookmarks)
                     }.buttonStyle(CardPressStyle())
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
                     if showBookmarks {
                         NavigationLink(destination: WrongCategoryView().environmentObject(store)) {
                             HStack { Text("错题本"); Spacer()
@@ -6790,9 +6804,13 @@ struct MineView: View {
                     Button { showSettings.toggle() } label: {
                         mineListCard("设置", store.syncStatus.isEmpty ? "同步 · 未同步" : "同步 · \(store.syncStatus)", showSettings)
                     }.buttonStyle(CardPressStyle())
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
                     Button { showAbout.toggle() } label: {
                         mineListCard("关于", "版本与说明", showAbout)
                     }.buttonStyle(CardPressStyle())
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
                     if showAbout {
                         HStack { Text("版本"); Spacer()
                             Text(kAppVersion).foregroundColor(.secondary) }

@@ -268,7 +268,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v164" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v165" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -4619,9 +4619,9 @@ fun RootContent(store: Store) {
         bottomBar = {
             if (current == null) {
                 // v149 文库8风悬浮毛玻璃底栏(只借布局):四边留白+大圆角+阴影
-                Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    .shadow(12.dp, RoundedCornerShape(28.dp))
-                    .clip(RoundedCornerShape(28.dp))) {
+                Box(Modifier.padding(horizontal = 22.dp, vertical = 8.dp) // v165 底栏小巧悬浮
+                    .shadow(6.dp, RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(24.dp))) {
                     NavigationBar(
                         // v147 苹果风毛玻璃底栏:半透明面+细分隔线(Compose 无真模糊,
                         // 用高透明度面色近似,不破坏点击与安全区)
@@ -4637,7 +4637,7 @@ fun RootContent(store: Store) {
                                     tab = i
                                 },
                                 icon = { TabIcon(i, if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) },
-                                label = { Text(label, fontSize = 11.sp, fontWeight = if (i == 2) FontWeight.Bold else FontWeight.Normal, color = if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) },
+                                label = { Text(label, fontSize = 10.sp, fontWeight = if (i == 2) FontWeight.Bold else FontWeight.Normal, color = if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) },
                                 colors = NavigationBarItemDefaults.colors(
                                     indicatorColor = Color.Transparent,
                                     selectedIconColor = Teal, selectedTextColor = Teal,
@@ -7814,15 +7814,22 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, open
     var showBookmarks by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    // v165 文库8我的页精致度(只借布局):左图标+标题副标题+独立细边框卡,无账户无赞助
     @Composable fun MineListCard(title: String, sub: String, open: Boolean, onClick: () -> Unit) {
-        Row(Modifier.fillMaxWidth().cardSurface(22.dp).clickable(role = Role.Button) { onClick() }
-            .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        val glyph = mapOf("统计" to "▦", "书签" to "⚑", "设置" to "⚙", "关于" to "ⓘ")[title] ?: "○"
+        Row(Modifier.fillMaxWidth().cardSurface(18.dp).clickable(role = Role.Button) { onClick() }
+            .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+                .background(Teal.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                Text(glyph, fontSize = 17.sp, color = Teal)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(sub, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(if (open) "▾" else "›", fontSize = 22.sp, fontWeight = FontWeight.Bold,
+            Text(if (open) "▾" else "›", fontSize = 16.sp, fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
