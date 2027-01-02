@@ -74,10 +74,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 check("essay-draft", st.essayDrafts["selftest"] == "草稿")
                 st.saveEssayGrade(id: "selftest", grade: EssayGrade(scores: nil, total: 30, max: 40, feedback: "好", rewrite: "", raw: nil, day: todayString(), providerName: "selftest"))
                 check("essay-grade", st.essayGrades["selftest"]?.total == 30)
-                check("plan-day", dayNumber() >= 1 && dayNumber() <= 100 && daysToExam() >= 0)
-                check("bili-path", kBiliStages.count == 6 && kBiliStages.flatMap { $0.items }.count == 24 && kBiliStages.flatMap { $0.items }.allSatisfy { $0.url.contains("bilibili.com/video/BV") })
-                check("shenlun-tutorial", kShenlunTutorial.count == 8 && kShenlunTutorial.allSatisfy { $0.body.count > 150 })
-                check("plan-tasks", kPlanTasks.count == 281 && (1...100).allSatisfy { !planTasks($0).isEmpty } && planTasks(14).count == 3 && planTasks(dayNumber()).allSatisfy { $0.minutes > 0 && !planAcceptance($0).isEmpty })
+                // v177：plan-day/bili-path/plan-tasks 三条断言已删——引用的
+                // dayNumber/daysToExam/kBiliStages/kPlanTasks/planTasks 早已随
+                // 百日计划/B站路径页功能移除，selftest 悬空引用致 iOS 模拟器构建
+                // 长期红（build-status.json run#310 failed 先于本次改动）。
                 check("cat-progress", st.doneOfCat("综合") >= 1 && st.accText(done: 10, right: 7).contains("70%"))
                 st.setAutoNext(true); check("auto-next", st.autoNext); st.setAutoNext(false); check("auto-next-off", !st.autoNext); st.setAutoNext(true)
                 check("qkey", qKeyString(q.stem, q.options, q.answer) == k && !k.isEmpty)
