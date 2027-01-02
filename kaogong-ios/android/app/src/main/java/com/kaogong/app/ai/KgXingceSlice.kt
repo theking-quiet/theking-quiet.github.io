@@ -12,11 +12,13 @@
 // 所有 DAO 调用 suspend + Dispatchers.IO，绝不在主线程查库、不开 allowMainThreadQueries。
 // 红线：同步码 / API Key 绝不写入 progress / meta；本文件不碰同步与共行逻辑。
 // 状态：未编译、未真机验证（见 slices-complete/README.md）。
-// v144 补齐（slices-complete）：申论/课程/我的不再占位/空书架——由集成层把旧页
-// 以 legacy 槽位嵌进来（legacyEssay/legacyCourses/legacyMine，旧页自带同步/批改/
-// 带练/错题收藏）；模考/今日教学/全部工具以回调进旧 Screen 栈（onOpenMock/
-// onOpenTodayTeaching/onOpenTools），不重写。安卓推荐入口是 KgSliceTabContent
-// 嵌进旧 RootContent（旧栈/三锁/底栏全保留），KgXingceSliceRoot 保留给独立灰度。
+// v144 补齐（slices-complete）：模考/今日教学/全部工具以回调进旧 Screen 栈
+// （onOpenMock/onOpenTodayTeaching/onOpenTools），不重写。安卓唯一入口是
+// KgSliceTabContent 嵌进旧 RootContent（旧栈/三锁/底栏全保留），只接管
+// 行测(0)/学习(2) 两页；申论/课程/我的始终走旧页，功能不丢。
+// v177 死代码清理：删除从未接线的独立灰度壳 KgXingceSliceRoot 与其占位兜底
+// （KgShenlunPlaceholderScreen/KgCoursesScreen/KgMineScreen、legacy 三槽、
+// showBottomBar/Scaffold 分支、LessonDetail 死路由）——切片只服务 tab 0/2。
 // 子任务 E 功能完全补残余：分类练（onOpenCats→旧 CategoryPageView 大类/小类/
 // 入门5·标准10·强化20）、时政答题链（onOpenShizhengLegacy→旧 ShizhengView 带练+
 // 刷题+错题重做，缓存列表只作离线看条目、不替代答题链）、出口到期复测
@@ -54,7 +56,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -334,57 +335,6 @@ private sealed interface KgSliceRoute {
 
     data object ShizhengList : KgSliceRoute
     data class ShizhengDetail(val item: KgContentItemEntity) : KgSliceRoute
-    data class LessonDetail(val lesson: KgLessonEntity) : KgSliceRoute
-}
-
-/**
- * 行测垂直切片根组件（独立五页壳，灰度/回滚用）。
- * 申论/课程/我的优先嵌旧页：legacyEssay/legacyCourses/legacyMine 非空时直接渲染
- * 旧页（旧页须由集成层用同一 legacy Store 构造并接好其内部导航回调）；
- * 为空才回退占位/新库书架/新库我的——翻入口时三槽必须传满，否则功能仍丢。
- * 模考/今日教学/全部工具走回调进旧导航栈，本文件不重写整卷计时与带练。
- */
-@Composable
-fun KgXingceSliceRoot(
-    store: KgNativeStore,
-    onExitToLegacy: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-    legacyEssay: (@Composable () -> Unit)? = null,
-    legacyCourses: (@Composable () -> Unit)? = null,
-    legacyMine: (@Composable () -> Unit)? = null,
-    onOpenMock: (() -> Unit)? = null,
-    onOpenTodayTeaching: (() -> Unit)? = null,
-    onOpenTools: (() -> Unit)? = null,
-    // 子任务 E：旧 Store（出口复测卡+答题写穿单账）与分类练/时政答题链入口，
-    // 独立灰度也须传满，否则对应功能无入口（与模考等回调同口径）。
-    // 子任务 F：legacyStore 也是练习锁判定源，未传时 fail-closed 只显锁卡。
-    legacyStore: Store? = null,
-    onOpenCats: (() -> Unit)? = null,
-    onOpenShizhengLegacy: (() -> Unit)? = null,
-    // v148学习页范文/错题直达(与iOS切片对齐,不再只藏全部工具里多一跳)
-    onOpenFanwen: (() -> Unit)? = null,
-    onOpenWrong: (() -> Unit)? = null,
-) {
-    var tab by rememberSaveable { mutableIntStateOf(KG_DEFAULT_TAB_INDEX) }
-    KgSliceCore(
-        store = store,
-        tab = tab,
-        onGoTab = { tab = it },
-        showBottomBar = true,
-        legacyEssay = legacyEssay,
-        legacyCourses = legacyCourses,
-        legacyMine = legacyMine,
-        onOpenMock = onOpenMock,
-        onOpenTodayTeaching = onOpenTodayTeaching,
-        onOpenTools = onOpenTools,
-        onExitToLegacy = onExitToLegacy,
-        legacyStore = legacyStore,
-        onOpenCats = onOpenCats,
-        onOpenShizhengLegacy = onOpenShizhengLegacy,
-        onOpenFanwen = onOpenFanwen,
-        onOpenWrong = onOpenWrong,
-        modifier = modifier,
-    )
 }
 
 /**
@@ -394,7 +344,7 @@ fun KgXingceSliceRoot(
  * 翻入口后申论/课程/我的仍是旧页，功能不丢。集成层须在同一调用点渲染本组件
  * （tab 0/2 共用一处），否则内部 route 状态在切页时重置。
  * onOpenMock/onOpenTodayTeaching/onOpenTools 由集成层 push 旧 Screen；
- * onGoTab 切旧底栏页签；onExitToLegacy 写开关 false 并切回旧行测/学习页。
+ * onGoTab 切旧底栏页签。
  */
 @Composable
 fun KgSliceTabContent(
@@ -404,7 +354,6 @@ fun KgSliceTabContent(
     onOpenMock: () -> Unit,
     onOpenTodayTeaching: () -> Unit,
     onOpenTools: () -> Unit,
-    onExitToLegacy: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     // 子任务 E：legacyStore=旧 Store 同一实例（出口复测卡/单账写穿/展示互读）；
     // onOpenCats/onOpenShizhengLegacy 由集成层 push 旧 Screen.Cats/Screen.Shizheng
@@ -421,14 +370,9 @@ fun KgSliceTabContent(
         store = store,
         tab = tab,
         onGoTab = onGoTab,
-        showBottomBar = false,
-        legacyEssay = null,
-        legacyCourses = null,
-        legacyMine = null,
         onOpenMock = onOpenMock,
         onOpenTodayTeaching = onOpenTodayTeaching,
         onOpenTools = onOpenTools,
-        onExitToLegacy = onExitToLegacy,
         legacyStore = legacyStore,
         onOpenCats = onOpenCats,
         onOpenShizhengLegacy = onOpenShizhengLegacy,
@@ -443,14 +387,9 @@ private fun KgSliceCore(
     store: KgNativeStore,
     tab: Int,
     onGoTab: (Int) -> Unit,
-    showBottomBar: Boolean,
-    legacyEssay: (@Composable () -> Unit)? = null,
-    legacyCourses: (@Composable () -> Unit)? = null,
-    legacyMine: (@Composable () -> Unit)? = null,
     onOpenMock: (() -> Unit)?,
     onOpenTodayTeaching: (() -> Unit)?,
     onOpenTools: (() -> Unit)?,
-    onExitToLegacy: (() -> Unit)?,
     legacyStore: Store?,
     onOpenCats: (() -> Unit)?,
     onOpenShizhengLegacy: (() -> Unit)?,
@@ -568,23 +507,8 @@ private fun KgSliceCore(
                     onOpenMock = onOpenMock,
                 )
 
-                // 申论：旧页全套（真题/范文/批改/教程）优先，槽空才占位（独立灰度兜底）
-                1 -> if (legacyEssay != null) legacyEssay() else
-                    KgShenlunPlaceholderScreen(onGoStudy = { onGoTab(KG_DEFAULT_TAB_INDEX) })
-                // 课程：旧 RepeatView/Coach 带练优先，不再是可能为空的新库书架
-                3 -> if (legacyCourses != null) legacyCourses() else KgCoursesScreen(
-                    store = store,
-                    onOpenLesson = { route = KgSliceRoute.LessonDetail(it) },
-                    onGoStudy = { onGoTab(KG_DEFAULT_TAB_INDEX) },
-                )
-
-                // 我的：旧 MineView（同步/错题/收藏/设置/版本）优先
-                4 -> if (legacyMine != null) legacyMine() else KgMineScreen(
-                    progress = progress,
-                    onContinue = { onGoTab(KG_DEFAULT_TAB_INDEX) },
-                    onExitToLegacy = onExitToLegacy,
-                )
-
+                // v177：切片只接管 tab0/2；申论/课程/我的由旧 RootContent 的
+                // when(tab) 全套旧页负责，本组件不会以 tab1/3/4 被调用（见入口注释）。
                 else -> KgStudyHomeScreen(
                     counts = counts,
                     progress = progress,
@@ -665,42 +589,12 @@ private fun KgSliceCore(
                 )
             }
 
-            is KgSliceRoute.LessonDetail -> Column(Modifier.fillMaxSize()) {
-                KgTopBar(title = "课程", onBack = { back() })
-                KgReadingPage(
-                    title = r.lesson.title,
-                    humanLine = r.lesson.humanLine?.takeIf { it.isNotBlank() }
-                        ?: "这节课先看老师怎么做，再照着点，不用一上来自己写。",
-                    paragraphs = listOf(
-                        "这节课的步骤播放（看老师做 → 照点 → 半成品填空 → 拼装模仿 → 独立短题）下一批接入。",
-                        "例：先看老师把一道题拆成三步，你照着点一遍，再自己做一道短的，过关才刷题。",
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
     }
 
-    if (showBottomBar) {
-        Scaffold(
-            modifier = modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = {
-                if (route is KgSliceRoute.Root) {
-                    KgBottomBar(
-                        selectedIndex = tab,
-                        onSelect = { onGoTab(it) },
-                    )
-                }
-            },
-        ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding)) { content() }
-        }
-    } else {
-        // 嵌旧 RootContent：外层 Scaffold 已给底栏与安全区 padding，此处不再套一层，
-        // 避免双底栏/双倍内边距。
-        Box(modifier.fillMaxSize()) { content() }
-    }
+    // 嵌旧 RootContent：外层 Scaffold 已给底栏与安全区 padding（v177 原生五项底栏），
+    // 此处不再套一层，避免双底栏/双倍内边距。
+    Box(modifier.fillMaxSize()) { content() }
 }
 
 // ---------------------------------------------------------------------------
@@ -1561,174 +1455,5 @@ private fun KgShizhengListScreen(
                 if (items.isNotEmpty() && !exhausted) pageTrigger += 1 else onBack()
             },
         )
-    }
-}
-
-// ---------------------------------------------------------------------------
-// 课程（书架）/ 申论占位 / 我的
-// ---------------------------------------------------------------------------
-
-@Composable
-private fun KgCoursesScreen(
-    store: KgNativeStore,
-    onOpenLesson: (KgLessonEntity) -> Unit,
-    onGoStudy: () -> Unit,
-) {
-    var lessons by remember { mutableStateOf<List<KgLessonEntity>?>(null) }
-    var loadFailed by remember { mutableStateOf(false) }
-
-    LaunchedEffect(store) {
-        try {
-            lessons = withContext(Dispatchers.IO) {
-                store.lessonsPage(module = null, limit = 100, offset = 0)
-            }
-        } catch (_: Exception) {
-            loadFailed = true
-            lessons = emptyList()
-        }
-    }
-
-    val loaded = lessons
-    when {
-        loaded == null -> Column(Modifier.fillMaxSize()) {
-            KgHumanHeader(
-                title = "课程",
-                humanLine = "课程按顺序排好，一节一节来：先看老师做，再照着点，过关才刷题。",
-                example = "例：第一节先学会看题干问什么，再进下一节，不跳步。",
-            )
-            KgLoadingLine("正在把课程摆上书架…")
-        }
-
-        loaded.isEmpty() -> Column(Modifier.fillMaxSize()) {
-            KgHumanHeader(
-                title = "课程",
-                humanLine = if (loadFailed) {
-                    "课程没读出来，先回学习页做行测，课程灌库后这里自动摆好。"
-                } else {
-                    "课程还没灌进新库。灌好后这里像书架一样一节一格，按顺序点就行。"
-                },
-                example = "例：言语第一节「先看问什么」，看老师拆一道题，你照着点一遍，再自己做短题。",
-            )
-            Spacer(Modifier.weight(1f))
-            KgPrimaryButton(label = "回学习页继续", onClick = onGoStudy)
-        }
-
-        else -> KgBookshelfGrid(
-            items = loaded.map { lesson ->
-                KgShelfItem(
-                    id = lesson.id,
-                    title = lesson.title,
-                    coverLabel = lesson.module?.let { kgXingceModule(it)?.coverLabel } ?: "课",
-                    subtitle = "第 ${lesson.seq} 节" + if (lesson.required) " · 必修" else " · 选修",
-                    humanLine = lesson.humanLine ?: "",
-                )
-            },
-            onOpen = { id -> loaded.firstOrNull { it.id == id }?.let(onOpenLesson) },
-            header = {
-                KgHumanHeader(
-                    title = "课程",
-                    humanLine = "按顺序点：一节里先看老师做，再照着点、填空、拼装，最后自己做短题。过关才刷题。",
-                    example = "例：点第一节，先看老师把题拆成三步，你照着点一遍，不用对着空白想。",
-                )
-            },
-        )
-    }
-}
-
-@Composable
-private fun KgShenlunPlaceholderScreen(onGoStudy: () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        KgHumanHeader(
-            title = "申论",
-            humanLine = "申论答案就在材料里：先把能得分的句子划出来，抄出来删一删，就是答案。不对着空白框硬想。",
-            example = "例：材料说「村里修了路，农产品运得出去」，划出这句，删成「修路助农产品外运」，就是一个得分点。",
-        )
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Text(
-                "申论旧页还没接进来（集成层未传 legacyEssay 槽位）。正式翻入口的包里这里是申论全套：真题、范文、批改、教程。先回学习页，看到这页说明接线没接满，不要当成申论没了。",
-                fontSize = 14.sp, lineHeight = 21.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        KgPrimaryButton(label = "回学习页继续", onClick = onGoStudy)
-    }
-}
-
-@Composable
-private fun KgMineScreen(
-    progress: KgXingceProgress,
-    onContinue: () -> Unit,
-    onExitToLegacy: (() -> Unit)?,
-) {
-    val accuracy = if (progress.done > 0) {
-        "%.0f%%".format(progress.right * 100.0 / progress.done)
-    } else {
-        "还没做题"
-    }
-    Column(Modifier.fillMaxSize()) {
-        KgHumanHeader(
-            title = "我的",
-            humanLine = "这里只看你做过多少、对了多少。把握度系统自己判断，不用你打卡、不用你点。",
-            example = "例：做 10 题对 7 题，这里显示正确率 70%，哪块弱就回哪块多练。",
-        )
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "__kg_mine_total__") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(
-                            "已做 ${progress.done} 题 · 对 ${progress.right} 题 · 正确率 $accuracy",
-                            fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "进度存在本机新库里，退出重进接着做。版本号在设置里看。",
-                            fontSize = 13.sp, lineHeight = 19.sp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    }
-                }
-            }
-            items(KG_XINGCE_MODULES, key = { it.key }) { m ->
-                val doneRight = progress.perModule[m.key]
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                ) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(m.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text(
-                            if (doneRight == null) "还没做过" else "做 ${doneRight.first} · 对 ${doneRight.second}",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            if (onExitToLegacy != null) {
-                item(key = "__kg_mine_legacy__") {
-                    OutlinedButton(
-                        onClick = onExitToLegacy,
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = RoundedCornerShape(18.dp),
-                    ) {
-                        Text("回旧版界面（灰度回滚）", fontSize = 15.sp)
-                    }
-                }
-            }
-        }
-        KgPrimaryButton(label = "继续学习", onClick = onContinue)
     }
 }

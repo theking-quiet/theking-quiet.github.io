@@ -679,11 +679,8 @@ class KgNativeStore(private val db: KgDatabase) {
     }
 
     // ---- 课程 ----
-
-    suspend fun lessonsPage(module: String? = null, limit: Int = 50, offset: Int = 0): List<KgLessonEntity> =
-        db.lessonDao().page(module, safeLimit(limit), safeOffset(offset))
-
-    suspend fun lessonSteps(lessonId: String): List<KgLessonStepEntity> = db.lessonDao().steps(lessonId)
+    // v177：lessonsPage/lessonSteps 已删（唯一消费方 KgCoursesScreen 是死页面，v177 移除；
+    // 步骤播放器从未接线）。DAO page/steps 保留——纯查询接口，不动 Room schema。
 
     suspend fun importLessons(lessons: List<KgLessonEntity>, steps: List<KgLessonStepEntity>) {
         db.withTransaction {

@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v176" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v177" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -376,11 +376,10 @@ extension View {
     @ViewBuilder func tightList() -> some View {
         if #available(iOS 17.0, *) { self.listSectionSpacing(12) } else { self }
     }
-    // 详情类二级页隐藏底栏(安卓已自动隐藏为标杆);列表类不加,保留页签切换
+    // 详情类二级页隐藏底栏(安卓已自动隐藏为标杆);列表类不加,保留页签切换。
+    // v177 浮岛删除后 hideCount 无读取方,只保留 toolbar(.hidden)。
     func hideTabBar() -> some View {
         self.toolbar(.hidden, for: .tabBar)
-            .onAppear { KgTabBarVisibility.shared.hideCount += 1 }
-            .onDisappear { KgTabBarVisibility.shared.hideCount = max(0, KgTabBarVisibility.shared.hideCount - 1) }
     }
     // v119 子页统一中文返回(不依赖系统语言的 Back)
     func chineseBack() -> some View { modifier(ChineseBackModifier()) }
@@ -476,18 +475,19 @@ final class ThemeStore: ObservableObject {
     }
     private init() { version = UserDefaults.standard.integer(forKey: "uiVersion") }
     var accent: Color { Self.accent(for: version) }
+    // v177 浅色白卡青绿：三档青绿（深青/青绿/亮青），双端与安卓 UI_VERSION_COLORS 一致
     static func accent(for v: Int) -> Color {
         switch v {
-        case 1: return Color(red: 0.016, green: 0.510, blue: 0.780) // 天蓝 #0284c7(与品牌蓝拉开差距,切换看得见)
-        case 2: return Color(red: 0.278, green: 0.333, blue: 0.412) // 灰蓝 #475569
-        default: return Color(red: 0.118, green: 0.251, blue: 0.686) // 品牌蓝 #1e40af
+        case 1: return Color(red: 0.051, green: 0.580, blue: 0.533) // 青绿 #0D9488
+        case 2: return Color(red: 0.078, green: 0.722, blue: 0.647) // 亮青 #14B8A6
+        default: return Color(red: 0.059, green: 0.463, blue: 0.431) // 深青 #0F766E
         }
     }
     static func name(for v: Int) -> String {
         switch v {
-        case 1: return "B 天蓝"
-        case 2: return "C 灰蓝"
-        default: return "A 品牌蓝"
+        case 1: return "B 青绿"
+        case 2: return "C 亮青"
+        default: return "A 深青"
         }
     }
 }
@@ -4252,18 +4252,20 @@ struct RootView: View {
                     })
             } else {
                 // v141 底栏:行测/申论/学习(中间,默认)/课程/我的(旧界面回滚)
+                // v177 原生底栏:系统 TabBar 五项全显,浮岛删除
                 TabView(selection: $selectedTab) {
-                    PracticeView().toolbar(.hidden, for: .tabBar).tag(0)
-                    EssayView().toolbar(.hidden, for: .tabBar).tag(1)
-                    HomeView().toolbar(.hidden, for: .tabBar).tag(2)
-                    NavigationStack { RepeatView() }.toolbar(.hidden, for: .tabBar).tag(3)
-                    MineView().toolbar(.hidden, for: .tabBar).tag(4)
+                    PracticeView().tag(0)
+                    EssayView().tag(1)
+                    HomeView().tag(2)
+                    NavigationStack { RepeatView() }.tag(3)
+                    MineView().tag(4)
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) { KgFloatingIslandTabBar(selection: $selectedTab) }
             }
         }
         .environmentObject(store)
         .environmentObject(theme)
+        // v177 浅色白卡青绿:全局固定浅色,不跟随系统深色(appDarkColors 口径已弃)
+        .preferredColorScheme(.light)
         // 无条件启动影子灌库(不看 sliceOn):旧五页/切片页都跑,幂等去重在
         // holder.startDeferred 与导入器静态锁内;切片根视图 onAppear 的同名
         // 调用保留,只是重复触发、不会双灌。

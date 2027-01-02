@@ -9,7 +9,6 @@ import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -27,9 +26,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.ui.geometry.Offset
@@ -45,7 +41,6 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -70,9 +65,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -130,14 +123,12 @@ import java.util.Locale
 // 进度：本地存储 + Supabase 同步（state 结构与网页版 snapshotState/applyState 一致，
 // 未知字段原样保留不丢弃）；DeepSeek/Supabase key 只存本机，不进同步。
 
-// 界面减色（第二批三端同步）：只用蓝白灰，红/绿只表示答错/答对与红标弱项；
-// 不再用橙/黄/青绿/多色标签。三版仅蓝的深浅与灰蓝之别，与 iOS 同步。
+// v177 界面焕新（浅色白卡青绿）：主题版本改为青绿三档（深青/青绿/亮青），
+// 全局强制浅色——不再跟随系统深色，白卡+青绿点缀一种观感，双端一致。
 // 主题版本是唯一状态源：Teal 与 colorScheme 都由它派生，点击后整棵树重组。
-// 旧三色 A/B 只差一档蓝（1D4ED8 vs 2563EB）肉眼几乎无别、深色模式 primary 又写死，
-// 老板点了像没反应；现拉开三档（深蓝/亮蓝/灰蓝，仍蓝白灰）且深浅模式都跟随。
 var uiVersionState by mutableIntStateOf(0)
-val UI_VERSION_COLORS = listOf(Color(0xFF1D4ED8), Color(0xFF0284C7), Color(0xFF475569))
-val UI_VERSION_LABELS = listOf("A 深蓝", "B 亮蓝", "C 灰蓝")
+val UI_VERSION_COLORS = listOf(Color(0xFF0F766E), Color(0xFF0D9488), Color(0xFF14B8A6))
+val UI_VERSION_LABELS = listOf("A 深青", "B 青绿", "C 亮青")
 var Teal by mutableStateOf(UI_VERSION_COLORS[0])
 fun applyUiVersion(v: Int) {
     val vv = v.coerceIn(0, 2)
@@ -155,50 +146,28 @@ private val noBreakRe1 = Regex("(?<=[0-9０-９.．])%") // v162 预编译,组�
 private val noBreakRe2 = Regex("(?<=[0-9０-９.．])％")
 fun noBreakPercent(t: String): String =
     t.replace(noBreakRe1, "\u2060%").replace(noBreakRe2, "\u2060％")
-// 2026-12-21 安卓 UI 优化（四方评审）：完整蓝白灰配色，禁止 Material 默认紫基线漏出。
-// 此前只设 primary，其余 surfaceVariant/secondary/底栏容器全是默认淡紫，是紫卡根因。
+// 2026-12-21 安卓 UI 优化（四方评审）：完整浅色配色，禁止 Material 默认紫基线漏出。
+// v177 青绿主题：primary=青绿(Teal)，白卡 surface=白、浅灰青底 background，红/绿只答错答对。
 fun appLightColors() = lightColorScheme(
     primary = Teal, onPrimary = Color.White,
     primaryContainer = Teal.copy(alpha = 0.14f), onPrimaryContainer = Teal,
-    secondary = Color(0xFF475569), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE2E8F0), onSecondaryContainer = Color(0xFF334155),
-    tertiary = Color(0xFF475569), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFE2E8F0), onTertiaryContainer = Color(0xFF334155),
-    background = Color(0xFFF2F2F7), onBackground = Color(0xFF1C1C1E),
+    secondary = Color(0xFF0F766E), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE6F0EE), onSecondaryContainer = Color(0xFF0F3D38),
+    tertiary = Color(0xFF0F766E), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFE6F0EE), onTertiaryContainer = Color(0xFF0F3D38),
+    background = Color(0xFFF4F7F6), onBackground = Color(0xFF1C1C1E),
     surface = Color.White, onSurface = Color(0xFF1C1C1E),
-    surfaceVariant = Color(0xFFE5E5EA), onSurfaceVariant = Color(0xFF8E8E93),
+    surfaceVariant = Color(0xFFE9EFED), onSurfaceVariant = Color(0xFF5D6D68),
     surfaceTint = Color.Transparent,
-    surfaceBright = Color.White, surfaceDim = Color(0xFFE5E5EA),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF8FAFC),
-    surfaceContainer = Color(0xFFF1F5F9), surfaceContainerHigh = Color(0xFFE5E5EA),
-    surfaceContainerHighest = Color(0xFFE2E8F0),
-    outline = Color(0xFFD1D1D6), outlineVariant = Color(0xFFE2E8F0),
+    surfaceBright = Color.White, surfaceDim = Color(0xFFE5EAE8),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF8FAF9),
+    surfaceContainer = Color(0xFFF0F4F2), surfaceContainerHigh = Color(0xFFE9EFED),
+    surfaceContainerHighest = Color(0xFFE2EAE7),
+    outline = Color(0xFFD1D8D5), outlineVariant = Color(0xFFE2EAE7),
     error = Color(0xFFC62828), onError = Color.White,
     errorContainer = Color(0xFFFEE2E2), onErrorContainer = Color(0xFF7F1D1D),
-    inverseSurface = Color(0xFF1C1C1E), inverseOnSurface = Color(0xFFF8FAFC),
-    inversePrimary = Color(0xFF93C5FD), scrim = Color(0xFF0F172A)
-)
-fun appDarkColors() = darkColorScheme(
-    primary = when (uiVersionState) { 1 -> Color(0xFF38BDF8); 2 -> Color(0xFF94A3B8); else -> Color(0xFF60A5FA) },
-    onPrimary = Color(0xFF0B1220),
-    primaryContainer = Teal.copy(alpha = 0.32f), onPrimaryContainer = Color(0xFFDBEAFE),
-    secondary = Color(0xFF94A3B8), onSecondary = Color(0xFF0B1220),
-    secondaryContainer = Color(0xFF1E293B), onSecondaryContainer = Color(0xFFE2E8F0),
-    tertiary = Color(0xFF94A3B8), onTertiary = Color(0xFF0B1220),
-    tertiaryContainer = Color(0xFF1E293B), onTertiaryContainer = Color(0xFFE2E8F0),
-    background = Color(0xFF0B0E13), onBackground = Color(0xFFE5E7EB),
-    surface = Color(0xFF11161D), onSurface = Color(0xFFE5E7EB),
-    surfaceVariant = Color(0xFF1A212B), onSurfaceVariant = Color(0xFF94A3B8),
-    surfaceTint = Color.Transparent,
-    surfaceBright = Color(0xFF1A212B), surfaceDim = Color(0xFF0B0E13),
-    surfaceContainerLowest = Color(0xFF0B0E13), surfaceContainerLow = Color(0xFF11161D),
-    surfaceContainer = Color(0xFF151C25), surfaceContainerHigh = Color(0xFF1A212B),
-    surfaceContainerHighest = Color(0xFF232D3A),
-    outline = Color(0xFF334155), outlineVariant = Color(0xFF243041),
-    error = Color(0xFFF87171), onError = Color(0xFF450A0A),
-    errorContainer = Color(0xFF7F1D1D), onErrorContainer = Color(0xFFFEE2E2),
-    inverseSurface = Color(0xFFE5E7EB), inverseOnSurface = Color(0xFF1C1C1E),
-    inversePrimary = Teal, scrim = Color.Black
+    inverseSurface = Color(0xFF1C1C1E), inverseOnSurface = Color(0xFFF8FAF9),
+    inversePrimary = Color(0xFF7FD8C0), scrim = Color(0xFF0F1715)
 )
 // 字号层级对齐 iOS 精致感：标题 20/17/15，正文 14/13，辅助 12，行高约 1.45 倍
 val AppTypography = Typography(
@@ -273,12 +242,11 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
         drawStopIndicator = {}
     )
 }
-// 答对绿只作语义色，深色模式提亮保证对比度
+// 答对绿只作语义色；v177 全局浅色，固定深绿保证白卡上的对比度
 @Composable
-fun correctColor(): Color =
-    if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
+fun correctColor(): Color = Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v176" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v177" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -4228,9 +4196,9 @@ class NativeActivity : ComponentActivity() {
         // 状态栏/导航栏透明与 App 背景融为一体，不再露青绿启动图色带。
         enableEdgeToEdge()
         setContent {
-            val dark = isSystemInDarkTheme()
+            // v177 浅色白卡青绿：全局固定浅色，不再跟随系统深色（appDarkColors 已删）。
             MaterialTheme(
-                colorScheme = if (dark) appDarkColors() else appLightColors(),
+                colorScheme = appLightColors(),
                 typography = AppTypography,
                 shapes = Shapes(
                     extraSmall = RoundedCornerShape(10.dp),
@@ -4376,7 +4344,8 @@ fun decodeScreen(route: String, store: Store): Screen? {
     }
 }
 
-// 底栏图标：自绘矢量（24dp 描边），v141 顺序行测(铅笔)/申论(文档)/学习(屋)/课程(循环)/我的(人像)。
+// 底栏图标：自绘矢量（24dp 描边），v141 顺序行测(铅笔)/申论(文档)/学习(屋)/课程(书)/我的(人像)。
+// v177 去双箭头：课程原「双向循环箭头」换成翻开的书，语义更直白。
 // 不再用文字符号，避免小米字体渲染不齐、申论汉堡菜单、我的像靶心。
 @Composable
 fun TabIcon(index: Int, color: Color) {
@@ -4384,7 +4353,7 @@ fun TabIcon(index: Int, color: Color) {
         val w = size.width; val h = size.height; val sw = w * 0.085f
         fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
             drawLine(color, Offset(w * x1, h * y1), Offset(w * x2, h * y2), strokeWidth = sw)
-        when (listOf(2, 3, 0, 1, 4).getOrElse(index) { 4 }) { // v141 新序映射旧字形:行测=铅笔2 申论=文档3 学习=屋0 课程=循环1
+        when (listOf(2, 3, 0, 1, 4).getOrElse(index) { 4 }) { // v141 新序映射旧字形:行测=铅笔2 申论=文档3 学习=屋0 课程=书1
             0 -> { // 学习：屋顶+墙体+门
                 val path = Path().apply {
                     moveTo(w * 0.14f, h * 0.46f); lineTo(w * 0.5f, h * 0.14f); lineTo(w * 0.86f, h * 0.46f)
@@ -4393,12 +4362,19 @@ fun TabIcon(index: Int, color: Color) {
                 drawPath(path, color, style = Stroke(sw))
                 line(0.43f, 0.86f, 0.43f, 0.62f); line(0.57f, 0.86f, 0.57f, 0.62f); line(0.43f, 0.62f, 0.57f, 0.62f)
             }
-            1 -> { // 课程：双向循环箭头
-                drawArc(color, startAngle = -40f, sweepAngle = 250f, useCenter = false,
-                    topLeft = Offset(w * 0.18f, h * 0.18f),
-                    size = androidx.compose.ui.geometry.Size(w * 0.64f, h * 0.64f), style = Stroke(sw))
-                line(0.82f, 0.16f, 0.82f, 0.36f); line(0.82f, 0.16f, 0.62f, 0.16f)
-                line(0.18f, 0.84f, 0.18f, 0.64f); line(0.18f, 0.84f, 0.38f, 0.84f)
+            1 -> { // 课程：翻开的书（v177 去双向循环箭头双箭头图形）
+                val path = Path().apply {
+                    // 左右两页书页 + 中缝，底部书脊
+                    moveTo(w * 0.14f, h * 0.24f)
+                    quadraticBezierTo(w * 0.5f, h * 0.10f, w * 0.5f, h * 0.26f)
+                    quadraticBezierTo(w * 0.5f, h * 0.10f, w * 0.86f, h * 0.24f)
+                    lineTo(w * 0.86f, h * 0.74f)
+                    quadraticBezierTo(w * 0.5f, h * 0.88f, w * 0.5f, h * 0.74f)
+                    quadraticBezierTo(w * 0.5f, h * 0.88f, w * 0.14f, h * 0.74f)
+                    close()
+                }
+                drawPath(path, color, style = Stroke(sw))
+                line(0.5f, 0.26f, 0.5f, 0.74f) // 中缝
             }
             2 -> { // 练习：铅笔
                 val path = Path().apply {
@@ -4695,60 +4671,20 @@ fun RootContent(store: Store) {
         contentWindowInsets = WindowInsets.systemBars,
         bottomBar = {
             if (current == null) {
-                // v172 浮岛胶囊底栏(参考图定版):白胶囊小巧悬浮;五项图标+灰字全可见;
-                // 选中绿底白字横排变宽,未选灰图标+灰字竖排;暗色随 colorScheme 自适配。
-                val reduceMotion = remember {
-                    Settings.Global.getFloat(ctx.contentResolver,
-                        Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-                }
-                BoxWithConstraints(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    .shadow(10.dp, RoundedCornerShape(28.dp))
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
-                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(28.dp))
-                    .padding(5.dp)) {
-                    val totalW = maxWidth
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        listOf("行测", "申论", "学习", "课程", "我的").forEachIndexed { i, label ->
-                            val selected = tab == i
-                            val frac by animateFloatAsState(
-                                targetValue = if (selected) 0.296f else 0.176f,
-                                animationSpec = if (reduceMotion) tween(0)
-                                    else spring(dampingRatio = 0.82f, stiffness = 380f),
-                                label = "islandTab")
-                            Box(Modifier.width(totalW * frac - 5.dp).height(52.dp)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(if (selected) Brush.horizontalGradient(
-                                    listOf(Color(0xFF3ECF7E), Color(0xFF1FA55C)))
-                                    else SolidColor(Color.Transparent))
-                                .clickable {
-                                    if (tab != i) haptic.performHapticFeedback(
-                                        HapticFeedbackType.TextHandleMove)
-                                    tab = i
-                                }
-                                .semantics { this.selected = selected },
-                                contentAlignment = Alignment.Center) {
-                                if (selected) {
-                                    Row(verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        TabIcon(i, Color.White)
-                                        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                            color = Color.White, maxLines = 1)
-                                    }
-                                } else {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        TabIcon(i, MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(label, fontSize = 10.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                // v177 原生底栏：复用 KgBookshelfLayout.KgBottomBar（标准 NavigationBar），
+                // 五项图标+文字全显（alwaysShowLabel），选中青绿、未选中灰，去 v172 浮岛胶囊。
+                KgBottomBar(
+                    selectedIndex = tab,
+                    onSelect = {
+                        if (tab != it) haptic.performHapticFeedback(
+                            HapticFeedbackType.TextHandleMove)
+                        tab = it
+                    },
+                    icon = { i, selected ->
+                        TabIcon(i, if (selected) MaterialTheme.colorScheme.primary
+                                   else MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                )
             }
         }
     ) { padding ->
@@ -4932,11 +4868,6 @@ fun RootContent(store: Store) {
                         onOpenShizhengLegacy = { push(Screen.Shizheng) },
                         onOpenFanwen = { push(Screen.Sample("fanwen")) },
                         onOpenWrong = { push(Screen.WrongCats) },
-                        onExitToLegacy = {
-                            ctx.getSharedPreferences("kaogong", Context.MODE_PRIVATE)
-                                .edit().putBoolean("kgNativeSlice", false).apply()
-                            sliceOn = false
-                        },
                     )
                 } else when (tab) {
                     2 -> HomeView(store,
