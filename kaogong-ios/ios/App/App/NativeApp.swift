@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v163" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v164" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -1704,6 +1704,8 @@ final class Store: ObservableObject {
     }
     var doneDisplay: Int { max(doneCount, wrongUnique, attemptUniqueCount) }
     var rightDisplay: Int { min(max(rightCount, 0), doneDisplay) }
+    // v164 统计答错=已做-答对(截图132/76却显错题132:错题本存量含历史/跨端合并,不能当本次答错)
+    var wrongAnswerDisplay: Int { max(0, doneDisplay - rightDisplay) }
     var accuracyDisplayText: String {
         doneDisplay > 0 ? "\(min(100, rightCount * 100 / doneDisplay))%" : "—"
     }
@@ -6748,22 +6750,16 @@ struct MineView: View {
         return NavigationStack {
             List {
                 // v154 我的页按文库8截图定版(只借布局不复制GPL):无账户无赞助入口
-                Section {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("我的").font(.largeTitle.bold())
-                        Text("04 / PERSONAL ARCHIVE").font(.caption2.weight(.medium)).tracking(2.4)
-                            .foregroundColor(.secondary)
-                    }.padding(.vertical, 4)
-                }
+                // v164 去重复:导航大标题已是「我的」,不再叠卡片标题
                 Section {
                     Button { showStats.toggle() } label: {
-                        mineListCard("统计", "已做 \(doneN) 题 · 答对 \(store.rightDisplay) 题 · 错题 \(wrongN) 道 · 正确率 \(accText)", showStats)
+                        mineListCard("统计", "已做 \(doneN) 题 · 答对 \(store.rightDisplay) 题 · 答错 \(store.wrongAnswerDisplay) 题 · 正确率 \(accText)", showStats)
                     }.buttonStyle(CardPressStyle())
                     if showStats {
                         HStack(spacing: 10) {
                             mineStat("\(doneN) 题", "已做")
                             mineStat("\(store.rightDisplay) 题", "答对")
-                            mineStat("\(wrongN) 道", "错题")
+                            mineStat("\(store.wrongAnswerDisplay) 题", "答错")
                         }
                         Text("待复测 \(pendingN) 道 · 收藏 \(store.fav.count) 条 · 必修 \(v134RequiredPassedCount(store))/\(v134RequiredLessons().count) 课 · 弱项 \(store.redSpotCount)")
                             .font(.caption).foregroundColor(.secondary)
@@ -6804,8 +6800,9 @@ struct MineView: View {
                             .font(.caption).foregroundColor(.secondary)
                     }
                 }
-                Section {
-                    DisclosureGroup("设置", isExpanded: $showSettings) {
+                // v164 去重复设置:上方设置卡展开此处内容,不再叠第二个「设置」折叠行
+                if showSettings {
+                    Section {
                     UiVersionPicker()
                     TargetExportView()
                     Toggle("新版界面（行测/学习切片）", isOn: $sliceOn)

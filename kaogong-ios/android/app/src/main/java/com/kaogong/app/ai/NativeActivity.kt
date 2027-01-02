@@ -268,7 +268,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v163" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v164" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -1071,6 +1071,8 @@ class Store(ctx: Context) {
         return seen.size
     }
     val doneDisplay: Int get() = maxOf(doneCount, wrongUniqueCount, attemptUniqueCount)
+    // v164 统计答错=已做-答对,错题本存量(wrongUniqueCount)含历史/跨端合并只用于书签
+    val wrongAnswerCount: Int get() = maxOf(0, doneDisplay - rightCount.coerceIn(0, doneDisplay))
     fun accuracyText(): String {
         val d = doneDisplay
         return if (d == 0) "—" else "${rightCount.coerceIn(0, d) * 100 / d}%"
@@ -7828,19 +7830,11 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, open
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
             contentPadding = PaddingValues(top = 14.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item {
-                // v154 我的页按文库8截图定版(只借布局不复制GPL):无账户无赞助入口,悬浮底栏已有
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.padding(vertical = 4.dp)) {
-                    Text("我的", fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                    Text("04 / PERSONAL ARCHIVE", fontSize = 11.sp, letterSpacing = 2.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+            // v164 去重复:TopBar已显「我的」+04英文小字,不再叠内部标题
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     MineListCard("统计",
-                        "已做 ${store.doneDisplay} 题 · 答对 ${store.rightCount.coerceIn(0, store.doneDisplay)} 题 · 错题 ${store.wrongUniqueCount} 道 · 正确率 ${store.accuracyText()}",
+                        "已做 ${store.doneDisplay} 题 · 答对 ${store.rightCount.coerceIn(0, store.doneDisplay)} 题 · 答错 ${store.wrongAnswerCount} 题 · 正确率 ${store.accuracyText()}",
                         showStats) { showStats = !showStats }
                     if (showStats) {
                         Column(Modifier.fillMaxWidth().cardSurface(22.dp).padding(16.dp),
@@ -7848,7 +7842,7 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, open
                             Row(Modifier.fillMaxWidth()) {
                                 MineStat("${store.doneDisplay} 题", "已做", Modifier.weight(1f))
                                 MineStat("${store.rightCount.coerceIn(0, store.doneDisplay)} 题", "答对", Modifier.weight(1f))
-                                MineStat("${store.wrongUniqueCount} 道", "错题", Modifier.weight(1f))
+                                MineStat("${store.wrongAnswerCount} 题", "答错", Modifier.weight(1f))
                             }
                             Text("待复测 ${store.pendingReviewCount} 道 · 收藏 ${store.favs.size} 条 · 今天到期 ${store.reviewDue.size} 道",
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
