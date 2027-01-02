@@ -656,7 +656,7 @@ struct KgQuestionListView: View {
             } else {
                 List {
                     Section {
-                        KgHumanHeader(title: "\(kgXingceModules.first { $0.key == module }?.name ?? \"\")题目",
+                        KgHumanHeader(title: (kgXingceModules.first { $0.key == module }?.name ?? "") + "题目",
                                       humanLine: "点一道开始做,选完立刻知道对错,做完自动下一道。",
                                       example: "先点第一道,看题干最后一句问的是什么。")
                             .listRowInsets(EdgeInsets())
