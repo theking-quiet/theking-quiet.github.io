@@ -267,7 +267,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v150" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v152" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -1026,7 +1026,7 @@ class Store(ctx: Context) {
     private var rightByModJson: JSONObject = try {
         JSONObject(prefs.getString("rightbymod", "{}") ?: "{}")
     } catch (e: Exception) { JSONObject() }
-    var autoNext by mutableStateOf(prefs.getBoolean("auto-next", true))
+    var autoNext by mutableStateOf(false) // v151 手动下一题
     fun updateAutoNext(v: Boolean) { autoNext = v; prefs.edit().putBoolean("auto-next", v).apply() }
     fun rightOf(key: String): Int { doneVersion; return rightByModJson.optInt(key) }
     fun rightOfCat(name: String): Int { doneVersion; var sum = 0
@@ -1766,7 +1766,7 @@ class Store(ctx: Context) {
     // ---- 课程成绩 ----
     fun recordLesson(lesson: Lesson, score: Int, total: Int, passLine: Int) {
         // v148:未带练随堂测不过关计数(成绩照记,roundPassed/lessonPassed不加)
-        val countPass = coachDoneFor(lesson.id)
+        val countPass = lesson.mod != "申论" && coachDoneFor(lesson.id) // v152 申论未验证会写,选择题随堂测不计过关
         val best = lessonBest[lesson.id]
         if (best == null || score > best.first) {
             lessonBest = lessonBest + (lesson.id to (score to total))
@@ -5970,9 +5970,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                             Text(" 无提示验收", fontSize = 11.sp, color = Teal,
                                 fontWeight = FontWeight.Bold, modifier = Modifier.padding(4.dp))
                         } else {
-                            Text(if (store.autoNext) " 答对自动下一题·开" else " 答对自动下一题·关", fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.clickable(role = Role.Button) { store.updateAutoNext(!store.autoNext) }.padding(horizontal = 6.dp, vertical = 10.dp))
+                            Text(" 看完解析点下一题", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp))
                         }
                         Text(" 暂停续学", fontSize = 12.sp, color = Teal, fontWeight = FontWeight.Bold,
                             modifier = Modifier.clickable(role = Role.Button) { saveSession(); onBack() }.padding(horizontal = 6.dp, vertical = 10.dp))
@@ -6023,12 +6021,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                                 if (!ok && q.isoQid.isEmpty() && !isIsolatedQ(q.id))
                                     store.tagErr(qKeyOf(q), sysErrTag(modName, times.last()))
                                 saveSession()
-                                if (ok && store.autoNext && !isVerify) { val at = idx; scope.launch { delay(700)
-                                    if (idx == at && picked != null && store.autoNext) { picked = null; showExplain = false; startAt = System.currentTimeMillis()
-                                        if (idx + 1 >= questions.size) { finished = true
-                                            if (!reportedFinish) { reportedFinish = true; onFinish(score, questions.size) }
-                                            store.clearQuizSession(sessionKey) }
-                                        else { idx += 1; saveSession() } } } }
+                                showExplain = true // v151 解析直接展开
                             }.padding(16.dp)) {
                             Text(optLetter(i),
                                 fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
@@ -6054,6 +6047,8 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                             }.padding(6.dp))
                     }
                     if (picked != null) {
+                        Text(if (picked == q.a) "✓ 答对了，看完解析点「下一题」" else "✗ 答错了，正解看绿色选项，看完解析点「下一题」",
+                            fontWeight = FontWeight.Bold, color = if (picked == q.a) correctColor() else MaterialTheme.colorScheme.error)
                         if (isVerify) {
                             Text("验收中不看解析：错题已自动进错题本并排 1/3/7/14 复测，交卷后去错题本看系统猜测的错因（可能不准）+点选拼经验。",
                                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -6074,7 +6069,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(if (showExplain) "解析 ⌃" else "解析（点开看）⌄", fontWeight = FontWeight.Bold, color = Teal,
+                                Text(if (showExplain) "解析 ⌃" else "解析 ⌄", fontWeight = FontWeight.Bold, color = Teal,
                                     modifier = Modifier.clickable(role = Role.Button) { showExplain = !showExplain }.padding(horizontal = 6.dp, vertical = 10.dp))
                                 if (showExplain) RichText(stripExplainLetters(q.w), 15)
                             }

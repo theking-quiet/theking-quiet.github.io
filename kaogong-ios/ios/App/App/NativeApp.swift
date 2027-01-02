@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v150" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v152" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -1420,7 +1420,7 @@ final class Store: ObservableObject {
     var localEssayDraftUpdated: [String: Double] = [:]
     @Published var doneByMod: [String: Int] = [:]
     @Published var rightByMod: [String: Int] = [:]
-    @Published var autoNext: Bool = UserDefaults.standard.object(forKey: "native.autoNext") as? Bool ?? true
+    @Published var autoNext: Bool = false // v151 点选先看对错解析,手动下一题,不自动跳
     func setAutoNext(_ v: Bool) { autoNext = v; UserDefaults.standard.set(v, forKey: "native.autoNext") }
     func preload(_ files: [String]) { for f in files.prefix(2) { Task { _ = try? await fetchData(f) } } }
     var log: [LogEntry] = []
@@ -2306,7 +2306,8 @@ final class Store: ObservableObject {
         let old = lessonProg[id]
         let wasRoundPassed = isRoundPassed(id)
         // v148:未带练随堂测只记成绩不过关计数
-        let nowPass = score >= passLine && coachDoneFor(id)
+        let isEssay = kLessons.first { $0.id == id }?.mod == "申论" // v152 申论未验证会写,选择题随堂测不计过关
+        let nowPass = !isEssay && score >= passLine && coachDoneFor(id)
         // 掌握度:每轮首次过关才 +1;旧数据 passed 且无 passCount 按已掌握1轮兼容
         let basePass = old?.passCount ?? ((old?.passed == true) ? 1 : 0)
         lessonProg[id] = LessonResult(best: max(old?.best ?? 0, score), last: score, total: total,
@@ -4812,7 +4813,7 @@ struct QuizView: View {
                             .font(.caption).foregroundColor(.secondary)
                         Spacer()
                         Text("已对 \(score)").font(.caption).foregroundColor(kTeal)
-                        Button(store.autoNext ? "答对自动下一题·开" : "答对自动下一题·关") { store.setAutoNext(!store.autoNext) }
+                        Text("看完解析点下一题")
                             .font(.caption2).foregroundColor(.secondary)
                     }
                     SafeProgressBar(value: Double(idx + (picked == nil ? 0 : 1)), total: Double(max(questions.count, 1)))
@@ -4866,13 +4867,15 @@ struct QuizView: View {
                         }.padding(12).frame(maxWidth: .infinity, alignment: .leading).v124Card(radius: 14)
                     }
                     if picked != nil {
+                        Text(picked == q.a ? "✓ 答对了，看完解析点「下一题」" : "✗ 答错了，正解看绿色选项，看完解析点「下一题」")
+                            .font(.headline).foregroundColor(picked == q.a ? .green : .red)
                         // v115 答错直接给解析+系统错因,不再先选错因
                         if picked != q.a {
                             ErrTagRow(selected: $pickedErr)
                             if let code = pickedErr { ErrActionText(code: code) }
                         }
                         if let w = q.w, !w.isEmpty {
-                            DisclosureGroup("解析（点开看）", isExpanded: $explainOpen) {
+                            DisclosureGroup("解析", isExpanded: $explainOpen) {
                                 RichText(html: v134ExplainNoLetter(w), font: .subheadline).padding(.top, 6)
                             }.font(.subheadline).padding().v124Card(radius: 16)
                         }
@@ -4952,10 +4955,7 @@ struct QuizView: View {
         pending.append((sid, q, ok, secs, conf))
         pickedErr = err
         if let err = err { pendingErr[q.id] = err }
-        if ok && store.autoNext {
-            let at = idx
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { if idx == at && picked != nil { next() } }
-        }
+        explainOpen = true // v151 解析直接展开,不折叠
     }
     func reportBad(_ q: Question) {
         var bad = UserDefaults.standard.array(forKey: "native.badQuestions") as? [Int] ?? []
@@ -13138,15 +13138,15 @@ struct EssayDetailView: View {
                     section("作答要求") { Text(noBreakPercent(d.prompt)).lineSpacing(4)}
                     taskBarView(d)
                     shentiCheckBar
-                    section("先拼一句（已预选2句做法句，可改选，提交后照样子写）") {
+                    section("先拼一句（自己选2句做法句，提交后照样子写）") {
                         let cands = assembleCandidates()
                         let correctSet = Set(cands.enumerated().filter { $0.element.correct }.map { $0.offset })
                         let pickKey = entry.id + "-\(materials.count)-\(assembleDoneCount >= 6 ? 6 : (assembleDoneCount >= 3 ? 3 : 0))"
                         // v135 预选半成品:默认已选推荐做法句,用户只改例外;改选后以用户选择为准
-                        let effPick: Set<Int> = essayPickKey == pickKey ? essayPick : correctSet
+                        let effPick: Set<Int> = essayPickKey == pickKey ? essayPick : [] // v152 不预选答案,自己选
                         Text(cands.first?.fallback == true
-                             ? "本题材料原句不足，先用例子练手：已预选2句能写进答案的做法句，不对就点掉换一句，口号和成效不选。例：「一、优化线路票价：开通12条，票价2元」。"
-                             : "下面都是本题材料原句，已预选2句做法句（谁做了什么）。觉得不对就改选，问题句、成效句、背景句不选；选好点一次提交。")
+                             ? "本题材料原句不足，先用例子练手：自己选2句能写进答案的做法句，口号和成效不选。例：「一、优化线路票价：开通12条，票价2元」。"
+                             : "下面都是本题材料原句，自己选2句做法句（谁做了什么）。问题句、成效句、背景句不选；选好点一次提交。")
                             .font(.subheadline).foregroundColor(.secondary).lineSpacing(3)
                         if assembleDoneCount >= 3 {
                             Text(assembleDoneCount >= 6 ? "你拼对过多次，候选已撤掉干扰句：直接认做法句。"

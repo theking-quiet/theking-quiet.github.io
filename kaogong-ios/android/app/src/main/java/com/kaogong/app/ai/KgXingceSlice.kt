@@ -223,20 +223,20 @@ fun kgParseOptions(optionsJson: String): List<String> {
                 else -> item?.toString() ?: ""
             }
             // 去掉选项自带的「A.」前缀，页面统一自己标字母，避免 A. A. 重复。
-            out += text.trim().replace(Regex("^[A-Da-d][.、．:：]\\s*"), "")
+            out += text.trim().replace(Regex("^[A-Ha-h][.、．:：]\\s*"), "")
         }
-        out.filter { it.isNotEmpty() }
+        out // v152 不过滤空选项,保留原始下标防判分错位
     } catch (_: Exception) {
         emptyList()
     }
 }
 
-/** answer → 0 起下标；字母 A-D 或数字下标（0 起；若全库为 1 起，导入器须先统一，见 REPORT 风险）。 */
+/** answer → 0 起下标；字母 A-H 或数字下标（0 起；若全库为 1 起，导入器须先统一，见 REPORT 风险）。 */
 fun kgParseAnswerIndex(answer: String, optionCount: Int): Int {
     val a = answer.trim().uppercase()
     if (a.isEmpty() || optionCount <= 0) return -1
     val idx = when {
-        a.length == 1 && a[0] in 'A'..'D' -> a[0] - 'A'
+        a.length == 1 && a[0] in 'A'..'H' -> a[0] - 'A'
         a.all { it.isDigit() } -> a.toIntOrNull() ?: -1
         else -> -1
     }
@@ -1226,7 +1226,7 @@ private fun KgQuestionListScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                q.stem, fontSize = 15.sp, lineHeight = 21.sp,
+                                cleanHtml(q.stem.substringAfter("\n【材料结束】\n", q.stem)), fontSize = 15.sp, lineHeight = 21.sp,
                                 maxLines = 3, overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -1332,10 +1332,17 @@ private fun KgQuizScreen(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        question.stem, fontSize = 16.sp, lineHeight = 24.sp,
-                        modifier = Modifier.padding(14.dp),
-                    )
+                    Column(Modifier.padding(14.dp)) {
+                        val parts = question.stem.split("\n【材料结束】\n", limit = 2)
+                        if (parts.size == 2) {
+                            Text("材料", fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(6.dp))
+                            RichText(parts[0], fontSize = 15, imgMaxHeightDp = 300)
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        RichText(parts.last(), fontSize = 16, imgMaxHeightDp = 300)
+                    }
                 }
             }
             itemsIndexed(displayOrder, key = { _, original -> "${question.id}_$original" }) { displayIdx, originalIdx ->
@@ -1371,7 +1378,7 @@ private fun KgQuizScreen(
                             letter, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.width(28.dp),
                         )
-                        Text(options[originalIdx], fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.weight(1f))
+                        Box(Modifier.weight(1f)) { RichText(options[originalIdx], fontSize = 15, imgMaxHeightDp = 120) }
                         if (answered && !answerBroken && isCorrectOption) {
                             Text("✓ 正解", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         } else if (answered && isSelected && !isCorrectOption) {
@@ -1397,12 +1404,13 @@ private fun KgQuizScreen(
                                 fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
                             )
                             Spacer(Modifier.height(8.dp))
-                            Text(
-                                question.analysis?.takeIf { it.isNotBlank() }
-                                    ?: "这题暂时没有解析。先记住正解，解析补全后这里会逐项讲每个选项为什么对、为什么错。",
-                                fontSize = 14.sp, lineHeight = 21.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (question.analysis.isNullOrBlank()) {
+                                Text("这题暂时没有解析。先记住正解，解析补全后这里会逐项讲每个选项为什么对、为什么错。",
+                                    fontSize = 14.sp, lineHeight = 21.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                RichText(question.analysis!!, fontSize = 14, imgMaxHeightDp = 240)
+                            }
                             val src = listOfNotNull(
                                 question.source?.takeIf { it.isNotBlank() }?.let { "来源：$it" },
                                 question.license?.takeIf { it.isNotBlank() }?.let { "许可：$it" },

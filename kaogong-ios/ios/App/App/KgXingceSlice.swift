@@ -665,7 +665,7 @@ struct KgQuestionListView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("第 \(idx + 1) 题").font(.caption)
                                     .foregroundColor(.secondary)
-                                Text(q.stem).font(.subheadline).lineLimit(3)
+                                Text(RichText.clean(q.stem.components(separatedBy: "\n【材料结束】\n").last ?? q.stem)).font(.subheadline).lineLimit(3)
                             }
                             .padding(.vertical, 4)
                         }
@@ -777,8 +777,15 @@ struct KgQuizView: View {
                     KgHumanHeader(title: "第 \(index + 1) 题",
                                   humanLine: "先看题干最后一句问什么,再点一个选项,点完立刻知道对错。",
                                   example: "问「哪项正确」就逐个对,别凭感觉猜。")
-                    Text(q.stem).font(.body)
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 10) {
+                        let parts = q.stem.components(separatedBy: "\n【材料结束】\n")
+                        if parts.count == 2 {
+                            Text("材料").font(.caption.weight(.semibold)).foregroundColor(.secondary)
+                            RichText(html: parts[0], font: .subheadline, imgMaxHeight: 300)
+                            Divider()
+                        }
+                        RichText(html: parts.last ?? q.stem, imgMaxHeight: 300)
+                    }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color(.secondarySystemBackground))
@@ -789,9 +796,7 @@ struct KgQuizView: View {
                         } label: {
                             HStack(alignment: .top, spacing: 10) {
                                 Text(kgOptionLetter(i)).font(.body.weight(.semibold))
-                                Text(opt).font(.body)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                RichText(html: opt, imgMaxHeight: 120)
                                 Spacer(minLength: 0)
                                 if let picked, picked == i {
                                     Image(systemName: i == shuffled.correctIndex
@@ -807,7 +812,7 @@ struct KgQuizView: View {
                             .background(optionBackground(i, correctIndex: shuffled.correctIndex))
                             .cornerRadius(12)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(NoFlashButtonStyle())
                         .disabled(picked != nil)
                     }
                     if let picked {
@@ -819,8 +824,7 @@ struct KgQuizView: View {
                                 .font(.body.weight(.semibold))
                                 .foregroundColor(right ? .green : .primary)
                             if let analysis = q.analysis, !analysis.isEmpty {
-                                Text(analysis).font(.subheadline)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                RichText(html: analysis, font: .subheadline, imgMaxHeight: 240)
                                     .textSelection(.enabled)
                             } else {
                                 Text("这道题解析还没补上,先记住正解,解析补好后这里会自动出现。")
@@ -872,7 +876,7 @@ struct KgQuizView: View {
         if correctIndex >= 0, let legacy = holder.legacyStore {
             let shuffled = kgShuffledOptions(q)
             // v149 记账移后台,选项选中先反馈
-            DispatchQueue.global(qos: .utility).async {
+            DispatchQueue.main.async { // v152 旧账含@Published,回主线程;已先反馈不堵选项
             kgRecordAnswerToLegacy(
                 legacy: legacy, moduleKey: module, question: q,
                 pickedOriginal: shuffled.order.indices.contains(i) ? shuffled.order[i] : i,
