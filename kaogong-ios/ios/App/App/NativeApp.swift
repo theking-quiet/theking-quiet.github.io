@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v175" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v176" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -5144,6 +5144,33 @@ struct QuizView: View {
 }
 
 // MARK: - 学习工具（常用:每日一练/弱项/间隔复习;其余折叠高级区）
+
+// v176 补回目标差距卡定义(v173我的页二级页化时误删,7204调用悬空致iOS编译失败)
+struct TargetGapCardView: View {
+    @EnvironmentObject var store: Store
+    let targetXz: Int
+    let targetSl: Int
+    private var xzText: String { targetXz > 0 ? "\(targetXz)" : "65" }
+    private var slText: String { targetSl > 0 ? "\(targetSl)" : "60" }
+    private var subText: String {
+        store.doneDisplay < 30 ? "样本不足，先刷题再估差距 · 点开改目标" : "已做 \(store.doneDisplay) 题 · 正确率 \(store.accuracyDisplayText) · 点开改目标"
+    }
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "target").font(.system(size: 17, weight: .medium)).foregroundColor(kTeal)
+                .frame(width: 38, height: 38)
+                .background(kTeal.opacity(0.10)).clipShape(RoundedRectangle(cornerRadius: 11))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("目标差距 · 行测 \(xzText) / 申论 \(slText)").font(.headline).foregroundColor(.primary)
+                Text(subText).font(.caption).foregroundColor(.secondary).lineLimit(2)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundColor(.secondary)
+        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+         .v124Card(radius: 18).contentShape(Rectangle())
+    }
+}
+
 struct TargetExportView: View {
     @EnvironmentObject var theme: ThemeStore
     @EnvironmentObject var store: Store
