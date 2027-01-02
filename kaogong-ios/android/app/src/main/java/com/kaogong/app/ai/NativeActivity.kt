@@ -278,7 +278,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v174" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v175" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -4606,6 +4606,11 @@ fun RootContent(store: Store) {
                 .getBoolean("kgNativeSlice", true)
         )
     }
+    val onSliceToggle: (Boolean) -> Unit = { on ->
+        ctx.getSharedPreferences("kaogong", Context.MODE_PRIVATE)
+            .edit().putBoolean("kgNativeSlice", on).apply()
+        sliceOn = on
+    }
     // v147:Room 建库移 IO 后台(旧版 remember 主线程建 Room),建好前先走旧页
     var kgStore by remember(sliceOn) { mutableStateOf<KgNativeStore?>(null) }
     LaunchedEffect(sliceOn) {
@@ -4983,11 +4988,7 @@ fun RootContent(store: Store) {
                     else -> MineView(store, { push(Screen.WrongCats) },
                         { push(Screen.FavList) }, { push(Screen.Coach(it)) }, { push(Screen.Stats) },
                         sliceOn = sliceOn,
-                        onSliceToggle = { on ->
-                            ctx.getSharedPreferences("kaogong", Context.MODE_PRIVATE)
-                                .edit().putBoolean("kgNativeSlice", on).apply()
-                            sliceOn = on
-                        }, openMinePage = { push(Screen.MinePage(it)) })
+                        onSliceToggle = onSliceToggle, openMinePage = { push(Screen.MinePage(it)) })
                 }
             }
         }
