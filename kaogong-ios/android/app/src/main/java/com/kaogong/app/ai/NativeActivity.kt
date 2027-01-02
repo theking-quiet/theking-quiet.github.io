@@ -7,6 +7,7 @@ import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -1385,18 +1386,19 @@ class Store(ctx: Context) {
                 it.copy(next = addDaysStr(1), seenAnswer = true) else it }
             saveReview(); markDirty(); return
         }
+        // v167 到期对账:回退一档按回退档间隔重排(0.7 取早);推进则传连续成功次数让 reps>=3 的 1.2 倍真正生效
         val curStep = (if (fromStep >= 0) fromStep else item.step).coerceIn(0, 3)
         reviewQueue = if (!correct) {
             val backStep = maxOf(0, curStep - 1) // 失败回退一档不清零
             reviewQueue.map { if (it.key == key)
-                it.copy(step = backStep, next = addDaysStr(t130NextDays(backStep))) else it }
+                it.copy(step = backStep, next = addDaysStr(t130NextDays(backStep, lapses = 1))) else it }
         } else if (curStep >= 3) {
             stampTomb("review", key)
             reviewQueue.filter { it.key != key }
         } else {
             val nextStep = curStep + 1
             reviewQueue.map { if (it.key == key)
-                it.copy(step = nextStep, next = addDaysStr(t130NextDays(nextStep))) else it } // v130 单调度取早
+                it.copy(step = nextStep, next = addDaysStr(t130NextDays(nextStep, reps = nextStep))) else it }
         }
         saveReview(); markDirty()
     }
@@ -1471,7 +1473,7 @@ class Store(ctx: Context) {
         }
     }
     fun recordWrong(module: String, q: Question, picked: Int, src: String, kpId: String = "",
-                    errTag: String = "") {
+                    errTag: String = "", schedule: Boolean = true) {
         if (q.isoQid.isNotEmpty()) return // v128 题包题不进 WrongItem 明文同步
         if (isIsolatedQ(q.id)) return
         val key = qKeyOf(q); stampRejoin("wrong", key)
@@ -1487,7 +1489,8 @@ class Store(ctx: Context) {
         }
         saveWrong()
         // 首错即进 1/3/7/14 复测(此前只有答对旧错题/超时才排);已有则重置 1 天档
-        scheduleReview(module, q, kp, errTag)
+        // v167 复测会话抽到同类新题时,原队列项由 completeReview 回退;新题只进错题本,不再多排一条复测(对齐 iOS)
+        if (schedule) scheduleReview(module, q, kp, errTag)
     }
     fun record(module: String, q: Question, correct: Boolean, picked: Int = -1, src: String = "",
                secs: Int = -1, kpId: String = "", confidence: String = "",
@@ -1526,14 +1529,28 @@ class Store(ctx: Context) {
                 wrong = wrong.filter { it.key != key }; saveWrong()
                 stampTomb("wrong", key)
             }
-            // 蒙对/不会猜对/看过答案/提示/超时:排复测,不算掌握
-            if ((wasWrong || polluted) && !fallback && !q.fallback)
+            // v167 到期生成/完成对账:队列里已有的题答对,普通刷题也推进原档(此前只排不进,复测永远到期);
+            // 蒙对/看过答案/提示/超时只顺延明天不推进;复测会话由 onAnswer 的 completeReview 统一推进,不重复动队列
+            val rvItem = reviewQueue.firstOrNull { it.key == key }
+            if (rvItem != null) {
+                if (stage != "review") {
+                    if (polluted) {
+                        reviewQueue = reviewQueue.map { if (it.key == key)
+                            it.copy(next = addDaysStr(1), seenAnswer = it.seenAnswer || seenAnswer || q.seenAnswer) else it }
+                        saveReview()
+                    } else completeReview(key, true, false, q.seenAnswer, fromStep = rvItem.step)
+                }
+            } else if ((wasWrong || polluted) && !fallback && !q.fallback) {
                 scheduleReview(module, q, kp,
                     if (guessLike) "ERR_GUESS" else wasItem?.errTag ?: "", wasItem?.exp ?: "")
+            }
             if (guessLike) tagErr(key, "ERR_GUESS")
         } else {
-            recordWrong(module, q, picked, src, kp, if (guessLike) "ERR_GUESS" else "")
-            if (guessLike) tagErr(qKeyOf(q), "ERR_GUESS")
+            // v167 复测会话抽到的新题答错只记错题本,不再额外排一条复测(原队列项由 completeReview 回退)
+            val qk = qKeyOf(q)
+            recordWrong(module, q, picked, src, kp, if (guessLike) "ERR_GUESS" else "",
+                schedule = stage != "review" || reviewQueue.any { it.key == qk })
+            if (guessLike) tagErr(qk, "ERR_GUESS")
         }
         doneByModJson.put(module, doneByModJson.optInt(module) + 1)
         if (correct) rightByModJson.put(module, rightByModJson.optInt(module) + 1)
@@ -6121,6 +6138,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                             Text("选错了 ✗ 看解析错在哪一步", fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.error)
                             SysErrNote(sysErrTag(if (catKey == "__daily__") "每日一练" else catKey, times.lastOrNull() ?: 0))
+                            PickedExplainNote(q, picked) // v167 逐项讲错项:对应实际选择
                         } else if ((times.lastOrNull() ?: 0) > timeLimitSecs(catKey)) {
                             Text("⚠️ 答对但超时（${times.last()}秒），答对但太慢，还不算真会：已排进 1/3/7/14 天复测。",
                                 color = MaterialTheme.colorScheme.error, fontSize = 14.sp,
@@ -8643,23 +8661,27 @@ fun InstantQuizView(
                                 val ok = i == q.a
                                 if (ok && !isIsolatedQ(q.id)) score += 1
                                 if (idx in picks.indices) picks[idx] = i
-                                lastSecs = maxOf(1,
+                                val secsNow = maxOf(1,
                                     ((System.currentTimeMillis() - startAt) / 1000).toInt())
-                                // v149 选项跟手:选中先反馈,记账/落盘移后台线程
+                                lastSecs = secsNow
+                                val qNow = q; val okNow = ok; val idxNow = idx
+                                // v149 选项跟手:选中先反馈,记账/落盘移后台线程;v167 完成后回主线程再通知 onAnswer(复测推进),
+                                // 避免 record 重置队列与 completeReview 推进互相覆盖(到期生成/完成对账)
                                 Thread { try {
                                 if (recordMain) {
-                                    store.record(moduleOf(q), q, ok, i, src,
-                                        secs = lastSecs, kpId = kpId.ifEmpty { q.kpId },
-                                        confidence = if ((hintTier[idx] ?: 0) >= 2) "guess" else sysConfidenceCode(ok, lastSecs), // v130 用满提示不算独立
-                                        seenAnswer = q.seenAnswer, fallback = q.fallback,
+                                    store.record(moduleOf(qNow), qNow, okNow, i, src,
+                                        secs = secsNow, kpId = kpId.ifEmpty { qNow.kpId },
+                                        confidence = if ((hintTier[idxNow] ?: 0) >= 2) "guess" else sysConfidenceCode(okNow, secsNow), // v130 用满提示不算独立
+                                        seenAnswer = qNow.seenAnswer, fallback = qNow.fallback,
                                         stage = if (title.contains("复测")) "review" else "quiz")
-                                    if (!ok && q.isoQid.isEmpty() && !isIsolatedQ(q.id))
-                                        store.tagErr(qKeyOf(q), sysErrTag(moduleOf(q), lastSecs))
+                                    if (!okNow && qNow.isoQid.isEmpty() && !isIsolatedQ(qNow.id))
+                                        store.tagErr(qKeyOf(qNow), sysErrTag(moduleOf(qNow), secsNow))
                                 }
-                                store.markSeenAnswer(q)
+                                store.markSeenAnswer(qNow)
                                 saveSession()
-                                } catch (e: Exception) { } }.start() // v159 记账异常不杀进程
-                                onAnswer(idx, q, ok)
+                                } catch (e: Exception) { } finally {
+                                    Handler(Looper.getMainLooper()).post { onAnswer(idxNow, qNow, okNow) }
+                                } }.start() // v159 记账异常不杀进程
                             }.padding(16.dp)) {
                             Text(optLetter(i),
                                 fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
@@ -8691,6 +8713,7 @@ fun InstantQuizView(
                             Text("选错了 ✗ 看解析错在哪一步", fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.error)
                             SysErrNote(sysErrTag(moduleOf(q), lastSecs))
+                            PickedExplainNote(q, picked) // v167 逐项讲错项:对应实际选择
                         }
                         // 复测上次错因：答前不预告，答后才对照显示
                         if (reveal) afterAnswerNote(idx)?.let { note ->
@@ -8928,12 +8951,13 @@ fun t130Hints(module: String): List<String> = when (module) {
 }
 fun t130NextDays(step: Int, lapses: Int = 0, reps: Int = 0): Int {
     val base = listOf(1, 3, 7, 14)[step.coerceIn(0, 3)]
-    val est = when {
+    // v167 修死分支:旧版 minOf(base, est) 把 reps>=3 的 1.2 倍压回 base,永远走不到;
+    // 现在:本次失败(lapses>0)按 0.7 取早,走到第3档成功(reps>=3)按 1.2 放长,其余保底 1/3/7/14
+    return when {
         lapses > 0 -> maxOf(1, Math.round(base * 0.7).toInt())
         reps >= 3 -> Math.round(base * 1.2).toInt()
         else -> base
     }
-    return minOf(base, est)
 }
 fun t130QOk(q: Question): Boolean =
     q.s.length >= 4 && q.o.size >= 4 && q.a in q.o.indices && q.w.length >= 4
@@ -9527,28 +9551,70 @@ fun shuffledIndices(seed: Long, size: Int): List<Int> {
     }
     return idx
 }
+// v167 选项短标签:去标签取前 20 字(过长加…),纯图/空选项返回空串;解析绑定与逐项指代共用
+fun optExplainLabel(o: String): String {
+    var c = o.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+    c = c.replace(Regex("^[A-H][\\s、.．:：)）]\\s*"), "")
+    if (c.isEmpty()) return ""
+    // v167: 超过 20 字保留「头15…尾6」,头相同的长选项也能区分,不再只取前 20 字导致串句
+    return if (c.length > 20) c.take(15) + "…" + c.takeLast(6) else c
+}
 // v138 解疑ID绑定(同步网页A):洗牌前把解析里的「A项/选A」改写成「选项原文」项,逐项归属不丢;
-// 选项过长/含图才退回「这一项」。旧版一律抹成这一项,逐项理由张冠李戴。
+// v167:长选项改短标签绑定(旧版 >28 字直接跳过只剩「这一项」,逐项理由张冠李戴);先用占位符防替换文本被二次改写
 fun kgExplainBindLetters(w: String, options: List<String>): String {
     var out = w
     val letters = listOf("A", "B", "C", "D", "E", "F", "G", "H")
+    val labels = mutableListOf<String>()
     for ((i, o) in options.withIndex()) {
         if (i >= letters.size) break
-        var c = o.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
-        c = c.replace(Regex("^[A-H][\\s、.．:：)）]\\s*"), "")
-        if (c.isEmpty() || c.length > 28 || o.contains("<img")) continue
+        val c = optExplainLabel(o)
+        if (c.isEmpty()) continue // 纯图选项不绑定,交给答后高亮对错项
         val l = letters[i]
-        out = out.replace(l + "选项", "「" + c + "」项")
-        out = out.replace(l + "项", "「" + c + "」项")
-        out = out.replace("正确答案是" + l, "正确答案是「" + c + "」")
-        out = out.replace("正确答案为" + l, "正确答案为「" + c + "」")
-        out = out.replace("答案是" + l, "答案是「" + c + "」")
-        out = out.replace("答案为" + l, "答案为「" + c + "」")
-        out = out.replace("故选" + l, "故选「" + c + "」")
-        out = out.replace("应选" + l, "应选「" + c + "」")
-        out = out.replace("选" + l, "选「" + c + "」")
+        val mark = "\u0001" + (if (i < 10) "0$i" else "$i") + "\u0002"
+        labels.add("「" + c + "」")
+        out = out.replace(l + "选项", mark + "项")
+        out = out.replace(l + "项", mark + "项")
+        out = out.replace("正确答案是" + l, "正确答案是" + mark)
+        out = out.replace("正确答案为" + l, "正确答案为" + mark)
+        out = out.replace("答案是" + l, "答案是" + mark)
+        out = out.replace("答案为" + l, "答案为" + mark)
+        out = out.replace("故选" + l, "故选" + mark)
+        out = out.replace("应选" + l, "应选" + mark)
+        out = out.replace("选" + l, "选" + mark)
+    }
+    for ((i, c) in labels.withIndex()) {
+        val mark = "\u0001" + (if (i < 10) "0$i" else "$i") + "\u0002"
+        out = out.replace(mark, c)
     }
     return stripExplainLetters(out)
+}
+// v167 逐项解析:挑出解析里直接说「你选的这一项」的原句(绑定后按选项原文匹配),对应实际选择不串题
+fun explainPickedNote(q: Question, picked: Int): String {
+    if (picked !in q.o.indices) return ""
+    val label = optExplainLabel(q.o[picked])
+    if (label.isEmpty()) return ""
+    // v167 只认绑定后的完整标签「…」,与 kgExplainBindLetters 用同一个 optExplainLabel,不按前缀/字母猜
+    val token = "「" + label + "」"
+    val plain = q.w.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ")
+    val hit = plain.split(Regex("(?<=[。；！？])"))
+        .filter { it.contains(token) && !it.contains("正确答案") }
+        .joinToString("") { it.trim() }.trim()
+    return if (hit.length > 120) hit.take(120) + "…" else hit
+}
+// 答错后逐项对：你选的这一项 + 解析里对应原句(不与正确项/别题串)
+@Composable
+fun PickedExplainNote(q: Question, picked: Int?) {
+    if (picked == null || picked == q.a || picked !in q.o.indices) return
+    val pickLabel = optExplainLabel(q.o[picked])
+    val rightLabel = if (q.a in q.o.indices) optExplainLabel(q.o[q.a]) else ""
+    val note = explainPickedNote(q, picked)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .background(Teal.copy(alpha = 0.08f)).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("你选了「${pickLabel.ifEmpty { "第${picked + 1}项" }}」，不是正确答案；正确项是「${rightLabel.ifEmpty { "标绿那一项" }}」。",
+            fontSize = 13.sp, lineHeight = 19.sp, color = Teal)
+        if (note.isNotEmpty()) Text("解析对你选的这一项：$note", fontSize = 13.sp, lineHeight = 19.sp)
+    }
 }
 // 解析去字母:洗牌后原字母指向已变,统一改人话指代,答案内容零改动
 private val stripRes = listOf( // v162 预编译
