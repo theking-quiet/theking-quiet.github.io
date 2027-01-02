@@ -621,7 +621,7 @@ struct KgQuestionListView: View {
                 }
             } else if holder.store == nil || (loading && questions.isEmpty) {
                 VStack(spacing: 14) {
-                    KgHumanHeader(title: module,
+                    KgHumanHeader(title: kgXingceModules.first { $0.key == module }?.name ?? "题目",
                                   humanLine: "正在把题拿出来,马上就好。",
                                   example: "拿好后点第一道就能开始做。")
                     ProgressView()
@@ -635,7 +635,7 @@ struct KgQuestionListView: View {
             } else {
                 List {
                     Section {
-                        KgHumanHeader(title: "\(module)题目",
+                        KgHumanHeader(title: "\(kgXingceModules.first { $0.key == module }?.name ?? \"\")题目",
                                       humanLine: "点一道开始做,选完立刻知道对错,做完自动下一道。",
                                       example: "先点第一道,看题干最后一句问的是什么。")
                             .listRowInsets(EdgeInsets())
@@ -856,12 +856,15 @@ struct KgQuizView: View {
         // 单账写穿:已判分才写旧账(答案口径异常不判、不写),原下标入账
         if correctIndex >= 0, let legacy = holder.legacyStore {
             let shuffled = kgShuffledOptions(q)
+            // v149 记账移后台,选项选中先反馈
+            DispatchQueue.global(qos: .utility).async {
             kgRecordAnswerToLegacy(
                 legacy: legacy, moduleKey: module, question: q,
                 pickedOriginal: shuffled.order.indices.contains(i) ? shuffled.order[i] : i,
                 correctOriginal: shuffled.order.indices.contains(correctIndex)
                     ? shuffled.order[correctIndex] : correctIndex,
                 correct: right)
+            }
         }
     }
 
