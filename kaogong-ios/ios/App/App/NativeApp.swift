@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v170" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v171" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -8321,16 +8321,30 @@ struct TargetGapCardView: View {
         let mock = store.mockHistory.last(where: { $0.total >= 30 })
         let xzNow = mock.map { Int((Double($0.score) * 100.0 / Double($0.total)).rounded()) }
         let mods = ["言语理解与表达", "判断推理", "数量关系", "资料分析", "常识判断", "政治理论"]
-        let weak: [String] = {
-            if let m = mock {
-                return m.perMod.filter { $0.value.t >= 5 }
-                    .sorted { Double($0.value.s) / Double(max($0.value.t, 1)) < Double($1.value.s) / Double(max($1.value.t, 1)) }
-                    .prefix(2).map { "\($0.key) \($0.value.s)/\($0.value.t)" }
+        // v171:拆链式表达式为显式类型中间变量/循环,避免 Swift type-check 超时(CI 8330)
+        var weakRows: [(name: String, right: Int, done: Int, rate: Double)] = []
+        if let m = mock {
+            for (name, sc) in m.perMod {
+                if sc.t >= 5 {
+                    let rate: Double = Double(sc.s) / Double(max(sc.t, 1))
+                    weakRows.append((name: name, right: sc.s, done: sc.t, rate: rate))
+                }
             }
-            return mods.map { ($0, store.doneOfCat($0), store.rightOfCat($0)) }.filter { $0.1 >= 10 }
-                .sorted { Double($0.2) / Double(max($0.1, 1)) < Double($1.2) / Double(max($1.1, 1)) }
-                .prefix(2).map { "\($0.0) \($0.2)/\($0.1)" }
-        }()
+        } else {
+            for name in mods {
+                let done: Int = store.doneOfCat(name)
+                if done >= 10 {
+                    let right: Int = store.rightOfCat(name)
+                    let rate: Double = Double(right) / Double(max(done, 1))
+                    weakRows.append((name: name, right: right, done: done, rate: rate))
+                }
+            }
+        }
+        weakRows.sort { (a: (name: String, right: Int, done: Int, rate: Double), b: (name: String, right: Int, done: Int, rate: Double)) -> Bool in a.rate < b.rate }
+        var weak: [String] = []
+        for row in weakRows.prefix(2) {
+            weak.append(row.name + " " + String(row.right) + "/" + String(row.done))
+        }
         VStack(alignment: .leading, spacing: 6) {
             Text("目标差距卡").font(.headline)
             Text("目标：行测 \(targetXz) 分 · 申论 \(targetSl) 分（百分制）").font(.caption).foregroundColor(.secondary)
