@@ -70,6 +70,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -2431,6 +2432,32 @@ class Store(ctx: Context) {
         }
     }
 
+    // ---- v172 daan 接入:候选池/方法库(离线缓存只读;候选题不计入计分池与统计) ----
+    fun daanCandidateUrl(): String = DATA_BASE + "daan-candidate-pool-v1.json"
+    fun daanMethodsUrl(): String = DATA_BASE + "daan-methods-v1.json"
+    private fun daanCache(name: String) = java.io.File(appCtx.filesDir, name)
+    suspend fun daanCandidateQuestions(): List<Question> = withContext(Dispatchers.IO) {
+        val f = daanCache("daan-candidate-v1.json")
+        var text = if (f.exists() && f.length() > 2) f.readText() else ""
+        if (text.isEmpty()) { text = httpGet(daanCandidateUrl(), emptyMap(), 20000); f.writeText(text) }
+        val o = JSONObject(text); val arr = o.getJSONArray("questions")
+        (0 until arr.length()).map { i ->
+            val e = arr.getJSONObject(i); val ops = e.getJSONArray("options")
+            Question(e.getString("qid"), e.getString("stem"),
+                (0 until ops.length()).map { ops.getString(it) },
+                e.getString("answer").toCharArray()[0] - 'A',
+                e.getString("explanation"), "", e.getString("module"))
+        }
+    }
+    suspend fun daanMethodsDocs(): List<List<String>> = withContext(Dispatchers.IO) {
+        val f = daanCache("daan-methods-v1.json")
+        var text = if (f.exists() && f.length() > 2) f.readText() else ""
+        if (text.isEmpty()) { text = httpGet(daanMethodsUrl(), emptyMap(), 20000); f.writeText(text) }
+        val o = JSONObject(text); val arr = o.getJSONArray("docs")
+        (0 until arr.length()).map { i -> val e = arr.getJSONObject(i)
+            listOf(e.getString("module"), e.getString("title"), e.getString("body")) }
+    }
+
     // ---- HTTP 基础（Supabase / DeepSeek / 时政云端共用）----
     fun httpGet(url: String, headers: Map<String, String>, timeoutMs: Int): String {
         val conn = URL(url).openConnection() as HttpURLConnection
@@ -4222,7 +4249,9 @@ class NativeActivity : ComponentActivity() {
 
 sealed class Screen {
     data class Quiz(val catKey: String, val title: String, val count: Int = 10,
-                    val excludeKey: String = "", val biliBv: String = "") : Screen()
+                    val excludeKey: String = "", val biliBv: String = "",
+                    val noStats: Boolean = false) : Screen() // v172 noStats=候选题试练,不计统计
+    data class MinePage(val page: String) : Screen() // v172 我的页二级页:settings/about/export/candidate/methods
     object Cats : Screen()
     object Tools : Screen()
     object Daily : Screen()
@@ -4271,7 +4300,9 @@ sealed class Screen {
 fun encodeScreen(sc: Screen): String? {
     val sep = "\u0001"
     return when (sc) {
-        is Screen.Quiz -> listOf("Quiz", sc.catKey, sc.title, sc.count.toString(), sc.excludeKey, sc.biliBv).joinToString(sep)
+        is Screen.Quiz -> listOf("Quiz", sc.catKey, sc.title, sc.count.toString(), sc.excludeKey, sc.biliBv,
+            if (sc.noStats) "1" else "0").joinToString(sep)
+        is Screen.MinePage -> listOf("MinePage", sc.page).joinToString(sep)
         is Screen.Cats -> "Cats"; is Screen.Tools -> "Tools"; is Screen.Daily -> "Daily"
         is Screen.Custom -> "Custom"; is Screen.Weak -> "Weak"; is Screen.Recite -> "Recite"
         is Screen.Resources -> "Resources"; is Screen.BiliPath -> "BiliPath"
@@ -4306,7 +4337,9 @@ fun decodeScreen(route: String, store: Store): Screen? {
     val a = route.split("\u0001")
     return when (a[0]) {
         "Quiz" -> Screen.Quiz(a.getOrElse(1) { "" }, a.getOrElse(2) { "刷题" },
-            a.getOrNull(3)?.toIntOrNull() ?: 10, a.getOrElse(4) { "" }, a.getOrElse(5) { "" })
+            a.getOrNull(3)?.toIntOrNull() ?: 10, a.getOrElse(4) { "" }, a.getOrElse(5) { "" },
+            a.getOrElse(6) { "" } == "1")
+        "MinePage" -> Screen.MinePage(a.getOrElse(1) { "" })
         "Cats" -> Screen.Cats; "Tools" -> Screen.Tools; "Daily" -> Screen.Daily
         "Custom" -> Screen.Custom; "Weak" -> Screen.Weak; "Recite" -> Screen.Recite
         "Resources" -> Screen.Resources; "BiliPath" -> Screen.BiliPath
@@ -4656,32 +4689,34 @@ fun RootContent(store: Store) {
         contentWindowInsets = WindowInsets.systemBars,
         bottomBar = {
             if (current == null) {
-                // v167 浮岛让位底栏(参考 xiaxia-motion 动效库 MIT,只借参数/布局思路,原生重写):
-                // 悬浮小岛,选中变宽露文字,其他只图标,宽度弹簧;系统动画关时直接切换。
+                // v172 浮岛胶囊底栏(参考图定版):白胶囊小巧悬浮;五项图标+灰字全可见;
+                // 选中绿底白字横排变宽,未选灰图标+灰字竖排;暗色随 colorScheme 自适配。
                 val reduceMotion = remember {
                     Settings.Global.getFloat(ctx.contentResolver,
                         Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
                 }
-                BoxWithConstraints(Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
-                    .shadow(6.dp, RoundedCornerShape(30.dp))
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                BoxWithConstraints(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    .shadow(10.dp, RoundedCornerShape(28.dp))
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
                     .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(30.dp))
-                    .padding(6.dp)) {
+                        RoundedCornerShape(28.dp))
+                    .padding(5.dp)) {
                     val totalW = maxWidth
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         listOf("行测", "申论", "学习", "课程", "我的").forEachIndexed { i, label ->
                             val selected = tab == i
                             val frac by animateFloatAsState(
-                                targetValue = if (selected) 0.32f else 0.17f,
+                                targetValue = if (selected) 0.296f else 0.176f,
                                 animationSpec = if (reduceMotion) tween(0)
                                     else spring(dampingRatio = 0.82f, stiffness = 380f),
                                 label = "islandTab")
-                            Box(Modifier.width(totalW * frac - 7.dp).height(48.dp)
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(if (selected) Teal.copy(alpha = 0.14f) else Color.Transparent)
+                            Box(Modifier.width(totalW * frac - 5.dp).height(52.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(if (selected) Brush.horizontalGradient(
+                                    listOf(Color(0xFF3ECF7E), Color(0xFF1FA55C)))
+                                    else Color.Transparent)
                                 .clickable {
                                     if (tab != i) haptic.performHapticFeedback(
                                         HapticFeedbackType.TextHandleMove)
@@ -4689,12 +4724,20 @@ fun RootContent(store: Store) {
                                 }
                                 .semantics { this.selected = selected },
                                 contentAlignment = Alignment.Center) {
-                                Row(verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    TabIcon(i, if (selected) Teal
-                                        else MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (selected) Text(label, fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold, color = Teal, maxLines = 1)
+                                if (selected) {
+                                    Row(verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        TabIcon(i, Color.White)
+                                        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                            color = Color.White, maxLines = 1)
+                                    }
+                                } else {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        TabIcon(i, MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(label, fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    }
                                 }
                             }
                         }
@@ -4753,10 +4796,13 @@ fun RootContent(store: Store) {
                         current.title.startsWith("变式验收") && current.excludeKey.isNotEmpty() ->
                             store.recordTeach5Result("variant", current.excludeKey, sc, t, 4)
                         else -> Unit
-                    } }, excludeKey = current.excludeKey, biliMode = current.biliBv.isNotEmpty()) { pop() }
+                    } }, excludeKey = current.excludeKey, biliMode = current.biliBv.isNotEmpty(), noStats = current.noStats) { pop() }
                 is Screen.Tools -> ToolsView(store, { push(it) }, { pop() },
                     openEssay = { stack = emptyList(); tab = 1 })
                 is Screen.Stats -> StatsView(store) { pop() }
+                is Screen.MinePage -> MineSectionView(sc.page, store, sliceOn, onSliceToggle,
+                    onStartCandidate = { push(Screen.Quiz("__candidate__", "新题候选 · 试练", 14, noStats = true)) },
+                    openDoc = { t2, b2 -> push(Screen.ResourceDetail(t2, b2, "答岸 wookat/daan (MIT)", "https://github.com/wookat/daan")) }) { pop() }
                 is Screen.Daily -> QuizView("__daily__", "每日一练", 10, store,
                     onFinish = { sc, t -> store.dailyDay = todayStr(); store.dailyScore = sc.toString() + "/" + t; store.checkinToday() }) { pop() }
                 is Screen.Custom -> CustomQuizView(store, { k, t, n -> push(Screen.Quiz(k, t, n)) }) { pop() }
@@ -4940,7 +4986,7 @@ fun RootContent(store: Store) {
                             ctx.getSharedPreferences("kaogong", Context.MODE_PRIVATE)
                                 .edit().putBoolean("kgNativeSlice", on).apply()
                             sliceOn = on
-                        })
+                        }, openMinePage = { push(Screen.MinePage(it)) })
                 }
             }
         }
@@ -5876,6 +5922,7 @@ fun parseQuizSession(json: String?, store: Store? = null): RestoredSession? {
 fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
              onFinish: (Int, Int) -> Unit = { _, _ -> }, excludeKey: String = "",
              biliMode: Boolean = false,
+             noStats: Boolean = false, // v172 候选题试练:不计入统计/错题本/复习队列
              onBack: () -> Unit) {
     var questions by remember { mutableStateOf<List<Question>>(emptyList()) }
     var idx by remember { mutableIntStateOf(0) }
@@ -5960,6 +6007,16 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                 }
                 val scoredEntry = catKey == "__daily__" || title.contains("自定义") || title.contains("弱项") || title.contains("相似") || title.contains("验收") || title.contains("诊断")
                 val cand = pool.filter { (excludeKey.isEmpty() || qKeyOf(it) != excludeKey) && it.id !in BADQ83 && it.id !in BADQ129 && !(scoredEntry && isIsolatedQ(it.id)) }
+                if (catKey == "__candidate__") {
+                    // v172 daan 候选题试练:只读候选池;noStats=true 不计入统计/错题本/复习队列
+                    val qsC = store.daanCandidateQuestions()
+                    if (qsC.isEmpty()) throw Exception("候选池为空或未下载，请稍后重试")
+                    questions = qsC.mapIndexed { i, q -> coachVariant(q, catKey.hashCode() + i * 1000003L) }
+                    picks = MutableList(questions.size) { -1 }
+                    saveSession()
+                    loading = false
+                    return@launch
+                }
                 if (catKey == "__daily__") {
                     // v168 每日一练配比建议:复测3 + 弱项3 + 新2 + 保持2,样本不足处按混合题补,不硬凑
                     val usedStems = mutableSetOf<String>()
@@ -6210,10 +6267,12 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                                 times = times + maxOf(1, ((System.currentTimeMillis() - startAt) / 1000).toInt())
                                 val modName = if (isVerify && q.mod.isNotEmpty()) q.mod
                                     else if (catKey == "__daily__") "每日一练" else catKey
-                                store.record(modName, q, ok, i, modName + "练习", secs = times.last(),
-                                    confidence = sysConfidenceCode(ok, times.last()))
-                                if (!ok && q.isoQid.isEmpty() && !isIsolatedQ(q.id))
-                                    store.tagErr(qKeyOf(q), sysErrTag(modName, times.last()))
+                                if (!noStats) {
+                                    store.record(modName, q, ok, i, modName + "练习", secs = times.last(),
+                                        confidence = sysConfidenceCode(ok, times.last()))
+                                    if (!ok && q.isoQid.isEmpty() && !isIsolatedQ(q.id))
+                                        store.tagErr(qKeyOf(q), sysErrTag(modName, times.last()))
+                                }
                                 saveSession()
                                 showExplain = true // v151 解析直接展开
                             }.padding(16.dp)) {
@@ -8030,14 +8089,10 @@ fun EssayListView(cat: String, entries: List<EssayEntry>, openEntry: (EssayEntry
 
 @Composable
 fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, openLesson: (Lesson) -> Unit = {}, openStats: () -> Unit = {},
-             sliceOn: Boolean = true, onSliceToggle: (Boolean) -> Unit = {}) {
-    var showStats by remember { mutableStateOf(false) }
-    var showBookmarks by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
-    var showAbout by remember { mutableStateOf(false) }
-    // v165 文库8我的页精致度(只借布局):左图标+标题副标题+独立细边框卡,无账户无赞助
-    @Composable fun MineListCard(title: String, sub: String, open: Boolean, onClick: () -> Unit) {
-        val glyph = mapOf("统计" to "▦", "书签" to "⚑", "设置" to "⚙", "关于" to "ⓘ")[title] ?: "○"
+             sliceOn: Boolean = true, onSliceToggle: (Boolean) -> Unit = {},
+             openMinePage: (String) -> Unit = {}) {
+    // v172 我的页二级页化:一页只留差距卡+入口行,每项点开进二级页,不再页内展开堆叠
+    @Composable fun MineEntryRow(title: String, sub: String, glyph: String, onClick: () -> Unit) {
         Row(Modifier.fillMaxWidth().cardSurface(18.dp).clickable(role = Role.Button) { onClick() }
             .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
@@ -8050,7 +8105,7 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, open
                 Text(sub, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(if (open) "▾" else "›", fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            Text("›", fontSize = 16.sp, fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -8058,77 +8113,17 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, open
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
             contentPadding = PaddingValues(top = 14.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // v164 去重复:TopBar已显「我的」+04英文小字,不再叠内部标题
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MineListCard("统计",
-                        "已做 ${store.doneDisplay} 题 · 答对 ${store.rightCount.coerceIn(0, store.doneDisplay)} 题 · 答错 ${store.wrongAnswerCount} 题 · 正确率 ${store.accuracyText()}",
-                        showStats) { showStats = !showStats }
-                    if (showStats) {
-                        Column(Modifier.fillMaxWidth().cardSurface(22.dp).padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth()) {
-                                MineStat("${store.doneDisplay} 题", "已做", Modifier.weight(1f))
-                                MineStat("${store.rightCount.coerceIn(0, store.doneDisplay)} 题", "答对", Modifier.weight(1f))
-                                MineStat("${store.wrongAnswerCount} 题", "答错", Modifier.weight(1f))
-                            }
-                            Text("待复测 ${store.pendingReviewCount} 道 · 收藏 ${store.favs.size} 条 · 今天到期 ${store.reviewDue.size} 道",
-                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            val gatePassed = remember(store.roundPassed) { mandatoryGatePassedCount(store) }
-                            val todayLesson = remember(store.roundPassed, store.teach5) {
-                                coachTodayLesson(store)?.first }
-                            val target = todayLesson ?: LESSONS.lastOrNull()
-                            if (target != null) Text("继续学习 · ${target.id} ${target.title} · 必修已过关 $gatePassed/48 课 ›",
-                                color = Teal, fontWeight = FontWeight.Bold, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.clickable(role = Role.Button) { openLesson(target) }
-                                    .padding(vertical = 6.dp))
-                            Text("学习数据详情 ›", color = Teal, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable(role = Role.Button) { openStats() }.padding(vertical = 6.dp))
-                            TargetGapCard(store)
-                            TargetExportRow(store)
-                        }
-                    }
-                    MineListCard("书签",
-                        "错题本 ${store.wrongUniqueCount} 道 · 收藏与笔记 ${store.favs.size} 条",
-                        showBookmarks) { showBookmarks = !showBookmarks }
-                    if (showBookmarks) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            HomeToolCard("错题本", "${store.wrongUniqueCount} 道 · 待复测 ${store.pendingReviewCount}",
-                                Modifier.weight(1f)) { openWrongCats() }
-                            HomeToolCard("收藏与笔记", "${store.favs.size} 条",
-                                Modifier.weight(1f)) { openFavs() }
-                        }
-                    }
-                    MineListCard("设置",
-                        "同步 · ${store.syncStatus.ifEmpty { "未同步" }}",
-                        showSettings) { showSettings = !showSettings }
-                    if (showSettings) {
-                        Column(Modifier.fillMaxWidth().cardSurface(22.dp).padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("新版界面（行测/学习切片）", fontWeight = FontWeight.Bold)
-                                    Text("关掉只把行测和学习换回旧页，其余页不变。",
-                                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Switch(checked = sliceOn, onCheckedChange = onSliceToggle)
-                            }
-                            SettingsSection(store)
-                        }
-                    }
-                    MineListCard("关于", "版本与说明", showAbout) { showAbout = !showAbout }
-                    if (showAbout) {
-                        Column(Modifier.fillMaxWidth().cardSurface(22.dp).padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(Modifier.fillMaxWidth()) {
-                                Text("版本", Modifier.weight(1f))
-                                Text(APP_VERSION, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text("66微课讲解+随堂测、模块刷题、模考、时政、申论写作+智能批改、收藏笔记、错题本、云同步。数据首次按需下载缓存，之后离线可用。",
-                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+                    TargetGapCard(store)
+                    MineEntryRow("统计", "已做 ${store.doneDisplay} 题 · 答对 ${store.rightCount.coerceIn(0, store.doneDisplay)} 题 · 正确率 ${store.accuracyText()}", "▦") { openStats() }
+                    MineEntryRow("错题本", "${store.wrongUniqueCount} 道 · 待复测 ${store.pendingReviewCount}", "⚑") { openWrongCats() }
+                    MineEntryRow("收藏与笔记", "${store.favs.size} 条", "★") { openFavs() }
+                    MineEntryRow("新题候选", "答岸(MIT)过门禁题 · 不计入统计", "◐") { openMinePage("candidate") }
+                    MineEntryRow("方法速查", "花生十三体系 21 篇 · 离线可读", "□") { openMinePage("methods") }
+                    MineEntryRow("学习记录导出", "CSV / 文本", "↥") { openMinePage("export") }
+                    MineEntryRow("设置", "同步 · ${store.syncStatus.ifEmpty { "未同步" }}", "⚙") { openMinePage("settings") }
+                    MineEntryRow("关于", "版本与说明", "ⓘ") { openMinePage("about") }
                 }
             }
         }
@@ -8142,6 +8137,131 @@ fun MineStat(v: String, label: String, modifier: Modifier = Modifier) {
         Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+@Composable
+fun MineSectionView(page: String, store: Store, sliceOn: Boolean, onSliceToggle: (Boolean) -> Unit,
+                    onStartCandidate: () -> Unit, openDoc: (String, String) -> Unit, onBack: () -> Unit) {
+    // v172 我的页二级页:设置/关于/导出/候选题/方法速查,一页一项
+    when (page) {
+        "settings" -> Column(Modifier.fillMaxSize()) {
+            TopBar("设置", onBack)
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    Column(Modifier.fillMaxWidth().cardSurface(22.dp).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("新版界面（行测/学习切片）", fontWeight = FontWeight.Bold)
+                                Text("关掉只把行测和学习换回旧页，其余页不变。",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = sliceOn, onCheckedChange = onSliceToggle)
+                        }
+                    }
+                }
+                item { SettingsSection(store) }
+            }
+        }
+        "about" -> Column(Modifier.fillMaxSize()) {
+            TopBar("关于", onBack)
+            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth()) {
+                    Text("版本", Modifier.weight(1f))
+                    Text(APP_VERSION, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("66微课讲解+随堂测、模块刷题、模考、时政、申论写作+智能批改、收藏笔记、错题本、云同步。数据首次按需下载缓存，之后离线可用。",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("题库与教学增强：daan（wookat/daan，MIT）候选题池与方法速查已接入；候选题只进隔离候选池，不计入计分池与统计。",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        "export" -> Column(Modifier.fillMaxSize()) {
+            TopBar("学习记录导出", onBack)
+            Column(Modifier.fillMaxSize().padding(16.dp)) { TargetExportRow(store) }
+        }
+        "candidate" -> MineCandidateView(store, onStartCandidate, onBack)
+        "methods" -> MineMethodsView(store, openDoc, onBack)
+    }
+}
+
+@Composable
+fun MineCandidateView(store: Store, onStart: () -> Unit, onBack: () -> Unit) {
+    var note by remember { mutableStateOf("加载候选题包…（首次需联网，之后离线）") }
+    var qs by remember { mutableStateOf<List<Question>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        try {
+            qs = store.daanCandidateQuestions()
+            note = if (qs.isEmpty()) "候选池暂为空" else "过四项门禁 ${qs.size} 题"
+        } catch (e: Exception) {
+            note = "加载失败：${e.message ?: "网络不可用"}（有缓存时离线可用）"
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("新题候选 · 试练", onBack)
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Column(Modifier.fillMaxWidth().cardSurface(22.dp).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("daan 候选池（隔离候选，不进计分池）", fontWeight = FontWeight.Bold)
+                    Text("四项门禁：去重 · 题干选项解析完整 · 答案双盲一致 · 图公式齐全；不合格进隔离清单。试练成绩不计入统计、错题本与复习队列。",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(note, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        color = if (qs.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Teal)
+                    Text("开始试练（不计入统计）", fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(if (qs.isEmpty()) Color.Gray else Teal)
+                            .clickable(role = Role.Button) { if (qs.isNotEmpty()) onStart() }
+                            .padding(horizontal = 18.dp, vertical = 12.dp))
+                }
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    qs.forEachIndexed { i, q ->
+                        Column(Modifier.fillMaxWidth().cardSurface(18.dp).padding(12.dp)) {
+                            Text("${i + 1}. [${q.module}] ${q.stem}", fontSize = 12.sp, maxLines = 3,
+                                overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MineMethodsView(store: Store, openDoc: (String, String) -> Unit, onBack: () -> Unit) {
+    var note by remember { mutableStateOf("加载方法库…（首次需联网，之后离线）") }
+    var docs by remember { mutableStateOf<List<List<String>>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        try {
+            docs = store.daanMethodsDocs()
+            note = if (docs.isEmpty()) "方法库暂为空" else "花生十三体系 ${docs.size} 篇"
+        } catch (e: Exception) {
+            note = "加载失败：${e.message ?: "网络不可用"}（有缓存时离线可用）"
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("方法速查 · 花生十三体系", onBack)
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { Text(note, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    docs.forEach { d ->
+                        Column(Modifier.fillMaxWidth().cardSurface(18.dp)
+                            .clickable(role = Role.Button) { openDoc(d[1], d[2]) }.padding(14.dp)) {
+                            Text(d[0], fontSize = 11.sp, color = Teal, fontWeight = FontWeight.Bold)
+                            Text(d[1], fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun InfoRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))

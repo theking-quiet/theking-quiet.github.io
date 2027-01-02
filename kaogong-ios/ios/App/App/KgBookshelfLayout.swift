@@ -229,6 +229,8 @@ final class KgTabBarVisibility: ObservableObject {
     static let shared = KgTabBarVisibility()
     @Published var hideCount = 0
 }
+let kTabBarGreenTop = Color(red: 0.24, green: 0.81, blue: 0.49)   // #3DCF7D
+let kTabBarGreenBottom = Color(red: 0.12, green: 0.65, blue: 0.36) // #1FA65C
 struct KgFloatingIslandTabBar: View {
     @Binding var selection: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -236,20 +238,32 @@ struct KgFloatingIslandTabBar: View {
     var body: some View {
         if visibility.hideCount == 0 {
             GeometryReader { geo in
-                HStack(spacing: 4) {
+                HStack(spacing: 3) {
                     ForEach(KgTabSpec.allCases, id: \.rawValue) { spec in
                         let selected = selection == spec.rawValue
                         Button {
                             if reduceMotion { selection = spec.rawValue }
                             else { withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { selection = spec.rawValue } }
                         } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: spec.systemImage).font(.system(size: 19, weight: .medium))
-                                if selected { Text(spec.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).transition(.opacity) }
+                            Group {
+                                if selected {
+                                    // v172 选中:绿底白字横排变宽
+                                    HStack(spacing: 5) {
+                                        Image(systemName: spec.systemImage).font(.system(size: 18, weight: .semibold))
+                                        Text(spec.title).font(.system(size: 13, weight: .bold)).lineLimit(1)
+                                    }
+                                    .foregroundColor(.white)
+                                } else {
+                                    // v172 未选中:灰图标+灰字竖排,五项全可见
+                                    VStack(spacing: 2) {
+                                        Image(systemName: spec.systemImage).font(.system(size: 18, weight: .medium))
+                                        Text(spec.title).font(.system(size: 10, weight: .medium)).lineLimit(1)
+                                    }
+                                    .foregroundColor(.secondary)
+                                }
                             }
-                            .foregroundColor(selected ? Color.accentColor : Color.secondary)
-                            .frame(width: max(44, geo.size.width * (selected ? 0.32 : 0.17) - 7), height: 48)
-                            .background(selected ? Color.accentColor.opacity(0.14) : Color.clear)
+                            .frame(width: max(44, geo.size.width * (selected ? 0.296 : 0.176) - 5), height: 52)
+                            .background(selected ? AnyShapeStyle(LinearGradient(colors: [kTabBarGreenTop, kTabBarGreenBottom], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(Color.clear))
                             .clipShape(Capsule())
                             .contentShape(Capsule())
                         }
@@ -258,14 +272,14 @@ struct KgFloatingIslandTabBar: View {
                         .accessibilityAddTraits(selected ? [.isSelected] : [])
                     }
                 }
-                .padding(6)
-                .background(.ultraThinMaterial, in: Capsule())
+                .padding(5)
+                .background(.regularMaterial, in: Capsule())
                 .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-                .shadow(color: Color.black.opacity(0.12), radius: 10, y: 4)
+                .shadow(color: Color.black.opacity(0.10), radius: 12, y: 5)
             }
-            .frame(height: 60)
-            .padding(.horizontal, 18)
-            .padding(.bottom, 8)
+            .frame(height: 62)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 6)
             .transition(.opacity)
         } else {
             Color.clear.frame(height: 0)
