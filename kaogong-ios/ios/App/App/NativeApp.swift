@@ -233,28 +233,56 @@ func v134OrderLocked(_ options: [String]) -> Bool {
 }
 // 解析去字母:洗牌后解析里的选项字母已对不上,统一改人话指代,不改答案内容。
 // v138 解疑ID绑定(同步网页A):洗牌前把解析里的「A项/选A」改写成「选项原文」项,
-// 逐项归属不丢;选项过长/含图才退回「这一项」。旧版一律抹成这一项,逐项理由张冠李戴。
+// 逐项归属不丢;v167 长选项改短标签绑定(旧版 >28 字直接跳过只剩「这一项」,逐项理由张冠李戴)
+func explainOptLabel(_ o: String) -> String {
+    var c = o.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+        .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        .trimmingCharacters(in: .whitespaces)
+    c = c.replacingOccurrences(of: "^[A-H][\\s、.．:：)）]\\s*", with: "", options: .regularExpression)
+    if c.isEmpty { return "" } // 纯图选项不绑定,答后靠高亮对错项
+    // v167: 超过 20 字保留「头15…尾6」,头相同的长选项也能区分,不再只取前 20 字导致串句
+    return c.count > 20 ? String(c.prefix(15)) + "…" + String(c.suffix(6)) : c
+}
 func kgExplainBindLetters(_ text: String, _ options: [String]) -> String {
     var out = text
     let letters = ["A", "B", "C", "D", "E", "F", "G", "H"]
+    var labels: [String] = []
     for (i, o) in options.enumerated() where i < letters.count {
-        var c = o.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespaces)
-        c = c.replacingOccurrences(of: "^[A-H][\\s、.．:：)）]\\s*", with: "", options: .regularExpression)
-        if c.isEmpty || c.count > 28 || o.contains("<img") { continue }
+        let c = explainOptLabel(o)
+        if c.isEmpty { continue }
         let L = letters[i]
-        out = out.replacingOccurrences(of: "\(L)选项", with: "「\(c)」项")
-        out = out.replacingOccurrences(of: "\(L)项", with: "「\(c)」项")
-        out = out.replacingOccurrences(of: "正确答案是\(L)", with: "正确答案是「\(c)」")
-        out = out.replacingOccurrences(of: "正确答案为\(L)", with: "正确答案为「\(c)」")
-        out = out.replacingOccurrences(of: "答案是\(L)", with: "答案是「\(c)」")
-        out = out.replacingOccurrences(of: "答案为\(L)", with: "答案为「\(c)」")
-        out = out.replacingOccurrences(of: "故选\(L)", with: "故选「\(c)」")
-        out = out.replacingOccurrences(of: "应选\(L)", with: "应选「\(c)」")
-        out = out.replacingOccurrences(of: "选\(L)", with: "选「\(c)」")
+        let mark = "\u{0001}" + String(format: "%02d", i) + "\u{0002}"
+        labels.append("「\(c)」")
+        out = out.replacingOccurrences(of: "\(L)选项", with: "\(mark)项")
+        out = out.replacingOccurrences(of: "\(L)项", with: "\(mark)项")
+        out = out.replacingOccurrences(of: "正确答案是\(L)", with: "正确答案是\(mark)")
+        out = out.replacingOccurrences(of: "正确答案为\(L)", with: "正确答案为\(mark)")
+        out = out.replacingOccurrences(of: "答案是\(L)", with: "答案是\(mark)")
+        out = out.replacingOccurrences(of: "答案为\(L)", with: "答案为\(mark)")
+        out = out.replacingOccurrences(of: "故选\(L)", with: "故选\(mark)")
+        out = out.replacingOccurrences(of: "应选\(L)", with: "应选\(mark)")
+        out = out.replacingOccurrences(of: "选\(L)", with: "选\(mark)")
+    }
+    for (i, c) in labels.enumerated() {
+        out = out.replacingOccurrences(of: "\u{0001}" + String(format: "%02d", i) + "\u{0002}", with: c)
     }
     return v134ExplainNoLetter(out)
+}
+// v167 逐项解析:挑出解析里直接说「你选的这一项」的原句(绑定后按选项原文匹配),对应实际选择不串题
+func explainPickedNote(_ w: String, _ options: [String], picked: Int) -> String {
+    guard picked >= 0, picked < options.count else { return "" }
+    let label = explainOptLabel(options[picked])
+    if label.isEmpty { return "" }
+    // v167 只认绑定后的完整标签「…」,与 kgExplainBindLetters 用同一个 explainOptLabel,不按前缀/字母猜
+    let token = "「" + label + "」"
+    let plain = w.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+        .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+    let seps = CharacterSet(charactersIn: "。；！？")
+    let hit = plain.components(separatedBy: seps)
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty && $0.contains(token) && !$0.contains("正确答案") }
+        .joined(separator: "。")
+    return hit.count > 120 ? String(hit.prefix(120)) + "…" : hit
 }
 func v134ExplainNoLetter(_ text: String) -> String {
     var out = text
@@ -1944,8 +1972,11 @@ final class Store: ObservableObject {
                         wrong[wi].errTag = code
                     }
                 }
-                // 复测(陌生同类题)失败回退一档不清零:已过档位保留,明天再测
-                reviewQueue[ri].step = max(0, reviewQueue[ri].step - 1); reviewQueue[ri].next = addDaysString(1)
+                // 复测(陌生同类题)失败回退一档不清零:按回退档间隔重排(v167 与安卓一致,0.7 取早),不再写死明天
+                let backStep = max(0, reviewQueue[ri].step - 1)
+                reviewQueue[ri].step = backStep
+                reviewQueue[ri].next = addDaysString(t130NextDays(step: backStep,
+                    lapses: 1, reps: 0)) // v167 本次失败事件记 lapses=1(不累计,否则曾错一次以后永远 0.7)
             } else if fb || guessy || seenPre || hint || fake {
                 reviewQueue[ri].next = addDaysString(1) // 不算独立掌握,不推进
             } else {
@@ -1957,7 +1988,7 @@ final class Store: ObservableObject {
                     saveAll(); return
                 }
                 reviewQueue[ri].step = ns
-                reviewQueue[ri].next = addDaysString(t130NextDays(step: ns, lapses: reviewQueue[ri].fsrs?.lapses ?? 0, reps: reviewQueue[ri].fsrs?.reps ?? 0)) // v130 单调度取早,显真实日期
+                reviewQueue[ri].next = addDaysString(t130NextDays(step: ns, lapses: 0, reps: ns)) // v167 成功事件不压间隔;reps 传新档位与安卓一致,step3 时 1.2 放长生效
             }
             if reviewQueue.indices.contains(ri) {
                 reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
@@ -2014,7 +2045,7 @@ final class Store: ObservableObject {
                         reviewQueue.remove(at: ri)
                         markDeleted(kind: "review", key: key)
                     } else {
-                        reviewQueue[ri].step = ns; reviewQueue[ri].next = addDaysString(t130NextDays(step: ns, lapses: reviewQueue[ri].fsrs?.lapses ?? 0, reps: reviewQueue[ri].fsrs?.reps ?? 0)) // v130 单调度取早,显真实日期
+                        reviewQueue[ri].step = ns; reviewQueue[ri].next = addDaysString(t130NextDays(step: ns, lapses: 0, reps: ns)) // v167 成功事件不压间隔;reps 与新档位一致
                         reviewQueue[ri].updatedAt = Date().timeIntervalSince1970 * 1000
                     }
                 }
@@ -4882,6 +4913,15 @@ struct QuizView: View {
                         if let w = q.w, !w.isEmpty {
                             DisclosureGroup("解析", isExpanded: $explainOpen) {
                                 RichText(html: v134ExplainNoLetter(w), font: .subheadline).padding(.top, 6)
+                                // v167 逐项讲错项:按原选项绑定字母后,只挑你实际选的那一项的解析原句
+                                if let p = picked, p != q.a, p < q.o.count, q.a < q.o.count {
+                                    let note = explainPickedNote(kgExplainBindLetters(w, q.o), q.o, picked: p)
+                                    if !note.isEmpty {
+                                        Text("你选了「\(explainOptLabel(q.o[p]))」，不是正确答案；正确项是「\(explainOptLabel(q.o[q.a]))」。")
+                                            .font(.caption.bold()).foregroundColor(kTeal)
+                                        Text("解析对你选的这一项：\(note)").font(.caption).foregroundColor(.primary)
+                                    }
+                                }
                             }.font(.subheadline).padding().v124Card(radius: 16)
                         }
                         if picked == q.a, let t = times.last, t > timeLimitSecs(catKey) {
@@ -7555,6 +7595,15 @@ struct InstantQuizView: View {
                                 Text(picked == q.answer ? "答对了 · 解析" : "答错了 · 解析")
                                     .font(.headline).foregroundColor(picked == q.answer ? .green : .red)
                                 RichText(html: v134ExplainNoLetter(q.explain), font: .subheadline)
+                                // v167 逐项讲错项:只认你实际选的那一项,按选项原文从解析里挑对应句,不串题
+                                if let p = picked, p != q.answer, p < q.options.count, q.answer < q.options.count {
+                                    let note = explainPickedNote(q.explain, q.options, picked: p)
+                                    if !note.isEmpty {
+                                        Text("你选了「\(explainOptLabel(q.options[p]))」，不是正确答案；正确项是「\(explainOptLabel(q.options[q.answer]))」。")
+                                            .font(.caption.bold()).foregroundColor(kTeal)
+                                        Text("解析对你选的这一项：\(note)").font(.caption).foregroundColor(.primary)
+                                    }
+                                }
                             }.padding().v124Card(radius: 16)
                         }
                         if !hideExplain && picked == q.answer && lastSecs > timeLimitSecs(q.module) {
@@ -7989,10 +8038,11 @@ func t130Hints(_ module: String) -> [String] {
     default: return ["先圈题干限定与问法", "第一步：逐项对照排除", "方向：先排明显不对的，再比剩下两项"]
     }
 }
-func t130NextDays(step: Int, lapses: Int, reps: Int) -> Int { // 保底1/3/7/14与影子估计取早
+func t130NextDays(step: Int, lapses: Int, reps: Int) -> Int { // 保底1/3/7/14;v167 修死分支:本次失败(lapses>0)0.7取早,走到第3档成功(reps>=3)1.2放长;旧版 min(base, est) 把放长压回 base 永远走不到
     let base = [1, 3, 7, 14][max(0, min(3, step))]
-    let est = lapses > 0 ? max(1, Int((Double(base) * 0.7).rounded())) : (reps >= 3 ? Int((Double(base) * 1.2).rounded()) : base)
-    return min(base, est)
+    if lapses > 0 { return max(1, Int((Double(base) * 0.7).rounded())) }
+    if reps >= 3 { return Int((Double(base) * 1.2).rounded()) }
+    return base
 }
 func t130QOk(stem: String, options: [String], answer: Int, explain: String) -> Bool {
     stem.count >= 4 && options.count >= 4 && answer >= 0 && answer < options.count && explain.count >= 4
@@ -12781,6 +12831,16 @@ struct MockExamView: View {
                             if let w = q.w, !w.isEmpty {
                                 Text("解析").font(.headline).foregroundColor(kTeal)
                                 RichText(html: v134ExplainNoLetter(w), font: .subheadline)
+                                // v167 回看页也逐项讲错项:只按实际选的那一项匹配
+                                let p = prog.picked[i]
+                                if p >= 0, p != q.a, p < q.o.count, q.a < q.o.count {
+                                    let note = explainPickedNote(kgExplainBindLetters(w, q.o), q.o, picked: p)
+                                    if !note.isEmpty {
+                                        Text("你选了「\(explainOptLabel(q.o[p]))」，不是正确答案；正确项是「\(explainOptLabel(q.o[q.a]))」。")
+                                            .font(.caption.bold()).foregroundColor(kTeal)
+                                        Text("解析对你选的这一项：\(note)").font(.caption).foregroundColor(.primary)
+                                    }
+                                }
                             }
                         }.padding().v124Card(radius: 16)
                     }
