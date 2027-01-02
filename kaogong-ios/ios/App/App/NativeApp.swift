@@ -3329,7 +3329,7 @@ struct CourseSectionsView: View {
         return nil
     }
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 16) { // v143 懒构建,展开模块才建课卡
+        LazyVStack(alignment: .leading, spacing: 10) { // v143 懒构建,展开模块才建课卡
           if showTop {
             V124SectionTitle(title: "正在学习", sub: "接着上次停下的地方学，不用重新选课")
             if let cur = currentLesson {
@@ -4238,7 +4238,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 10) {
                     // v141 一条线唯一主按钮+范文/时政+错题/弱项+背诵/周卡/每日+全部工具(首页计时卡已删,计时归模拟考试自动计)
                     // v149 文库8风:大标题下英文小字(只借布局)
                     Text("02 / STUDY").font(.caption2.weight(.medium)).tracking(2.4)
@@ -4523,7 +4523,7 @@ struct RepeatView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 Text("03 / COURSES").font(.caption2.weight(.medium)).tracking(2.4).foregroundColor(.secondary) // v155 文库8风五页统一
                 // v137精简:课程页只留目录;申论二稿到期才出现
                 if !store.essayDueToday.isEmpty { essayDueCard }
@@ -4574,7 +4574,7 @@ struct PracticeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 10) {
                     if !v133PracticeUnlocked(store) {
                         V134LockedCard(title: "行测已开放",
                                        why: "课程与刷题已全部开放，直接练。")

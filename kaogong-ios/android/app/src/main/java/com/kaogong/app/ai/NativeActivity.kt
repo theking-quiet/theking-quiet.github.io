@@ -4620,12 +4620,14 @@ fun RootContent(store: Store) {
             if (current == null) {
                 // v149 文库8风悬浮毛玻璃底栏(只借布局):四边留白+大圆角+阴影
                 Box(Modifier.padding(horizontal = 22.dp, vertical = 8.dp) // v165 底栏小巧悬浮
-                    .shadow(6.dp, RoundedCornerShape(24.dp))
-                    .clip(RoundedCornerShape(24.dp))) {
+                    .shadow(3.dp, RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(24.dp))
+                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(24.dp))) {
                     NavigationBar(
                         // v147 苹果风毛玻璃底栏:半透明面+细分隔线(Compose 无真模糊,
                         // 用高透明度面色近似,不破坏点击与安全区)
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
                         tonalElevation = 0.dp
                     ) {
                         listOf("行测", "申论", "学习", "课程", "我的").forEachIndexed { i, label ->
@@ -5178,13 +5180,37 @@ fun LoopStepsBar() {
 }
 @Composable
 fun HomeToolCard(title: String, sub: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.cardSurface(22.dp).clickable(role = Role.Button) { onClick() }
-        .padding(horizontal = 14.dp, vertical = 12.dp).heightIn(min = 64.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        Text(sub, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+    // v165 文库8风五页统一:每项独立细边框圆角卡,左图标+中标题副标题+右箭头,不套大卡
+    val glyph = when {
+        title.contains("范文") -> "✎"
+        title.contains("时政") -> "▤"
+        title.contains("错题") -> "⚑"
+        title.contains("弱项") -> "◎"
+        title.contains("背诵") -> "▦"
+        title.contains("周卡") -> "▣"
+        title.contains("每日") -> "▶"
+        title.contains("收藏") -> "☆"
+        title.contains("工具") -> "◫"
+        title.contains("统计") -> "▦"
+        title.contains("设置") -> "⚙"
+        title.contains("关于") -> "ⓘ"
+        else -> "○"
+    }
+    Row(modifier.cardSurface(18.dp).clickable(role = Role.Button) { onClick() }
+        .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+            .background(Teal.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+            Text(glyph, fontSize = 17.sp, color = Teal)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("›", fontSize = 16.sp, fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -5212,38 +5238,29 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
         TopBar("考公学习")
         Column(Modifier.weight(1f).fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // v138 一条线唯一主按钮(到期复测优先,否则必修下一课/未掌握重学/毕业考)
             if (exitDue.isNotEmpty()) ExitReviewDueCard(store)
             else CoachHeroCard(store, openCoach, openCoachPick, openReview, openEssay, openMock)
-            // v140: 同行等宽等高(IntrinsicSize.Max+fillMaxHeight),布局匀称无空卡
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeToolCard("每日范文", "拆结构6步带练，再仿写整句",
-                    Modifier.weight(1f).fillMaxHeight()) { openFanwen() }
-                HomeToolCard("每月时政", "先总结带练，再做题",
-                    Modifier.weight(1f).fillMaxHeight()) { openShizheng() }
+            // v165 每项独立细边框圆角卡,统一间距10,不套大卡、不挤双列
+            HomeToolCard("每日范文", "拆结构6步带练，再仿写整句",
+                Modifier.fillMaxWidth()) { openFanwen() }
+            HomeToolCard("每月时政", "先总结带练，再做题",
+                Modifier.fillMaxWidth()) { openShizheng() }
+            HomeToolCard("错题本", if (wrongCount > 0) "$wrongCount 道 · 到期复测 $reviewDueCount" else "答错自动收进来",
+                Modifier.fillMaxWidth()) { openWrongCats() }
+            HomeToolCard("弱项练习", "按错题数排，先补最弱的",
+                Modifier.fillMaxWidth()) { openScreen(Screen.Weak) }
+            HomeToolCard("背诵手册", "词语速记",
+                Modifier.fillMaxWidth()) { openScreen(Screen.Ciyu) }
+            HomeToolCard("常识周卡", weekly?.title ?: "去课程页选一门常识",
+                Modifier.fillMaxWidth()) {
+                // v141 无周卡时也直达课程页,不留点了没反应的空按钮
+                val w = weekly; if (w != null) openCoach(w) else openAllCourses()
             }
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeToolCard("错题本", if (wrongCount > 0) "$wrongCount 道 · 到期复测 $reviewDueCount" else "答错自动收进来",
-                    Modifier.weight(1f).fillMaxHeight()) { openWrongCats() }
-                HomeToolCard("弱项练习", "按错题数排，先补最弱的",
-                    Modifier.weight(1f).fillMaxHeight()) { openScreen(Screen.Weak) }
-            }
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeToolCard("背诵手册", "词语速记",
-                    Modifier.weight(1f).fillMaxHeight()) { openScreen(Screen.Ciyu) }
-                HomeToolCard("常识周卡", weekly?.title ?: "去课程页选一门常识",
-                    Modifier.weight(1f).fillMaxHeight()) {
-                    // v141 无周卡时也直达课程页,不留点了没反应的空按钮
-                    val w = weekly; if (w != null) openCoach(w) else openAllCourses()
-                }
-                HomeToolCard("每日一练", "10 题混合",
-                    Modifier.weight(1f).fillMaxHeight()) { openScreen(Screen.Daily) }
-            }
+            HomeToolCard("每日一练", "10 题混合",
+                Modifier.fillMaxWidth()) { openScreen(Screen.Daily) }
             EntryRow("全", "全部工具", "学习 / 行测 / 申论 / 资料") { openScreen(Screen.Tools) }
             Spacer(Modifier.height(4.dp))
         }
@@ -5335,21 +5352,25 @@ fun ExitReviewDueCard(store: Store) {
 
 @Composable
 fun EntryRow(icon: String, title: String, sub: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().cardSurface()
+    // v165 与 MineListCard/HomeToolCard 同规格:细边框圆角18+左图标38+右箭头
+    Row(Modifier.fillMaxWidth().cardSurface(18.dp)
         .clickable(role = Role.Button) { onClick() }
-        .padding(horizontal = 14.dp, vertical = 10.dp),
+        .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer).padding(top = 8.dp))
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(title, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium,
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+            .background(Teal.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+            Text(icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, fontSize = 12.sp, lineHeight = 17.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
+        Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -5436,21 +5457,18 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
     Column(Modifier.fillMaxSize()) {
         TopBar("课程（必修48 · 选修18）")
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            contentPadding = PaddingValues(top = 10.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Text("必修学完放行 ${mandatoryGatePassedCount(store)}/48 课",
                     fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("必修 48 课", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    if (lockMsg.isNotEmpty()) Text(lockMsg, fontSize = 13.sp,
-                        lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = Teal,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(Teal.copy(alpha = 0.10f)).padding(12.dp))
-                }
+            if (lockMsg.isNotEmpty()) item {
+                Text(lockMsg, fontSize = 13.sp,
+                    lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = Teal,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                        .background(Teal.copy(alpha = 0.10f)).padding(14.dp))
             }
             if (LESSONS.isEmpty()) {
                 item {
@@ -5465,78 +5483,101 @@ fun RepeatView(store: Store, openLessons: () -> Unit, openLesson: (Lesson) -> Un
                 val modPending = lessons.sumOf { l ->
                     store.reviewQueue.count { it.kpId == kpIdForLesson(l.id) } }
                 item {
-                    Row(Modifier.fillMaxWidth().cardSurface(12.dp)
+                    Row(Modifier.fillMaxWidth().cardSurface(18.dp)
                         .clickable(role = Role.Button) {
                             expandedMods = if (mod in expandedMods) expandedMods - mod else expandedMods + mod
                         }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(mod, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal,
-                            modifier = Modifier.weight(1f))
-                        Text("已过关 $modPassed/${lessons.size} · ${lessons.size} 课" +
-                            (if (modFlags > 0) " · 需要加强 $modFlags" else "") +
-                            (if (modPending > 0) " · 待复测 $modPending" else "") +
-                            if (mod in expandedMods) " ▾" else " ▸",
-                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+                            .background(Teal.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                            Text(mod.take(2), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Teal)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(mod, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("已过关 $modPassed/${lessons.size} · ${lessons.size} 课" +
+                                (if (modFlags > 0) " · 需要加强 $modFlags" else "") +
+                                (if (modPending > 0) " · 待复测 $modPending" else ""),
+                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(if (mod in expandedMods) "▾" else "›", fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (mod in expandedMods) items(lessons, key = { it.id }) { l ->
                     val (main, sub) = lessonProgressStatus(store, l, flagLessonIds)
                     val unlockedL = lessonUnlocked(store, l, ctx)
-                    Row(Modifier.fillMaxWidth().cardSurface(12.dp)
+                    Row(Modifier.fillMaxWidth().cardSurface(18.dp)
                         .clickable(role = Role.Button) {
                             if (unlockedL) { lockMsg = ""; openLesson(l) }
                             else lockMsg = lessonLockMessage(store, l)
                         }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
-                            modifier = Modifier.width(40.dp))
+                        Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+                            .background(Teal.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                            Text(l.id, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Teal)
+                        }
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(l.title, fontSize = 15.sp, maxLines = 1,
+                            Text(l.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis)
                             Text("${l.mod} · ${l.mins} 分钟 · $sub", fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         StatusBadge(main, danger = unlockedL && main == "需要加强")
-                        Text(if (unlockedL) " ›" else "", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+                        Text(if (unlockedL) "›" else "", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
                     }
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth().cardSurface(12.dp)
+                Row(Modifier.fillMaxWidth().cardSurface(18.dp)
                     .clickable(role = Role.Button) { electivesOpen = !electivesOpen }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text("选修 18 课", fontWeight = FontWeight.Bold, fontSize = 17.sp,
-                        modifier = Modifier.weight(1f))
-                    Text(if (electivesOpen) "▾" else "▸",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
+                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+                        .background(Teal.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                        Text("选", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Teal)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("选修 18 课", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("不挡主线，练习解锁后可任意学", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(if (electivesOpen) "▾" else "›", fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (electivesOpen) items(electives, key = { "ele-" + it.id }) { l ->
                 val (main, sub) = lessonProgressStatus(store, l, flagLessonIds)
                 val unlockedL = lessonUnlocked(store, l, ctx)
-                Row(Modifier.fillMaxWidth().cardSurface(12.dp)
+                Row(Modifier.fillMaxWidth().cardSurface(18.dp)
                     .clickable(role = Role.Button) {
                         if (unlockedL) { lockMsg = ""; openLesson(l) }
                         else lockMsg = lessonLockMessage(store, l)
                     }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(l.id, fontWeight = FontWeight.Bold, color = Teal,
-                        modifier = Modifier.width(40.dp))
+                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+                        .background(Teal.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                        Text(l.id, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Teal)
+                    }
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(l.title, fontSize = 15.sp, maxLines = 1,
+                        Text(l.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                         Text("${l.mod} · 选修 · ${l.mins} 分钟 · $sub", fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     StatusBadge("选修 · $main",
                         danger = unlockedL && main == "需要加强")
-                    Text(if (unlockedL) " ›" else "", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+                    Text(if (unlockedL) "›" else "", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
                 }
             }
             item { Spacer(Modifier.height(4.dp)) }
@@ -5553,8 +5594,8 @@ fun PracticeView(store: Store, openQuiz: (String, String, Int) -> Unit, openLess
     Column(Modifier.fillMaxSize()) {
         TopBar("行测")
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (locked) {
                 LockedCard("行测还没开",
                     "先教会再刷题：过关 1 节必修课，这里自动开。模拟考试也在行测里，不单独列。",
@@ -5600,29 +5641,27 @@ fun CategoryListView(store: Store, openQuiz: (String, String, Int) -> Unit) {
         store.isoPoolCountsForDisplay()
     }
     val poolLoaded = remember(store.isoCount, store.isoVersion) { store.isoPoolLoaded() }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("行测共 $BANK_TOTAL 道（主库 $BANK_MAIN_TOTAL + 题包计分题 $BANK_POOL_TOTAL），计分池 $BANK_SCORED_TOTAL 道。" +
             if (poolLoaded) "题包计分题已按模块混入刷题、教学与模考，不再单独列。"
             else "题包还在加载，题包题先按应有 $BANK_POOL_TOTAL 道计，加载好自动对齐。",
             fontSize = 12.sp, lineHeight = 17.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().cardSurface(12.dp).padding(12.dp))
+            modifier = Modifier.fillMaxWidth().cardSurface(18.dp).padding(14.dp))
         FENBI_CATS.forEach { cat ->
-            Column(Modifier.fillMaxWidth().cardSurface(14.dp)) {
+            Column(Modifier.fillMaxWidth().cardSurface(18.dp)) {
                 Row(Modifier.fillMaxWidth()
                     .clickable {
                         val next = if (openId == cat.id) "" else cat.id
                         if (next != openId) openSub = ""
                         openId = next
                     }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(cat.icon, color = Teal, fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp, modifier = Modifier.size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(top = 8.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+                        .background(Teal.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                        Text(cat.icon, color = Teal, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(cat.name, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -7575,18 +7614,18 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
         TopBar("申论")
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
                 contentPadding = PaddingValues(top = 10.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     // 申论一对一带练轻量首屏:今日带练/能力诊断/二稿召回三入口,题库范文退辅助
                     val l13 = remember { LESSONS.firstOrNull { it.id == "L13" } }
                     val dueList = head?.dueList ?: emptyList()
                     val diag = head?.diag
                     val led = head?.led
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                         .background(Teal.copy(alpha = 0.10f))
-                        .border(1.dp, Teal.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                        .border(0.5.dp, Teal.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("✍️ 申论一对一带练", fontWeight = FontWeight.Bold,
                             fontSize = 16.sp, color = Teal)
                         Text("先看老师怎么做，再照着点、拼句子，最后才自己写。不用一上来空白写。",
@@ -7626,12 +7665,12 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
                                     "graded" -> "二稿已批改待复测"
                                     else -> "待写二稿"
                                 }
-                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                                     .background(MaterialTheme.colorScheme.surface)
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
                                     .then(if (entry != null) Modifier.clickable(
                                         role = Role.Button) { openEntry(entry) } else Modifier)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(2.dp)) {

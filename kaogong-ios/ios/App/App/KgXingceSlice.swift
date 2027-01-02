@@ -200,27 +200,47 @@ struct KgLegacyEntryCard: View {
     var sub: String
     var destination: () -> AnyView
 
+    // v165 文库8风五页统一:每项独立细边框圆角卡,左图标+中标题副标题+右箭头
+    private var glyph: String {
+        if title.contains("范文") { return "✎" }
+        if title.contains("时政") { return "▤" }
+        if title.contains("模考") || title.contains("模拟") { return "⏱" }
+        if title.contains("教学") { return "▶" }
+        if title.contains("分类") { return "▦" }
+        if title.contains("工具") { return "◫" }
+        return "○"
+    }
+
     var body: some View {
         NavigationLink {
             destination()
         } label: {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.body.weight(.semibold))
+                Text(glyph).font(.system(size: 17))
+                    .foregroundColor(kTeal)
+                    .frame(width: 38, height: 38)
+                    .background(kTeal.opacity(0.10))
+                    .cornerRadius(11)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body.weight(.bold))
                         .foregroundColor(.primary)
                         .multilineTextAlignment(.leading)
+                        .lineLimit(1)
                     Text(sub).font(.caption).foregroundColor(.secondary)
                         .multilineTextAlignment(.leading)
+                        .lineLimit(2)
                 }
-                Spacer()
-                Image(systemName: "chevron.right")
+                Spacer(minLength: 0)
+                Text("›").font(.system(size: 16, weight: .bold))
                     .foregroundColor(.secondary)
             }
-            .padding(16)
+            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle()) // v161 空白区也可点
             .background(Color(.secondarySystemBackground))
-            .cornerRadius(14)
+            .overlay(RoundedRectangle(cornerRadius: 18)
+                .stroke(Color.secondary.opacity(0.4), lineWidth: 0.5))
+            .cornerRadius(18)
         }
         .buttonStyle(.plain)
     }
@@ -373,7 +393,7 @@ struct KgStudyHomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
                     KgHumanHeader(title: "今天学什么",
                                   humanLine: practiceUnlocked
                                       ? "点下面大按钮接着上次往下学,不用自己挑。"
@@ -403,8 +423,6 @@ struct KgStudyHomeView: View {
                             // v157:继续学习续今日教学一条线,不直接跳行测刷题
                             if today != nil { goToday = true } else { goPractice = true }
                         }
-                        Text("书架:点一本就开始练这一块")
-                            .font(.headline).padding(.horizontal, 16)
                         KgBookshelfGrid(lessons: shelfLessons) { lesson in
                             selectedModule = lesson.id
                         }
@@ -519,7 +537,11 @@ struct KgXingceHomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    // v165 文库8风五页统一英文小字(只借布局)
+                    Text("00 / APTITUDE TEST").font(.caption2.weight(.medium))
+                        .tracking(2.4).foregroundColor(.secondary)
+                        .padding(.horizontal, 16)
                     if !practiceUnlocked {
                         // 行测页练习锁:未过关1节必修只显锁卡+去学(同旧
                         // PracticeView,模考/分类/模块入口一并藏在锁后;
@@ -550,16 +572,21 @@ struct KgXingceHomeView: View {
                     // v150 粉笔风用户报告卡(借结构):已做/答对/错题一眼看清
                     if let legacy = holder.legacyStore {
                         HStack(spacing: 12) {
+                            Text("▦").font(.system(size: 17)).foregroundColor(kTeal)
+                                .frame(width: 38, height: 38)
+                                .background(kTeal.opacity(0.10)).cornerRadius(11)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("我的报告").font(.body.weight(.semibold))
+                                Text("我的报告").font(.body.weight(.bold))
                                 Text("已做 \(legacy.doneDisplay) 题 · 答对 \(legacy.rightCount) 题 · 错题 \(legacy.wrongUnique) 道")
                                     .font(.caption).foregroundColor(.secondary)
                             }
-                            Spacer()
+                            Spacer(minLength: 0)
                         }
                         .padding(14)
                         .background(Color(.secondarySystemBackground))
-                        .cornerRadius(16)
+                        .overlay(RoundedRectangle(cornerRadius: 18)
+                            .stroke(Color.secondary.opacity(0.4), lineWidth: 0.5))
+                        .cornerRadius(18)
                         .padding(.horizontal, 16)
                     }
                     ForEach(kgXingceModules) { m in
@@ -568,11 +595,13 @@ struct KgXingceHomeView: View {
                                                legacyStore: legacyStore)
                         } label: {
                             HStack(spacing: 12) {
-                                Rectangle()
-                                    .fill(KgModulePalette.color(for: m.name))
-                                    .frame(width: 6)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(m.name).font(.body.weight(.semibold))
+                                Text(String(m.name.prefix(1))).font(.body.weight(.bold))
+                                    .foregroundColor(kTeal)
+                                    .frame(width: 38, height: 38)
+                                    .background(kTeal.opacity(0.10))
+                                    .cornerRadius(11)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(m.name).font(.body.weight(.bold))
                                     Text(m.humanLine).font(.caption)
                                         .foregroundColor(.secondary)
                                         .multilineTextAlignment(.leading)
@@ -586,13 +615,15 @@ struct KgXingceHomeView: View {
                                             .font(.caption2).foregroundColor(.secondary)
                                     }
                                 }
-                                Spacer()
-                                Image(systemName: "chevron.right")
+                                Spacer(minLength: 0)
+                                Text("›").font(.system(size: 16, weight: .bold))
                                     .foregroundColor(.secondary)
                             }
                             .padding(14)
                             .background(Color(.secondarySystemBackground))
-                            .cornerRadius(14)
+                            .overlay(RoundedRectangle(cornerRadius: 18)
+                                .stroke(Color.secondary.opacity(0.4), lineWidth: 0.5))
+                            .cornerRadius(18)
                         }
                         .buttonStyle(.plain)
                         .padding(.horizontal, 16)
