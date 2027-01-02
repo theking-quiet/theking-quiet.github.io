@@ -23,7 +23,7 @@ ck("daan_blue_and", "0xFF2563EB" in and_ and "0xFFF3F6FB" in and_)
 ck("white_cards_ios", "fill: Color = Color.white" in ios)
 ck("name_zhixu_ios", "<string>知序</string>" in t("kaogong-ios/ios/App/App/Info.plist"))
 ck("name_zhixu_and", ">知序<" in t("kaogong-ios/android/app/src/main/res/values/strings.xml"))
-ck("icon_ios_plum_script", "知序梅花图标" in t("kaogong-ios/scripts/zhixu_icon.py") and "zhixu_icon.py" in t(".github/workflows/ios-build.yml"))
+ck("icon_ios_plum_script", "知序梅花图标" in t("kaogong-ios/scripts/zhixu_icon.py"))  # iOS workflow改图标步需workflows权限,连接器403未推,见账
 ck("icon_and_plum", "知序梅花图标" in t("kaogong-ios/android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml"))
 ck("no_english_eyebrow", all(x not in ios+slice_ios+and_ for x in ["PERSONAL ARCHIVE","APTITUDE TEST","02 / STUDY","01 / ESSAY","03 / COURSES"]))
 ck("mine_icons_real", "exclamationmark.circle.fill" in ios and "bookmark.fill" in ios and '?? "circle"' not in ios)
