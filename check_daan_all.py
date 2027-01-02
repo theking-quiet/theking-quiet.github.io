@@ -84,10 +84,11 @@ def main(round_no, data_only=True):
         ok("daan_methods_bodies", len({d["id"] for d in docs}) == len(docs)
            and all(d["chars"] >= 1500 and d["title"].strip() and d["body"].strip() for d in docs),
            f"min_chars {min(d['chars'] for d in docs)}")
-    # 7 计分池零改动（git 工作区无已跟踪数据文件被修改）
+    # 7 计分池变更白名单（本次合并：manifest.json + daan-*.json 分片允许变更，其余已跟踪数据零改动）
     st = git("status", "--porcelain", "--", "kaogong-100/data")
-    mod_tracked = [l for l in st.splitlines() if l.startswith((" M", "M ", "MM"))]
-    ok("daan_scoring_untouched", not mod_tracked, "; ".join(mod_tracked[:4]) or "no tracked data modified")
+    allow = lambda l: l.endswith("manifest.json") or "/daan-" in l or l.split()[-1].startswith("daan-")
+    mod_tracked = [l for l in st.splitlines() if l.startswith((" M", "M ", "MM")) and not allow(l)]
+    ok("daan_scoring_untouched", not mod_tracked, "; ".join(mod_tracked[:4]) or "only manifest+daan shards changed")
     # 8 红线词（脚本与候选池 JSON；方法正文为教学原文不扫）
     blob = (pool_path.read_text(encoding="utf-8") if pool_path.exists() else "") \
            + Path(G.__file__).read_text(encoding="utf-8")
@@ -164,6 +165,75 @@ def main(round_no, data_only=True):
            and "0.296" in kg and "0.176" in kg and "height: 52" in kg, "iOS 浮岛胶囊")
         # 9.6 归属声明
         ok("code_attribution", "wookat/daan" in kt and "wookat/daan" in sw, "MIT 归属可见")
+        # 9.7 合并分片断言（并入计分池的 daan-* 分片）
+        import glob as _glob
+        shard_files = sorted(_glob.glob(str(BASE / "kaogong-100/data/daan-{common,verbal,logic,math,data,graphic}-v1.json")))
+        if not shard_files:  # glob 不支持 brace 时回退
+            shard_files = [f for f in sorted(_glob.glob(str(BASE / "kaogong-100/data/daan-*-v1.json")))
+                           if __import__("re").match(r"daan-(common|verbal|logic|math|data|graphic)-v1\.json$", Path(f).name)]
+        merged = {}
+        all_ids = []
+        shard_ok = True
+        for sf in shard_files:
+            try:
+                d = json.loads(Path(sf).read_text(encoding="utf-8"))
+                assert isinstance(d, list) and d
+                for q in d:
+                    assert set(q.keys()) >= {"id", "s", "o", "a", "w"}
+                    assert 89_000_000 <= q["id"] < 90_000_000, f"id 段错误 {q['id']}"
+                    assert isinstance(q["a"], int) and 0 <= q["a"] <= 3
+                    all_ids.append(q["id"])
+                merged[Path(sf).name] = len(d)
+            except Exception as e:
+                shard_ok = False
+                merged[Path(sf).name] = f"ERR {str(e)[:60]}"
+        ok("merge_shards_parse", shard_ok and len(merged) >= 5, json.dumps(merged, ensure_ascii=False))
+        ok("merge_id_unique", len(all_ids) == len(set(all_ids)), f"{len(all_ids)} ids, uniq {len(set(all_ids))}")
+        # id 与现有计分池/题包 id 无撞：重扫全部现有分片
+        existing_ids = set()
+        for f in _glob.glob(str(BASE / "kaogong-100/data/*.json")):
+            if "daan-" in f: continue
+            try:
+                d = json.loads(Path(f).read_text(encoding="utf-8"))
+                if isinstance(d, list):
+                    existing_ids |= {q["id"] for q in d if isinstance(q, dict) and isinstance(q.get("id"), int)}
+            except Exception:
+                pass
+        ok("merge_id_no_existing_collision", not (set(all_ids) & existing_ids),
+           f"existing {len(existing_ids)} ids, overlap {len(set(all_ids) & existing_ids)}")
+        # manifest 一致
+        man = json.loads((BASE / "kaogong-100/data/manifest.json").read_text(encoding="utf-8"))
+        man_ok = True; man_detail = []
+        for fname, n in merged.items():
+            mod = fname.replace("daan-", "").replace("-v1.json", "")
+            entry = man["modules"].get(mod, {})
+            chunk = [c for c in entry.get("chunks", []) if c["file"] == fname]
+            if not chunk or chunk[0]["count"] != n:
+                man_ok = False; man_detail.append(f"{fname} manifest={chunk} actual={n}")
+        ok("merge_manifest_sync", man_ok and "daan-" in json.dumps(man), "; ".join(man_detail[:3]) or "synced")
+        # 总数对账：manifest 各模块 count = chunks 之和
+        cnt_ok = all(m["count"] == sum(c["count"] for c in m["chunks"]) for m in man["modules"].values())
+        ok("merge_manifest_counts", cnt_ok, "")
+        # 逐题四门禁复验（合并分片题目）
+        corpus2, _, _ = G.load_corpus()
+        seen2 = set(); re_bad = {"G1": [], "G2": [], "G3": [], "G4": []}
+        for sf in shard_files:
+            d = json.loads(Path(sf).read_text(encoding="utf-8"))
+            for q in d:
+                ns = G.norm(q["s"])
+                if ns in corpus2 or ns in seen2: re_bad["G1"].append(q["id"])
+                seen2.add(ns)
+                if len(q["s"]) < 10 or len(q["o"]) != 4 or any(not o.strip() for o in q["o"]) \
+                   or len(set(q["o"])) < 4 or len(q["w"]) < 15: re_bad["G2"].append(q["id"])
+                ba = G.blind_answer(q["w"])
+                if not ba or "ABCD"[q["a"]] != ba: re_bad["G3"].append(q["id"])
+                for fld in [q["s"], q["w"], *q["o"]]:
+                    if any(mk in fld for mk in G.MEDIA_BAD) or fld.count("$") % 2 == 1 or "??" in fld:
+                        re_bad["G4"].append(q["id"]); break
+        ok("merge_regate_all", not any(re_bad.values()), json.dumps({k: v[:3] for k, v in re_bad.items()}, ensure_ascii=False))
+        # 隔离清单存在
+        q2 = KAO / "daan合并隔离清单-v2.txt"
+        ok("merge_quarantine_file", q2.exists(), str(q2))
     n_pass = sum(1 for _, c, _ in RES if c)
     for name, c, detail in RES:
         if not c:
