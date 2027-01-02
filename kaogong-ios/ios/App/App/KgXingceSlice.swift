@@ -351,6 +351,7 @@ struct KgStudyHomeView: View {
     // 子任务 F:旧 Store 同一实例(根视图同步传入),练习锁判定源
     var legacyStore: Store? = nil
     @State private var goPractice = false
+    @State private var goToday = false
 
     private var practiceUnlocked: Bool {
         holder.practiceUnlocked(legacyStore: legacyStore)
@@ -397,7 +398,8 @@ struct KgStudyHomeView: View {
                                 headline: "继续学习",
                                 humanLine: "先看老师做一题,再照着做,最后自己做一题。",
                                 buttonTitle: "继续学习")) {
-                            goPractice = true
+                            // v157:继续学习续今日教学一条线,不直接跳行测刷题
+                            if today != nil { goToday = true } else { goPractice = true }
                         }
                         Text("书架:点一本就开始练这一块")
                             .font(.headline).padding(.horizontal, 16)
@@ -469,6 +471,9 @@ struct KgStudyHomeView: View {
                 .padding(.top, 16)
             }
             .navigationTitle("学习")
+            .navigationDestination(isPresented: $goToday) {
+                if let today { today() }
+            }
             .navigationDestination(isPresented: $goPractice) {
                 KgXingceHomeView(holder: holder, mock: mock, cats: cats,
                                  legacyStore: legacyStore)

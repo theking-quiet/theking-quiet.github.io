@@ -599,15 +599,8 @@ private fun KgSliceCore(
                         onGoTab(0)
                         route = KgSliceRoute.QuestionList(key)
                     },
-                    onContinue = {
-                        val m = progress.module
-                        if (m != null && kgXingceModule(m) != null) {
-                            onGoTab(0)
-                            route = KgSliceRoute.QuestionList(m)
-                        } else {
-                            onGoTab(0)
-                        }
-                    },
+                    // v157:继续学习续今日教学一条线,不直接跳行测刷题
+                    onContinue = { goLearn() },
                     onOpenShizheng = { route = KgSliceRoute.ShizhengList },
                     onOpenTodayTeaching = onOpenTodayTeaching,
                     onOpenMock = onOpenMock,
