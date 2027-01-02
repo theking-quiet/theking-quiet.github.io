@@ -187,7 +187,7 @@ def func_body_masked(masked, start_pat, must_contain=None):
 def check_scope():
     try:
         status = subprocess.run(['git', '-C', ROOT, '-c', 'core.quotepath=false', 'status', '--porcelain'], capture_output=True, text=True, encoding='utf-8').stdout
-        diff_names = subprocess.run(['git', '-C', ROOT, 'diff', 'origin/main', '--name-only'], capture_output=True, text=True, encoding='utf-8').stdout
+        diff_names = subprocess.run(['git', '-C', ROOT, '-c', 'core.quotepath=false', 'diff', 'origin/main', '--name-only'], capture_output=True, text=True, encoding='utf-8').stdout
     except Exception as e:
         return ok('diff_scope', False, f'git 调用失败 {e!r}')
     changed = set()
