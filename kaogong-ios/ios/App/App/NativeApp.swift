@@ -4762,6 +4762,7 @@ struct QuizView: View {
     let title: String
     var count: Int = 10
     var onFinish: ((Int, Int) -> Void)? = nil
+    var biliMode: Bool = false // v169 B站看后练5题:完成页提示 5 题对 3 题才算看懂
     @State var startAt = Date()
     @State var times: [Int] = []
     @State var reportedFinish = false
@@ -4832,6 +4833,12 @@ struct QuizView: View {
                     VStack(spacing: 12) {
                         Text("本组完成").font(.title).bold()
                         Text("\(score) / \(questions.count)").font(.largeTitle).bold().foregroundColor(kTeal)
+                        if biliMode {
+                            Text(score >= 3 ? "看后练5题：对 \(score)/\(questions.count) · 看懂了 ✓ 已自动标「已看」" : "看后练5题：对 \(score)/\(questions.count) · 5 题对 3 题才算看懂，建议回看视频对应片段再练一遍")
+                                .font(.subheadline).bold()
+                                .foregroundColor(score >= 3 ? kTeal : .red)
+                                .multilineTextAlignment(.center)
+                        }
                         Text("练后小报告：正确率 \(questions.isEmpty ? 0 : score * 100 / questions.count)\u{2060}% · 总用时 \(times.reduce(0, +)) 秒 · 平均 \(times.isEmpty ? 0 : times.reduce(0, +) / times.count) 秒/题 · 错题 \(questions.count - score) 道已进错题本")
                             .font(.subheadline).foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
@@ -5326,45 +5333,46 @@ struct ReciteView: View {
 }
 
 // B站精选视频学习路径(2026-12-17):24条外链,数据同 data/bilibili-path.json,内置保离线
-struct BiliVideo: Identifiable { let n: Int; let bv: String; let title: String; let up: String; let url: String; let cat: String; let summary: String; var id: String { bv }
+// v169: mins=时长(分钟,0未标); lessonId=对应课; subKey=看后练5题的小类键(fenbi-categories 键,空=无练题)
+struct BiliVideo: Identifiable { let n: Int; let bv: String; let title: String; let up: String; let url: String; let cat: String; let summary: String; let mins: Int; let lessonId: String; let subKey: String; var id: String { bv }
     var shortTitle: String { [1: "零基础系统课·行测+申论", 2: "图形推理四类", 3: "逻辑判断四类", 4: "论证推理", 5: "类比推理", 6: "定义判断", 7: "立体图形推理", 8: "图推刷题·以练代背", 9: "省考图推刷题", 10: "言语选词真题串讲", 11: "言语错题复盘", 12: "工程问题口诀", 13: "数量复盘秒杀法", 14: "资料速算5法", 15: "花生资料深度复盘", 16: "半月谈常识课", 17: "党史口诀88条", 18: "地理口诀88条", 19: "文学科技常识", 20: "历史朝代口诀歌", 21: "常识快问快答", 22: "申论一口气学完", 23: "申论大作文", 24: "国考大作文带写"][n] ?? title } }
 struct BiliGroup: Identifiable { let name: String; let goal: String; let items: [BiliVideo]; var id: String { name } }
 let kBiliGroups: [BiliGroup] = [
     .init(name: "模块1 · 零基础总览", goal: "先摸清行测+申论全貌，再分模块学", items: [
-        .init(n: 1, bv: "BV1Jm6eYgEdf", title: "（允许白嫖）一套可能是B站最系统的公务员考试教程| 零基础考公基础学习网课 | 行测+申论合集精讲 | 国考、省考通用 | 考公知识点、技巧讲解", up: "白衣染i霜华", url: "https://www.bilibili.com/video/BV1Jm6eYgEdf/", cat: "言语理解与表达", summary: "126集全模块系统课，言语部分包括中心理解高频考点、曲线救国法、选项区分，以及逻辑填空高频考点与词语专项，播放量15.1万。通用方法：中心理解题先抓关联词与主题词、区分文段结构；逻辑填空先分析语境逻辑关系再辨析词语。易错点是把选项当文段主旨、凭第一印象选成语。适合零基础按顺序打基础，单看言语部分即可，不必一次刷完全部126集。"),
+        .init(n: 1, bv: "BV1Jm6eYgEdf", title: "（允许白嫖）一套可能是B站最系统的公务员考试教程| 零基础考公基础学习网课 | 行测+申论合集精讲 | 国考、省考通用 | 考公知识点、技巧讲解", up: "白衣染i霜华", url: "https://www.bilibili.com/video/BV1Jm6eYgEdf/", cat: "言语理解与表达", summary: "126集全模块系统课，言语部分包括中心理解高频考点、曲线救国法、选项区分，以及逻辑填空高频考点与词语专项，播放量15.1万。通用方法：中心理解题先抓关联词与主题词、区分文段结构；逻辑填空先分析语境逻辑关系再辨析词语。易错点是把选项当文段主旨、凭第一印象选成语。适合零基础按顺序打基础，单看言语部分即可，不必一次刷完全部126集。", mins: 0, lessonId: "L1", subKey: "言语理解与表达/逻辑填空"),
     ]),
     .init(name: "模块2 · 判断推理", goal: "图推→逻辑→类比→定义→立体，欧阳疯打底再刷题", items: [
-        .init(n: 2, bv: "BV1KYLS6ZECn", title: "2小时搞定图形推理（位置类+样式类+属性类+数量类）", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1KYLS6ZECn/", cat: "判断推理", summary: "合集《7小时带你学完判断推理》第1集，1个半小时讲完图形推理四大高频考点：位置类、样式类、属性类、数量类，投稿者不卖课不引流、纯公益分享，8.3万播放。通用方法：先定性（曲直、对称、开闭）再定量（点线面角素），位置类想平移旋转翻转。易错点是见图就数数、不先判断考法，难题恋战拖时间。适合图推零基础先立框架，再配合刷题巩固。"),
-        .init(n: 3, bv: "BV1soLU6pEcR", title: "2小时搞定逻辑判断（翻译推理、真假推理、组合排列、相似结构）", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1soLU6pEcR/", cat: "判断推理", summary: "同一合集第4集，1个多小时讲逻辑判断四大模块：翻译推理、真假推理、组合排列、相似结构，11.5万播放。通用方法：翻译推理先画符号再推导，真假推理找矛盾与反对关系，组合排列用排除法与代入法，相似结构抓论证结构对应。易错点是翻译符号画错、排列题硬推不代入。适合逻辑判断想系统过一遍的考生。"),
-        .init(n: 4, bv: "BV13rLU6eESj", title: "2小时搞定逻辑推理（加强论证、削弱论证、解释说明、归纳推理）", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV13rLU6eESj/", cat: "判断推理", summary: "同一合集第5集，1个半小时讲加强论证、削弱论证、解释说明、归纳推理四种论证题，3.8万播放。通用方法：先找论点论据、辨明论证结构，再看选项是搭桥还是拆桥；削弱题优先找因果倒置与另有他因，归纳题只选“可能”不选“必然”。易错点是没读清论点就看选项、把无关项当削弱。适合论证题正确率不稳时系统过一遍。"),
-        .init(n: 5, bv: "BV1JTLS61EVj", title: "1小时搞定类比推理", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1JTLS61EVj/", cat: "判断推理", summary: "同一合集第3集，56分钟讲完类比推理四大题型：外延关系、内涵关系、语义关系、语法关系，4.5万播放。通用方法：先判词项间的关系类型（种属、并列、对应），再用造句法验证选项，语义题抓感情色彩与程度轻重。易错点是只看表面词义、忽视二级辨析。适合类比推理想快速成体系的考生，1小时看完就能上手刷题。"),
-        .init(n: 6, bv: "BV1QPLD6iEwF", title: "1 小时搞定定义判断", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1QPLD6iEwF/", cat: "判断推理", summary: "判断推理最后一块拼图，仅 34 分钟、性价比最高。"),
-        .init(n: 7, bv: "BV15jLS6zE6f", title: "图形推理：折叠、拼合、截面、视图", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV15jLS6zE6f/", cat: "判断推理", summary: "补上必看图推课之外的立体题短板：折叠、视图、截面、拼合一次讲全。"),
-        .init(n: 8, bv: "BV12ujR6kEUH", title: "以练代背，夯实基础(一)", up: "超格刘义恒", url: "https://www.bilibili.com/video/BV12ujR6kEUH/", cat: "判断推理", summary: "刘义恒图推刷题合集第1集（共14集、256.2万播放），54分钟练10道题，边练边背思维导图，专攻考试最高频考点，66.2万播放。通用方法：每道题先想考法再动手，练完对照导图复盘规律，定性定量位置立体四类轮换练。易错点是只看答案不复盘、刷题不归纳。适合跟完图推理论课后，用每天10题把框架练成条件反射。"),
-        .init(n: 9, bv: "BV1JLqzBKEMW", title: "26省考海海刷判断推理〔图推刷题1〕", up: "相小兮", url: "https://www.bilibili.com/video/BV1JLqzBKEMW/", cat: "判断推理", summary: "本期是26省考图推刷题合集，给出四组共40道题的答案，并附一套图推方法框架：定性看曲直、对称、开闭，定量数点线面角素，位置想平移旋转翻转，立体看展开图与截面；汉字题先按汉字本身想笔画偏旁，再按图形想线条与封闭区域。易错点是单题恋战拖垮整体时间，作者建议先用几分钟拿下简单题，难题留到涂卡时再看。该视频发布不久，播放量尚低。"),
+        .init(n: 2, bv: "BV1KYLS6ZECn", title: "2小时搞定图形推理（位置类+样式类+属性类+数量类）", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1KYLS6ZECn/", cat: "判断推理", summary: "合集《7小时带你学完判断推理》第1集，1个半小时讲完图形推理四大高频考点：位置类、样式类、属性类、数量类，投稿者不卖课不引流、纯公益分享，8.3万播放。通用方法：先定性（曲直、对称、开闭）再定量（点线面角素），位置类想平移旋转翻转。易错点是见图就数数、不先判断考法，难题恋战拖时间。适合图推零基础先立框架，再配合刷题巩固。", mins: 90, lessonId: "L4", subKey: "判断推理/图形推理"),
+        .init(n: 3, bv: "BV1soLU6pEcR", title: "2小时搞定逻辑判断（翻译推理、真假推理、组合排列、相似结构）", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1soLU6pEcR/", cat: "判断推理", summary: "同一合集第4集，1个多小时讲逻辑判断四大模块：翻译推理、真假推理、组合排列、相似结构，11.5万播放。通用方法：翻译推理先画符号再推导，真假推理找矛盾与反对关系，组合排列用排除法与代入法，相似结构抓论证结构对应。易错点是翻译符号画错、排列题硬推不代入。适合逻辑判断想系统过一遍的考生。", mins: 70, lessonId: "L6", subKey: "判断推理/逻辑判断"),
+        .init(n: 4, bv: "BV13rLU6eESj", title: "2小时搞定逻辑推理（加强论证、削弱论证、解释说明、归纳推理）", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV13rLU6eESj/", cat: "判断推理", summary: "同一合集第5集，1个半小时讲加强论证、削弱论证、解释说明、归纳推理四种论证题，3.8万播放。通用方法：先找论点论据、辨明论证结构，再看选项是搭桥还是拆桥；削弱题优先找因果倒置与另有他因，归纳题只选“可能”不选“必然”。易错点是没读清论点就看选项、把无关项当削弱。适合论证题正确率不稳时系统过一遍。", mins: 90, lessonId: "L6", subKey: "判断推理/逻辑判断"),
+        .init(n: 5, bv: "BV1JTLS61EVj", title: "1小时搞定类比推理", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1JTLS61EVj/", cat: "判断推理", summary: "同一合集第3集，56分钟讲完类比推理四大题型：外延关系、内涵关系、语义关系、语法关系，4.5万播放。通用方法：先判词项间的关系类型（种属、并列、对应），再用造句法验证选项，语义题抓感情色彩与程度轻重。易错点是只看表面词义、忽视二级辨析。适合类比推理想快速成体系的考生，1小时看完就能上手刷题。", mins: 56, lessonId: "L5", subKey: "判断推理/类比推理"),
+        .init(n: 6, bv: "BV1QPLD6iEwF", title: "1 小时搞定定义判断", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV1QPLD6iEwF/", cat: "判断推理", summary: "判断推理最后一块拼图，仅 34 分钟、性价比最高。", mins: 34, lessonId: "L5", subKey: "判断推理/定义判断"),
+        .init(n: 7, bv: "BV15jLS6zE6f", title: "图形推理：折叠、拼合、截面、视图", up: "公考欧阳疯", url: "https://www.bilibili.com/video/BV15jLS6zE6f/", cat: "判断推理", summary: "补上必看图推课之外的立体题短板：折叠、视图、截面、拼合一次讲全。", mins: 0, lessonId: "L4", subKey: "判断推理/图形推理"),
+        .init(n: 8, bv: "BV12ujR6kEUH", title: "以练代背，夯实基础(一)", up: "超格刘义恒", url: "https://www.bilibili.com/video/BV12ujR6kEUH/", cat: "判断推理", summary: "刘义恒图推刷题合集第1集（共14集、256.2万播放），54分钟练10道题，边练边背思维导图，专攻考试最高频考点，66.2万播放。通用方法：每道题先想考法再动手，练完对照导图复盘规律，定性定量位置立体四类轮换练。易错点是只看答案不复盘、刷题不归纳。适合跟完图推理论课后，用每天10题把框架练成条件反射。", mins: 54, lessonId: "L4", subKey: "判断推理/图形推理"),
+        .init(n: 9, bv: "BV1JLqzBKEMW", title: "26省考海海刷判断推理〔图推刷题1〕", up: "相小兮", url: "https://www.bilibili.com/video/BV1JLqzBKEMW/", cat: "判断推理", summary: "本期是26省考图推刷题合集，给出四组共40道题的答案，并附一套图推方法框架：定性看曲直、对称、开闭，定量数点线面角素，位置想平移旋转翻转，立体看展开图与截面；汉字题先按汉字本身想笔画偏旁，再按图形想线条与封闭区域。易错点是单题恋战拖垮整体时间，作者建议先用几分钟拿下简单题，难题留到涂卡时再看。该视频发布不久，播放量尚低。", mins: 0, lessonId: "L4", subKey: "判断推理/图形推理"),
     ]),
     .init(name: "模块3 · 言语理解", goal: "系统课打底，复盘课学错题怎么复盘", items: [
-        .init(n: 10, bv: "BV1dqhi6rEJB", title: "（已完结）（适用于：公务员考试 行测/申论 学科 国考 省考 事业单位 选调生 三支一扶 多省联考）上岸村加油杯", up: "上岸村张弓言语", url: "https://www.bilibili.com/video/BV1dqhi6rEJB/", cat: "言语理解与表达", summary: "本合集把2025、2026两年的选词填空真题按首字母分成13节、每节上下两讲系统串讲，是投稿者十余年教学精华的免费公益课。逻辑填空的通用方法是先看语境找逻辑对应（转折、递进、并列、解释说明），再辨词语（含义侧重、程度轻重、感情色彩、固定搭配），最后结合文段整体验证。易错点是只凭语感选词、忽视前后呼应的提示词。建议按顺序跟练，把高频实词成语的辨析积累成自己的词表。"),
-        .init(n: 11, bv: "BV1MEME6pE37", title: "言语复盘完整教学：错题复盘方法", up: "上岸村张弓言语", url: "https://www.bilibili.com/video/BV1MEME6pE37/", cat: "言语理解与表达", summary: "专讲言语错题复盘方法，帮突破正确率瓶颈，7 分钟短课，时间性价比高。"),
+        .init(n: 10, bv: "BV1dqhi6rEJB", title: "（已完结）（适用于：公务员考试 行测/申论 学科 国考 省考 事业单位 选调生 三支一扶 多省联考）上岸村加油杯", up: "上岸村张弓言语", url: "https://www.bilibili.com/video/BV1dqhi6rEJB/", cat: "言语理解与表达", summary: "本合集把2025、2026两年的选词填空真题按首字母分成13节、每节上下两讲系统串讲，是投稿者十余年教学精华的免费公益课。逻辑填空的通用方法是先看语境找逻辑对应（转折、递进、并列、解释说明），再辨词语（含义侧重、程度轻重、感情色彩、固定搭配），最后结合文段整体验证。易错点是只凭语感选词、忽视前后呼应的提示词。建议按顺序跟练，把高频实词成语的辨析积累成自己的词表。", mins: 0, lessonId: "L1", subKey: "言语理解与表达/逻辑填空"),
+        .init(n: 11, bv: "BV1MEME6pE37", title: "言语复盘完整教学：错题复盘方法", up: "上岸村张弓言语", url: "https://www.bilibili.com/video/BV1MEME6pE37/", cat: "言语理解与表达", summary: "专讲言语错题复盘方法，帮突破正确率瓶颈，7 分钟短课，时间性价比高。", mins: 7, lessonId: "L2", subKey: "言语理解与表达/片段阅读"),
     ]),
     .init(name: "模块4 · 数量与资料", goal: "数量抓工程等高频，资料先速算再深度复盘", items: [
-        .init(n: 12, bv: "BV13kTYzEELa", title: "数量关系——工程混合", up: "公考夏老师", url: "https://www.bilibili.com/video/BV13kTYzEELa/", cat: "数量关系", summary: "1分多钟的口诀短视频，讲工程问题中合作时间的判断口诀：甲乙合作用时介于两甲和两乙之间。通用方法：工程问题先设工作总量为1或取效率的最小公倍数赋值，再用“工作量÷效率和=合作时间”求解；合作时间一定比单独最快的人更短、比单独最慢的人更快。易错点是把合作时间误算成两人时间相加或直接取平均。适合当作工程问题的速记口诀，配合题库练几道合作题巩固。"),
-        .init(n: 13, bv: "BV1i66pBREja", title: "7分钟全对？数量复盘这样才对！第9季模考，全是母题！！！", up: "灰兔", url: "https://www.bilibili.com/video/BV1i66pBREja", cat: "数量关系", summary: "以粉笔模考大赛第九季数量关系全题为素材复盘，播放量4.6万，定位是15年数量名师的秒杀讲解：拒绝硬算，强调用数字特性、倍数整除、代入排除等方法40秒左右解一题。通用要点：先看选项找整除与倍数特征，能代入验证就不列方程；工程、行程、排列组合等母题要先认题型再套方法。易错点是每题都列方程死算、不会用选项反推。适合有基础后跟练提速。"),
-        .init(n: 14, bv: "BV1pXnwz7EXX", title: "资料分析——5种速算方法", up: "公考夏老师", url: "https://www.bilibili.com/video/BV1pXnwz7EXX", cat: "资料分析", summary: "投稿者的资料速算短视频，简介只有“资料速算学会这5种方法就够了”，同系列还覆盖截位直除、百化分、错位加减、差分法、增长量速算等。通用方法：先看选项差距定精度，差距大可截位估算，差距小再精算；百分数先化成常用分数（如1/7约等于14.3%）；比大小用差分法或直除首位。易错点是不看选项直接硬算、基期与现期公式混用。适合资料入门后当作速算工具箱逐个练熟。"),
-        .init(n: 15, bv: "BV1yCpM6sEnE", title: "花生资料分析2小时深度复盘", up: "阳兮", url: "https://www.bilibili.com/video/BV1yCpM6sEnE", cat: "资料分析", summary: "2小时复盘花生十三资料分析全部考点，播放量4.7万，简介明确说不只讲知识点，也讲学习的侧重点与方法选择；合集另有提速篇，包括识别题型、找数、速算技巧大全、分析优化与误差分析。通用方法：先读题干定考点再去材料找数，基期量用现期除以（1+增长率），增长量用现期乘增长率再除以（1+增长率），比重与平均数注意两期比较的方向。易错点是找错统计口径、把同比当环比。适合学过一遍资料后来系统梳理。"),
+        .init(n: 12, bv: "BV13kTYzEELa", title: "数量关系——工程混合", up: "公考夏老师", url: "https://www.bilibili.com/video/BV13kTYzEELa/", cat: "数量关系", summary: "1分多钟的口诀短视频，讲工程问题中合作时间的判断口诀：甲乙合作用时介于两甲和两乙之间。通用方法：工程问题先设工作总量为1或取效率的最小公倍数赋值，再用“工作量÷效率和=合作时间”求解；合作时间一定比单独最快的人更短、比单独最慢的人更快。易错点是把合作时间误算成两人时间相加或直接取平均。适合当作工程问题的速记口诀，配合题库练几道合作题巩固。", mins: 2, lessonId: "L41", subKey: "数量关系/行程与工程"),
+        .init(n: 13, bv: "BV1i66pBREja", title: "7分钟全对？数量复盘这样才对！第9季模考，全是母题！！！", up: "灰兔", url: "https://www.bilibili.com/video/BV1i66pBREja", cat: "数量关系", summary: "以粉笔模考大赛第九季数量关系全题为素材复盘，播放量4.6万，定位是15年数量名师的秒杀讲解：拒绝硬算，强调用数字特性、倍数整除、代入排除等方法40秒左右解一题。通用要点：先看选项找整除与倍数特征，能代入验证就不列方程；工程、行程、排列组合等母题要先认题型再套方法。易错点是每题都列方程死算、不会用选项反推。适合有基础后跟练提速。", mins: 0, lessonId: "L7", subKey: "数量关系/方程与经济利润"),
+        .init(n: 14, bv: "BV1pXnwz7EXX", title: "资料分析——5种速算方法", up: "公考夏老师", url: "https://www.bilibili.com/video/BV1pXnwz7EXX", cat: "资料分析", summary: "投稿者的资料速算短视频，简介只有“资料速算学会这5种方法就够了”，同系列还覆盖截位直除、百化分、错位加减、差分法、增长量速算等。通用方法：先看选项差距定精度，差距大可截位估算，差距小再精算；百分数先化成常用分数（如1/7约等于14.3%）；比大小用差分法或直除首位。易错点是不看选项直接硬算、基期与现期公式混用。适合资料入门后当作速算工具箱逐个练熟。", mins: 0, lessonId: "L19", subKey: "资料分析/综合分析"),
+        .init(n: 15, bv: "BV1yCpM6sEnE", title: "花生资料分析2小时深度复盘", up: "阳兮", url: "https://www.bilibili.com/video/BV1yCpM6sEnE", cat: "资料分析", summary: "2小时复盘花生十三资料分析全部考点，播放量4.7万，简介明确说不只讲知识点，也讲学习的侧重点与方法选择；合集另有提速篇，包括识别题型、找数、速算技巧大全、分析优化与误差分析。通用方法：先读题干定考点再去材料找数，基期量用现期除以（1+增长率），增长量用现期乘增长率再除以（1+增长率），比重与平均数注意两期比较的方向。易错点是找错统计口径、把同比当环比。适合学过一遍资料后来系统梳理。", mins: 120, lessonId: "L9", subKey: "资料分析/增长"),
     ]),
     .init(name: "模块5 · 常识与政治", goal: "半月谈系统过，李梦娇口诀磨耳朵", items: [
-        .init(n: 16, bv: "BV1AT4y1B7xb", title: "半月谈讲常识", up: "半月谈公考", url: "https://www.bilibili.com/video/BV1AT4y1B7xb/", cat: "常识判断", summary: "半月谈官方账号的常识课，10集：政治常识5集、历史常识2集、地理常识2集、文学常识1集，每集约50分钟，88.7万播放。通用方法：按专题系统学，政治先抓理论考点，历史地理文学按高频考点串讲，学完一集做一组常识题。注意政治常识部分是2022年录制，时政考点以最新为准。适合常识想系统补基础的考生，每天一集慢慢过。"),
-        .init(n: 17, bv: "BV1DY41167T9", title: "常识速记口诀88条-中共党史", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1DY41167T9/", cat: "常识判断", summary: "《常识速记口诀88条》的党史部分，84.4万播放。通用方法：党史按时间线成串记，会议、决议、转折点用口诀定位年代，再串政策与人物；先记大事件顺序，再补细节。易错点是年代混淆、会议与决议张冠李戴。适合党史零散记不住时跟着口诀过一遍，再配合题库里的常识题巩固。"),
-        .init(n: 18, bv: "BV1Q58BzHE5y", title: "考公考编必看 | 李梦娇常识速记口诀88条", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1Q58BzHE5y/", cat: "常识判断", summary: "李梦娇《常识速记口诀88条》的地理部分（口诀85-88），127.6万播放，视频会随88条持续更新。通用方法：地理按中国地理、世界地理、自然地理成串记，山脉、河流、气候用口诀带背，边唱边记比干背快。易错点是孤立背知识点、经纬度与气候带张冠李戴。适合常识地理薄弱时集中背一遍，睡前磨耳朵效果更好。"),
-        .init(n: 19, bv: "BV1SWtA6hEFp", title: "文学科技常识六", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1SWtA6hEFp/", cat: "常识判断", summary: "文学常识快问快答，针对日常耳熟能详却极易踩坑的文学知识点做自测。投稿者有15年公考从业经验，主编《常识速记口诀88条》《常识9大绝技》。通用方法：常识重在平时积累，文学部分按朝代、作家、作品、体裁成串记忆，科技部分抓高频概念与生活应用；做题先排除明显错误项。易错点是把相似作家作品张冠李戴、凭印象作答。建议搭配她的口诀课成体系背诵。"),
-        .init(n: 20, bv: "BV1P7411z7DH", title: "历史朝代口诀歌", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1P7411z7DH/", cat: "常识判断", summary: "一首歌唱完中国历史朝代顺序，63.1万播放，投稿者说“上万小伙伴反映考场上直接秒杀真题”。通用方法：先会唱朝代顺序，再往每个朝代里填代表人物、事件与制度；朝代歌解决“先后顺序”，细节靠题库补。易错点是只会唱不会用、朝代与事件对不上号。适合历史朝代顺序总记混时背下来，一劳永逸。"),
-        .init(n: 21, bv: "BV1rBm8YLEAT", title: "挑战国考常识问答：3 分钟快问快答", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1rBm8YLEAT/", cat: "常识判断", summary: "3 分钟快问快答自测，98 万播放验证过的考前查漏，碎片时间就能测出常识盲区。"),
+        .init(n: 16, bv: "BV1AT4y1B7xb", title: "半月谈讲常识", up: "半月谈公考", url: "https://www.bilibili.com/video/BV1AT4y1B7xb/", cat: "常识判断", summary: "半月谈官方账号的常识课，10集：政治常识5集、历史常识2集、地理常识2集、文学常识1集，每集约50分钟，88.7万播放。通用方法：按专题系统学，政治先抓理论考点，历史地理文学按高频考点串讲，学完一集做一组常识题。注意政治常识部分是2022年录制，时政考点以最新为准。适合常识想系统补基础的考生，每天一集慢慢过。", mins: 50, lessonId: "L20", subKey: "政治理论/新思想"),
+        .init(n: 17, bv: "BV1DY41167T9", title: "常识速记口诀88条-中共党史", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1DY41167T9/", cat: "常识判断", summary: "《常识速记口诀88条》的党史部分，84.4万播放。通用方法：党史按时间线成串记，会议、决议、转折点用口诀定位年代，再串政策与人物；先记大事件顺序，再补细节。易错点是年代混淆、会议与决议张冠李戴。适合党史零散记不住时跟着口诀过一遍，再配合题库里的常识题巩固。", mins: 0, lessonId: "L56", subKey: "政治理论/毛中特"),
+        .init(n: 18, bv: "BV1Q58BzHE5y", title: "考公考编必看 | 李梦娇常识速记口诀88条", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1Q58BzHE5y/", cat: "常识判断", summary: "李梦娇《常识速记口诀88条》的地理部分（口诀85-88），127.6万播放，视频会随88条持续更新。通用方法：地理按中国地理、世界地理、自然地理成串记，山脉、河流、气候用口诀带背，边唱边记比干背快。易错点是孤立背知识点、经纬度与气候带张冠李戴。适合常识地理薄弱时集中背一遍，睡前磨耳朵效果更好。", mins: 0, lessonId: "L60", subKey: "常识判断/地理国情"),
+        .init(n: 19, bv: "BV1SWtA6hEFp", title: "文学科技常识六", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1SWtA6hEFp/", cat: "常识判断", summary: "文学常识快问快答，针对日常耳熟能详却极易踩坑的文学知识点做自测。投稿者有15年公考从业经验，主编《常识速记口诀88条》《常识9大绝技》。通用方法：常识重在平时积累，文学部分按朝代、作家、作品、体裁成串记忆，科技部分抓高频概念与生活应用；做题先排除明显错误项。易错点是把相似作家作品张冠李戴、凭印象作答。建议搭配她的口诀课成体系背诵。", mins: 0, lessonId: "L12", subKey: "常识判断/人文常识"),
+        .init(n: 20, bv: "BV1P7411z7DH", title: "历史朝代口诀歌", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1P7411z7DH/", cat: "常识判断", summary: "一首歌唱完中国历史朝代顺序，63.1万播放，投稿者说“上万小伙伴反映考场上直接秒杀真题”。通用方法：先会唱朝代顺序，再往每个朝代里填代表人物、事件与制度；朝代歌解决“先后顺序”，细节靠题库补。易错点是只会唱不会用、朝代与事件对不上号。适合历史朝代顺序总记混时背下来，一劳永逸。", mins: 0, lessonId: "L59", subKey: "常识判断/人文常识"),
+        .init(n: 21, bv: "BV1rBm8YLEAT", title: "挑战国考常识问答：3 分钟快问快答", up: "公考李梦娇", url: "https://www.bilibili.com/video/BV1rBm8YLEAT/", cat: "常识判断", summary: "3 分钟快问快答自测，98 万播放验证过的考前查漏，碎片时间就能测出常识盲区。", mins: 3, lessonId: "L12", subKey: "常识判断/其他"),
     ]),
     .init(name: "模块6 · 申论", goal: "先一口气学完框架，再大作文带写", items: [
-        .init(n: 22, bv: "BV1f8bH6AEjf", title: "2027凌霄申论 - 一口气学完系列课（超快！超干！超短！）", up: "凌霄申论", url: "https://www.bilibili.com/video/BV1f8bH6AEjf", cat: "", summary: "17集系列课，按题型分讲底层心法、问题类、对策类、问题对策类、意义类、经验启示类、原因类、综合分析类，以及公文概括、宣传、方案、短评，另有直播批改。通用方法：小题先按问题、原因、对策、意义等方面拆分材料要点，再按题干要求组织答案；大作文先立意后列提纲。易错点是抄材料不加工、要点遗漏。注意投稿者深耕广东申论，河南考生学小题方法通用，大作文注意结合本省考情。"),
-        .init(n: 23, bv: "BV1g9pX64E7A", title: "申论大作文彻底学明白", up: "凌霄申论", url: "https://www.bilibili.com/video/BV1g9pX64E7A/", cat: "", summary: "补 17 集系列课缺的大作文专集：找准主题当下立意、中心论点、分论点、标题 + 开头 + 结尾、论证，全流程。"),
-        .init(n: 24, bv: "BV1JbmyYUEpn", title: "2024年国考（行政执法）大作文带写", up: "公考学姐李悟gift", url: "https://www.bilibili.com/video/BV1JbmyYUEpn", cat: "", summary: "带写2024年国考行政执法卷大作文，题干与材料5全文附在简介中，围绕执法工作的“力、理、利”立意，1000至1200字。通用方法：大作文先从材料提炼核心立意，确立总论点与分论点，分论点之间讲清逻辑关系，每段做到论点、论据、分析齐全。易错点是偏离“力理利”这个题眼、空喊口号没有执法实例支撑。适合申论有基础后跟写一篇，再对照修改。"),
+        .init(n: 22, bv: "BV1f8bH6AEjf", title: "2027凌霄申论 - 一口气学完系列课（超快！超干！超短！）", up: "凌霄申论", url: "https://www.bilibili.com/video/BV1f8bH6AEjf", cat: "", summary: "17集系列课，按题型分讲底层心法、问题类、对策类、问题对策类、意义类、经验启示类、原因类、综合分析类，以及公文概括、宣传、方案、短评，另有直播批改。通用方法：小题先按问题、原因、对策、意义等方面拆分材料要点，再按题干要求组织答案；大作文先立意后列提纲。易错点是抄材料不加工、要点遗漏。注意投稿者深耕广东申论，河南考生学小题方法通用，大作文注意结合本省考情。", mins: 0, lessonId: "L13", subKey: ""),
+        .init(n: 23, bv: "BV1g9pX64E7A", title: "申论大作文彻底学明白", up: "凌霄申论", url: "https://www.bilibili.com/video/BV1g9pX64E7A/", cat: "", summary: "补 17 集系列课缺的大作文专集：找准主题当下立意、中心论点、分论点、标题 + 开头 + 结尾、论证，全流程。", mins: 0, lessonId: "L22", subKey: ""),
+        .init(n: 24, bv: "BV1JbmyYUEpn", title: "2024年国考（行政执法）大作文带写", up: "公考学姐李悟gift", url: "https://www.bilibili.com/video/BV1JbmyYUEpn", cat: "", summary: "带写2024年国考行政执法卷大作文，题干与材料5全文附在简介中，围绕执法工作的“力、理、利”立意，1000至1200字。通用方法：大作文先从材料提炼核心立意，确立总论点与分论点，分论点之间讲清逻辑关系，每段做到论点、论据、分析齐全。易错点是偏离“力理利”这个题眼、空喊口号没有执法实例支撑。适合申论有基础后跟写一篇，再对照修改。", mins: 0, lessonId: "L22", subKey: ""),
     ]),
 ]
 struct BiliPathView: View {
@@ -5372,83 +5380,64 @@ struct BiliPathView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     @AppStorage("native.biliWatched") var watchedRaw = ""
+    @AppStorage("native.biliQuiz") var quizRaw = "" // v169 看后5题成绩 "bv:score,..."
     @State private var expanded: Set<String> = []
+    @State private var timeLimit: Int = 0 // v169 时长筛选:0=全部,15/30/60=分钟内
     var watched: Set<String> { Set(watchedRaw.split(separator: ",").map(String.init)) }
+    var quizScores: [String: Int] {
+        var d: [String: Int] = [:]
+        for part in quizRaw.split(separator: ",") {
+            let kv = part.split(separator: ":", maxSplits: 1)
+            if kv.count == 2, let sc = Int(kv[1]) { d[String(kv[0])] = sc }
+        }
+        return d
+    }
     func toggle(_ bv: String) {
         var w = watched
         if w.contains(bv) { w.remove(bv) } else { w.insert(bv) }
         watchedRaw = w.sorted().joined(separator: ",")
     }
+    // v169 看后5题: 对>=3 自动标「已看」; 成绩只存本机
+    func recordQuiz(_ bv: String, _ sc: Int) {
+        var d = quizScores
+        d[bv] = sc
+        quizRaw = d.map { "\($0.key):\($0.value)" }.sorted().joined(separator: ",")
+        if sc >= 3 { var w = watched; w.insert(bv); watchedRaw = w.sorted().joined(separator: ",") }
+    }
+    func shownItems(_ stage: BiliGroup) -> [BiliVideo] {
+        stage.items.filter { timeLimit == 0 || ($0.mins > 0 && $0.mins <= timeLimit) }
+    }
     var body: some View {
         List {
             Section {
-                Text("点卡片展开总结 · 已看 \(watched.count)/24")
+                Text("点卡片展开总结 · 已看 \(watched.count)/24 · 看后练5题对3题自动标「已看」")
                     .font(.caption).foregroundColor(.secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach([0, 15, 30, 60], id: \.self) { lim in
+                            Button(lim == 0 ? "全部" : "\(lim)分钟内") { timeLimit = lim }
+                                .font(.caption).bold()
+                                .foregroundColor(timeLimit == lim ? .white : .secondary)
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(timeLimit == lim ? kTeal : Color(.secondarySystemBackground))
+                                .cornerRadius(999)
+                                .buttonStyle(.plain)
+                        }
+                    }
+                }
+                if kBiliGroups.allSatisfy({ shownItems($0).isEmpty }) {
+                    Text("这个时长内没有标了时长的视频：点「全部」看全部（未标时长的只在「全部」里出现）。")
+                        .font(.caption2).foregroundColor(.secondary)
+                }
             }
             ForEach(kBiliGroups) { stage in
-                Section(header: VStack(alignment: .leading, spacing: 2) {
-                    Text(stage.name)
-                    Text(stage.goal).font(.caption2).foregroundColor(.secondary)
-                }) {
-                    ForEach(stage.items) { v in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Button {
-                                withAnimation {
-                                    if expanded.contains(v.bv) { expanded.remove(v.bv) }
-                                    else { expanded.insert(v.bv) }
-                                }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack(alignment: .top, spacing: 8) {
-                                        Text("\(v.n). \(v.shortTitle)").font(.subheadline).bold()
-                                            .foregroundColor(.primary).lineLimit(2)
-                                            .multilineTextAlignment(.leading)
-                                        Spacer()
-                                        Image(systemName: expanded.contains(v.bv) ? "chevron.up" : "chevron.down")
-                                            .font(.caption).foregroundColor(.secondary)
-                                    }
-                                    Text("投稿者：\(v.up)\(watched.contains(v.bv) ? " · ✓ 已看" : "")")
-                                        .font(.caption).foregroundColor(.secondary)
-                                    if expanded.contains(v.bv) {
-                                        Text(noBreakPercent("总结：" + v.summary)).font(.caption)
-                                            .foregroundColor(.secondary).lineSpacing(3)
-                                            .multilineTextAlignment(.leading)
-                                        Text("原标题：\(v.title)").font(.caption).foregroundColor(.secondary)
-                                            .multilineTextAlignment(.leading)
-                                    }
-                                    Text(expanded.contains(v.bv) ? "收起总结" : "展开总结")
-                                        .font(.caption).bold().foregroundColor(kTeal)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                            HStack(spacing: 8) {
-                                if let url = URL(string: v.url) {
-                                    Link("去B站看 ↗", destination: url)
-                                        .font(.caption).bold().foregroundColor(.white)
-                                        .padding(.horizontal, 12).padding(.vertical, 12)
-                                        .background(kTeal).cornerRadius(999)
-                                }
-                                if !v.cat.isEmpty {
-                                    NavigationLink(destination: QuizView(catKey: v.cat, title: "看完练 · \(v.cat)").environmentObject(store)) {
-                                        Text("看完练10题").font(.caption).bold().foregroundColor(kTeal)
-                                            .padding(.horizontal, 12).padding(.vertical, 12)
-                                            .background(kTeal.opacity(0.14)).cornerRadius(999)
-                                    }.buttonStyle(.plain)
-                                }
-                                Spacer()
-                                Button(watched.contains(v.bv) ? "✓ 已看" : "标已看") { toggle(v.bv) }
-                                    .font(.caption).bold()
-                                    .foregroundColor(watched.contains(v.bv) ? .green : .secondary)
-                                    .padding(.horizontal, 12).padding(.vertical, 12)
-                                    .background(Color(.secondarySystemBackground)).cornerRadius(999)
-                                    .buttonStyle(.plain)
-                            }
-                        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                         .v124Card()
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
+                let items = shownItems(stage)
+                if !items.isEmpty {
+                    Section(header: VStack(alignment: .leading, spacing: 2) {
+                        Text(stage.name)
+                        Text(stage.goal).font(.caption2).foregroundColor(.secondary)
+                    }) {
+                        ForEach(items) { v in card(v) }
                     }
                 }
             }
@@ -5463,6 +5452,96 @@ struct BiliPathView: View {
         .toolbar { ToolbarItem(placement: .navigationBarLeading) {
             Button { dismiss() } label: { Label("返回", systemImage: "chevron.left") }
         } }
+    }
+    @ViewBuilder
+    private func card(_ v: BiliVideo) -> some View {
+        let isSeen = watched.contains(v.bv)
+        let sc = quizScores[v.bv]
+        let lesson = kLessons.first(where: { $0.id == v.lessonId })
+        let subName = v.subKey.split(separator: "/").last.map(String.init) ?? v.subKey
+        VStack(alignment: .leading, spacing: 5) {
+            Button {
+                withAnimation {
+                    if expanded.contains(v.bv) { expanded.remove(v.bv) } else { expanded.insert(v.bv) }
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Text("\(v.n). \(v.shortTitle)").font(.subheadline).bold()
+                            .foregroundColor(.primary).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Spacer()
+                        Image(systemName: expanded.contains(v.bv) ? "chevron.up" : "chevron.down")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                    Text("投稿者：\(v.up) · " + (v.mins > 0 ? "约 \(v.mins) 分钟" : "时长未标") + (isSeen ? " · ✓ 已看" : ""))
+                        .font(.caption).foregroundColor(.secondary)
+                    if let l = lesson {
+                        Text("对应课 \(l.id) · \(l.title)" + (v.subKey.isEmpty ? "" : " · 看后练 \(subName) 5 题"))
+                            .font(.caption).foregroundColor(kTeal).multilineTextAlignment(.leading)
+                    }
+                    if let sc = sc {
+                        Text(sc >= 3 ? "看后练5题：对 \(sc)/5 · 看懂了 ✓" : "看后练5题：对 \(sc)/5 · 还没看懂，回看对应片段再练一次")
+                            .font(.caption).bold()
+                            .foregroundColor(sc >= 3 ? kTeal : .red)
+                    }
+                    if expanded.contains(v.bv) {
+                        Text(noBreakPercent("总结：" + v.summary)).font(.caption)
+                            .foregroundColor(.secondary).lineSpacing(3)
+                            .multilineTextAlignment(.leading)
+                        Text("原标题：\(v.title)").font(.caption).foregroundColor(.secondary)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Text(expanded.contains(v.bv) ? "收起总结" : "展开总结")
+                        .font(.caption).bold().foregroundColor(kTeal)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if expanded.contains(v.bv) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        if let url = URL(string: v.url) {
+                            Link("去B站看 ↗", destination: url)
+                                .font(.caption).bold().foregroundColor(.white)
+                                .padding(.horizontal, 12).padding(.vertical, 12)
+                                .background(kTeal).cornerRadius(999)
+                        }
+                        if !v.subKey.isEmpty {
+                            NavigationLink(destination: QuizView(catKey: v.subKey,
+                                                                 title: "看后练5题 · \(subName)",
+                                                                 count: 5,
+                                                                 onFinish: { s, _ in recordQuiz(v.bv, s) },
+                                                                 biliMode: true).environmentObject(store)) {
+                                Text("看后练5题").font(.caption).bold().foregroundColor(.white)
+                                    .padding(.horizontal, 12).padding(.vertical, 12)
+                                    .background(kTeal).cornerRadius(999)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        if let l = lesson {
+                            NavigationLink(destination: CoachView(lesson: l).environmentObject(store)) {
+                                Text("去带练 \(l.id)").font(.caption).bold().foregroundColor(kTeal)
+                                    .padding(.horizontal, 12).padding(.vertical, 12)
+                                    .background(kTeal.opacity(0.14)).cornerRadius(999)
+                            }.buttonStyle(.plain)
+                        }
+                        Spacer()
+                        Button(isSeen ? "✓ 已看" : "标已看") { toggle(v.bv) }
+                            .font(.caption).bold()
+                            .foregroundColor(isSeen ? .green : .secondary)
+                            .padding(.horizontal, 12).padding(.vertical, 12)
+                            .background(Color(.secondarySystemBackground)).cornerRadius(999)
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+         .v124Card()
+        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
     }
 }
 
@@ -15797,6 +15876,11 @@ struct IsoQuestion: Decodable, Identifiable {
     }
 }
 // v128 题包模块短名->长名(doneByMod/分类计数统一长名口径);已是长名/带小类取大类原样
+// v169 题包图占位隔离清单:题干/解析只有 [图] 占位、无真图(源自 v167 题包只读复核 fig_placeholder 且 pool=true,共 1196);
+// 只出清单做隔离(抽题/模考混入/分类计数不取),题包里一道不删、不动答案解析;后续补图后从清单移除即恢复。
+let kIsoFigGatedRaw = "pool144-判断-0005,pool144-判断-0025,pool144-判断-0043,pool144-判断-0061,pool144-判断-0065,pool144-判断-0076,pool144-判断-0118,pool144-判断-0130,pool144-判断-0133,pool144-判断-0138,pool144-判断-0148,pool144-判断-0159,pool144-判断-0187,pool144-判断-0199,pool144-判断-0206,pool144-判断-0212,pool144-判断-0233,pool144-判断-0241,pool144-判断-0282,pool144-判断-0287,pool144-判断-0296,pool144-判断-0322,pool144-判断-0328,pool144-判断-0344,pool144-判断-0345,pool144-判断-0347,pool144-判断-0354,pool144-判断-0361,pool144-判断-0369,pool144-判断-0373,pool144-判断-0390,pool144-判断-0413,pool144-判断-0420,pool144-判断-0435,pool144-判断-0457,pool144-判断-0464,pool144-判断-0467,pool144-判断-0492,pool144-判断-0494,pool144-判断-0510,pool144-判断-0520,pool144-判断-0523,pool144-判断-0528,pool144-判断-0531,pool144-判断-0552,pool144-判断-0555,pool144-判断-0580,pool144-判断-0606,pool144-判断-0610,pool144-判断-0619,pool144-判断-0621,pool144-判断-0623,pool144-判断-0631,pool144-判断-0667,pool144-判断-0668,pool144-判断-0672,pool144-判断-0692,pool144-判断-0699,pool144-判断-0703,pool144-判断-0711,pool144-判断-0736,pool144-判断-0744,pool144-判断-0754,pool144-判断-0768,pool144-判断-0769,pool144-判断-0773,pool144-判断-0778,pool144-判断-0787,pool144-判断-0797,pool144-判断-0801,pool144-判断-0810,pool144-判断-0816,pool144-判断-0824,pool144-判断-0834,pool144-判断-0836,pool144-判断-0841,pool144-判断-0843,pool144-判断-0875,pool144-判断-0883,pool144-判断-0887,pool144-判断-0894,pool144-判断-0899,pool144-判断-0920,pool144-判断-0925,pool144-判断-0928,pool144-判断-0930,pool144-判断-0935,pool144-判断-0938,pool144-判断-0943,pool144-判断-0950,pool144-判断-0964,pool144-判断-0968,pool144-判断-0970,pool144-判断-0971,pool144-判断-0972,pool144-判断-0974,pool144-判断-0986,pool144-判断-0994,pool144-判断-0995,pool144-判断-1030,pool144-判断-1032,pool144-判断-1034,pool144-判断-1048,pool144-判断-1059,pool144-判断-1090,pool144-判断-1159,pool144-判断-1193,pool144-判断-1198,pool144-判断-1204,pool144-判断-1231,pool144-判断-1255,pool144-判断-1258,pool144-判断-1317,pool144-判断-1353,pool144-判断-1428,pool144-判断-1430,pool144-判断-1432,pool144-判断-1468,pool144-判断-1485,pool144-判断-1486,pool144-判断-1506,pool144-判断-1553,pool144-判断-1566,pool144-判断-1568,pool144-判断-1598,pool144-判断-1654,pool144-判断-1680,pool144-判断-1686,pool144-判断-1702,pool144-判断-1712,pool144-判断-1733,pool144-判断-1739,pool144-判断-1745,pool144-判断-1758,pool144-判断-1788,pool144-判断-1789,pool144-判断-1814,pool144-判断-1837,pool144-判断-1840,pool144-判断-1843,pool144-判断-1874,pool144-判断-1880,pool144-判断-1896,pool144-判断-1906,pool144-判断-1931,pool144-判断-1938,pool144-判断-1950,pool144-判断-2060,pool144-判断-2094,pool144-判断-2125,pool144-判断-2157,pool144-判断-2164,pool144-判断-2188,pool144-判断-2198,pool144-判断-2239,pool144-判断-2273,pool144-判断-2303,pool144-判断-2307,pool144-判断-2315,pool144-判断-2318,pool144-判断-2326,pool144-判断-2339,pool144-判断-2384,pool144-判断-2391,pool144-判断-2395,pool144-判断-2398,pool144-判断-2403,pool144-判断-2406,pool144-判断-2407,pool144-判断-2422,pool144-判断-2430,pool144-判断-2431,pool144-判断-2444,pool144-判断-2448,pool144-判断-2501,pool144-判断-2510,pool144-判断-2511,pool144-判断-2521,pool144-判断-2526,pool144-判断-2532,pool144-判断-2533,pool144-判断-2534,pool144-判断-2551,pool144-判断-2594,pool144-判断-2601,pool144-判断-2611,pool144-判断-2639,pool144-判断-2642,pool144-判断-2662,pool144-判断-2681,pool144-判断-2688,pool144-判断-2693,pool144-判断-2700,pool144-判断-2703,pool144-判断-2719,pool144-判断-2722,pool144-判断-2726,pool144-判断-2727,pool144-判断-2728,pool144-判断-2729,pool144-判断-2733,pool144-判断-2735,pool144-判断-2745,pool144-判断-2755,pool144-判断-2760,pool144-判断-2764,pool144-判断-2772,pool144-判断-2778,pool144-判断-2780,pool144-判断-2781,pool144-判断-2784,pool144-判断-2797,pool144-判断-2799,pool144-判断-2809,pool144-判断-2813,pool144-判断-2817,pool144-判断-2822,pool144-判断-2829,pool144-判断-2831,pool144-判断-2837,pool144-判断-2852,pool144-判断-2873,pool144-判断-2893,pool144-判断-2908,pool144-判断-2934,pool144-判断-2946,pool144-判断-2947,pool144-判断-2973,pool144-判断-3001,pool144-判断-3098,pool144-判断-3108,pool144-判断-3110,pool144-判断-3152,pool144-判断-3215,pool144-判断-3217,pool144-判断-3225,pool144-判断-3229,pool144-判断-3238,pool144-判断-3252,pool144-判断-3256,pool144-判断-3290,pool144-判断-3298,pool144-判断-3307,pool144-判断-3319,pool144-判断-3334,pool144-判断-3338,pool144-判断-3415,pool144-判断-3450,pool144-判断-3452,pool144-判断-3462,pool144-判断-3467,pool144-判断-3486,pool144-判断-3523,pool144-判断-3560,pool144-判断-3571,pool144-判断-3589,pool144-判断-3590,pool144-判断-3621,pool144-判断-3672,pool144-判断-3743,pool144-判断-3753,pool144-判断-3767,pool144-判断-3829,pool144-判断-3839,pool144-判断-3844,pool144-判断-3850,pool144-判断-3923,pool144-判断-3949,pool144-判断-3965,pool144-判断-3976,pool144-判断-3994,pool144-判断-4016,pool144-判断-4017,pool144-判断-4029,pool144-判断-4063,pool144-判断-4069,pool144-判断-4070,pool144-判断-4090,pool144-判断-4110,pool144-判断-4140,pool144-判断-4152,pool144-判断-4161,pool144-判断-4167,pool144-判断-4168,pool144-判断-4210,pool144-判断-4230,pool144-判断-4235,pool144-判断-4244,pool144-判断-4254,pool144-判断-4282,pool144-判断-4288,pool144-判断-4301,pool144-判断-4306,pool144-判断-4318,pool144-判断-4353,pool144-判断-4389,pool144-判断-4424,pool144-判断-4432,pool144-判断-4464,pool144-判断-4520,pool144-判断-4532,pool144-判断-4534,pool144-判断-4555,pool144b-判断-0185,pool144b-判断-0218,pool144b-判断-0219,pool144b-判断-0224,pool144b-判断-0228,pool144b-判断-0248,pool144b-判断-0253,pool144b-判断-0260,pool144b-判断-0268,pool144b-判断-0279,pool144b-判断-0284,pool144b-判断-0288,pool144b-判断-0297,pool144b-判断-0313,pool144b-判断-0323,pool144b-判断-0325,pool144b-判断-0337,pool144b-判断-0350,pool144b-判断-0374,pool144b-判断-0376,pool144b-判断-0397,pool144b-判断-0406,pool144b-判断-0414,pool144b-判断-0415,pool144b-判断-0419,pool144b-判断-0430,pool144b-判断-0434,pool144b-判断-0440,pool144b-判断-0444,pool144b-判断-0466,pool144b-判断-0470,v130-判断-0632,v137-判断-0007,v137-判断-0013,v137-判断-0032,v137-判断-0042,v137-判断-0045,v137-判断-0071,v137-判断-0162,v137-判断-0180,v137-判断-0226,v137-判断-0254,v137-判断-0288,v137-判断-0305,v137-判断-0334,v137-判断-0349,v137-判断-0355,v137-判断-0381,v137-判断-0393,v137-判断-0400,v137-判断-0407,v137-判断-0456,v137-判断-0489,v137-判断-0495,v137-判断-0518,v137-判断-0563,v137-判断-0568,v137-判断-0590,v137-判断-0643,v137-判断-0664,v137-判断-0669,v137-判断-0713,v137-判断-0716,v137-判断-0744,v137-判断-0751,v137-判断-0765,v137-判断-0766,v137-判断-0769,v137-判断-0798,v137-判断-0821,v137-判断-0854,v137-判断-0859,v137-判断-0877,v137-判断-0885,v137-判断-0890,v137-判断-0907,v137-判断-0943,v137-判断-0960,v137-判断-0975,v137-判断-0981,v137-判断-0983,v137-判断-1004,v137-判断-1039,v137-判断-1044,v137-判断-1060,v137-判断-1061,v137-判断-1064,v137-判断-1070,v137-判断-1098,v137-判断-1142,v137-判断-1169,v137-判断-1172,v137-判断-1259,v137-判断-1269,v137-判断-1270,v137-判断-1275,v137-判断-1317,v137-判断-1354,v137-判断-1388,v137-判断-1402,v137-判断-1403,v137-判断-1414,v137-判断-1435,v137-判断-1450,v137-判断-1452,v137-判断-1462,v137-判断-1464,v137-判断-1476,v137-判断-1481,v137-判断-1484,v137-判断-1489,v137-判断-1512,v137-判断-1562,v137-判断-1567,v137-判断-1587,v137-判断-1615,v137-判断-1626,v137-判断-1632,v137-判断-1633,v137-判断-1657,v137-判断-1672,v137-判断-1684,v137-判断-1699,v137-判断-1733,v137-判断-1750,v137-判断-1766,v137-判断-1802,v137-判断-1858,v137-判断-1864,v137-判断-1890,v137-判断-1911,v137-判断-1919,v137-判断-1927,v137-判断-1929,v137-判断-1930,v137-判断-1931,v137-判断-1955,v137-判断-1985,v137-判断-1991,v137-判断-2011,v137-判断-2012,v137-判断-2016,v137-判断-2032,v137-判断-2077,v137-判断-2099,v137-判断-2102,v137-判断-2104,v137-判断-2108,v137-判断-2116,v137-判断-2117,v137-判断-2145,v137-判断-2164,v137-判断-2171,v137-判断-2190,v137-判断-2195,v137-判断-2200,v137-判断-2207,v137-判断-2210,v137-判断-2212,v137-判断-2221,v137-判断-2243,v137-判断-2245,v137-判断-2256,v137-判断-2267,v137-判断-2274,v137-判断-2280,v137-判断-2284,v137-判断-2291,v137-判断-2293,v137-判断-2297,v137-判断-2307,v137-判断-2310,v137-判断-2317,v137-判断-2321,v137-判断-2331,v137-判断-2344,v137-判断-2348,v137-判断-2355,v137-判断-2368,v137-判断-2397,v137-判断-2414,v137-判断-2447,v137-判断-2448,v137-判断-2471,v137-判断-2523,v137-判断-2546,v137-判断-2547,v137-判断-2548,v137-判断-2571,v137-判断-2602,v137-判断-2627,v137-判断-2629,v137-判断-2630,v137-判断-2651,v137-判断-2693,v137-判断-2701,v137-判断-2706,v137-判断-2723,v137-判断-2724,v137-判断-2737,v137-判断-2772,v137-判断-2801,v137-判断-2824,v137-判断-2845,v137-判断-2880,v137-判断-2881,v137-判断-2899,v137-判断-2902,v137-判断-2922,v137-判断-2958,v137-判断-2964,v137-判断-2981,v137-判断-3026,v137-判断-3033,v137-判断-3122,v137-判断-3130,v137-判断-3134,v137-判断-3138,v137-判断-3164,v137-判断-3188,v137-判断-3277,v137-判断-3279,v137-判断-3303,v137-判断-3334,v137-判断-3360,v137-判断-3369,v137-判断-3396,v137-判断-3419,v137-判断-3493,v137-判断-3495,v137-判断-3508,v137-判断-3512,v137-判断-3523,v137-判断-3536,v137-判断-3589,v137-判断-3604,v137-判断-3607,v137-判断-3628,pool144b-资料-0001,pool144b-资料-0002,pool144b-资料-0005,pool144b-资料-0007,pool144b-资料-0008,pool144b-资料-0022,pool144b-资料-0025,v130-资料-0010,v130-资料-0016,v130-资料-0028,v130-资料-0034,v130-资料-0052,v130-资料-0064,v130-资料-0076,v130-资料-0082,v130-资料-0088,v130-资料-0112,v130-资料-0118,v130-资料-0124,v130-资料-0130,v130-资料-0136,v130-资料-0148,v130-资料-0190,v130-资料-0220,v130-资料-0226,v130-资料-0232,v130-资料-0244,v130-资料-0250,v130-资料-0268,v130-资料-0274,v130-资料-0286,v130-资料-0292,v130-资料-0298,v130-资料-0304,v130-资料-0316,v130-资料-0322,v130-资料-0334,v130-资料-0340,v130-资料-0358,v130-资料-0364,v130-资料-0370,v130-资料-0376,v130-资料-0394,v130-资料-0400,v130-资料-0406,v130-资料-0424,v130-资料-0436,v130-资料-0442,v130-资料-0454,v130-资料-0460,v130-资料-0466,v130-资料-0472,v130-资料-0478,v130-资料-0484,v130-资料-0490,v130-资料-0508,v130-资料-0520,v130-资料-0526,v130-资料-0532,v130-资料-0544,v130-资料-0550,v130-资料-0556,v130-资料-0562,v130-资料-0574,v130-资料-0586,v130-资料-0592,v130-资料-0616,v130-资料-0622,v130-资料-0628,v130-资料-0634,v130-资料-0640,v130-资料-0646,v130-资料-0652,v130-资料-0658,v130-资料-0664,v130-资料-0670,v130-资料-0676,v130-资料-0682,v130-资料-0706,v130-资料-0712,v130-资料-0718,v130-资料-0724,v130-资料-0730,v130-资料-0736,v130-资料-0742,v130-资料-0754,v130-资料-0772,v130-资料-0778,v130-资料-0784,v130-资料-0790,v130-资料-0796,v130-资料-0802,v130-资料-0808,v130-资料-0814,v130-资料-0820,v130-资料-0826,v130-资料-0850,v130-资料-0856,v130-资料-0862,v130-资料-0868,v130-资料-0880,v130-资料-0886,v130-资料-0892,v130-资料-0898,v130-资料-0910,v130-资料-0916,v130-资料-0928,v130-资料-0958,v130-资料-0964,v130-资料-0982,v130-资料-1024,v130-资料-1030,v130-资料-1036,v130-资料-1066,v130-资料-1114,v130-资料-1120,v130-资料-1144,v130-资料-1150,v130-资料-1156,v130-资料-1180,v130-资料-1186,v130-资料-1198,v130-资料-1246,v130-资料-1264,v130-资料-1270,v130-资料-1282,v130-资料-1294,v130-资料-1372,v130-资料-1384,v130-资料-1408,v130-资料-1432,v130-资料-1504,v130-资料-1516,v130-资料-1540,v130-资料-1552,v130-资料-1576,v130-资料-1588,v130-资料-1612,v130-资料-1666,v130-资料-1678,v130-资料-1720,v130-资料-1726,v130-资料-1750,v130-资料-1768,v130-资料-1774,v130-资料-1810,v130-资料-1822,v130-资料-1840,v130-资料-1858,v130-资料-1870,v130-资料-1882,v130-资料-1894,v130-资料-1918,v130-资料-1972,v130-资料-1990,v137-资料-0001,v137-资料-0007,v137-资料-0012,v137-资料-0014,v137-资料-0015,v137-资料-0020,v137-资料-0021,v137-资料-0025,v137-资料-0049,v137-资料-0050,v137-资料-0066,v137-资料-0067,v137-资料-0068,v137-资料-0069,v137-资料-0071,v137-资料-0073,v137-资料-0076,v137-资料-0079,v137-资料-0080,v137-资料-0082,v137-资料-0084,v137-资料-0087,v137-资料-0088,v137-资料-0090,v137-资料-0092,v137-资料-0095,v137-资料-0096,v137-资料-0097,v137-资料-0098,v137-资料-0099,v137-资料-0100,v137-资料-0102,v137-资料-0103,v137-资料-0104,v137-资料-0105,v137-资料-0106,v137-资料-0107,v137-资料-0108,v137-资料-0109,v137-资料-0110,v137-资料-0111,v137-资料-0114,v137-资料-0115,v137-资料-0117,v137-资料-0118,v137-资料-0120,v137-资料-0121,v137-资料-0122,v137-资料-0123,v137-资料-0124,v137-资料-0125,v137-资料-0126,v137-资料-0127,v137-资料-0128,v137-资料-0129,v137-资料-0130,v137-资料-0131,v137-资料-0132,v137-资料-0133,v137-资料-0135,v137-资料-0136,v137-资料-0137,v137-资料-0138,v137-资料-0139,v137-资料-0140,v137-资料-0141,v137-资料-0142,v137-资料-0143,v137-资料-0145,v137-资料-0146,v137-资料-0147,v137-资料-0148,v137-资料-0149,v137-资料-0150,v137-资料-0151,v137-资料-0152,v137-资料-0153,v137-资料-0154,v137-资料-0155,v137-资料-0157,v137-资料-0158,v137-资料-0159,v137-资料-0160,v137-资料-0161,v137-资料-0164,v137-资料-0167,v137-资料-0170,v137-资料-0172,v137-资料-0177,v137-资料-0183,v137-资料-0188,v137-资料-0190,v137-资料-0192,v137-资料-0193,v137-资料-0195,v137-资料-0198,v137-资料-0202,v137-资料-0208,v137-资料-0210,v137-资料-0211,v137-资料-0212,v137-资料-0213,v137-资料-0214,v137-资料-0215,v137-资料-0216,v137-资料-0217,v137-资料-0220,v137-资料-0221,v137-资料-0223,v137-资料-0224,v137-资料-0226,v137-资料-0227,v137-资料-0228,v137-资料-0229,v137-资料-0230,v137-资料-0231,v137-资料-0234,v137-资料-0235,v137-资料-0236,v137-资料-0237,v137-资料-0238,v137-资料-0239,v137-资料-0240,v137-资料-0241,v137-资料-0242,v137-资料-0243,v137-资料-0244,v137-资料-0246,v137-资料-0247,v137-资料-0248,v137-资料-0249,v137-资料-0250,v137-资料-0251,v137-资料-0252,v137-资料-0253,v137-资料-0254,v137-资料-0255,v137-资料-0256,v137-资料-0258,v137-资料-0259,v137-资料-0260,v137-资料-0263,v137-资料-0264,v137-资料-0266,v137-资料-0273,v137-资料-0274,v137-资料-0275,v137-资料-0276,v137-资料-0277,v137-资料-0278,v137-资料-0280,v137-资料-0281,v137-资料-0282,v137-资料-0283,v137-资料-0284,v137-资料-0286,v137-资料-0287,v137-资料-0288,v137-资料-0289,v137-资料-0290,v137-资料-0291,v137-资料-0292,v137-资料-0293,v137-资料-0294,v137-资料-0295,v137-资料-0296,v137-资料-0297,v137-资料-0298,v137-资料-0299,v137-资料-0300,v137-资料-0301,v137-资料-0302,v137-资料-0305,v137-资料-0306,v137-资料-0307,v137-资料-0308,v137-资料-0309,v137-资料-0310,v137-资料-0311,v137-资料-0312,v137-资料-0313,v137-资料-0314,v137-资料-0315,v137-资料-0317,v137-资料-0318,v137-资料-0319,v137-资料-0320,v137-资料-0321,v137-资料-0322,v137-资料-0323,v137-资料-0324,v137-资料-0325,v137-资料-0326,v137-资料-0327,v137-资料-0328,v137-资料-0329,v137-资料-0330,v137-资料-0331,v137-资料-0332,v137-资料-0333,v137-资料-0334,v137-资料-0335,v137-资料-0336,v137-资料-0337,v137-资料-0338,v137-资料-0339,v137-资料-0340,v137-资料-0341,v137-资料-0342,v137-资料-0343,v137-资料-0344,pool144b-数量-0022,pool144b-数量-0027,pool144b-数量-0030,pool144b-数量-0031,pool144b-数量-0032,pool144b-数量-0041,pool144b-数量-0078,pool144b-数量-0189,v130-数量-1077,v130-数量-1503,v130-数量-1515,v130-数量-1533,v130-数量-1563,v130-数量-1569,v130-数量-1587,v130-数量-1635,v130-数量-1647,v130-数量-1695,v130-数量-1701,v130-数量-1713,v130-数量-1779,v130-数量-1803,v130-数量-1851,v130-数量-1857,v130-数量-1875,v130-数量-1887,v130-数量-1899,v130-数量-1905,v130-数量-1929,v130-数量-1935,v130-数量-1941,v130-数量-1989,v137-数量-0001,v137-数量-0003,v137-数量-0004,v137-数量-0005,v137-数量-0006,v137-数量-0008,v137-数量-0009,v137-数量-0010,v137-数量-0013,v137-数量-0014,v137-数量-0015,v137-数量-0018,v137-数量-0020,v137-数量-0021,v137-数量-0022,v137-数量-0023,v137-数量-0024,v137-数量-0025,v137-数量-0026,v137-数量-0028,v137-数量-0030,v137-数量-0031,v137-数量-0032,v137-数量-0033,v137-数量-0034,v137-数量-0035,v137-数量-0036,v137-数量-0037,v137-数量-0038,v137-数量-0039,v137-数量-0040,v137-数量-0042,v137-数量-0043,v137-数量-0044,v137-数量-0045,v137-数量-0047,v137-数量-0048,v137-数量-0050,v137-数量-0052,v137-数量-0053,v137-数量-0055,v137-数量-0056,v137-数量-0057,v137-数量-0059,v137-数量-0060,v137-数量-0061,v137-数量-0062,v137-数量-0064,v137-数量-0065,v137-数量-0066,v137-数量-0067,v137-数量-0068,v137-数量-0069,v137-数量-0071,v137-数量-0072,v137-数量-0073,v137-数量-0074,v137-数量-0075,v137-数量-0076,v137-数量-0077,v137-数量-0078,v137-数量-0079,v137-数量-0080,v137-数量-0081,v137-数量-0082,v137-数量-0083,v137-数量-0085,v137-数量-0086,v137-数量-0087,v137-数量-0088,v137-数量-0089,v137-数量-0090,v137-数量-0091,v137-数量-0092,v137-数量-0093,v137-数量-0094,v137-数量-0095,v137-数量-0096,v137-数量-0098,v137-数量-0099,v137-数量-0100,v137-数量-0101,v137-数量-0103,v137-数量-0104,v137-数量-0107,v137-数量-0108,v137-数量-0109,v137-数量-0111,v137-数量-0112,v137-数量-0113,v137-数量-0114,v137-数量-0115,v137-数量-0116,v137-数量-0118,v137-数量-0119,v137-数量-0120,v137-数量-0121,v137-数量-0122,v137-数量-0123,v137-数量-0125,v137-数量-0126,v137-数量-0127,v137-数量-0128,v137-数量-0129,v137-数量-0130,v137-数量-0131,v137-数量-0132,v137-数量-0133,v137-数量-0134,v137-数量-0135,v137-数量-0137,v137-数量-0138,v137-数量-0139,v137-数量-0140,v137-数量-0143,v137-数量-0145,v137-数量-0146,v137-数量-0147,v137-数量-0148,v137-数量-0150,v137-数量-0154,v137-数量-0157,v137-数量-0160,v137-数量-0161,v137-数量-0162,v137-数量-0163,v137-数量-0165,v137-数量-0167,v137-数量-0168,v137-数量-0169,v137-数量-0170,v137-数量-0171,v137-数量-0172,v137-数量-0173,v137-数量-0175,v137-数量-0176,v137-数量-0177,v137-数量-0178,v137-数量-0179,v137-数量-0180,v137-数量-0181,v137-数量-0182,v137-数量-0183,v137-数量-0184,v137-数量-0185,v137-数量-0186,v137-数量-0187,v137-数量-0188,v137-数量-0189,v137-数量-0190,v137-数量-0191,v137-数量-0192,v137-数量-0195,v137-数量-0196,v137-数量-0199,v137-数量-0200,v137-数量-0202,v137-数量-0203,v137-数量-0205,v137-数量-0207,v137-数量-0208,v137-数量-0209,v137-数量-0210,v137-数量-0219,v137-数量-0220,v137-数量-0221,v137-数量-0223,v137-数量-0224,v137-数量-0225,v137-数量-0226,v137-数量-0227,v137-数量-0228,v137-数量-0229,v137-数量-0230,v137-数量-0231,v137-数量-0232,v137-数量-0234,v137-数量-0235,v137-数量-0236,v137-数量-0237,v137-数量-0238,v137-数量-0239,v137-数量-0240,v137-数量-0241,v137-数量-0242,v137-数量-0243,v137-数量-0244,v137-数量-0245,v137-数量-0246,v137-数量-0247,v137-数量-0248,v137-数量-0249,v137-数量-0250,v137-数量-0251,v137-数量-0252,v137-数量-0253,v137-数量-0254,v137-数量-0255,v137-数量-0256,v137-数量-0257,v137-数量-0258,v137-数量-0259,v137-数量-0260,v137-数量-0262,v137-数量-0264,v137-数量-0265,v137-数量-0266,v137-数量-0267,v137-数量-0268,v137-数量-0269,v137-数量-0270,v137-数量-0271,v137-数量-0273,v137-数量-0274,v137-数量-0275,v137-数量-0278,v137-数量-0279,v137-数量-0280,v137-数量-0281,v137-数量-0282,v137-数量-0283,v137-数量-0284,v137-数量-0285,v137-数量-0287,v137-数量-0288,v137-数量-0289,v137-数量-0290,v137-数量-0291,v137-数量-0293,v137-数量-0294,v137-数量-0295,v137-数量-0298,v137-数量-0299,v137-数量-0302,pool144-言语-0535,v137-言语-0024,v137-言语-0057,v137-言语-0080,v137-言语-1133,v137-言语-2058,v137-言语-2130,v137-言语-2334,v137-言语-2573,v137-言语-2592,v137-言语-3305,v137-言语-3310,v137-言语-3459,v137-言语-3481,v137-言语-3492,pool144b-常识-0269,pool144b-常识-0274,v129-常识-0623,v137-常识-0457,v137-常识-0679,v130-政治-1572,v137-政治-0084,v137-政治-0765"
+let kIsoFigGated: Set<String> = Set(kIsoFigGatedRaw.split(separator: ",").map(String.init))
+func isIsoFigGated(_ qid: String) -> Bool { kIsoFigGated.contains(qid) }
 func isoLongModule(_ m: String) -> String {
     let head = m.split(separator: "/").first.map(String.init) ?? m
     switch head {
@@ -15891,7 +15975,8 @@ extension Store {
     func isoPoolQuestions(moduleLong: String?) -> [IsoQuestion] {
         guard let pack = isoPack else { return [] }
         return pack.questions.filter {
-            $0.pool == true && (moduleLong == nil || isoLongModule($0.module ?? "") == moduleLong)
+            $0.pool == true && !kIsoFigGated.contains($0.qid) &&
+                (moduleLong == nil || isoLongModule($0.module ?? "") == moduleLong)
         }
     }
     // v128 题包错题(题号计数->题包取题面),错次多排前;题包未就绪返回空
