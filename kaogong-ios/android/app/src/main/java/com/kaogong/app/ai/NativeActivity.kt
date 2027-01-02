@@ -192,11 +192,11 @@ fun appDarkColors() = darkColorScheme(
 )
 // 字号层级对齐 iOS 精致感：标题 20/17/15，正文 14/13，辅助 12，行高约 1.45 倍
 val AppTypography = Typography(
-    headlineSmall = TextStyle(fontSize = 20.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, lineBreak = StrictLineBreak),
-    titleLarge = TextStyle(fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, lineBreak = StrictLineBreak),
+    headlineSmall = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, letterSpacing = (-0.2).sp, fontWeight = FontWeight.Bold, lineBreak = StrictLineBreak),
+    titleLarge = TextStyle(fontSize = 19.sp, lineHeight = 27.sp, letterSpacing = (-0.2).sp, fontWeight = FontWeight.Bold, lineBreak = StrictLineBreak),
     titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, lineBreak = StrictLineBreak),
     titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, lineBreak = StrictLineBreak),
-    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 23.sp, lineBreak = StrictLineBreak),
+    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 24.sp, lineBreak = StrictLineBreak),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, lineBreak = StrictLineBreak),
     bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 19.sp, lineBreak = StrictLineBreak),
     labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, lineBreak = StrictLineBreak),
@@ -207,7 +207,7 @@ val AppTypography = Typography(
 @Composable
 fun Modifier.cardSurface(radius: Dp = 22.dp): Modifier = this
     // v147 苹果风:大圆角+柔和投影+细分隔线(原 1dp 硬边框)
-    .shadow(2.dp, RoundedCornerShape(radius), clip = false)
+    .shadow(1.dp, RoundedCornerShape(radius), clip = false) // v163 更克制投影防列表卡顿
     .clip(RoundedCornerShape(radius))
     .background(MaterialTheme.colorScheme.surface)
     .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(radius))
@@ -226,7 +226,7 @@ fun StatusBadge(text: String, danger: Boolean = false) {
 fun ToolCard(title: String, sub: String, foot: String,
              modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(modifier.fillMaxHeight().cardSurface()
-        .clickable(role = Role.Button) { onClick() }.padding(14.dp),
+        .clickable(role = Role.Button) { onClick() }.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, color = Teal, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
         Text(sub, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp,
@@ -239,9 +239,9 @@ fun ToolCard(title: String, sub: String, foot: String,
 @Composable
 fun HomeStatCell(value: String, label: String, modifier: Modifier = Modifier,
                  onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(12.dp))
+    Column(modifier.clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
         .clickable(role = Role.Button) { onClick() }
         .padding(vertical = 11.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -268,7 +268,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v162" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v163" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -4166,10 +4166,10 @@ class NativeActivity : ComponentActivity() {
                 typography = AppTypography,
                 shapes = Shapes(
                     extraSmall = RoundedCornerShape(10.dp),
-                    small = RoundedCornerShape(12.dp),
-                    medium = RoundedCornerShape(16.dp),
-                    large = RoundedCornerShape(20.dp),
-                    extraLarge = RoundedCornerShape(24.dp)
+                    small = RoundedCornerShape(14.dp),
+                    medium = RoundedCornerShape(18.dp),
+                    large = RoundedCornerShape(22.dp),
+                    extraLarge = RoundedCornerShape(26.dp) // v163 圆角阶梯
                 )
             ) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -4907,12 +4907,12 @@ fun TopBar(title: String, onBack: (() -> Unit)? = null) {
             }
             if (english.isNotEmpty()) Text(english, fontSize = 11.sp, letterSpacing = 2.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp).padding(top = 10.dp))
-            Text(title, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 20.dp).padding(top = 12.dp))
+            Text(title, fontSize = 31.sp, lineHeight = 36.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp))
+                    .padding(horizontal = 20.dp).padding(top = 4.dp, bottom = 10.dp))
         } else {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .padding(horizontal = 16.dp, vertical = 2.dp),

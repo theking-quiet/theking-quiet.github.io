@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v162" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v163" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -346,21 +346,22 @@ extension View {
     func keyboardDone() -> some View { self.scrollDismissesKeyboard(.interactively).toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("完成") { hideKeyboard() } } } }
     // 二级页留白收紧(2026-12-24审计):List 组间距收到10;部署目标 iOS16,listSectionSpacing 是 iOS17+ 必须守卫
     @ViewBuilder func tightList() -> some View {
-        if #available(iOS 17.0, *) { self.listSectionSpacing(10) } else { self }
+        if #available(iOS 17.0, *) { self.listSectionSpacing(12) } else { self }
     }
     // 详情类二级页隐藏底栏(安卓已自动隐藏为标杆);列表类不加,保留页签切换
     func hideTabBar() -> some View { self.toolbar(.hidden, for: .tabBar) }
     // v119 子页统一中文返回(不依赖系统语言的 Back)
     func chineseBack() -> some View { modifier(ChineseBackModifier()) }
     // 卡内边距标尺:横14纵12(替代处处 .padding()=16)
-    func tightCardPadding() -> some View { self.padding(.horizontal, 14).padding(.vertical, 12) }
+    func tightCardPadding() -> some View { self.padding(.horizontal, 16).padding(.vertical, 14) } // v163
     // v124 全页卡片化:每块有框(底色+1px边框+圆角14),内容铺满宽度靠调用处 frame(maxWidth:.infinity)
     func v124Card(radius: CGFloat = 22,
                   fill: Color = Color(.secondarySystemBackground)) -> some View {
         self.background(fill)
             .clipShape(RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius)
-                .stroke(Color(.separator).opacity(0.65), lineWidth: 1))
+                .stroke(Color(.separator).opacity(0.4), lineWidth: 0.5))
+            .shadow(color: Color.black.opacity(0.05), radius: 10, x: 0, y: 3) // v163 精致化柔和投影
     }
     // 已有底色的卡只补边框,不叠第二层底色
     func v124CardBorder(radius: CGFloat = 22) -> some View {
@@ -373,11 +374,11 @@ extension View {
         self.listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
             .listRowSeparator(.hidden)
             .listRowBackground(
-                RoundedRectangle(cornerRadius: 18)
+                RoundedRectangle(cornerRadius: 20)
                     .fill(Color(.secondarySystemBackground))
-                    .overlay(RoundedRectangle(cornerRadius: 18)
-                        .stroke(Color(.separator).opacity(0.65), lineWidth: 1))
-                    .padding(.horizontal, 16).padding(.vertical, 5))
+                    .overlay(RoundedRectangle(cornerRadius: 20)
+                        .stroke(Color(.separator).opacity(0.4), lineWidth: 0.5))
+                    .padding(.horizontal, 16).padding(.vertical, 4))
     }
 }
 // v124 整卡按压反馈(轻缩放+变淡),整卡可点的 NavigationLink/Button 统一用
@@ -3326,7 +3327,7 @@ struct CourseSectionsView: View {
         return nil
     }
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 14) { // v143 懒构建,展开模块才建课卡
+        LazyVStack(alignment: .leading, spacing: 16) { // v143 懒构建,展开模块才建课卡
           if showTop {
             V124SectionTitle(title: "正在学习", sub: "接着上次停下的地方学，不用重新选课")
             if let cur = currentLesson {
@@ -4235,10 +4236,10 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     // v141 一条线唯一主按钮+范文/时政+错题/弱项+背诵/周卡/每日+全部工具(首页计时卡已删,计时归模拟考试自动计)
                     // v149 文库8风:大标题下英文小字(只借布局)
-                    Text("02 / STUDY").font(.caption2).tracking(2)
+                    Text("02 / STUDY").font(.caption2.weight(.medium)).tracking(2.4)
                         .foregroundColor(.secondary)
                     if v134DueExitRetest() != nil { exitRetestCard } else { todayCard }
                     toolsRow
@@ -4520,8 +4521,8 @@ struct RepeatView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                Text("03 / COURSES").font(.caption2).tracking(2).foregroundColor(.secondary) // v155 文库8风五页统一
+            LazyVStack(alignment: .leading, spacing: 16) {
+                Text("03 / COURSES").font(.caption2.weight(.medium)).tracking(2.4).foregroundColor(.secondary) // v155 文库8风五页统一
                 // v137精简:课程页只留目录;申论二稿到期才出现
                 if !store.essayDueToday.isEmpty { essayDueCard }
                 CourseSectionsView(showTop: false)
@@ -4571,7 +4572,7 @@ struct PracticeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     if !v133PracticeUnlocked(store) {
                         V134LockedCard(title: "行测已开放",
                                        why: "课程与刷题已全部开放，直接练。")
@@ -5974,7 +5975,7 @@ struct EssayView: View {
     private var essayList: some View {
             let lesson = todayLesson // v141 每帧只算一次(原三处各扫一遍课表)
             return List {
-                Section { Text("01 / ESSAY").font(.caption2).tracking(2).foregroundColor(.secondary) } // v155
+                Section { Text("01 / ESSAY").font(.caption2.weight(.medium)).tracking(2.4).foregroundColor(.secondary) } // v155
                 // ① 一对一带练轻量首屏:今日带练 / 能力诊断(一个动作) / 二稿召回;题库范文退辅助区
                 Section(header: Text("现在学这个(点第一个就行)")) {
                     if let l = lesson, v134LessonUnlocked(store, l) {
@@ -6750,7 +6751,7 @@ struct MineView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("我的").font(.largeTitle.bold())
-                        Text("04 / PERSONAL ARCHIVE").font(.caption2).tracking(2)
+                        Text("04 / PERSONAL ARCHIVE").font(.caption2.weight(.medium)).tracking(2.4)
                             .foregroundColor(.secondary)
                     }.padding(.vertical, 4)
                 }
