@@ -267,7 +267,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v157" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v158" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -4868,7 +4868,7 @@ fun RootContent(store: Store) {
                         locked = !essayOk,
                         onGoLesson = { tab = 2; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
                     else -> MineView(store, { push(Screen.WrongCats) },
-                        { push(Screen.FavList) }, { push(Screen.Coach(it)) },
+                        { push(Screen.FavList) }, { push(Screen.Coach(it)) }, { push(Screen.Stats) },
                         sliceOn = sliceOn,
                         onSliceToggle = { on ->
                             ctx.getSharedPreferences("kaogong", Context.MODE_PRIVATE)
@@ -6229,7 +6229,6 @@ fun ToolsView(store: Store, push: (Screen) -> Unit, onBack: () -> Unit,
                 push(Screen.Shizheng)
             }
             EntryRow("闪", "闪卡小抄", "错题/收藏翻卡，先想再看答案") { push(Screen.Recite) }
-            EntryRow("数", "学习数据", "已做/正确率/错题/模考") { push(Screen.Stats) }
             Text("练习", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal,
                 modifier = Modifier.padding(top = 6.dp))
             EntryRow("日", "每日一练", "10 题混合检验") { push(Screen.Daily) }
@@ -6249,7 +6248,6 @@ fun ToolsView(store: Store, push: (Screen) -> Unit, onBack: () -> Unit,
             EntryRow("站", "B站精选", "先看总结，再决定看哪节") { push(Screen.BiliPath) }
             EntryRow("库", "资料库", "方法与要点速查") { push(Screen.Resources) }
             EntryRow("录", "思议录", "题型思路速查") { push(Screen.Siyilu) }
-            EntryRow("藏", "收藏与笔记", if (store.favs.size > 0) "${store.favs.size} 条" else "做题时点收藏留下来") { push(Screen.FavList) }
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -7798,7 +7796,7 @@ fun EssayListView(cat: String, entries: List<EssayEntry>, openEntry: (EssayEntry
 }
 
 @Composable
-fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, openLesson: (Lesson) -> Unit = {},
+fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, openLesson: (Lesson) -> Unit = {}, openStats: () -> Unit = {},
              sliceOn: Boolean = true, onSliceToggle: (Boolean) -> Unit = {}) {
     var showStats by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
@@ -7806,7 +7804,7 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, open
     var showAbout by remember { mutableStateOf(false) }
     @Composable fun MineListCard(title: String, sub: String, open: Boolean, onClick: () -> Unit) {
         Row(Modifier.fillMaxWidth().cardSurface(22.dp).clickable(role = Role.Button) { onClick() }
-            .padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text(sub, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -7853,6 +7851,8 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, open
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.clickable(role = Role.Button) { openLesson(target) }
                                     .padding(vertical = 6.dp))
+                            Text("学习数据详情 ›", color = Teal, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable(role = Role.Button) { openStats() }.padding(vertical = 6.dp))
                             TargetExportRow(store)
                         }
                     }

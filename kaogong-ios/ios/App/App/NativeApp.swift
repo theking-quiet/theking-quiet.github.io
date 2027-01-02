@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v157" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v158" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -4415,9 +4415,6 @@ struct AllToolsView: View {
                 NavigationLink(destination: ReciteView().environmentObject(store)) {
                     Label("闪卡小抄", systemImage: "rectangle.on.rectangle")
                 }
-                NavigationLink(destination: StatsDetailView().environmentObject(store)) {
-                    Label("学习数据", systemImage: "chart.bar")
-                }
             }
             Section(header: Text("练习")) {
                 NavigationLink(destination: DailyView().environmentObject(store)) {
@@ -4453,9 +4450,6 @@ struct AllToolsView: View {
                 }
                 NavigationLink(destination: SiyiluView().environmentObject(store)) {
                     Label("思议录", systemImage: "lightbulb")
-                }
-                NavigationLink(destination: FavListView().environmentObject(store)) {
-                    Label("收藏与笔记", systemImage: "star")
                 }
             }
         }.listStyle(.insetGrouped)
@@ -6739,7 +6733,7 @@ struct MineView: View {
             }
             Spacer()
             Text(open ? "▾" : "›").font(.title3.bold()).foregroundColor(.secondary)
-        }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
          .v124Card(radius: 22).contentShape(Rectangle())
     }
     var body: some View {
