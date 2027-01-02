@@ -27,7 +27,7 @@ import UIKit
 // MARK: - 数据层持有者(启动延后初始化,失败降级)
 
 /// 全 App 共用一个。startDeferred() 在首屏出现后调用:
-/// 延后 1.2 秒、后台建库迁移,成功才发布 store;失败只置 failed,界面走降级文案,不崩不卡首屏。
+/// 延后 1.2 秒、后台建库迁移;导入器再延后60秒空闲灌库(v148),成功才发布 store;失败只置 failed,界面走降级文案,不崩不卡首屏。
 final class KgSliceStoreHolder: ObservableObject {
     @Published private(set) var store: KgNativeStore?
     @Published private(set) var failed = false
@@ -36,15 +36,14 @@ final class KgSliceStoreHolder: ObservableObject {
     /// @Published 保证晚到时学习/行测页能刷新出复测卡与旧账计数。
     @Published private(set) var legacyStore: Store?
     private var importerStarted = false
+    private var importerScheduled = false
 
     /// legacyStore 由根视图传入(RootView 现有 Store 同一实例):建库成功后启动全量灌库。
     /// 子页无参调用可能先于根视图带参调用,故带参调用晚到时也要补启动导入器,不能被 started 锁吞掉。
     func startDeferred(legacyStore: Store? = nil) {
         if let legacyStore { self.legacyStore = legacyStore }
         if let store, let legacy = self.legacyStore, !importerStarted {
-            importerStarted = true
-            KgBankImporter(nativeStore: store, legacyStore: legacy)
-                .startInBackground()
+            scheduleImporter(store: store, legacy: legacy)
             return
         }
         guard !started else { return }
@@ -57,14 +56,26 @@ final class KgSliceStoreHolder: ObservableObject {
                     self.store = made
                     if let legacyStore = self.legacyStore,
                        !self.importerStarted {
-                        self.importerStarted = true
-                        KgBankImporter(nativeStore: made,
-                                       legacyStore: legacyStore)
-                            .startInBackground()
+                        self.scheduleImporter(store: made, legacy: legacyStore)
                     }
                 } else {
                     self.failed = true
                 }
+            }
+        }
+    }
+
+    /// v148导入器延后串行(对齐安卓60s空闲):建库后不立即灌库,
+    /// 等60秒空闲再后台灌,不与启动链refresh/题包预载并发抢IO;断点续灌不丢。
+    private func scheduleImporter(store: KgNativeStore, legacy: Store) {
+        guard !importerStarted, !importerScheduled else { return }
+        importerScheduled = true
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60) { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, !self.importerStarted else { return }
+                self.importerStarted = true
+                KgBankImporter(nativeStore: store, legacyStore: legacy)
+                    .startInBackground()
             }
         }
     }

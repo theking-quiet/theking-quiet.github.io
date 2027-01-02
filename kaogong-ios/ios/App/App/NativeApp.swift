@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v147" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v148" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -147,7 +147,8 @@ func v134MockUnlocked(_ s: Store) -> Bool {
 func v134EssayUnlocked(_ s: Store) -> Bool {
     !s.essayGrades.isEmpty || !s.essayDraftRecs.isEmpty
         || s.localEssayDrafts.values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        || kLessons.contains { $0.mod == "申论" && s.isRoundPassed($0.id) }
+        // v148:申论课过关或自查放行(released)都开申论页,放行不进过关计数
+        || kLessons.contains { $0.mod == "申论" && (s.isRoundPassed($0.id) || v134ReleasedIds().contains($0.id)) }
 }
 // v147 课锁取消:全部课程直接可进可学
 func v134LessonUnlocked(_ s: Store, _ l: Lesson) -> Bool {
@@ -307,12 +308,39 @@ func v134ShuffledQuestion(_ q0: Question, seedText: String) -> Question {
 // 官方原文应用内打开(录屏验收2026-12-24:裸跳Safari+http不安全提示吓人)
 struct SafariSheet: UIViewControllerRepresentable {
     let url: URL
-    func makeUIViewController(context: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
+    func makeUIViewController(context: Context) -> UIViewController {
+        // v148:只接受http(s),远程数据里的ftp/file/javascript等scheme不喂SFSafari(会崩)
+        let scheme = url.scheme?.lowercased() ?? ""
+        guard scheme == "http" || scheme == "https" else {
+            let vc = UIViewController()
+            vc.view.backgroundColor = .systemBackground
+            let label = UILabel()
+            label.text = "这个链接打不开（不是网页链接），已拦下不跳转。"
+            label.numberOfLines = 0
+            label.textAlignment = .center
+            label.translatesAutoresizingMaskIntoConstraints = false
+            vc.view.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.centerXAnchor.constraint(equalTo: vc.view.centerXAnchor),
+                label.centerYAnchor.constraint(equalTo: vc.view.centerYAnchor),
+                label.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: 24),
+                label.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -24),
+            ])
+            return vc
+        }
+        return SFSafariViewController(url: url)
     }
-    func updateUIViewController(_ vc: SFSafariViewController, context: Context) {}
+    func updateUIViewController(_ vc: UIViewController, context: Context) {}
 }
-struct IdentifiableURL: Identifiable { let url: URL; var id: String { url.absoluteString } }
+struct IdentifiableURL: Identifiable {
+    let url: URL; var id: String { url.absoluteString }
+    // v148:非http(s)直接不构造,调用处safariURL=nil不弹sheet
+    init?(url: URL) {
+        let scheme = url.scheme?.lowercased() ?? ""
+        guard scheme == "http" || scheme == "https" else { return nil }
+        self.url = url
+    }
+}
 func hideKeyboard() { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
 extension View {
     func keyboardDone() -> some View { self.scrollDismissesKeyboard(.interactively).toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("完成") { hideKeyboard() } } } }
@@ -2268,10 +2296,17 @@ final class Store: ObservableObject {
     }
 
     // MARK: 课程 / 模考 / 时政 / 申论记录
+    // v148:带练完成判定:带练会话finished且同课,或已放行/已过关,随堂测才计过关
+    func coachDoneFor(_ id: String) -> Bool {
+        if isRoundPassed(id) || v134ReleasedIds().contains(id) { return true }
+        if let s = CoachStore.load(), s.lessonId == id, s.finished { return true }
+        return false
+    }
     func recordLesson(id: String, title: String, score: Int, total: Int, passLine: Int) {
         let old = lessonProg[id]
         let wasRoundPassed = isRoundPassed(id)
-        let nowPass = score >= passLine
+        // v148:未带练随堂测只记成绩不过关计数
+        let nowPass = score >= passLine && coachDoneFor(id)
         // 掌握度:每轮首次过关才 +1;旧数据 passed 且无 passCount 按已掌握1轮兼容
         let basePass = old?.passCount ?? ((old?.passed == true) ? 1 : 0)
         lessonProg[id] = LessonResult(best: max(old?.best ?? 0, score), last: score, total: total,
@@ -2305,10 +2340,11 @@ final class Store: ObservableObject {
     }
     // 一对一带练结课记录:5计分题>=4过关,更新轮次过关状态;与随堂测10题不同量尺,
     // 已有随堂测成绩时不覆盖best/last/total(防出现最高8/5),只更新过关/次数
-    func recordCoachLesson(id: String, title: String, score: Int, total: Int, passLine: Int, passed: Bool? = nil) {
+    func recordCoachLesson(id: String, title: String, score: Int, total: Int, passLine: Int, passed: Bool? = nil, releasedOnly: Bool = false) {
         let old = lessonProg[id]
         let wasRoundPassed = isRoundPassed(id)
-        let nowPass = passed ?? (score >= passLine) // v91 finalPass统一判定
+        // v148:申论自查放行releasedOnly=true时永不计roundPassed/passed,只记attempts
+        let nowPass = releasedOnly ? false : (passed ?? (score >= passLine)) // v91 finalPass统一判定
         let basePass = old?.passCount ?? ((old?.passed == true) ? 1 : 0)
         var best = max(old?.best ?? 0, score); var last = score; var tot = total
         if let o = old, o.total != total { best = o.best; last = o.last; tot = o.total }
@@ -4034,7 +4070,7 @@ struct ErrTagRow: View {
     @Binding var selected: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("系统记录的错因：\(errName(selected ?? "ERR_STEP"))")
+            Text("系统猜测的错因（可能不准）：\(errName(selected ?? "ERR_STEP"))")
                 .font(.subheadline.bold()).foregroundColor(kTeal)
             Text(errAdvice(selected ?? "ERR_STEP"))
                 .font(.caption).foregroundColor(.secondary)
@@ -6755,10 +6791,10 @@ struct MineView: View {
                     Button("保存同步码") {
                         let code = syncCodeInput.isEmpty ? store.syncCode : syncCodeInput
                         keyHint = store.setSyncCode(code, shared: syncSharedInput)
-                            ? "同步码已保存，正在同步…" : "同步码格式不对：4-32位大写字母/数字/连字符。"
+                            ? store.syncStatus : "同步码格式不对：4-32位大写字母/数字/连字符。"
                         if !syncCodeInput.isEmpty { syncCodeInput = "" }
                     }.foregroundColor(kTeal)
-                    Text("默认不勾共行：每台设备各存一份、互不干扰；勾选共行才与网页互通。题库说明：行测共\(kBankTotalDisplay)道（主库\(kMainBankDisplay)＋题包计分题\(kPackScoredDisplay)），计分\(kScoredPoolDisplay)道；申论3562条＋内置原创4道＝3566道。")
+                    Text("默认不勾共行：每台手机各存一份、互不干扰（同平台两台也不互通）；勾选共行才互通。保存设置不会自动拉云端，自动同步开着或点「立即同步」才同步；换行后首次同步是本机新行，旧行不迁移。题库说明：行测共\(kBankTotalDisplay)道（主库\(kMainBankDisplay)＋题包计分题\(kPackScoredDisplay)），计分\(kScoredPoolDisplay)道；申论3562条＋内置原创4道＝3566道。")
                         .font(.caption).foregroundColor(.secondary)
                     Text("题库审核（只读）").font(.subheadline).bold()
                     Text("\(store.qualityAudit.summary) · 题库 \(store.bankManifestInfo) · 答题记录 \(store.attemptEvents.count) 条 · 复习按1/3/7/14天到期")
@@ -6811,7 +6847,7 @@ struct MineView: View {
                         }.buttonStyle(.plain)
                         Button {
                             keyHint = "正在同步…"
-                            Task { await store.syncNow(); keyHint = store.syncStatus }
+                            Task { await store.syncNow(force: true); keyHint = store.syncStatus }
                         } label: {
                             Text(store.syncBusy ? "同步中…" : "立即同步").font(.subheadline.bold())
                                 .frame(maxWidth: .infinity, minHeight: 48)
@@ -7456,7 +7492,7 @@ struct InstantQuizView: View {
                             if let code = pickedErr { ErrActionText(code: code) }
                         }
                         if !hideExplain, q.reviewKey != nil, let prev = q.reviewErrTag {
-                            Text("上次错因：\(errName(prev)) · 对照这次是否还栽同一处")
+                            Text("上次系统猜测的错因：\(errName(prev)) · 对照这次是否还栽同一处")
                                 .font(.caption.bold()).foregroundColor(kTeal)
                         }
                         if hideExplain {
@@ -8471,6 +8507,7 @@ struct CoachSession: Codable {
     var exitForbidWarned: Bool? = nil
     var exitCheckSel: [Int]? = nil   // v139改二轮 逐点自查:0未点 1写了 2没写
     var exitSelfChecked: Bool? = nil // 自查完成放行(未验证会写,不算过关)
+    var exitReleased: Bool? = nil // v148申论自查/未掌握放行标记(不算过关,不进roundPassed)
     var exitSelfFails: Int? = nil
     var exitCheckPending: Bool? = nil // 已交自写待逐点自查
     var answers: [String: Int] = [:]  // diag/mimic/variant/ind0/ind1/ind2/redo -> 最终所选下标
@@ -9946,8 +9983,12 @@ struct CoachView: View {
         let need = answeredScored >= 5 ? 4 : Int((Double(answeredScored) * 0.8).rounded(.up))
         return score >= need && indepScore >= min(2, indepAnswered)
     }
-    // v134 过关=带练计分过线 且 出口闸门过关;未掌握放行不算过关
-    private var finalPass: Bool { coachPass && answeredScored > 0 && session.exitPassed == true }
+    // v148 过关=行测带练计分过线 且 出口闸门过关;申论带练永不finalPass
+    // (自查只放行exitReleased,过关走带练后随堂测达线计数)
+    private var finalPass: Bool { !isShenlun && coachPass && answeredScored > 0 && session.exitPassed == true }
+    private var essayReleased: Bool {
+        isShenlun && coachPass && (session.exitSelfChecked == true || session.exitUnmastered == true)
+    }
     private var answeredScored: Int {
         var n = validScoredKeys.filter { session.answers[$0] != nil }.count
         if isShenlun { n += min(session.essayPhase, 3) }
@@ -9993,7 +10034,9 @@ struct CoachView: View {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("🧑‍🏫 \(lesson.id) \(lesson.title)（\(lessonHumanLine(lesson))）").font(.headline)
-                    Text("第 \(min(session.step + 1, 9))/9 步 · \(stepNames[min(session.step, 8)])\(coachSubStepText) · 已对 \(score)/\(answeredScored) 共 \(validTotal) 题（对 \(passLine) 题过关）")
+                    Text(isShenlun
+                         ? "第 \(min(session.step + 1, 9))/9 步 · \(stepNames[min(session.step, 8)])\(coachSubStepText) · 写作不判分"
+                         : "第 \(min(session.step + 1, 9))/9 步 · \(stepNames[min(session.step, 8)])\(coachSubStepText) · 已对 \(score)/\(answeredScored) 共 \(validTotal) 题（对 \(passLine) 题过关）")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Spacer()
@@ -10152,7 +10195,8 @@ return groups.map { ($0.title, $0.items) }
         return ["先标条件与结论，圈限定", "逐项代入条件验证", "剩两项时找决定性的那条条件"]
     }
     private func coachExplainLines(_ q: QuizQ, picked: Int?) -> [String] {
-        // v139改二轮 与网页同口径:只讲你选的+正确项,没证据不编错因,公式空洞整句删,不重复模板句
+        // v148解疑逐项:遍历全部选项,有解析句用解析句;无则明说解析没讲+给排除动作,
+        // 不编错因。模板三步降到末尾一行。
         let steps = kgModuleSteps()
         let plain = kgStripLetters(q.explain.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression))
         var sents: [String] = []; var buf = ""
@@ -10166,7 +10210,6 @@ return groups.map { ($0.title, $0.items) }
                 && s.range(of: "[:：=＝]\\s*[，。；]", options: .regularExpression) == nil
                 && s.range(of: "为\\s*[，。；]", options: .regularExpression) == nil
         }
-        let ansC = q.options.indices.contains(q.answer) ? kgOptContent(q.options[q.answer]) : "这一项"
         func strictReason(_ i: Int) -> String? {
             let c = kgOptContent(q.options[i])
             let core = c.filter { !"，。；：、？！「」（）() ".contains($0) }
@@ -10176,33 +10219,42 @@ return groups.map { ($0.title, $0.items) }
                 return xn.contains(core)
             }
         }
+        let ansC = q.options.indices.contains(q.answer) ? kgOptContent(q.options[q.answer]) : "这一项"
         var out: [String] = []
-        if let pk = picked, q.options.indices.contains(pk) {
-            if pk == q.answer {
-                out.append("这题对了：你选的「\(kgOptContent(q.options[pk]))」。"
-                           + (strictReason(q.answer) ?? sents.first ?? "按本课步骤核，走完只剩它。"))
-            } else {
-                let optNum = kgOptContent(q.options[pk]).components(separatedBy: CharacterSet.decimalDigits.inverted).first { !$0.isEmpty }
-                let ansNum = ansC.components(separatedBy: CharacterSet.decimalDigits.inverted).first { !$0.isEmpty }
-                var why = strictReason(pk) ?? "对照解析：" + (sents.first ?? "按本课步骤逐项核。")
-                if let on = optNum, let an = ansNum, on != an, strictReason(pk) == nil {
-                    why = "你选的数是 \(on)，正确项是 \(an)，两数对不上（解析没说清差在哪一步，别只挑接近的数）。"
-                }
-                out.append("你选「\(kgOptContent(q.options[pk]))」，正确项是「\(ansC)」。\(why)")
-                if let r = strictReason(q.answer) { out.append("✓ 正确项：\(r)") }
-            }
+        if let pk = picked, q.options.indices.contains(pk), pk != q.answer {
+            out.append("你选「\(kgOptContent(q.options[pk]))」，正确项是「\(ansC)」。下面逐项对：")
+        } else if let pk = picked, pk == q.answer {
+            out.append("这题对了。下面逐项对一遍，为什么只剩你选的这一项：")
         } else {
-            out.append("老师选「\(ansC)」：" + (strictReason(q.answer) ?? sents.first ?? "按本课步骤核。"))
+            out.append("老师选「\(ansC)」。下面逐项对：")
         }
-        out.append("正确步骤：")
-        for (i, m) in steps.prefix(3).enumerated() { out.append("第\(i + 1)步：\(m)") }
+        for i in q.options.indices {
+            let content = kgOptContent(q.options[i])
+            let mine = (i == picked) ? "（你选的）" : ""
+            if i == q.answer {
+                out.append("✓「\(content)」\(mine)：" + (strictReason(i) ?? sents.first
+                    ?? "解析没单独讲这一项；排除动作：拿它逐条对题干限定，都对得上才留。"))
+            } else if let r = strictReason(i) {
+                out.append("✗「\(content)」\(mine)：\(r)")
+            } else {
+                let optNum = content.components(separatedBy: CharacterSet.decimalDigits.inverted).first { !$0.isEmpty }
+                let ansNum = ansC.components(separatedBy: CharacterSet.decimalDigits.inverted).first { !$0.isEmpty }
+                if let on = optNum, let an = ansNum, on != an {
+                    out.append("✗「\(content)」\(mine)：解析没讲这一项；它的数是 \(on)，正确项是 \(an)，两数对不上。排除动作：回题干找决定这个数的条件，别只挑接近的数。")
+                } else {
+                    out.append("✗「\(content)」\(mine)：解析没讲这一项，不编错因。排除动作：拿它对题干的问法和限定词，找一处对不上的就划掉。")
+                }
+            }
+        }
         if let num = sents.first(where: { ($0.contains(where: { $0.isNumber }) || $0.contains("="))
             && !$0.contains("故选") && !$0.contains("正确答案")
             && !out.joined().contains($0) }) {
             out.append("带数看：\(num)")
         }
+        out.append("三步记住：" + steps.prefix(3).joined(separator: " → "))
         return out
     }
+
 private var stepTeach: some View {
         VStack(alignment: .leading, spacing: 12) {
             coachLine("刚才看老师做完了。现在只记一句话，记住就照着做。例：先圈限定，再逐项排除。")
@@ -11079,7 +11131,9 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                     if miss.isEmpty {
                         session.exitCheckPending = false
                         session.exitSelfChecked = true
-                        session.exitDone = true; session.exitPassed = true; session.exitUnmastered = false
+                        // v148:自查只置exitSelfChecked+exitReleased,不置exitPassed(不算过关)
+                        session.exitDone = true; session.exitPassed = false; session.exitUnmastered = false
+                        session.exitReleased = true
                         session.exitWriteMsg = "出口自查完成（未验证会写，不算过关、不算掌握）。复测和智能批改才查真水平。"
                         persist(); goStep(8)
                     } else {
@@ -11223,7 +11277,7 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                 nextButton(isShenlun ? "去出口检验（换新材料自己写）" : "去出口检验（3道无提示变式）", enabled: true) { goStep(7) }
             } else if let redoKey = wrongScoredKeys.first, let q = question(forKey: redoKey) {
                 card {
-                    Text("错题回顾 · 系统错因").font(.caption.bold()).foregroundColor(kTeal)
+                    Text("错题回顾 · 系统猜测的错因（可能不准）").font(.caption.bold()).foregroundColor(kTeal)
                     ForEach(wrongScoredKeys, id: \.self) { k in
                         if let wq = question(forKey: k) {
                             VStack(alignment: .leading, spacing: 6) {
@@ -11253,29 +11307,39 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
     private var stepFinish: some View {
         let passed = finalPass
         let unmastered = session.exitUnmastered == true
+        let released = essayReleased || session.exitReleased == true
         return VStack(alignment: .leading, spacing: 12) {
-            coachLine(passed && isShenlun ? "这课学完放行。出口自查完成（未验证会写，不算过关、不算掌握），复测和智能批改才查真水平。"
+            coachLine(isShenlun && released ? "这课学完放行。出口自查完成（未验证会写，不算过关、不算掌握），复测和智能批改才查真水平；随堂测达线才记过关。"
                              : passed ? "过关。今天这课的方法你已经能自己走一遍了，出口检验也过了。"
                              : (unmastered ? "这课先标未掌握放行，不算过关、不挡下一必修课。系统排了复测，过几天回来补这课。"
                                            : "还没过关，不硬进下一课。明天我用同型题再带你一遍。"))
             card {
-                Text(passed ? "🎉 过关 · 已对 \(score)/\(answeredScored) 共 \(validTotal) 题"
-                            : (unmastered ? "未掌握放行 · 已对 \(score)/\(answeredScored) 共 \(validTotal) 题"
-                                          : "还没过关 · 已对 \(score)/\(answeredScored) 共 \(validTotal) 题（对 \(passLine) 题过关）"))
-                    .font(.title3.bold()).foregroundColor(passed ? .green : (unmastered ? .orange : .red))
+                // v148结果页申论不显示选择题计数
+                if isShenlun {
+                    Text(released ? "本课已放行（自查完成，未验证会写，不算过关）"
+                                  : (unmastered ? "未掌握放行（不算过关）" : "还没完成（写作不判分，不算过关）"))
+                        .font(.title3.bold()).foregroundColor(released ? kTeal : (unmastered ? .orange : .red))
+                    Text("初写 \(session.essayDraft.count) 字 → 二次重写 \(session.essayRewrite.count) 字。去申论页智能批改逐条查漏，再用随堂测确认过关。")
+                        .font(.caption).foregroundColor(.secondary)
+                } else {
+                    Text(passed ? "🎉 过关 · 已对 \(score)/\(answeredScored) 共 \(validTotal) 题"
+                                : (unmastered ? "未掌握放行 · 已对 \(score)/\(answeredScored) 共 \(validTotal) 题"
+                                              : "还没过关 · 已对 \(score)/\(answeredScored) 共 \(validTotal) 题（对 \(passLine) 题过关）"))
+                        .font(.title3.bold()).foregroundColor(passed ? .green : (unmastered ? .orange : .red))
+                }
                 ForEach(validScoredKeys, id: \.self) { k in
                     HStack(spacing: 8) {
                         Text(isCorrect(k) ? "✓" : "✗").bold()
                             .foregroundColor(isCorrect(k) ? .green : .red)
                         Text(keyName(k)).font(.subheadline)
                         if !isCorrect(k), let code = session.errTags[k] {
-                            Text("错因：\(errName(code))").font(.caption).foregroundColor(.secondary)
+                            Text("系统猜测的错因（可能不准）：\(errName(code))").font(.caption).foregroundColor(.secondary)
                         }
                         Spacer()
                     }
                 }
                 if isShenlun {
-                    Text("申论计分：照着做+换一道做共 \(validScoredKeys.count) 题 + 自己写三步（写第一遍、逐条查漏、改第二遍）共 3 步，合计 \(validTotal)。系统查漏漏了 \(session.essayChecks.values.filter { !$0 }.count) 项，去申论页智能批改逐条查漏（不判分）。")
+                    Text("系统查漏漏了 \(session.essayChecks.values.filter { !$0 }.count) 项，去申论页智能批改逐条查漏（不判分）。")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 if session.hintUsed || (session.hintLevels?.values.contains { $0 > 0 } ?? false) {
@@ -11314,14 +11378,14 @@ return ["方向：先问自己——题干到底要什么？圈限定与问法�
                 .frame(maxWidth: .infinity).padding()
                 .background(kTeal).foregroundColor(.white).cornerRadius(16)
                 .font(.headline)
-            if passed || unmastered, let nxt = v134NextRequiredLesson(store) {
+            if passed || unmastered || released, let nxt = v134NextRequiredLesson(store) {
                 NavigationLink(destination: CoachView(lesson: nxt).environmentObject(store)) {
                     Text("下一必修课一对一带练：\(nxt.id) \(nxt.title) ›")
                         .font(.subheadline.bold()).foregroundColor(kTeal)
                         .frame(maxWidth: .infinity).padding()
                         .background(kTeal.opacity(0.12)).cornerRadius(16)
                 }
-            } else if passed || unmastered {
+            } else if passed || unmastered || released {
                 Text("必修48课已全部走完，去「行测」里的模拟考试做整卷毕业考。")
                     .font(.subheadline.bold()).foregroundColor(kTeal)
             }
@@ -11671,12 +11735,17 @@ session.variantSeed = Int.random(in: 1...999999) // v112 每轮随机种子:示�
         guard !session.finished else { return }
         session.finished = true
         session.day = todayString()
+        // v148:申论只记released不计roundPassed
         store.recordCoachLesson(id: lesson.id, title: lesson.title,
                                 score: score, total: max(validTotal, 1), passLine: passLine,
-                                passed: finalPass)
+                                passed: finalPass, releasedOnly: isShenlun)
         if finalPass {
             v134ClearUnmastered(lesson.id)
             v134ScheduleExitRetest(lesson.id) // 过关排1/3/7天复测,首页到期卡做1道变式
+            CoachStore.setRetest(lesson.id, addDaysString(1))
+        } else if essayReleased || session.exitReleased == true {
+            v134MarkReleased(lesson.id) // 申论自查放行:不算过关,不挡主线
+            v134ScheduleExitRetest(lesson.id)
             CoachStore.setRetest(lesson.id, addDaysString(1))
         } else if session.exitUnmastered == true {
             v134MarkReleased(lesson.id) // 未掌握放行:不算过关,不挡主线,标未掌握待补
@@ -14316,8 +14385,20 @@ enum SyncFetchError: Error {
 extension Store {
     var syncCode: String { if let c=UserDefaults.standard.string(forKey:"native.syncCode"),!c.isEmpty {return c}; let preset="__KG_SYNC_CODE__"; let c=preset.hasPrefix("__") ? "KG-"+String(UUID().uuidString.prefix(6)) : preset; UserDefaults.standard.set(c,forKey:"native.syncCode"); return c } // 私人包构建时注入预置同步码(CI Secret),公开源码只有占位符
     var syncShared: Bool { UserDefaults.standard.bool(forKey: "native.syncShared") } // 默认每台隔离,显式勾选共行才互通
-    // v90 默认每台隔离(kaogong-ios-),勾选共行才互通(kaogong-shared-);不改默认防数据分裂
-    var syncRowId: String { (syncShared ? "kaogong-shared-" : "kaogong-ios-") + syncCode }
+    // v148四台隔离:非共行行id追加本机持久化writerId,两台iOS各一行不互通;
+    // 共行才kaogong-shared-互通。旧平台行不迁移不合并,换行后首次同步是本机新行。
+    // isoRowId(题包行)不动。writerId load时生成/恢复,空时兜底生成并落UserDefaults。
+    var stableWriterId: String {
+        if !writerId.isEmpty { return writerId }
+        if let w = UserDefaults.standard.string(forKey: "native.writerId"), !w.isEmpty { return w }
+        let w = "ios-" + String(UUID().uuidString.prefix(8)).lowercased()
+        UserDefaults.standard.set(w, forKey: "native.writerId")
+        return w
+    }
+    var syncRowId: String {
+        syncShared ? "kaogong-shared-" + syncCode
+                   : "kaogong-ios-" + stableWriterId + "-" + syncCode
+    }
     @discardableResult
     func setSyncCode(_ code: String, shared: Bool) -> Bool {
         let c = code.trimmingCharacters(in: .whitespaces).uppercased()
@@ -14327,8 +14408,9 @@ extension Store {
         UserDefaults.standard.removeObject(forKey: "native.lastSyncRevision")
         UserDefaults.standard.removeObject(forKey: "native.lastSyncGen")
         UserDefaults.standard.removeObject(forKey: "native.lastSyncUpdatedAt")
-        syncStatus = "同步码已保存"
-        Task { await syncNow() }
+        // v148:保存同步设置不再无条件同步;自动同步开着才同步,手动走「立即同步」
+        syncStatus = syncEnabled ? "同步码已保存，正在同步…" : "同步码已保存（自动同步关着，没拉云端；要同步点「立即同步」）"
+        if syncEnabled { Task { await syncNow() } }
         return true
     }
     static var kKnownSyncKeys: Set<String> { [
@@ -14477,20 +14559,28 @@ extension Store {
         if !baseExists && rows.isEmpty { return .conflict } // 并发已插入,重拉合并
         return .pushed(rows.first?.updated_at ?? now)
     }
-    @MainActor
-    func syncNow() async {
-        guard syncEnabled else { syncStatus = "同步已关闭（仅本机）"; return }
+    func setSyncStatus(_ s: String) {
+        if Thread.isMainThread { syncStatus = s }
+        else { DispatchQueue.main.async { [weak self] in self?.syncStatus = s } }
+    }
+    // v148:手动同步移出MainActor(合并/编码不在主线程冻UI);@Published状态回主线程发布。
+    // force=true手动绕过自动开关(与安卓一致),仍受单机行隔离约束;自动路径force=false。
+    func syncNow(force: Bool = false) async {
+        guard syncEnabled || force else {
+            await MainActor.run { syncStatus = "自动同步已关闭（仅本机）；手动点「立即同步」可同步一次" }
+            return
+        }
         let key = syncKey
-        guard !key.isEmpty else { syncStatus = "云同步已内置"; return }
+        guard !key.isEmpty else { setSyncStatus("云同步已内置"); return }
         guard !syncBusy else { syncPending = true; return } // 单飞:忙时排队,别丢这批进度
-        syncBusy = true
+        await MainActor.run { syncBusy = true }
         let genAtStart = dirtyGen
-        syncStatus = "同步中…"
+        setSyncStatus("同步中…")
         defer {
-            syncBusy = false
+            Task { @MainActor in self.syncBusy = false }
             // 同步期间本机又有变更(markDirty 代次变化):再跑一轮,防旧合并结果覆新
             if syncPending || dirtyGen != genAtStart {
-                syncPending = false; Task { await self.syncNow() }
+                syncPending = false; Task { await self.syncNow(force: force) }
             }
         }
         flushPendingSave() // v143 快照/推送前等齐后台落盘,快照不旧于内存
@@ -14503,21 +14593,21 @@ extension Store {
                 fetched = try await fetchCloudRow(key: key) // GET 失败熔断:不进 push
             } catch let e as SyncFetchError {
                 if attempt < 3 { // 超时/断网退避重试(幂等拉取),成功自动清黄字
-                    syncStatus = "网络不稳，正在自动重试（\(attempt)/3）…"
+                    setSyncStatus("网络不稳，正在自动重试（\(attempt)/3）…")
                     try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_500_000_000)
                     continue
                 }
                 recordSyncConflict(note: e.conflictNote)
-                syncStatus = "这次没同步上，本机进度安全，联网后点「立即同步」"
+                setSyncStatus("这次没同步上，本机进度安全，联网后点「立即同步」")
                 return
             } catch {
                 if attempt < 3 {
-                    syncStatus = "网络不稳，正在自动重试（\(attempt)/3）…"
+                    setSyncStatus("网络不稳，正在自动重试（\(attempt)/3）…")
                     try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_500_000_000)
                     continue
                 }
                 recordSyncConflict(note: "拉取云端异常，已中止推送，未覆盖云端")
-                syncStatus = "这次没同步上，本机进度安全，联网后点「立即同步」"
+                setSyncStatus("这次没同步上，本机进度安全，联网后点「立即同步」")
                 return
             }
             let cloud = fetched.cloud
@@ -14543,7 +14633,7 @@ extension Store {
                     }
                     gcTombstones() // 已确认的过期墓碑回收
                     UserDefaults.standard.set(Date().timeIntervalSince1970 * 1000, forKey: "native.lastSyncSuccessAt")
-                    syncStatus = "已同步 · " + f.string(from: Date())
+                    setSyncStatus("已同步 · " + f.string(from: Date()))
                     applyingCloud = true; saveAll(); applyingCloud = false
                     return
                 case .conflict:
@@ -14551,17 +14641,17 @@ extension Store {
                         note: "推送时云端已被其他设备更新（第\(attempt)次），已重新拉取合并重试",
                         cloudRevision: Int(cloud["revision"]?.num ?? 0))
                     if attempt >= 3 {
-                        syncStatus = "同步冲突：云端持续被其他设备更新，已保留本机进度，稍后自动重试"
+                        setSyncStatus("同步冲突：云端持续被其他设备更新，已保留本机进度，稍后自动重试")
                         return
                     }
                     continue
                 }
             } catch let e as SyncFetchError {
                 recordSyncConflict(note: "推送失败或结果未知，本机进度已保留，下次同步重新拉取合并（幂等）")
-                syncStatus = e.statusText
+                setSyncStatus(e.statusText)
                 return
             } catch {
-                syncStatus = "离线或同步失败，仅本机进度（联网后自动重试）"
+                setSyncStatus("离线或同步失败，仅本机进度（联网后自动重试）")
                 return
             }
         }

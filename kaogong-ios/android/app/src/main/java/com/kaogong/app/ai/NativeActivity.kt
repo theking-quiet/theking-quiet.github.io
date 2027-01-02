@@ -1,4 +1,4 @@
-// v147:通宵多轮验证版;冷启动闪退根治(FTS onOpen只读/串行启动/题包sidecar快路径/同步默认关/云同步IO/崩溃日志)+课程刷题解锁+苹果风UI;v143:按键/二级页卡顿根治(保存异步合并落盘+序列化移IO+导航骨架先出+按压水波纹/震动即时反馈+列表Lazy化+图片内存缓存降采样)/时政原文App内WebView看不跳浏览器/每日范文拆结构补全6步带练(看拆→照点→填空→拼装→半仿→整仿);v142及以前见各处注释
+// v148:申论自查不算过关/解疑逐项/四台单机行隔离/导入器空闲判断/范文错题直达;v147:通宵多轮验证版;冷启动闪退根治(FTS onOpen只读/串行启动/题包sidecar快路径/同步默认关/云同步IO/崩溃日志)+课程刷题解锁+苹果风UI;v143:按键/二级页卡顿根治(保存异步合并落盘+序列化移IO+导航骨架先出+按压水波纹/震动即时反馈+列表Lazy化+图片内存缓存降采样)/时政原文App内WebView看不跳浏览器/每日范文拆结构补全6步带练(看拆→照点→填空→拼装→半仿→整仿);v142及以前见各处注释
 package com.kaogong.app.ai
 
 import android.content.Context
@@ -267,7 +267,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v147" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v148" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -597,16 +597,22 @@ class Store(ctx: Context) {
     private val appCtx = ctx.applicationContext
     private val prefs = ctx.getSharedPreferences("kaogong-native", Context.MODE_PRIVATE)
     fun syncCode(): String { var c=prefs.getString("syncCode","")?:""; if(c.isEmpty()){val preset="__KG_SYNC_CODE__"; c=if(preset.startsWith("__")) "KG-"+java.util.UUID.randomUUID().toString().take(6).uppercase() else preset; prefs.edit().putString("syncCode",c).apply()}; return c } // 私人包构建时注入预置同步码(CI Secret),公开源码只有占位符
-    // v90同步:默认kaogong-android-分开防分裂;填同码+勾共行才kaogong-shared-互通
+    // v148四台隔离:非共行行id追加本机持久化writerId,两台安卓各一行不互通;
+    // 共行才kaogong-shared-互通。旧平台行不迁移不合并(防把另一台进度带进来),
+    // 换行后首次同步是本机新行。isoRowId(题包行)不动。
     fun syncShared(): Boolean = prefs.getBoolean("sync-shared", false) // 默认每台分开,显式勾选共行才互通
-    fun syncRowId(): String = (if (syncShared()) "kaogong-shared-" else "kaogong-android-")+syncCode()
+    fun syncRowId(): String = if (syncShared()) "kaogong-shared-" + syncCode()
+        else "kaogong-android-" + writerId() + "-" + syncCode()
     fun setSyncCode(code: String, shared: Boolean): Boolean {
         val v = code.trim().uppercase()
         if (!v.matches(Regex("[A-Z0-9-]{4,32}"))) return false
         prefs.edit().putString("syncCode", v).putBoolean("sync-shared", shared)
             .remove("sync-last-at").putString("sync-last-hash", "").apply()
         lastSyncAt = null; lastHash = ""; localRevision = 0
-        syncNow(); pullIsoPack(force = true); return true
+        // v148:保存同步设置不再无条件syncNow(自动关时保存不拉云端);
+        // 自动同步开着才同步,手动走「立即同步」。题包拉取与进度无关照常。
+        if (syncAutoEnabled) syncNow()
+        pullIsoPack(force = true); return true
     }
     fun refreshBankCache(): Int {
         var n = 0
@@ -1744,8 +1750,18 @@ class Store(ctx: Context) {
         favs = favs.filter { it.key != key }; saveFavs(); markDirty()
     }
 
+    // v148:带练完成判定(随堂测过关计数前置):coach done(含申论自查放行/未掌握放行)
+    // 或已过关才算带过;没带练直接随堂测只记成绩不计过关。
+    fun coachDoneFor(lessonId: String): Boolean {
+        if (lessonId in roundPassed || lessonId in lessonPassed) return true
+        val o = teach5Obj("coach", lessonId) ?: return false
+        return o.optBoolean("done") || o.optBoolean("released") ||
+            o.optBoolean("exitSelfChecked") || o.optBoolean("exitUnmastered")
+    }
     // ---- 课程成绩 ----
     fun recordLesson(lesson: Lesson, score: Int, total: Int, passLine: Int) {
+        // v148:未带练随堂测不过关计数(成绩照记,roundPassed/lessonPassed不加)
+        val countPass = coachDoneFor(lesson.id)
         val best = lessonBest[lesson.id]
         if (best == null || score > best.first) {
             lessonBest = lessonBest + (lesson.id to (score to total))
@@ -1753,14 +1769,14 @@ class Store(ctx: Context) {
             lessonBest.forEach { (k, v) -> o.put(k, JSONObject().put("score", v.first).put("total", v.second)) }
             prefs.edit().putString("lessonBest", o.toString()).apply()
         }
-        if (score >= passLine && lesson.id !in lessonPassed) {
+        if (countPass && score >= passLine && lesson.id !in lessonPassed) {
             lessonPassed = lessonPassed + lesson.id
             prefs.edit().putStringSet("lessonPassed", lessonPassed).apply()
         }
         // 本轮进度：最高分与过关都记进当前轮（历史记录上面已保留）
         val rb = roundBest[lesson.id]
         if (rb == null || score > rb.first) roundBest = roundBest + (lesson.id to (score to total))
-        if (score >= passLine && lesson.id !in roundPassed) roundPassed = roundPassed + lesson.id
+        if (countPass && score >= passLine && lesson.id !in roundPassed) roundPassed = roundPassed + lesson.id
         saveRound()
         resultsJson.put(lesson.id, JSONObject().put("score", score).put("total", total)
             .put("mod", lesson.mod).put("name", lesson.title + " · 随堂测"))
@@ -4550,7 +4566,18 @@ fun RootContent(store: Store) {
             try { store.cloudPull() } catch (e: Exception) { }
         }
         delay(60_000) // 空闲后再灌库,不与首屏/答题抢资源;断点续灌不丢
-        try {
+        // v148空闲判断:模考/答题/带练中不跑,每30秒再看,最多顺延10次后仍忙就放弃本次
+        // (下次启动再跑,断点续灌不丢),不在考试中途抢IO灌库。
+        var idleWaits = 0
+        while (idleWaits < 10) {
+            val top = stack.lastOrNull()
+            val busy = top is Screen.MockExam || top is Screen.Quiz ||
+                top is Screen.LessonQuiz || top is Screen.Coach ||
+                top is Screen.Instant || top is Screen.SzQuiz || top is Screen.Review
+            if (!busy) break
+            idleWaits++; delay(30_000)
+        }
+        if (idleWaits < 10) try {
             withContext(Dispatchers.IO) {
                 KgBankImporter(ctx.applicationContext, store, KgFtsMode.OFF).runOnce()
             }
@@ -4684,8 +4711,8 @@ fun RootContent(store: Store) {
                             val q0 = current.questions.getOrNull(i)
                             val r = q0?.let { store.reviewQueue.firstOrNull { it.key == qKeyOf(q0) } }
                             if (r == null) null else
-                                (if (r.errTag.isNotEmpty()) "上次错因：${errName(r.errTag)}"
-                                 else "上次未标错因") +
+                                (if (r.errTag.isNotEmpty()) "上次系统猜测的错因：${errName(r.errTag)}"
+                                 else "上次没猜错因") +
                                 (if (r.exp.isNotEmpty()) " · 上次经验：${r.exp}" else "") +
                                 "（答前没预告，答后对照）"
                         }
@@ -4778,6 +4805,8 @@ fun RootContent(store: Store) {
                         legacyStore = store,
                         onOpenCats = { push(Screen.Cats) },
                         onOpenShizhengLegacy = { push(Screen.Shizheng) },
+                        onOpenFanwen = { push(Screen.Sample("fanwen")) },
+                        onOpenWrong = { push(Screen.WrongCats) },
                         onExitToLegacy = {
                             ctx.getSharedPreferences("kaogong", Context.MODE_PRIVATE)
                                 .edit().putBoolean("kgNativeSlice", false).apply()
@@ -4988,7 +5017,7 @@ fun sysErrTag(module: String, secs: Int): String = when {
 @Composable
 fun SysErrNote(code: String) {
     val act = ERR_ACTIONS[code]
-    Text("系统错因：${errName(code)}" + (if (act != null) " · ${act.second}（${act.first}）" else ""),
+    Text("系统猜测的错因（可能不准）：${errName(code)}" + (if (act != null) " · ${act.second}（${act.first}）" else ""),
         fontSize = 13.sp, lineHeight = 19.sp, color = Teal,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .background(Teal.copy(alpha = 0.10f)).padding(12.dp))
@@ -5909,7 +5938,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                     Text("$score / ${questions.size}", fontSize = 36.sp,
                         fontWeight = FontWeight.Bold, color = Teal)
                     if (isVerify) Text(
-                        if (score >= 4) "验收达线 ✓（4/5）" else "验收未达线（需 4/5）：去错题本看系统错因+点选拼经验，再做变式",
+                        if (score >= 4) "验收达线 ✓（4/5）" else "验收未达线（需 4/5）：去错题本看系统猜测的错因（可能不准）+点选拼经验，再做变式",
                         fontSize = 15.sp, fontWeight = FontWeight.Bold,
                         color = if (score >= 4) correctColor() else MaterialTheme.colorScheme.error)
                     Text("练后小报告：正确率 ${if (questions.isEmpty()) 0 else score * 100 / questions.size}% · " +
@@ -6019,7 +6048,7 @@ fun QuizView(catKey: String, title: String, count: Int = 10, store: Store,
                     }
                     if (picked != null) {
                         if (isVerify) {
-                            Text("验收中不看解析：错题已自动进错题本并排 1/3/7/14 复测，交卷后去错题本看系统错因+点选拼经验。",
+                            Text("验收中不看解析：错题已自动进错题本并排 1/3/7/14 复测，交卷后去错题本看系统猜测的错因（可能不准）+点选拼经验。",
                                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp))
@@ -8007,7 +8036,7 @@ fun WrongListView(cat: String, store: Store, openWrong: (WrongItem) -> Unit, onB
                             lineHeight = 21.sp, maxLines = 2,
                             overflow = TextOverflow.Ellipsis)
                         Text("${w.module} · 错 ${w.wrongCount} 次" +
-                            (if (w.errTag.isNotEmpty()) " · ${errName(w.errTag)}" else " · 系统错因待判定") +
+                            (if (w.errTag.isNotEmpty()) " · ${errName(w.errTag)}" else " · 错因还没猜") +
                             (if (w.exp.isNotEmpty()) " · 有经验" else ""), fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -8129,7 +8158,7 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                 .background(Teal.copy(alpha = 0.08f)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("系统错因 + 变式验收", fontWeight = FontWeight.Bold, color = Teal, fontSize = 15.sp)
+                Text("系统猜测的错因（可能不准）+ 变式验收", fontWeight = FontWeight.Bold, color = Teal, fontSize = 15.sp)
                 if (curErr != null) ErrActionRow(curErr!!, item.kpId,
                     onCoach = {
                         val lid = item.kpId.removePrefix("kp-l").uppercase()
@@ -8138,7 +8167,7 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
                     onSimilar = {
                         if (similarCat != null) openQuiz(similarCat, "练同类题 · $similarCat", 10, item.key)
                     })
-                Text("系统错因：${curErr?.let { errName(it) } ?: "判定中"} · " +
+                Text("系统猜测的错因（可能不准）：${curErr?.let { errName(it) } ?: "还没猜"} · " +
                     "经验：${if (expText.isNotBlank()) "已拼好" else "未拼（上面点选拼一句，也可直接做变式）"}",
                     fontSize = 13.sp, lineHeight = 19.sp)
                 if (reviewItem != null) {
@@ -8159,7 +8188,7 @@ fun WrongDetailView(item: WrongItem, store: Store, onBack: () -> Unit,
                         quizSessionKey(similarCat, vTitle, 5, item.key)), store) != null
                     Button(onClick = {
                         when {
-                            curErr == null -> variantMsg = "系统错因判定中，稍等一下再点。"
+                            curErr == null -> variantMsg = "错因还没猜出来，稍等一下再点。"
                             else -> {
                                 // v134 经验不挡变式:拼好了就存,没拼也直接做变式
                                 variantMsg = null
@@ -8221,17 +8250,22 @@ fun passedLessonIds(store: Store): Set<String> =
 fun passedCountForUnlock(store: Store): Int =
     passedLessonIds(store).count { !isElectiveLesson(it) }
 fun lessonGatePassed(store: Store, lesson: Lesson): Boolean =
-    // v140: 直接查集合(旧版每课重建passed集合+跑正则,数48课=重建48遍);口径不变
-    (lesson.id.matches(LESSON_ID_RE) &&
-        (lesson.id in store.roundPassed || lesson.id in store.lessonPassed)) ||
-        (lesson.mod == "申论" && coachObj(store, lesson.id)?.optBoolean("done") == true &&
-            coachObj(store, lesson.id)?.optBoolean("pass") == true)
+    // v148:申论自查放行(released)不算过关,只认roundPassed/lessonPassed
+    // (申论课过关走带练后随堂测达线计数,自查完成不再冒充)。
+    lesson.id.matches(LESSON_ID_RE) &&
+        (lesson.id in store.roundPassed || lesson.id in store.lessonPassed)
+// v148:申论/未掌握放行(主线可往下走,不进过关计数)
+fun lessonReleased(store: Store, lesson: Lesson): Boolean =
+    coachObj(store, lesson.id)?.let { o ->
+        o.optBoolean("released") || o.optBoolean("exitSelfChecked") ||
+            o.optBoolean("exitUnmastered")
+    } == true
 fun mandatoryGatePassedCount(store: Store): Int =
     mandatorySequence().count { lessonGatePassed(store, it) }
 // v147 用户定:课程与课程内刷题全部开放,不再设练习锁(申论/模考/毕业考锁保留)
 fun practiceUnlocked(ctx: Context, store: Store): Boolean = true
 fun essayUnlocked(ctx: Context, store: Store): Boolean =
-        LESSONS.any { it.mod == "申论" && lessonGatePassed(store, it) } ||
+        LESSONS.any { it.mod == "申论" && (lessonGatePassed(store, it) || lessonReleased(store, it)) } ||
         store.essayDrafts.values.any { it.isNotBlank() } ||
         store.aiGrades.isNotEmpty() || store.essayDraftRecs.length() > 0
 fun mockUnlocked(store: Store): Boolean =
@@ -9312,7 +9346,8 @@ fun LessonQuizView(lesson: Lesson, store: Store, onBack: () -> Unit) {
             moduleOf = { lesson.mod },
             src = lesson.title + " · 随堂测",
             finishTitle = { s, t ->
-                if (s >= lessonPassLine(lesson, t)) "过关！这一课掌握了"
+                if (s >= lessonPassLine(lesson, t) && store.coachDoneFor(lesson.id)) "过关！这一课掌握了"
+                else if (s >= lessonPassLine(lesson, t)) "分数达线，但还没带练这一课，先去一对一带练，带完再测才记过关"
                 else "还差一点，未过关（需 ≥${lessonPassLine(lesson, t)} 分）"
             },
             onFinish = { s, t -> store.recordLesson(lesson, s, t, lessonPassLine(lesson, t)) },
@@ -9384,7 +9419,8 @@ fun coachTodayLesson(store: Store): Pair<Lesson, String>? {
         return l to (dueNote + "重学未掌握 · 上次 ${o?.optInt("score") ?: 0}/${o?.optInt("total", 5) ?: 5}，重学过关才开毕业考")
     }
     val next = mandatorySequence().firstOrNull {
-        !lessonGatePassed(store, it) && coachObj(store, it.id)?.optBoolean("done") != true
+        !lessonGatePassed(store, it) && !lessonReleased(store, it) &&
+            coachObj(store, it.id)?.optBoolean("done") != true
     }
     if (next != null) return next to (dueNote + "必修新课 · 一次一问带你过")
     return null // 必修48全过关
@@ -11129,14 +11165,14 @@ fun kgModuleSteps(mod: String, title: String): List<String> = when {
 }
 fun coachExplainLines(q: Question, picked: Int?, mod: String, title: String,
                       method: List<String>): List<String> {
-    // v139改二轮 与网页同口径:只讲你选的+正确项,没证据不编错因,公式空洞整句删,不重复模板句
+    // v148解疑逐项:遍历全部选项,有解析句用解析句;无则明说解析没讲+给排除动作,
+    // 不编错因。模板三步降到末尾一行,不再三行占屏。
     val steps = kgModuleSteps(mod, title)
     val plain = kgStripLetters(q.w.replace(Regex("<[^>]+>"), " "))
     val sents = plain.split(Regex("(?<=[。！？；])")).map { it.trim() }
         .filter { it.length >= 4 && "真题来源" !in it && "同型再练" !in it
             && !Regex("[:：=＝]\\s*[，。；]").containsMatchIn(it)
             && !Regex("为\\s*[，。；]").containsMatchIn(it) }
-    val ansC = q.o.getOrNull(q.a)?.let { kgOptContent(it) } ?: "这一项"
     fun strictReason(i: Int): String? {
         val core = kgOptContent(q.o[i]).filter { it !in "，。；：、？！「」（）() " }
         if (core.length < 3) return null
@@ -11144,27 +11180,36 @@ fun coachExplainLines(q: Question, picked: Int?, mod: String, title: String,
             sent.filter { it !in "，。；：、？！「」（）() " }.contains(core) }
     }
     val out = mutableListOf<String>()
-    if (picked != null && picked in q.o.indices) {
-        if (picked == q.a) {
-            out.add("这题对了：你选的「${kgOptContent(q.o[picked])}」。" +
-                (strictReason(q.a) ?: sents.firstOrNull() ?: "按本课步骤核，走完只剩它。"))
-        } else {
-            val optNum = Regex("\\d+(?:\\.\\d+)?").find(kgOptContent(q.o[picked]))?.value
-            val ansNum = Regex("\\d+(?:\\.\\d+)?").find(ansC)?.value
-            var why = strictReason(picked) ?: "对照解析：" + (sents.firstOrNull() ?: "按本课步骤逐项核。")
-            if (optNum != null && ansNum != null && optNum != ansNum && strictReason(picked) == null)
-                why = "你选的数是 $optNum，正确项是 $ansNum，两数对不上（解析没说清差在哪一步，别只挑接近的数）。"
-            out.add("你选「${kgOptContent(q.o[picked])}」，正确项是「$ansC」。$why")
-            strictReason(q.a)?.let { out.add("✓ 正确项：$it") }
-        }
+    if (picked != null && picked in q.o.indices && picked != q.a) {
+        out.add("你选「${kgOptContent(q.o[picked])}」，正确项是「${kgOptContent(q.o.getOrNull(q.a) ?: "这一项")}」。下面逐项对：")
+    } else if (picked != null && picked == q.a) {
+        out.add("这题对了。下面逐项对一遍，为什么只剩你选的这一项：")
     } else {
-        out.add("老师选「$ansC」：" + (strictReason(q.a) ?: sents.firstOrNull() ?: "按本课步骤核。"))
+        out.add("老师选「${kgOptContent(q.o.getOrNull(q.a) ?: "这一项")}」。下面逐项对：")
     }
-    out.add("正确步骤：")
-    steps.take(3).forEachIndexed { i, m -> out.add("第${i + 1}步：$m") }
+    q.o.indices.forEach { i ->
+        val content = kgOptContent(q.o[i])
+        val mine = if (i == picked) "（你选的）" else ""
+        val reason = strictReason(i)
+        when {
+            i == q.a -> out.add("✓「$content」$mine：" +
+                (reason ?: sents.firstOrNull() ?: "解析没单独讲这一项；排除动作：拿它逐条对题干限定，都对得上才留。"))
+            reason != null -> out.add("✗「$content」$mine：$reason")
+            else -> {
+                val optNum = Regex("\\d+(?:\\.\\d+)?").find(content)?.value
+                val ansNum = q.o.getOrNull(q.a)?.let {
+                    Regex("\\d+(?:\\.\\d+)?").find(kgOptContent(it))?.value }
+                if (optNum != null && ansNum != null && optNum != ansNum)
+                    out.add("✗「$content」$mine：解析没讲这一项；它的数是 $optNum，正确项是 $ansNum，两数对不上。排除动作：回题干找决定这个数的条件，别只挑接近的数。")
+                else
+                    out.add("✗「$content」$mine：解析没讲这一项，不编错因。排除动作：拿它对题干的问法和限定词，找一处对不上的就划掉。")
+            }
+        }
+    }
     sents.firstOrNull { s -> (s.any { it.isDigit() } || "=" in s)
         && "故选" !in s && "正确答案" !in s && out.none { it.contains(s) } }
         ?.let { out.add("带数看：$it") }
+    out.add("三步记住：" + steps.take(3).joinToString(" → "))
     return out
 }
 
@@ -11955,6 +12000,7 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
         exitFreshCorrect >= 2 && exitFreshBasis >= 2
     // exit_passed(放行)与 mastery(掌握)分开:放行≠掌握,1/3/7延迟复测全过才 mastered
     val exitResolved = st.optBoolean("exit_passed") || st.optBoolean("exitPass") ||
+        st.optBoolean("exitSelfChecked") || st.optBoolean("released") ||
         st.optBoolean("exitUnmastered") || exitQs.isEmpty()
     fun pickExit(slot: Int, q: Question, i: Int) {
         if (exitAns(slot) != null) return
@@ -12034,19 +12080,27 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
         if (indAnswered < 2) return false
         return scoredTotal >= 3 && score >= passLine && indScore >= minOf(2, indAnswered)
     }
-    fun finalPass(): Boolean = coachPass() &&
+    // v148:申论带练永不finalPass(自查只放行released,过关走随堂测计数);
+    // 行测仍coachPass+出口过关。
+    fun finalPass(): Boolean = !isEssay && coachPass() &&
         (st.optBoolean("exit_passed") || st.optBoolean("exitPass"))
+    fun essayReleased(): Boolean = isEssay && coachPass() &&
+        (st.optBoolean("exitSelfChecked") || st.optBoolean("exitUnmastered"))
     fun finish() {
         val pass = finalPass()
+        val released = essayReleased() // v148申论自查/未掌握只记released不记pass
         store.coachWriteback()
         val wasRecorded = st.optBoolean("recorded")
         save { o ->
             o.put("step", 7); o.put("done", true); o.put("pass", pass)
-            if (!o.has("exit_passed")) o.put("exit_passed", o.optBoolean("exitPass"))
-            if (!o.has("mastery") || o.optString("mastery").isEmpty())
+            o.put("released", released || o.optBoolean("released"))
+            if (isEssay) { o.put("exitPass", false); o.put("exit_passed", false) }
+            else if (!o.has("exit_passed")) o.put("exit_passed", o.optBoolean("exitPass"))
+            if (isEssay) o.put("mastery", "unmastered") // v148自查不算掌握,旧pending也纠正
+            else if (!o.has("mastery") || o.optString("mastery").isEmpty())
                 o.put("mastery", if (o.optBoolean("exit_passed")) "pending" else "unmastered")
             o.put("total", scoredTotal)
-            o.put("retryDay", if (pass) "" else addDaysStr(1))
+            o.put("retryDay", if (pass || released) "" else addDaysStr(1))
             if (isEssay) {
                 o.put("essayFirst", essayFirst); o.put("essayRewrite", essayRewrite)
             }
@@ -12104,9 +12158,9 @@ if (coachObj(store, lesson.id)?.has("vSeed") != true) save { o -> o.put("vSeed",
                 Text("第 $coachNowStep/$coachTotalSteps 步 · ${COACH_STEP_NAMES[step]}" +
                     (if (step == 5 && !isEssay && sub < indQs.size)
                         "（自己做 ${sub + 1}/${indQs.size}）"
-                     else if (step == 5 && exitQs.isNotEmpty())
+                     else if (step == 5 && !isEssay && exitQs.isNotEmpty())
                         "（出口 ${minOf(exitIdx + 1, exitQs.size)}/${exitQs.size}）" else "") +
-                    " · 计分 $score/$scoredTotal",
+                    (if (isEssay) " · 写作不判分" else " · 计分 $score/$scoredTotal"),
                     fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal,
                     modifier = Modifier.weight(1f))
                 Text("选课", color = Teal, fontWeight = FontWeight.Bold, fontSize = 13.sp,
@@ -12540,7 +12594,7 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                             Text("对照初写：${essayFirst}", fontSize = 13.sp, lineHeight = 19.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text("系统错因：漏点（对照查漏清单补采分点，二次重写补齐）。",
+                        Text("系统猜测的错因（可能不准）：漏点（对照查漏清单补采分点，二次重写补齐）。",
                             fontSize = 13.sp, lineHeight = 19.sp, color = Teal)
                         if (st.has("shentiType")) EssayTaskBar(essayTy, essayLims,
                             st.optInt("shentiOutput", essayTy), compact = true)
@@ -12668,11 +12722,13 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                                     if (miss.isEmpty()) {
                                         exitCheckPending = false
                                         exitWriteMsg = "出口自查完成（未验证会写，不算过关、不算掌握）。复测和智能批改才查真水平。"
+                                        // v148:自查只置exitSelfChecked+released,不置exitPass(不算过关)
                                         save { o -> o.put("exitCheckPending", false)
                                             o.put("exitSelfChecked", true); o.put("exitUnverified", true)
+                                            o.put("released", true)
                                             o.put("exitWriteMsg", exitWriteMsg)
-                                            o.put("exitPass", true); o.put("exit_passed", true)
-                                            o.put("exitUnmastered", false); o.put("mastery", "pending") }
+                                            o.put("exitPass", false); o.put("exit_passed", false)
+                                            o.put("exitUnmastered", false); o.put("mastery", "unmastered") }
                                     } else {
                                         val fails = st.optInt("exitSelfFails") + 1
                                         if (fails >= 2) {
@@ -12812,12 +12868,16 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                 else -> {
                     val pass = st.optBoolean("pass")
                     if (isEssay) {
-                        Text("客观计分 $score/$scoredTotal · 写作不判分",
+                        // v148结果页申论不显示选择题计数,只说放行/未验证
+                        Text(if (st.optBoolean("released") || st.optBoolean("exitSelfChecked"))
+                                "本课已放行（自查完成，未验证会写，不算过关）"
+                             else "本课训练完成（写作不判分，不算过关）",
                             fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Teal)
                         Text("初写 ${essayFirst.length} 字 → 二次重写 ${essayRewrite.length} 字 · " +
                             "系统查漏已判断（不用勾选）",
                             fontSize = 14.sp, lineHeight = 21.sp)
-                        Text(if (pass) "本课训练完成 ✓ 去申论页 AI 逐采分查漏，再用随堂测确认过关。"
+                        Text(if (st.optBoolean("released") || st.optBoolean("exitSelfChecked"))
+                                 "去申论页 AI 逐采分查漏，再用随堂测确认过关；随堂测达线才记过关。"
                              else if (st.optBoolean("exitUnmastered"))
                                  "出口闸门未掌握，先放行：明天复测变式，申论页逐采分查漏补齐。"
                              else "重写或出口闸门未完成：补齐再结课，或明天同型再带。",
@@ -12847,7 +12907,7 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                             .map { errName(errObj.optString(it)) }
                             .filter { it.isNotEmpty() }.distinct().toList()
                     if (errNames.isNotEmpty()) {
-                        Text("本课系统错因：${errNames.joinToString("、")}",
+                        Text("本课系统猜测的错因（可能不准）：${errNames.joinToString("、")}",
                             fontSize = 14.sp, lineHeight = 21.sp)
                     }
                     errObj?.keys()?.asSequence()?.map { k -> errObj?.optString(k) ?: "" }
@@ -12866,7 +12926,14 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                         "答错的题另进错题本 1/3/7/14 复测队列，四档全过才移出。",
                         fontSize = 13.sp, lineHeight = 20.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("出口：没见过的题对 $exitFreshCorrect/${exitFreshIdx.size} · 依据对 $exitFreshBasis/${exitFreshIdx.size}" +
+                    if (isEssay) Text("出口：换新材料自写+逐采分点自查" +
+                        (if (st.optBoolean("exitSelfChecked")) "已完成（未验证会写，不算过关、不算掌握）"
+                         else if (st.optBoolean("exitUnmastered")) "未掌握已放行，明天复测"
+                         else "未完成") +
+                        "。复测排期 1/3/7 天，换新材料再写。",
+                        fontSize = 13.sp, lineHeight = 20.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else Text("出口：没见过的题对 $exitFreshCorrect/${exitFreshIdx.size} · 依据对 $exitFreshBasis/${exitFreshIdx.size}" +
                         (if (exitReusedCount > 0) " · 回看题 $exitReusedCount 道不算独立" else "") +
                         when {
                             st.optString("mastery") == "mastered" -> " · 已掌握 ✓（延迟复测全过）"
@@ -12878,7 +12945,7 @@ items.forEach { Text(it, fontSize = 15.sp, lineHeight = 23.sp)}
                         } + "。复测排期 1/3/7 天，「学习」页到期卡做 1 道变式。",
                         fontSize = 13.sp, lineHeight = 20.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (nextLesson != null && (pass || isEssay || st.optBoolean("exitUnmastered"))) {
+                    if (nextLesson != null && (pass || st.optBoolean("released") || st.optBoolean("exitSelfChecked") || st.optBoolean("exitUnmastered"))) {
                         Button(onClick = { openNextCoach(nextLesson) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             shape = RoundedCornerShape(14.dp),
@@ -13681,8 +13748,8 @@ fun ReviewQuizView(store: Store, onBack: () -> Unit) {
             afterAnswerNote = { i ->
                 val m = dueMeta.getOrNull(i)
                 if (m == null) null else {
-                    val err = if (m.second.isNotEmpty()) "上次错因：${errName(m.second)}"
-                        else "上次未标错因"
+                    val err = if (m.second.isNotEmpty()) "上次系统猜测的错因：${errName(m.second)}"
+                        else "上次没猜错因"
                     val exp = if (m.third.isNotEmpty()) " · 上次经验：${m.third}" else ""
                     "$err$exp（答前没预告，答后对照：这次还栽同一步吗）"
                 }
@@ -15639,7 +15706,7 @@ modifier = Modifier.padding(top = 8.dp))
 Text("状态：${store.syncStatus}" +
 (if (store.syncNote.isNotEmpty()) " · ${store.syncNote}" else ""),
 fontSize = 13.sp, color = Teal)
-Text("本机同步：已设置同步码（不显示）。默认每台分开；三端填同一同步码并勾选共行才互通。", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal)
+Text("本机同步：已设置同步码（不显示）。默认每台手机各存一份、互不干扰（同平台两台也不互通）；勾选共行才互通。保存设置不会自动拉云端，自动同步开着或点「立即同步」才同步；换行后首次同步是本机新行，旧行不迁移。", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Teal)
 OutlinedTextField(syncInput, { syncInput = it }, Modifier.fillMaxWidth(),
 placeholder = { Text("已设置（不显示）；要改才填新同步码，4-32位字母数字或连字符") }, singleLine = true,
 visualTransformation = PasswordVisualTransformation(),
@@ -15659,7 +15726,7 @@ Button(onClick = {
 // 输入框为空=不改同步码,只保存共行勾选(内部沿用现有码,不显示明文,不改同步逻辑)
 val codeToSave = syncInput.ifBlank { store.syncCode() }
 syncHint = if (store.setSyncCode(codeToSave, syncSharedInput)) {
-    syncInput = ""; "已保存，正在同步…"
+    syncInput = ""; if (store.syncAutoEnabled) "已保存，正在同步…" else "已保存（自动同步关着，没拉云端；要同步点「立即同步」）"
 } else "同步码格式不对：4-32位字母数字或连字符"
 }, shape = RoundedCornerShape(10.dp),
 colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("保存同步设置")}

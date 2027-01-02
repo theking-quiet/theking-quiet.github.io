@@ -361,6 +361,9 @@ fun KgXingceSliceRoot(
     legacyStore: Store? = null,
     onOpenCats: (() -> Unit)? = null,
     onOpenShizhengLegacy: (() -> Unit)? = null,
+    // v148学习页范文/错题直达(与iOS切片对齐,不再只藏全部工具里多一跳)
+    onOpenFanwen: (() -> Unit)? = null,
+    onOpenWrong: (() -> Unit)? = null,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(KG_DEFAULT_TAB_INDEX) }
     KgSliceCore(
@@ -378,6 +381,8 @@ fun KgXingceSliceRoot(
         legacyStore = legacyStore,
         onOpenCats = onOpenCats,
         onOpenShizhengLegacy = onOpenShizhengLegacy,
+        onOpenFanwen = onOpenFanwen,
+        onOpenWrong = onOpenWrong,
         modifier = modifier,
     )
 }
@@ -408,6 +413,9 @@ fun KgSliceTabContent(
     legacyStore: Store? = null,
     onOpenCats: (() -> Unit)? = null,
     onOpenShizhengLegacy: (() -> Unit)? = null,
+    // v148学习页范文/错题直达(与iOS切片对齐,不再只藏全部工具里多一跳)
+    onOpenFanwen: (() -> Unit)? = null,
+    onOpenWrong: (() -> Unit)? = null,
 ) {
     KgSliceCore(
         store = store,
@@ -424,6 +432,8 @@ fun KgSliceTabContent(
         legacyStore = legacyStore,
         onOpenCats = onOpenCats,
         onOpenShizhengLegacy = onOpenShizhengLegacy,
+        onOpenFanwen = onOpenFanwen,
+        onOpenWrong = onOpenWrong,
         modifier = modifier,
     )
 }
@@ -444,6 +454,8 @@ private fun KgSliceCore(
     legacyStore: Store?,
     onOpenCats: (() -> Unit)?,
     onOpenShizhengLegacy: (() -> Unit)?,
+    onOpenFanwen: (() -> Unit)? = null,
+    onOpenWrong: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val ctx = LocalContext.current
@@ -600,6 +612,8 @@ private fun KgSliceCore(
                     onOpenTodayTeaching = onOpenTodayTeaching,
                     onOpenMock = onOpenMock,
                     onOpenTools = onOpenTools,
+                    onOpenFanwen = onOpenFanwen,
+                    onOpenWrong = onOpenWrong,
                 )
             }
 
@@ -835,6 +849,8 @@ private fun KgStudyHomeScreen(
     legacyDoneTotal: Int = 0,
     legacyRightTotal: Int = 0,
     onOpenShizhengLegacy: (() -> Unit)? = null,
+    onOpenFanwen: (() -> Unit)? = null,
+    onOpenWrong: (() -> Unit)? = null,
 ) {
     val lastModule = progress.module?.let { kgXingceModule(it) }
     val totalScored = counts?.values?.sum() ?: 0
@@ -925,6 +941,24 @@ private fun KgStudyHomeScreen(
                         title = "模拟考试（整卷限时）",
                         sub = "120 题整卷，点开选一套，进考场自动计时；没解锁会告诉你还差几课。",
                         onClick = onOpenMock,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                if (onOpenFanwen != null) {
+                    KgLegacyEntryCard(
+                        title = "每日范文（先带练再仿写）",
+                        sub = "先看老师拆结构，再照点、填空、拼装，最后自己仿一段，不对空白写。",
+                        onClick = onOpenFanwen,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                if (onOpenWrong != null) {
+                    KgLegacyEntryCard(
+                        title = "错题本（按类重练）",
+                        sub = "答错的自动收进来，点开看解析和系统猜测的错因（可能不准），再做同类题。",
+                        onClick = onOpenWrong,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                     Spacer(Modifier.height(10.dp))
