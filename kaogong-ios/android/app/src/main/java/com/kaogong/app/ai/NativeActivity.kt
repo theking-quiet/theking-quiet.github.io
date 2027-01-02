@@ -27,9 +27,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.ui.geometry.Offset
@@ -45,7 +42,6 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -136,7 +132,7 @@ import java.util.Locale
 // 旧三色 A/B 只差一档蓝（1D4ED8 vs 2563EB）肉眼几乎无别、深色模式 primary 又写死，
 // 老板点了像没反应；现拉开三档（深蓝/亮蓝/灰蓝，仍蓝白灰）且深浅模式都跟随。
 var uiVersionState by mutableIntStateOf(0)
-val UI_VERSION_COLORS = listOf(Color(0xFF1D4ED8), Color(0xFF0284C7), Color(0xFF475569))
+val UI_VERSION_COLORS = listOf(Color(0xFF2563EB), Color(0xFF0284C7), Color(0xFF475569)) // v177 答岸蓝
 val UI_VERSION_LABELS = listOf("A 深蓝", "B 亮蓝", "C 灰蓝")
 var Teal by mutableStateOf(UI_VERSION_COLORS[0])
 fun applyUiVersion(v: Int) {
@@ -164,9 +160,9 @@ fun appLightColors() = lightColorScheme(
     secondaryContainer = Color(0xFFE2E8F0), onSecondaryContainer = Color(0xFF334155),
     tertiary = Color(0xFF475569), onTertiary = Color.White,
     tertiaryContainer = Color(0xFFE2E8F0), onTertiaryContainer = Color(0xFF334155),
-    background = Color(0xFFF2F2F7), onBackground = Color(0xFF1C1C1E),
-    surface = Color.White, onSurface = Color(0xFF1C1C1E),
-    surfaceVariant = Color(0xFFE5E5EA), onSurfaceVariant = Color(0xFF8E8E93),
+    background = Color(0xFFF3F6FB), onBackground = Color(0xFF17233B), // v177 答岸浅蓝灰底
+    surface = Color.White, onSurface = Color(0xFF17233B),
+    surfaceVariant = Color(0xFFEEF2F7), onSurfaceVariant = Color(0xFF64748B),
     surfaceTint = Color.Transparent,
     surfaceBright = Color.White, surfaceDim = Color(0xFFE5E5EA),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF8FAFC),
@@ -177,28 +173,6 @@ fun appLightColors() = lightColorScheme(
     errorContainer = Color(0xFFFEE2E2), onErrorContainer = Color(0xFF7F1D1D),
     inverseSurface = Color(0xFF1C1C1E), inverseOnSurface = Color(0xFFF8FAFC),
     inversePrimary = Color(0xFF93C5FD), scrim = Color(0xFF0F172A)
-)
-fun appDarkColors() = darkColorScheme(
-    primary = when (uiVersionState) { 1 -> Color(0xFF38BDF8); 2 -> Color(0xFF94A3B8); else -> Color(0xFF60A5FA) },
-    onPrimary = Color(0xFF0B1220),
-    primaryContainer = Teal.copy(alpha = 0.32f), onPrimaryContainer = Color(0xFFDBEAFE),
-    secondary = Color(0xFF94A3B8), onSecondary = Color(0xFF0B1220),
-    secondaryContainer = Color(0xFF1E293B), onSecondaryContainer = Color(0xFFE2E8F0),
-    tertiary = Color(0xFF94A3B8), onTertiary = Color(0xFF0B1220),
-    tertiaryContainer = Color(0xFF1E293B), onTertiaryContainer = Color(0xFFE2E8F0),
-    background = Color(0xFF0B0E13), onBackground = Color(0xFFE5E7EB),
-    surface = Color(0xFF11161D), onSurface = Color(0xFFE5E7EB),
-    surfaceVariant = Color(0xFF1A212B), onSurfaceVariant = Color(0xFF94A3B8),
-    surfaceTint = Color.Transparent,
-    surfaceBright = Color(0xFF1A212B), surfaceDim = Color(0xFF0B0E13),
-    surfaceContainerLowest = Color(0xFF0B0E13), surfaceContainerLow = Color(0xFF11161D),
-    surfaceContainer = Color(0xFF151C25), surfaceContainerHigh = Color(0xFF1A212B),
-    surfaceContainerHighest = Color(0xFF232D3A),
-    outline = Color(0xFF334155), outlineVariant = Color(0xFF243041),
-    error = Color(0xFFF87171), onError = Color(0xFF450A0A),
-    errorContainer = Color(0xFF7F1D1D), onErrorContainer = Color(0xFFFEE2E2),
-    inverseSurface = Color(0xFFE5E7EB), inverseOnSurface = Color(0xFF1C1C1E),
-    inversePrimary = Teal, scrim = Color.Black
 )
 // 字号层级对齐 iOS 精致感：标题 20/17/15，正文 14/13，辅助 12，行高约 1.45 倍
 val AppTypography = Typography(
@@ -273,12 +247,11 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
         drawStopIndicator = {}
     )
 }
-// 答对绿只作语义色，深色模式提亮保证对比度
+// 答对绿只作语义色(v177 浅色定版)
 @Composable
-fun correctColor(): Color =
-    if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
+fun correctColor(): Color = Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v176" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v177" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -4228,9 +4201,8 @@ class NativeActivity : ComponentActivity() {
         // 状态栏/导航栏透明与 App 背景融为一体，不再露青绿启动图色带。
         enableEdgeToEdge()
         setContent {
-            val dark = isSystemInDarkTheme()
             MaterialTheme(
-                colorScheme = if (dark) appDarkColors() else appLightColors(),
+                colorScheme = appLightColors(), // v177 知序浅蓝白卡,不随系统黑底
                 typography = AppTypography,
                 shapes = Shapes(
                     extraSmall = RoundedCornerShape(10.dp),
@@ -4579,7 +4551,7 @@ fun RootView() {
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("考公学习", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Teal)
+            Text("知序", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Teal)
             Spacer(Modifier.height(16.dp))
             CircularProgressIndicator(color = Teal)
             Spacer(Modifier.height(12.dp))
@@ -4695,58 +4667,26 @@ fun RootContent(store: Store) {
         contentWindowInsets = WindowInsets.systemBars,
         bottomBar = {
             if (current == null) {
-                // v172 浮岛胶囊底栏(参考图定版):白胶囊小巧悬浮;五项图标+灰字全可见;
-                // 选中绿底白字横排变宽,未选灰图标+灰字竖排;暗色随 colorScheme 自适配。
-                val reduceMotion = remember {
-                    Settings.Global.getFloat(ctx.contentResolver,
-                        Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-                }
-                BoxWithConstraints(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    .shadow(10.dp, RoundedCornerShape(28.dp))
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
-                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(28.dp))
-                    .padding(5.dp)) {
-                    val totalW = maxWidth
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        listOf("行测", "申论", "学习", "课程", "我的").forEachIndexed { i, label ->
-                            val selected = tab == i
-                            val frac by animateFloatAsState(
-                                targetValue = if (selected) 0.296f else 0.176f,
-                                animationSpec = if (reduceMotion) tween(0)
-                                    else spring(dampingRatio = 0.82f, stiffness = 380f),
-                                label = "islandTab")
-                            Box(Modifier.width(totalW * frac - 5.dp).height(52.dp)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(if (selected) Brush.horizontalGradient(
-                                    listOf(Color(0xFF3ECF7E), Color(0xFF1FA55C)))
-                                    else SolidColor(Color.Transparent))
-                                .clickable {
-                                    if (tab != i) haptic.performHapticFeedback(
-                                        HapticFeedbackType.TextHandleMove)
-                                    tab = i
-                                }
-                                .semantics { this.selected = selected },
-                                contentAlignment = Alignment.Center) {
-                                if (selected) {
-                                    Row(verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        TabIcon(i, Color.White)
-                                        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                            color = Color.White, maxLines = 1)
-                                    }
-                                } else {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        TabIcon(i, MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(label, fontSize = 10.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                    }
-                                }
-                            }
-                        }
+                // v177 原生底栏五项全显(Material3 NavigationBar,不手写浮岛防遮挡)
+                NavigationBar(containerColor = Color.White) {
+                    listOf("行测", "申论", "学习", "课程", "我的").forEachIndexed { i, label ->
+                        NavigationBarItem(
+                            selected = tab == i,
+                            onClick = {
+                                if (tab != i) haptic.performHapticFeedback(
+                                    HapticFeedbackType.TextHandleMove)
+                                tab = i
+                            },
+                            icon = { TabIcon(i, if (tab == i) Teal
+                                else MaterialTheme.colorScheme.onSurfaceVariant) },
+                            label = { Text(label, fontSize = 12.sp, maxLines = 1) },
+                            alwaysShowLabel = true,
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Teal, selectedTextColor = Teal,
+                                indicatorColor = Teal.copy(alpha = 0.12f),
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant)
+                        )
                     }
                 }
             }
@@ -5000,18 +4940,6 @@ fun TopBar(title: String, onBack: (() -> Unit)? = null) {
     // v147 苹果风:一级页大标题(28sp 粗体、无分隔线),二级页小标题+返回
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
         if (onBack == null) {
-            // v155 文库8风五页统一英文小字(只借布局):行测00/申论01/学习02/课程03/我的04
-            val english = when {
-                title.startsWith("行测") -> "00 / APTITUDE TEST"
-                title.startsWith("申论") -> "01 / ESSAY"
-                title.startsWith("考公学习") -> "02 / STUDY"
-                title.startsWith("课程") -> "03 / COURSES"
-                title.startsWith("我的") -> "04 / PERSONAL ARCHIVE"
-                else -> ""
-            }
-            if (english.isNotEmpty()) Text(english, fontSize = 11.sp, letterSpacing = 2.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp).padding(top = 12.dp))
             Text(title, fontSize = 31.sp, lineHeight = 36.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -5335,7 +5263,7 @@ fun HomeView(store: Store, openCats: () -> Unit, openLessons: () -> Unit,
     val reviewDueCount = remember(store.reviewQueue) { store.reviewDue.size }
     val weekly = remember { commonsWeeklyLesson() }
     Column(Modifier.fillMaxSize()) {
-        TopBar("考公学习")
+        TopBar("知序")
         Column(Modifier.weight(1f).fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -6444,7 +6372,7 @@ fun TargetExportRow(store: Store) {
         Text("导出进度摘要（复制）", color = Teal, fontWeight = FontWeight.Bold,
             modifier = Modifier.clip(RoundedCornerShape(8.dp))
                 .clickable(role = Role.Button) {
-                    val text = "考公学习 第${store.lessonRound}轮 必修${mandatoryGatePassedCount(store)}/48课 学会进度${store.roundMastery}% 已做${store.doneDisplay}题 正确率${store.accuracyText()} " +
+                    val text = "知序 第${store.lessonRound}轮 必修${mandatoryGatePassedCount(store)}/48课 学会进度${store.roundMastery}% 已做${store.doneDisplay}题 正确率${store.accuracyText()} " +
                         "错题${store.wrongUniqueCount} 收藏${store.favs.size} " +
                         "历史过关${passedCountForUnlock(store)}课 模考${store.mockHistory.size}次 目标行测$xz/申论$sl"
                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE)
@@ -8121,8 +8049,8 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, open
                     MineEntryRow("统计", "已做 ${store.doneDisplay} 题 · 答对 ${store.rightCount.coerceIn(0, store.doneDisplay)} 题 · 正确率 ${store.accuracyText()}", "▦") { openStats() }
                     MineEntryRow("错题本", "${store.wrongUniqueCount} 道 · 待复测 ${store.pendingReviewCount}", "⚑") { openWrongCats() }
                     MineEntryRow("收藏与笔记", "${store.favs.size} 条", "★") { openFavs() }
-                    MineEntryRow("新题候选", "答岸(MIT)过门禁题 · 不计入统计", "◐") { openMinePage("candidate") }
-                    MineEntryRow("方法速查", "花生十三体系 21 篇 · 离线可读", "□") { openMinePage("methods") }
+                    MineEntryRow("新题候选", "答岸(MIT)过门禁题 · 不计入统计", "✦") { openMinePage("candidate") }
+                    MineEntryRow("方法速查", "花生十三体系 21 篇 · 离线可读", "☰") { openMinePage("methods") }
                     MineEntryRow("学习记录导出", "CSV / 文本", "↥") { openMinePage("export") }
                     MineEntryRow("设置", "同步 · ${store.syncStatus.ifEmpty { "未同步" }}", "⚙") { openMinePage("settings") }
                     MineEntryRow("关于", "版本与说明", "ⓘ") { openMinePage("about") }

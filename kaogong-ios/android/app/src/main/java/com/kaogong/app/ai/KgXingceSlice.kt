@@ -723,14 +723,6 @@ private fun KgTopBar(title: String, onBack: () -> Unit) {
 @Composable
 private fun KgHumanHeader(title: String, humanLine: String, example: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        // v155 文库8风五页统一英文小字(只借布局)
-        val english = when (title) {
-            "行测练哪一块" -> "00 / APTITUDE TEST"
-            "今天学什么" -> "02 / STUDY"
-            else -> ""
-        }
-        if (english.isNotEmpty()) Text(english, fontSize = 11.sp, letterSpacing = 2.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
         Text(humanLine, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

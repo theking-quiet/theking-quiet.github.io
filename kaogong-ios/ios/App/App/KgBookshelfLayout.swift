@@ -96,7 +96,7 @@ struct KgContinueLearningCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground))
+        .background(Color.white)
         .cornerRadius(14)
     }
 }
@@ -145,7 +145,7 @@ struct KgShelfLessonCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(minHeight: 118)
-        .background(Color(.secondarySystemBackground))
+        .background(Color.white)
         .cornerRadius(12)
         .opacity(lesson.isLocked ? 0.55 : 1)
         .accessibilityElement(children: .combine)
@@ -223,69 +223,7 @@ struct KgReadingView: View {
 }
 
 
-// v167 浮岛让位底栏(参考 xiaxia-motion 动效库 MIT,只借参数/布局思路,原生重写):
-// 悬浮小岛,选中项变宽露文字,其他只图标,宽度弹簧动画;减少动态时直接切换。
-final class KgTabBarVisibility: ObservableObject {
-    static let shared = KgTabBarVisibility()
-    @Published var hideCount = 0
-}
-let kTabBarGreenTop = Color(red: 0.24, green: 0.81, blue: 0.49)   // #3DCF7D
-let kTabBarGreenBottom = Color(red: 0.12, green: 0.65, blue: 0.36) // #1FA65C
-struct KgFloatingIslandTabBar: View {
-    @Binding var selection: Int
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ObservedObject private var visibility = KgTabBarVisibility.shared
-    var body: some View {
-        if visibility.hideCount == 0 {
-            GeometryReader { geo in
-                HStack(spacing: 3) {
-                    ForEach(KgTabSpec.allCases, id: \.rawValue) { spec in
-                        let selected = selection == spec.rawValue
-                        Button {
-                            if reduceMotion { selection = spec.rawValue }
-                            else { withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { selection = spec.rawValue } }
-                        } label: {
-                            Group {
-                                if selected {
-                                    // v172 选中:绿底白字横排变宽
-                                    HStack(spacing: 5) {
-                                        Image(systemName: spec.systemImage).font(.system(size: 18, weight: .semibold))
-                                        Text(spec.title).font(.system(size: 13, weight: .bold)).lineLimit(1)
-                                    }
-                                    .foregroundColor(.white)
-                                } else {
-                                    // v172 未选中:灰图标+灰字竖排,五项全可见
-                                    VStack(spacing: 2) {
-                                        Image(systemName: spec.systemImage).font(.system(size: 18, weight: .medium))
-                                        Text(spec.title).font(.system(size: 10, weight: .medium)).lineLimit(1)
-                                    }
-                                    .foregroundColor(.secondary)
-                                }
-                            }
-                            .frame(width: max(44, geo.size.width * (selected ? 0.296 : 0.176) - 5), height: 52)
-                            .background(selected ? AnyShapeStyle(LinearGradient(colors: [kTabBarGreenTop, kTabBarGreenBottom], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(Color.clear))
-                            .clipShape(Capsule())
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(spec.title)
-                        .accessibilityAddTraits(selected ? [.isSelected] : [])
-                    }
-                }
-                .padding(5)
-                .background(.regularMaterial, in: Capsule())
-                .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-                .shadow(color: Color.black.opacity(0.10), radius: 12, y: 5)
-            }
-            .frame(height: 62)
-            .padding(.horizontal, 14)
-            .padding(.bottom, 6)
-            .transition(.opacity)
-        } else {
-            Color.clear.frame(height: 0)
-        }
-    }
-}
+// v177 删除手写浮岛底栏(遮挡五项):改系统原生 TabView,见 KgFiveTabShell。
 
 // MARK: - 底栏五大项规格(行测/申论/学习中间默认/课程/我的)
 
@@ -333,23 +271,19 @@ struct KgFiveTabShell<Practice: View, Essay: View, Study: View, Courses: View, M
 
     var body: some View {
         TabView(selection: $selection) {
-            practice().toolbar(.hidden, for: .tabBar)
-                .tabItem { Label(KgTabSpec.practice.title, systemImage: KgTabSpec.practice.systemImage) }
+            practice().tabItem { Label(KgTabSpec.practice.title, systemImage: KgTabSpec.practice.systemImage) }
                 .tag(KgTabSpec.practice.rawValue)
-            essay().toolbar(.hidden, for: .tabBar)
-                .tabItem { Label(KgTabSpec.essay.title, systemImage: KgTabSpec.essay.systemImage) }
+            essay().tabItem { Label(KgTabSpec.essay.title, systemImage: KgTabSpec.essay.systemImage) }
                 .tag(KgTabSpec.essay.rawValue)
-            study().toolbar(.hidden, for: .tabBar)
-                .tabItem { Label(KgTabSpec.study.title, systemImage: KgTabSpec.study.systemImage) }
+            study().tabItem { Label(KgTabSpec.study.title, systemImage: KgTabSpec.study.systemImage) }
                 .tag(KgTabSpec.study.rawValue)
-            courses().toolbar(.hidden, for: .tabBar)
-                .tabItem { Label(KgTabSpec.courses.title, systemImage: KgTabSpec.courses.systemImage) }
+            courses().tabItem { Label(KgTabSpec.courses.title, systemImage: KgTabSpec.courses.systemImage) }
                 .tag(KgTabSpec.courses.rawValue)
-            mine().toolbar(.hidden, for: .tabBar)
-                .tabItem { Label(KgTabSpec.mine.title, systemImage: KgTabSpec.mine.systemImage) }
+            mine().tabItem { Label(KgTabSpec.mine.title, systemImage: KgTabSpec.mine.systemImage) }
                 .tag(KgTabSpec.mine.rawValue)
         }
-        // v167 浮岛让位:系统底栏隐藏,悬浮小岛接管(顺序/tag/默认页不变)
-        .safeAreaInset(edge: .bottom, spacing: 0) { KgFloatingIslandTabBar(selection: $selection) }
+        // v177 原生底栏:五项图标+文字全显,系统负责安全区/选中态,不遮挡
+        .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
     }
 }

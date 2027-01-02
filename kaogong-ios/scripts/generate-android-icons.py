@@ -29,7 +29,7 @@ ICON_URL = (
     "https://gnvvqutyssoornkscpiu.supabase.co"
     "/storage/v1/object/public/kaogong-img/kaogong100-icon-180.png"
 )
-ICON_TEAL = (13, 148, 136)  # #0D9488 (teal, v12 icon: white ring + check on teal)
+ICON_TEAL = (239, 246, 255)  # v177 知序浅蓝底 #EFF6FF
 
 DENSITIES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 FG_SIZES = {"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 432}
@@ -61,19 +61,12 @@ def main() -> int:
         print("Pillow is required: pip install pillow", file=sys.stderr)
         return 1
 
-    print("downloading source icon:", args.icon_url)
-    try:
-        with urllib.request.urlopen(args.icon_url, timeout=60) as r:
-            data = r.read()
-    except Exception as e:  # noqa: BLE001 - report and fail the build loudly
-        print("failed to download source icon:", e, file=sys.stderr)
-        return 1
-    try:
-        src = Image.open(BytesIO(data)).convert("RGB")
-    except Exception as e:  # noqa: BLE001
-        print("downloaded file is not a valid image:", e, file=sys.stderr)
-        return 1
-    print("source icon size:", src.size)
+    # v177 知序梅花图标本地绘制,不再下载旧青底对勾图标
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from zhixu_icon import draw_icon
+    src = draw_icon(1024)
+    print("source icon: zhixu plum (local)", src.size)
 
     from pathlib import Path
 
@@ -120,7 +113,7 @@ def main() -> int:
     bg.write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n'
         "<resources>\n"
-        '    <color name="ic_launcher_background">#0D9488</color>\n'
+        '    <color name="ic_launcher_background">#EFF6FF</color>\n'
         "</resources>\n",
         encoding="utf-8",
     )

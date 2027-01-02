@@ -121,12 +121,6 @@ struct KgHumanHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // v155 文库8风五页统一:行测00/学习02英文小字(只借布局)
-            if title == "行测练哪一块" {
-                Text("00 / APTITUDE TEST").font(.caption2).tracking(2).foregroundColor(.secondary)
-            } else if title == "今天学什么" {
-                Text("02 / STUDY").font(.caption2).tracking(2).foregroundColor(.secondary)
-            }
             Text(title).font(.title2.weight(.bold))
             Text(humanLine).font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
@@ -135,7 +129,7 @@ struct KgHumanHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Color(.secondarySystemBackground))
+        .background(Color.white)
         .cornerRadius(22)
     }
 }
@@ -237,7 +231,7 @@ struct KgLegacyEntryCard: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle()) // v161 空白区也可点
-            .background(Color(.secondarySystemBackground))
+            .background(Color.white)
             .overlay(RoundedRectangle(cornerRadius: 18)
                 .stroke(Color.secondary.opacity(0.4), lineWidth: 0.5))
             .cornerRadius(18)
@@ -324,14 +318,14 @@ struct KgExitRetestCard: View {
                     } label: {
                         Text("开始复测 1 道 ›").font(.subheadline.bold())
                             .frame(maxWidth: .infinity, minHeight: 48)
-                            .background(Color(.secondarySystemBackground))
+                            .background(Color.white)
                             .cornerRadius(12).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemBackground))
+                .background(Color.white)
                 .cornerRadius(14)
             }
         }
@@ -453,7 +447,7 @@ struct KgStudyHomeView: View {
                                 .foregroundColor(.secondary)
                         }
                         .padding(16)
-                        .background(Color(.secondarySystemBackground))
+                        .background(Color.white)
                         .cornerRadius(14)
                     }
                     .buttonStyle(.plain)
@@ -490,6 +484,7 @@ struct KgStudyHomeView: View {
                 }
                 .padding(.top, 16)
             }
+            .background(Color(red: 0.953, green: 0.965, blue: 0.984)) // v177 浅蓝底白卡
             .navigationTitle("学习")
             .navigationDestination(isPresented: $goToday) {
                 if let today { today() }
@@ -538,10 +533,6 @@ struct KgXingceHomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    // v165 文库8风五页统一英文小字(只借布局)
-                    Text("00 / APTITUDE TEST").font(.caption2.weight(.medium))
-                        .tracking(2.4).foregroundColor(.secondary)
-                        .padding(.horizontal, 16)
                     if !practiceUnlocked {
                         // 行测页练习锁:未过关1节必修只显锁卡+去学(同旧
                         // PracticeView,模考/分类/模块入口一并藏在锁后;
@@ -583,7 +574,7 @@ struct KgXingceHomeView: View {
                             Spacer(minLength: 0)
                         }
                         .padding(14)
-                        .background(Color(.secondarySystemBackground))
+                        .background(Color.white)
                         .overlay(RoundedRectangle(cornerRadius: 18)
                             .stroke(Color.secondary.opacity(0.4), lineWidth: 0.5))
                         .cornerRadius(18)
@@ -620,7 +611,7 @@ struct KgXingceHomeView: View {
                                     .foregroundColor(.secondary)
                             }
                             .padding(14)
-                            .background(Color(.secondarySystemBackground))
+                            .background(Color.white)
                             .overlay(RoundedRectangle(cornerRadius: 18)
                                 .stroke(Color.secondary.opacity(0.4), lineWidth: 0.5))
                             .cornerRadius(18)
@@ -633,6 +624,7 @@ struct KgXingceHomeView: View {
                 }
                 .padding(.vertical, 16)
             }
+            .background(Color(red: 0.953, green: 0.965, blue: 0.984)) // v177 浅蓝底白卡
             .navigationTitle("行测")
         }
         .onAppear {
@@ -832,7 +824,7 @@ struct KgQuizView: View {
                     }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(.secondarySystemBackground))
+                        .background(Color.white)
                         .cornerRadius(14)
                     ForEach(Array(shuffled.options.enumerated()), id: \.offset) { i, opt in
                         Button {
@@ -877,7 +869,7 @@ struct KgQuizView: View {
                         }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(.secondarySystemBackground))
+                        .background(Color.white)
                         .cornerRadius(14)
                         Button {
                             next()
@@ -902,10 +894,10 @@ struct KgQuizView: View {
     }
 
     private func optionBackground(_ i: Int, correctIndex: Int) -> Color {
-        guard let picked else { return Color(.secondarySystemBackground) }
+        guard let picked else { return Color.white }
         if i == correctIndex { return Color.green.opacity(0.15) }
         if i == picked { return Color.red.opacity(0.15) }
-        return Color(.secondarySystemBackground)
+        return Color.white
     }
 
     private func pick(_ i: Int, question q: KgQuestion, correctIndex: Int) {

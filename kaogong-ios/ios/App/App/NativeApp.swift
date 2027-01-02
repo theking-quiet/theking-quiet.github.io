@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v176" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v177" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -378,9 +378,8 @@ extension View {
     }
     // 详情类二级页隐藏底栏(安卓已自动隐藏为标杆);列表类不加,保留页签切换
     func hideTabBar() -> some View {
+        // v177 原生底栏:二级页只用系统 toolbar 隐藏,不再手写浮岛计数
         self.toolbar(.hidden, for: .tabBar)
-            .onAppear { KgTabBarVisibility.shared.hideCount += 1 }
-            .onDisappear { KgTabBarVisibility.shared.hideCount = max(0, KgTabBarVisibility.shared.hideCount - 1) }
     }
     // v119 子页统一中文返回(不依赖系统语言的 Back)
     func chineseBack() -> some View { modifier(ChineseBackModifier()) }
@@ -388,7 +387,7 @@ extension View {
     func tightCardPadding() -> some View { self.padding(.horizontal, 16).padding(.vertical, 14) } // v163
     // v124 全页卡片化:每块有框(底色+1px边框+圆角14),内容铺满宽度靠调用处 frame(maxWidth:.infinity)
     func v124Card(radius: CGFloat = 22,
-                  fill: Color = Color(.secondarySystemBackground)) -> some View {
+                  fill: Color = Color.white) -> some View {
         self.background(fill)
             .clipShape(RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius)
@@ -407,7 +406,7 @@ extension View {
             .listRowSeparator(.hidden)
             .listRowBackground(
                 RoundedRectangle(cornerRadius: 20)
-                    .fill(Color(.secondarySystemBackground))
+                    .fill(Color.white)
                     .overlay(RoundedRectangle(cornerRadius: 20)
                         .stroke(Color(.separator).opacity(0.4), lineWidth: 0.5))
                     .padding(.horizontal, 16).padding(.vertical, 4))
@@ -480,7 +479,7 @@ final class ThemeStore: ObservableObject {
         switch v {
         case 1: return Color(red: 0.016, green: 0.510, blue: 0.780) // 天蓝 #0284c7(与品牌蓝拉开差距,切换看得见)
         case 2: return Color(red: 0.278, green: 0.333, blue: 0.412) // 灰蓝 #475569
-        default: return Color(red: 0.118, green: 0.251, blue: 0.686) // 品牌蓝 #1e40af
+        default: return Color(red: 0.145, green: 0.388, blue: 0.922) // v177 答岸蓝 #2563EB
         }
     }
     static func name(for v: Int) -> String {
@@ -3612,7 +3611,7 @@ struct LearningProgressView: View {
                 .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
                 .frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .navigationTitle("课程（66课）")
         .chineseBack()
         .navigationBarTitleDisplayMode(.inline)
@@ -3769,7 +3768,7 @@ struct ExpTreeDetailView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("学习进度 · 节点")
         .chineseBack()
@@ -4252,14 +4251,14 @@ struct RootView: View {
                     })
             } else {
                 // v141 底栏:行测/申论/学习(中间,默认)/课程/我的(旧界面回滚)
+                // v177 原生底栏五项全显(系统 TabView,不手写浮岛防遮挡)
                 TabView(selection: $selectedTab) {
-                    PracticeView().toolbar(.hidden, for: .tabBar).tag(0)
-                    EssayView().toolbar(.hidden, for: .tabBar).tag(1)
-                    HomeView().toolbar(.hidden, for: .tabBar).tag(2)
-                    NavigationStack { RepeatView() }.toolbar(.hidden, for: .tabBar).tag(3)
-                    MineView().toolbar(.hidden, for: .tabBar).tag(4)
+                    PracticeView().tabItem { Label("行测", systemImage: "pencil.and.list.clipboard") }.tag(0)
+                    EssayView().tabItem { Label("申论", systemImage: "doc.text") }.tag(1)
+                    HomeView().tabItem { Label("学习", systemImage: "house") }.tag(2)
+                    NavigationStack { RepeatView() }.tabItem { Label("课程", systemImage: "book") }.tag(3)
+                    MineView().tabItem { Label("我的", systemImage: "person") }.tag(4)
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) { KgFloatingIslandTabBar(selection: $selectedTab) }
             }
         }
         .environmentObject(store)
@@ -4268,7 +4267,8 @@ struct RootView: View {
         // holder.startDeferred 与导入器静态锁内;切片根视图 onAppear 的同名
         // 调用保留,只是重复触发、不会双灌。
         .onAppear { kgHolder.startDeferred(legacyStore: store) }
-        .toolbarBackground(.ultraThinMaterial, for: .tabBar) // v147 毛玻璃底栏
+        .preferredColorScheme(.light) // v177 知序浅蓝白卡,不随系统黑底
+        .toolbarBackground(.ultraThinMaterial, for: .tabBar) // 原生毛玻璃底栏
         .toolbarBackground(.visible, for: .tabBar)
         .tint(kTeal)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
@@ -4313,15 +4313,13 @@ struct HomeView: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     // v141 一条线唯一主按钮+范文/时政+错题/弱项+背诵/周卡/每日+全部工具(首页计时卡已删,计时归模拟考试自动计)
                     // v149 文库8风:大标题下英文小字(只借布局)
-                    Text("02 / STUDY").font(.caption2.weight(.medium)).tracking(2.4)
-                        .foregroundColor(.secondary)
                     if v134DueExitRetest() != nil { exitRetestCard } else { todayCard }
                     toolsRow
                 }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
                  .frame(maxWidth: 860).frame(maxWidth: .infinity)
             }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("考公学习")
+            .background(Color(red: 0.953, green: 0.965, blue: 0.984))
+            .navigationTitle("知序")
             .navigationBarTitleDisplayMode(.large) // v147 苹果风大标题
             .onAppear {
                 // v140 首屏先出今日学习卡:题包后台加载(零操作不变),缓冲结算/云端拉取延后0.6秒
@@ -4531,7 +4529,7 @@ struct AllToolsView: View {
             }
         }.listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("全部工具")
         .navigationBarTitleDisplayMode(.inline)
@@ -4564,7 +4562,7 @@ struct StatsDetailView: View {
             }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
              .frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .navigationTitle("学习数据")
         .navigationBarTitleDisplayMode(.inline)
         .chineseBack()
@@ -4596,14 +4594,13 @@ struct RepeatView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
-                Text("03 / COURSES").font(.caption2.weight(.medium)).tracking(2.4).foregroundColor(.secondary) // v155 文库8风五页统一
                 // v137精简:课程页只留目录;申论二稿到期才出现
                 if !store.essayDueToday.isEmpty { essayDueCard }
                 CourseSectionsView(showTop: false)
             }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
              .frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .navigationTitle("课程（必修48+选修18）")
         .navigationBarTitleDisplayMode(.large) // v147 苹果风大标题
     }
@@ -4661,7 +4658,7 @@ struct PracticeView: View {
                 }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
                  .frame(maxWidth: 860).frame(maxWidth: .infinity)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color(red: 0.953, green: 0.965, blue: 0.984))
             .navigationTitle("行测")
             .navigationBarTitleDisplayMode(.large) // v147 苹果风大标题
             .onAppear {
@@ -4832,7 +4829,7 @@ struct QuizView: View {
                         NextLessonLink()
                     }.padding(.horizontal, 16).padding(.top, 12)
                 }
-                .background(Color(.systemGroupedBackground))
+                .background(Color(red: 0.953, green: 0.965, blue: 0.984))
                 .hideTabBar()
                 .navigationTitle(title)
                 .chineseBack()
@@ -4983,7 +4980,7 @@ struct QuizView: View {
             }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
              .frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .hideTabBar()
         .navigationTitle(title)
         .chineseBack()
@@ -5165,7 +5162,6 @@ struct TargetGapCardView: View {
                 Text(subText).font(.caption).foregroundColor(.secondary).lineLimit(2)
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.caption.bold()).foregroundColor(.secondary)
         }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
          .v124Card(radius: 18).contentShape(Rectangle())
     }
@@ -5181,7 +5177,7 @@ struct TargetExportView: View {
         Stepper("行测目标分：\(targetXz)", value: $targetXz, in: 0...100)
         Stepper("申论目标分：\(targetSl)", value: $targetSl, in: 0...100)
         Button("导出进度摘要（复制）") {
-            let text = "考公学习 第\(store.lessonRound)轮 必修本轮过关\(v134RequiredPassedCount(store))/\(v134RequiredLessons().count) 全部课程历史过关\(store.historyPassedCount)/\(kLessons.count) 弱项\(store.redSpotCount) 已做\(store.doneDisplay)题 正确\(store.rightDisplay) 正确率\(store.accuracyDisplayText) 错题\(store.wrongUnique) 待复测\(store.reviewPendingDisplay) 收藏\(store.fav.count) 模考\(store.mockHistory.count)次 目标行测\(targetXz)/申论\(targetSl)"
+            let text = "知序 第\(store.lessonRound)轮 必修本轮过关\(v134RequiredPassedCount(store))/\(v134RequiredLessons().count) 全部课程历史过关\(store.historyPassedCount)/\(kLessons.count) 弱项\(store.redSpotCount) 已做\(store.doneDisplay)题 正确\(store.rightDisplay) 正确率\(store.accuracyDisplayText) 错题\(store.wrongUnique) 待复测\(store.reviewPendingDisplay) 收藏\(store.fav.count) 模考\(store.mockHistory.count)次 目标行测\(targetXz)/申论\(targetSl)"
             UIPasteboard.general.string = text
             hint = "已复制，可粘贴保存或分享。"
         }.foregroundColor(kTeal)
@@ -5235,7 +5231,7 @@ struct CustomQuizView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("模块练习")
         .chineseBack()
@@ -5272,7 +5268,7 @@ struct WeakView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("弱项练习")
         .chineseBack()
@@ -5448,7 +5444,7 @@ struct BiliPathView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("B站视频学习路径")
         .navigationBarTitleDisplayMode(.inline)
@@ -5620,7 +5616,7 @@ struct NormWordsView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("申论规范词短卡")
         .navigationBarBackButtonHidden(true)
@@ -5668,7 +5664,7 @@ struct ShenlunTutorialView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("申论弱项教程")
         .chineseBack()
@@ -5728,7 +5724,7 @@ struct StudyPackView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle(title)
         .chineseBack()
@@ -5764,7 +5760,7 @@ struct ResourcesView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("资料库")
         .chineseBack()
@@ -5872,7 +5868,7 @@ struct MaterialsView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("申论素材库")
         .chineseBack()
@@ -5971,7 +5967,7 @@ struct CiyuView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("成语词语手册")
         .chineseBack()
@@ -6042,7 +6038,7 @@ struct SiyiluView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("解题思路库")
         .chineseBack()
@@ -6179,8 +6175,7 @@ struct EssayView: View {
     private var essayList: some View {
             let lesson = todayLesson // v141 每帧只算一次(原三处各扫一遍课表)
             return List {
-                Section { Text("01 / ESSAY").font(.caption2.weight(.medium)).tracking(2.4).foregroundColor(.secondary) } // v155
-                // ① 一对一带练轻量首屏:今日带练 / 能力诊断(一个动作) / 二稿召回;题库范文退辅助区
+                Section {                // ① 一对一带练轻量首屏:今日带练 / 能力诊断(一个动作) / 二稿召回;题库范文退辅助区
                 Section(header: Text("现在学这个(点第一个就行)")) {
                     if let l = lesson, v134LessonUnlocked(store, l) {
                         // D1 今日带练直达审题四步(segment=essay),选课仍按未过关顺序
@@ -6320,7 +6315,7 @@ struct EssayView: View {
             }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("申论")
         .keyboardDone()
@@ -6784,7 +6779,7 @@ struct DailyEssayDetailView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .hideTabBar()
         .navigationTitle("每日范文")
@@ -6891,7 +6886,7 @@ struct EssayListView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle(cat)
         .chineseBack()
@@ -6931,7 +6926,7 @@ struct MineCandidateDetailView: View {
                 }
             }
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground)).tightList()
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984)).tightList()
         .navigationTitle("新题候选 · 试练").navigationBarTitleDisplayMode(.inline)
         .task {
             do {
@@ -6961,7 +6956,7 @@ struct MineMethodsDetailView: View {
                 }
             }
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground)).tightList()
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984)).tightList()
         .navigationTitle("方法速查 · 花生十三体系").navigationBarTitleDisplayMode(.inline)
         .task {
             do {
@@ -7129,7 +7124,7 @@ struct MineSettingsDetailView: View {
                     }
             }
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground)).tightList()
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984)).tightList()
         .navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
         .onAppear { syncSharedInput = store.syncShared }
             .fileImporter(isPresented: $showIsoImporter, allowedContentTypes: [.json],
@@ -7197,7 +7192,7 @@ struct MineView: View {
     // v154 文库8我的页大圆角列表卡(只借布局):标题+副题+箭头
     // v165 文库8我的页精致度(只借布局):左图标+标题副标题+独立细边框卡,无账户无赞助
     private func mineListCard(_ title: String, _ sub: String, _ open: Bool) -> some View {
-        let icon = ["统计": "chart.bar", "书签": "bookmark", "设置": "gearshape", "关于": "info.circle"][title] ?? "circle"
+        let icon = ["统计": "chart.bar.fill", "错题本": "exclamationmark.circle.fill", "收藏与笔记": "bookmark.fill", "新题候选": "sparkles", "方法速查": "list.bullet.rectangle.fill", "设置": "gearshape.fill", "关于": "info.circle.fill"][title] ?? "doc.text.fill"
         return HStack(spacing: 12) {
             Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundColor(kTeal)
                 .frame(width: 38, height: 38)
@@ -7207,8 +7202,7 @@ struct MineView: View {
                 Text(sub).font(.caption).foregroundColor(.secondary).lineLimit(2)
             }
             Spacer()
-            Image(systemName: open ? "chevron.down" : "chevron.right")
-                .font(.caption.bold()).foregroundColor(.secondary)
+            // v177 只留 List 系统箭头,不再自绘第二支箭头
         }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
          .v124Card(radius: 18).contentShape(Rectangle())
     }
@@ -7222,8 +7216,6 @@ struct MineView: View {
             List {
                 // v154 我的页按文库8截图定版(只借布局不复制GPL):无账户无赞助入口
                 // v164/v165 单标题:导航大标题「我的」+英文小字一行,不叠卡片标题
-                Text("04 / PERSONAL ARCHIVE").font(.caption2.weight(.medium)).tracking(2.4)
-                    .foregroundColor(.secondary)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 2, trailing: 16))
                 Section {
@@ -7273,7 +7265,7 @@ struct MineView: View {
             }
         }.listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color(.systemGroupedBackground))
+            .background(Color(red: 0.953, green: 0.965, blue: 0.984))
             .tightList()
 .navigationTitle("我的")
         .keyboardDone()
@@ -7370,7 +7362,7 @@ struct WrongCategoryView: View {
             }
         }.listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .onAppear { store.scheduleIsoBundleLoad() } // v140 后台备题包,错题题面就绪自动刷新
         .navigationTitle("错题本")
@@ -7412,7 +7404,7 @@ struct WrongListView: View {
             }
         }.listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle(redOnly ? "反复错题" : cat)
         .chineseBack()
@@ -7880,7 +7872,7 @@ struct InstantQuizView: View {
             }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
              .frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .navigationTitle(title)
         .chineseBack()
         .navigationBarItems(leading: Button(resumeKind == nil ? "关闭" : "暂停续学") { presentationMode.wrappedValue.dismiss() }) // 落盘在onDisappear,先dismiss防store变化干扰cover
@@ -8368,7 +8360,7 @@ struct LessonDetailView: View {
             }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
              .frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .hideTabBar()
         .navigationTitle("第\(lesson.id.dropFirst())课")
         .chineseBack()
@@ -8527,7 +8519,7 @@ struct LessonDetailView: View {
             }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
              .frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .scrollDismissesKeyboard(.interactively)
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("完成") { hideKeyboard() } } }
         .hideTabBar()
@@ -9266,7 +9258,7 @@ struct SampleLessonView: View {
                 Button("返回") { dismiss() }.font(.headline).foregroundColor(kTeal)
                 Spacer()
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-             .background(Color(.systemGroupedBackground))
+             .background(Color(red: 0.953, green: 0.965, blue: 0.984))
              .hideTabBar().navigationTitle("今日学习").navigationBarTitleDisplayMode(.inline)
              .chineseBack()
         } else {
@@ -9623,7 +9615,7 @@ if let s = CoachStore.load(), !s.finished,
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("一对一带练选课 · 66课")
         .chineseBack()
@@ -10393,7 +10385,7 @@ struct CoachView: View {
             }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
              .frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .scrollDismissesKeyboard(.interactively)
         .hideTabBar()
         .toolbarBackground(.visible, for: .navigationBar)
@@ -12480,7 +12472,7 @@ struct ShizhengView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("每月时政")
         .keyboardDone()
@@ -12692,7 +12684,7 @@ struct MockListView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("模拟考试")
         .chineseBack()
@@ -14707,7 +14699,7 @@ struct FavListView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color(red: 0.953, green: 0.965, blue: 0.984))
         .tightList()
         .navigationTitle("收藏与笔记（\(store.fav.count)）")
         .chineseBack()
