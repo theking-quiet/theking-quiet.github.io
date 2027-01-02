@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v171" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v172" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -8314,37 +8314,38 @@ struct TargetGapCardView: View {
     @EnvironmentObject var store: Store
     let targetXz: Int
     let targetSl: Int
-    var body: some View {
-        let doneN = store.doneDisplay
+    // v172:逻辑拆到 computed var/函数,body 只剩 ViewBuilder,修 closure control flow 报错(CI 8327)
+    private var doneN: Int { store.doneDisplay }
+    private var accPct: Int {
         let rightN = min(max(store.rightCount, 0), max(doneN, 0))
-        let accPct = doneN >= 30 ? rightN * 100 / doneN : nil
-        let mock = store.mockHistory.last(where: { $0.total >= 30 })
-        let xzNow = mock.map { Int((Double($0.score) * 100.0 / Double($0.total)).rounded()) }
+        return doneN > 0 ? rightN * 100 / doneN : 0
+    }
+    private var mock: MockHistoryItem? { store.mockHistory.last(where: { $0.total >= 30 }) }
+    private var xzNow: Int? {
+        guard let m = mock else { return nil }
+        return Int((Double(m.score) * 100.0 / Double(m.total)).rounded())
+    }
+    private func weakList() -> [String] {
         let mods = ["言语理解与表达", "判断推理", "数量关系", "资料分析", "常识判断", "政治理论"]
-        // v171:拆链式表达式为显式类型中间变量/循环,避免 Swift type-check 超时(CI 8330)
-        var weakRows: [(name: String, right: Int, done: Int, rate: Double)] = []
+        var rows: [(name: String, right: Int, done: Int, rate: Double)] = []
         if let m = mock {
-            for (name, sc) in m.perMod {
-                if sc.t >= 5 {
-                    let rate: Double = Double(sc.s) / Double(max(sc.t, 1))
-                    weakRows.append((name: name, right: sc.s, done: sc.t, rate: rate))
-                }
+            for (name, sc) in m.perMod where sc.t >= 5 {
+                rows.append((name: name, right: sc.s, done: sc.t, rate: Double(sc.s) / Double(max(sc.t, 1))))
             }
         } else {
             for name in mods {
                 let done: Int = store.doneOfCat(name)
                 if done >= 10 {
                     let right: Int = store.rightOfCat(name)
-                    let rate: Double = Double(right) / Double(max(done, 1))
-                    weakRows.append((name: name, right: right, done: done, rate: rate))
+                    rows.append((name: name, right: right, done: done, rate: Double(right) / Double(max(done, 1))))
                 }
             }
         }
-        weakRows.sort { (a: (name: String, right: Int, done: Int, rate: Double), b: (name: String, right: Int, done: Int, rate: Double)) -> Bool in a.rate < b.rate }
-        var weak: [String] = []
-        for row in weakRows.prefix(2) {
-            weak.append(row.name + " " + String(row.right) + "/" + String(row.done))
-        }
+        rows.sort { $0.rate < $1.rate }
+        return rows.prefix(2).map { $0.name + " " + String($0.right) + "/" + String($0.done) }
+    }
+    var body: some View {
+        let weak = weakList()
         VStack(alignment: .leading, spacing: 6) {
             Text("目标差距卡").font(.headline)
             Text("目标：行测 \(targetXz) 分 · 申论 \(targetSl) 分（百分制）").font(.caption).foregroundColor(.secondary)
@@ -8355,7 +8356,7 @@ struct TargetGapCardView: View {
                 if !weak.isEmpty { Text("弱项模块：" + weak.joined(separator: "、")).font(.caption) }
                 if gap > 0 { Text("建议：本周先补 \(max(weak.count, 1)) 个弱项模块，每模块 ≥10 题（规则建议，不是承诺提分）。").font(.caption2).foregroundColor(.secondary) }
             } else if doneN >= 30 {
-                Text("尚未模考，行测分差不估算；刷题正确率 \(accPct ?? 0)%（已做 \(doneN) 题）。").font(.subheadline.bold())
+                Text("尚未模考，行测分差不估算；刷题正确率 \(accPct)%（已做 \(doneN) 题）。").font(.subheadline.bold())
                 if !weak.isEmpty { Text("按模块看：弱项 " + weak.joined(separator: "、") + "（样本≥10 题）").font(.caption) }
                 else { Text("各模块样本均不足 10 题，暂不排弱项。").font(.caption).foregroundColor(.secondary) }
                 Text("提示：做 1 次模考后，这里按百分制折算给你与目标的差距。").font(.caption2).foregroundColor(.secondary)
