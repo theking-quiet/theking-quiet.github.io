@@ -267,7 +267,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v152" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v153" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -7790,31 +7790,52 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, open
              sliceOn: Boolean = true, onSliceToggle: (Boolean) -> Unit = {}) {
     var showSettings by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        TopBar("我的")
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 10.dp, bottom = 12.dp),
+            contentPadding = PaddingValues(top = 14.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Column(Modifier.fillMaxWidth().cardSurface().padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("学习概览", fontWeight = FontWeight.Bold, color = Teal)
-                    Row(Modifier.fillMaxWidth()) {
-                        MineStat("${store.doneDisplay} 题", "累计已做", Modifier.weight(1f))
-                        MineStat(store.accuracyText(), "正确率", Modifier.weight(1f))
-                        MineStat("${store.pendingReviewCount} 道", "待复测", Modifier.weight(1f))
+                // v153 我的页文库8风(只借布局):大标题+英文小字/圆角卡/利落列表
+                Column(Modifier.fillMaxWidth().cardSurface(20.dp).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("我的", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                        Text("MY PROFILE", fontSize = 11.sp, letterSpacing = 2.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Row(Modifier.fillMaxWidth()) {
-                        MineStat("${store.wrongUniqueCount} 道", "错题本", Modifier.weight(1f))
-                        MineStat("${store.reviewDue.size} 道", "今天到期", Modifier.weight(1f))
-                        MineStat("${store.favs.size} 条", "收藏", Modifier.weight(1f))
+                        MineStat("${store.doneDisplay} 题", "已做", Modifier.weight(1f))
+                        MineStat("${store.rightCount.coerceIn(0, store.doneDisplay)} 题", "答对", Modifier.weight(1f))
+                        MineStat("${store.wrongUniqueCount} 道", "错题", Modifier.weight(1f))
                     }
+                    Text("正确率 ${store.accuracyText()} · 待复测 ${store.pendingReviewCount} 道 · 收藏 ${store.favs.size} 条 · 今天到期 ${store.reviewDue.size} 道",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(if (store.reviewDue.isEmpty()) "今天没有到期复测，继续当前微课一课即可。"
                          else "先清到期复测，再继续当前微课。",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             item {
-                // v138 我的宫格:错题/收藏/数据/同步状态一屏看全,不堆说明
+                val gatePassed = remember(store.roundPassed) { mandatoryGatePassedCount(store) }
+                val todayLesson = remember(store.roundPassed, store.teach5) {
+                    coachTodayLesson(store)?.first }
+                val target = todayLesson ?: LESSONS.lastOrNull()
+                if (target != null) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                        .background(Teal).clickable(role = Role.Button) { openLesson(target) }
+                        .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("继续学习", fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                                color = MaterialTheme.colorScheme.onPrimary)
+                            Text("${target.id} ${target.title} · 必修已过关 $gatePassed/48 课",
+                                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f))
+                        }
+                        Text("›", fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary)
+                    }
+                }
+            }
+            item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         HomeToolCard("错题本", "${store.wrongUniqueCount} 道 · 待复测 ${store.pendingReviewCount}",
@@ -7823,44 +7844,30 @@ fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, open
                             Modifier.weight(1f)) { openFavs() }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val gatePassed = remember(store.roundPassed) {
-                            mandatoryGatePassedCount(store) }
-                        val todayLesson = remember(store.roundPassed, store.teach5) {
-                            coachTodayLesson(store)?.first }
-                        HomeToolCard("必修进度",
-                            if (todayLesson != null) "已过关 $gatePassed/48 课 · 点开学下一课"
-                            else "已过关 $gatePassed/48 课 · 必修学完去课程复练",
-                            Modifier.weight(1f)) {
-                            // v143 学完也有去处,不留空按钮:回看最后一课带练复练
-                            val l = todayLesson ?: LESSONS.lastOrNull()
-                            if (l != null) openLesson(l)
-                        }
-                        HomeToolCard("同步", store.syncStatus.ifEmpty { "未同步" },
+                        HomeToolCard("学习数据", "已做 ${store.doneDisplay} 题 · ${store.accuracyText()}",
+                            Modifier.weight(1f)) { showSettings = true }
+                        HomeToolCard("设置 / 同步", store.syncStatus.ifEmpty { "未同步" },
                             Modifier.weight(1f)) { showSettings = true }
                     }
                 }
             }
             item { TargetExportRow(store) }
             item {
-                // v144 切片开关（双向）：关=行测/学习回旧页，其余页不变；立即生效不用重装。
-                Row(Modifier.fillMaxWidth().cardSurface().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("新版界面（行测/学习切片）", fontWeight = FontWeight.Bold)
-                        Text("申论、课程、我的和模考带练还是原来的页；关掉只把行测和学习换回旧页。",
-                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = sliceOn, onCheckedChange = onSliceToggle)
-                }
-            }
-            item {
-                Column(Modifier.fillMaxWidth().cardSurface().padding(horizontal = 14.dp, vertical = 6.dp),
+                Column(Modifier.fillMaxWidth().cardSurface(18.dp).padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(if (showSettings) "设置 / 关于 ▾" else "设置 / 关于 ▸",
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable { showSettings = !showSettings }.padding(vertical = 10.dp))
                     if (showSettings) {
-                    SettingsSection(store)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("新版界面（行测/学习切片）", fontWeight = FontWeight.Bold)
+                                Text("关掉只把行测和学习换回旧页，其余页不变。",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = sliceOn, onCheckedChange = onSliceToggle)
+                        }
+                        SettingsSection(store)
                     }
                     Spacer(Modifier.height(12.dp))
                 }

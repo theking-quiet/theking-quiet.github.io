@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v152" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v153" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -6723,7 +6723,7 @@ struct MineView: View {
             Text(sub).font(.caption).foregroundColor(.secondary).lineLimit(2)
                 .multilineTextAlignment(.leading)
         }.padding(14).frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
-         .v124Card(radius: 14).contentShape(Rectangle())
+         .v124Card(radius: 18).contentShape(Rectangle())
     }
     var body: some View {
         // v143 派生计数每帧只算一次(原 wrongUnique/doneDisplay 等在概览+宫格重复全量去重)
@@ -6733,21 +6733,43 @@ struct MineView: View {
         let accText = store.accuracyDisplayText
         return NavigationStack {
             List {
-                Section(header: Text("学习概览")) {
-                    HStack(spacing: 10) {
-                        mineStat("\(v134RequiredPassedCount(store))/\(v134RequiredLessons().count) 课", "必修学完放行 · 弱项 \(store.redSpotCount)")
-                        mineStat("\(pendingN) 道", "待复测")
-                        mineStat("\(wrongN) 道", "错题本")
-                    }
-                    HStack(spacing: 10) {
-                        mineStat("\(doneN) 题", "累计已做")
-                        mineStat(accText, "正确率")
-                        mineStat("\(store.fav.count) 条", "收藏与笔记")
-                    }
-                    Text(store.reviewDue.isEmpty ? "今天没有到期复测，继续当前微课一课即可。" : "先清到期复测，再继续当前微课。")
-                        .font(.caption).foregroundColor(.secondary)
+                // v153 我的页文库8风(只借布局):大标题+英文小字/圆角卡/利落列表
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("我的").font(.largeTitle.bold())
+                            Text("MY PROFILE").font(.caption2).tracking(2)
+                                .foregroundColor(.secondary)
+                        }
+                        HStack(spacing: 10) {
+                            mineStat("\(doneN) 题", "已做")
+                            mineStat("\(store.rightDisplay) 题", "答对")
+                            mineStat("\(wrongN) 道", "错题")
+                        }
+                        Divider()
+                        Text("正确率 \(accText) · 待复测 \(pendingN) 道 · 收藏 \(store.fav.count) 条 · 必修 \(v134RequiredPassedCount(store))/\(v134RequiredLessons().count) 课 · 弱项 \(store.redSpotCount)")
+                            .font(.caption).foregroundColor(.secondary)
+                        Text(store.reviewDue.isEmpty ? "今天没有到期复测，继续当前微课一课即可。" : "先清到期复测，再继续当前微课。")
+                            .font(.caption).foregroundColor(.secondary)
+                    }.padding(.vertical, 4)
                 }
-                // v138 我的宫格:错题/收藏/数据/同步一屏看全,不堆说明;版本号只进设置/关于
+                Section {
+                    let nextLesson = lessonSequence().first { !store.isRoundPassed($0.id) } ?? kLessons.last
+                    if let l = nextLesson {
+                        NavigationLink(destination: LessonDetailView(lesson: l).environmentObject(store)) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("继续学习").font(.headline).foregroundColor(.white)
+                                    Text("\(l.id) \(l.title)").font(.caption)
+                                        .foregroundColor(.white.opacity(0.85)).lineLimit(1)
+                                }
+                                Spacer()
+                                Text("›").font(.title3.bold()).foregroundColor(.white)
+                            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                             .background(kTeal).cornerRadius(16).contentShape(Rectangle())
+                        }.buttonStyle(CardPressStyle())
+                    }
+                }
                 Section {
                     HStack(spacing: 10) {
                         NavigationLink(destination: WrongCategoryView().environmentObject(store)) {
@@ -6762,12 +6784,9 @@ struct MineView: View {
                             mineGridCard("学习数据", "已做 \(doneN) 题 · \(accText)")
                         }.buttonStyle(CardPressStyle())
                         Button { showSettings = true } label: {
-                            mineGridCard("同步", store.syncStatus.isEmpty ? "未同步" : store.syncStatus)
+                            mineGridCard("设置 / 同步", store.syncStatus.isEmpty ? "未同步" : store.syncStatus)
                         }.buttonStyle(CardPressStyle())
                     }
-                }
-                Section {
-                    Toggle("新版界面（行测/学习切片）", isOn: $sliceOn)
                 }
                 Section(header: Text("目标分与数据")) {
                     UiVersionPicker()
@@ -6775,6 +6794,7 @@ struct MineView: View {
                 }
                 Section {
                     DisclosureGroup("设置 / 关于", isExpanded: $showSettings) {
+                    Toggle("新版界面（行测/学习切片）", isOn: $sliceOn)
                     Text("进度云同步").font(.subheadline).bold()
                     Toggle("云同步", isOn: Binding(
                         get: { store.syncEnabled },
