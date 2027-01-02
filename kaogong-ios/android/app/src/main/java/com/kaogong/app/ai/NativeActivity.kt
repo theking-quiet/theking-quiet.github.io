@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -26,6 +27,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.ui.geometry.Offset
@@ -269,7 +273,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v166" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v167" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -4635,35 +4639,47 @@ fun RootContent(store: Store) {
         contentWindowInsets = WindowInsets.systemBars,
         bottomBar = {
             if (current == null) {
-                // v149 文库8风悬浮毛玻璃底栏(只借布局):四边留白+大圆角+阴影
-                Box(Modifier.padding(horizontal = 22.dp, vertical = 8.dp) // v165 底栏小巧悬浮
-                    .shadow(3.dp, RoundedCornerShape(24.dp))
-                    .clip(RoundedCornerShape(24.dp))
+                // v167 浮岛让位底栏(参考 xiaxia-motion 动效库 MIT,只借参数/布局思路,原生重写):
+                // 悬浮小岛,选中变宽露文字,其他只图标,宽度弹簧;系统动画关时直接切换。
+                val reduceMotion = remember {
+                    Settings.Global.getFloat(ctx.contentResolver,
+                        Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+                }
+                BoxWithConstraints(Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                    .shadow(6.dp, RoundedCornerShape(30.dp))
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
                     .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(24.dp))) {
-                    NavigationBar(
-                        // v147 苹果风毛玻璃底栏:半透明面+细分隔线(Compose 无真模糊,
-                        // 用高透明度面色近似,不破坏点击与安全区)
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
-                        tonalElevation = 0.dp
-                    ) {
+                        RoundedCornerShape(30.dp))
+                    .padding(6.dp)) {
+                    val totalW = maxWidth
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
                         listOf("行测", "申论", "学习", "课程", "我的").forEachIndexed { i, label ->
-                            NavigationBarItem(
-                                selected = tab == i,
-                                onClick = {
+                            val selected = tab == i
+                            val frac by animateFloatAsState(
+                                targetValue = if (selected) 0.32f else 0.17f,
+                                animationSpec = if (reduceMotion) tween(0)
+                                    else spring(dampingRatio = 0.82f, stiffness = 380f),
+                                label = "islandTab")
+                            Box(Modifier.width(totalW * frac - 7.dp).height(48.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(if (selected) Teal.copy(alpha = 0.14f) else Color.Transparent)
+                                .clickable {
                                     if (tab != i) haptic.performHapticFeedback(
                                         HapticFeedbackType.TextHandleMove)
                                     tab = i
-                                },
-                                icon = { TabIcon(i, if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) },
-                                label = { Text(label, fontSize = 10.sp, fontWeight = if (i == 2) FontWeight.Bold else FontWeight.Normal, color = if (tab == i) Teal else MaterialTheme.colorScheme.onSurfaceVariant) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    indicatorColor = Color.Transparent,
-                                    selectedIconColor = Teal, selectedTextColor = Teal,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
+                                }
+                                .semantics { this.selected = selected },
+                                contentAlignment = Alignment.Center) {
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    TabIcon(i, if (selected) Teal
+                                        else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (selected) Text(label, fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold, color = Teal, maxLines = 1)
+                                }
+                            }
                         }
                     }
                 }

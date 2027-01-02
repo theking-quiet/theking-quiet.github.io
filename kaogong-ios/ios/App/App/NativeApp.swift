@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v166" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v167" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -377,7 +377,11 @@ extension View {
         if #available(iOS 17.0, *) { self.listSectionSpacing(12) } else { self }
     }
     // 详情类二级页隐藏底栏(安卓已自动隐藏为标杆);列表类不加,保留页签切换
-    func hideTabBar() -> some View { self.toolbar(.hidden, for: .tabBar) }
+    func hideTabBar() -> some View {
+        self.toolbar(.hidden, for: .tabBar)
+            .onAppear { KgTabBarVisibility.shared.hideCount += 1 }
+            .onDisappear { KgTabBarVisibility.shared.hideCount = max(0, KgTabBarVisibility.shared.hideCount - 1) }
+    }
     // v119 子页统一中文返回(不依赖系统语言的 Back)
     func chineseBack() -> some View { modifier(ChineseBackModifier()) }
     // 卡内边距标尺:横14纵12(替代处处 .padding()=16)
@@ -4213,12 +4217,13 @@ struct RootView: View {
             } else {
                 // v141 底栏:行测/申论/学习(中间,默认)/课程/我的(旧界面回滚)
                 TabView(selection: $selectedTab) {
-                    PracticeView().tabItem { Label("行测", systemImage: "pencil.and.list.clipboard") }.tag(0)
-                    EssayView().tabItem { Label("申论", systemImage: "doc.text") }.tag(1)
-                    HomeView().tabItem { Label("学习", systemImage: "house") }.tag(2)
-                    NavigationStack { RepeatView() }.tabItem { Label("课程", systemImage: "arrow.triangle.2.circlepath") }.tag(3)
-                    MineView().tabItem { Label("我的", systemImage: "person") }.tag(4)
+                    PracticeView().toolbar(.hidden, for: .tabBar).tag(0)
+                    EssayView().toolbar(.hidden, for: .tabBar).tag(1)
+                    HomeView().toolbar(.hidden, for: .tabBar).tag(2)
+                    NavigationStack { RepeatView() }.toolbar(.hidden, for: .tabBar).tag(3)
+                    MineView().toolbar(.hidden, for: .tabBar).tag(4)
                 }
+                .safeAreaInset(edge: .bottom, spacing: 0) { KgFloatingIslandTabBar(selection: $selectedTab) }
             }
         }
         .environmentObject(store)
