@@ -1,0 +1,358 @@
+{
+ "kind": "daan-candidate-pool",
+ "version": 1,
+ "pack_version": 1,
+ "generated": "2027-01-02",
+ "source": {
+  "repo": "wookat/daan",
+  "license": "MIT",
+  "file": "knowledge/questions_bank_demo.jsonl"
+ },
+ "attribution": "题目来自 wookat/daan (MIT) 开源示例题；候选池仅隔离试练，不计入计分池/统计/复习队列",
+ "pool_policy": "candidate-only: 计分池/统计/错题本/复习队列零写入",
+ "counts": {
+  "source": 14,
+  "passed": 14,
+  "quarantined": 0,
+  "corpus_chunk": 38946,
+  "corpus_iso": 21221
+ },
+ "questions": [
+  {
+   "qid": "daan-v1-ziliao-0001",
+   "stem": "某市2025年软件业务收入为120亿元，同比增长20%，则2024年该市软件业务收入约为多少亿元？",
+   "options": [
+    "96亿元",
+    "100亿元",
+    "105亿元",
+    "110亿元"
+   ],
+   "answer": "B",
+   "explanation": "基期量=现期量/(1+增长率)=120/(1+20%)=100亿元，故正确答案为B。",
+   "module": "资料分析",
+   "submodule": "基期与现期",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  },
+  {
+   "qid": "daan-v1-ziliao-0002",
+   "stem": "某市2025年高技术产业产值为150亿元，2024年为125亿元，则2025年同比增长率为多少？",
+   "options": [
+    "15%",
+    "20%",
+    "25%",
+    "30%"
+   ],
+   "answer": "B",
+   "explanation": "一般增长率=(150-125)/125=20%，故正确答案为B。",
+   "module": "资料分析",
+   "submodule": "增长率",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  },
+  {
+   "qid": "daan-v1-ziliao-0003",
+   "stem": "某区2025年新能源汽车销量为26万辆，较2024年增加6万辆，则2025年同比增长率为多少？",
+   "options": [
+    "20%",
+    "25%",
+    "30%",
+    "35%"
+   ],
+   "answer": "C",
+   "explanation": "2024年基期量为26-6=20万辆，增长率=6/20=30%，故正确答案为C。",
+   "module": "资料分析",
+   "submodule": "增长率",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  },
+  {
+   "qid": "daan-v1-ziliao-0004",
+   "stem": "某企业2024年研发投入同比增长10%，2025年同比增长20%，则2025年较2023年的间隔增长率为多少？",
+   "options": [
+    "30%",
+    "31%",
+    "32%",
+    "33%"
+   ],
+   "answer": "C",
+   "explanation": "间隔增长率=10%+20%+10%*20%=32%，故正确答案为C。",
+   "module": "资料分析",
+   "submodule": "增长率",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  },
+  {
+   "qid": "daan-v1-ziliao-0005",
+   "stem": "某省2025年快递业务量为88亿件，2024年为80亿件，则2025年同比增速为多少？",
+   "options": [
+    "8%",
+    "10%",
+    "12%",
+    "15%"
+   ],
+   "answer": "B",
+   "explanation": "同比增速=(88-80)/80=10%，故正确答案为B。",
+   "module": "资料分析",
+   "submodule": "增长率",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  },
+  {
+   "qid": "daan-v1-ziliao-0006",
+   "stem": "某行业2025年营业收入同比增长15%，2024年同比增长10%，则2025年相较2023年的间隔增长率为多少？",
+   "options": [
+    "25.0%",
+    "26.0%",
+    "26.5%",
+    "27.5%"
+   ],
+   "answer": "C",
+   "explanation": "间隔增长率=15%+10%+15%*10%=26.5%，故正确答案为C。",
+   "module": "资料分析",
+   "submodule": "增长率",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  },
+  {
+   "qid": "daan-v1-ziliao-0007",
+   "stem": "某市2025年数字经济规模为450亿元，2024年为400亿元，则2025年同比增长率为多少？",
+   "options": [
+    "11.1%",
+    "12.5%",
+    "15.0%",
+    "16.7%"
+   ],
+   "answer": "B",
+   "explanation": "同比增长率=(450-400)/400=12.5%，故正确答案为B。",
+   "module": "资料分析",
+   "submodule": "增长率",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  },
+  {
+   "qid": "daan-v1-ziliao-0008",
+   "stem": "某市2025年社会消费品零售总额由2024年的500亿元增至575亿元，其同比增长率为多少？",
+   "options": [
+    "12%",
+    "15%",
+    "18%",
+    "20%"
+   ],
+   "answer": "B",
+   "explanation": "增长率=(575-500)/500=15%，故正确答案为B。",
+   "module": "资料分析",
+   "submodule": "增长率",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  },
+  {
+   "qid": "daan-v1-ziliao-0009",
+   "stem": "某园区2025年工业增加值同比增长8%，2024年同比增长5%，则两年间隔增长率为多少？",
+   "options": [
+    "13.0%",
+    "13.2%",
+    "13.4%",
+    "13.8%"
+   ],
+   "answer": "C",
+   "explanation": "间隔增长率=8%+5%+8%*5%=13.4%，故正确答案为C。",
+   "module": "资料分析",
+   "submodule": "增长率",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  },
+  {
+   "qid": "daan-v1-ziliao-0010",
+   "stem": "某省2025年风电装机容量为240万千瓦，2024年为200万千瓦，则2025年同比增长率为多少？",
+   "options": [
+    "16%",
+    "18%",
+    "20%",
+    "22%"
+   ],
+   "answer": "C",
+   "explanation": "增长率=(240-200)/200=20%，故正确答案为C。",
+   "module": "资料分析",
+   "submodule": "增长率",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  },
+  {
+   "qid": "daan-v1-yanyu-0011",
+   "stem": "科学研究需要长期积累，绝非____，只有沉下心来做基础工作，才能产出经得起检验的成果。",
+   "options": [
+    "一蹴而就",
+    "按部就班",
+    "循序渐进",
+    "水滴石穿"
+   ],
+   "answer": "A",
+   "explanation": "前文强调长期积累，反义呼应绝非一蹴而就，故正确答案为A。",
+   "module": "言语理解与表达",
+   "submodule": "逻辑填空",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  },
+  {
+   "qid": "daan-v1-panduan-0012",
+   "stem": "只有坚持复盘错题，才能稳定提高行测正确率。据此可以推出：",
+   "options": [
+    "只要坚持复盘错题，就一定能稳定提高正确率",
+    "如果不坚持复盘错题，就不能稳定提高正确率",
+    "没有提高正确率，说明没有复盘错题",
+    "提高正确率与复盘错题无关"
+   ],
+   "answer": "B",
+   "explanation": "只有P才Q翻译为Q->P，否后必否前即非P->非Q，故正确答案为B。",
+   "module": "判断推理",
+   "submodule": "逻辑判断",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  },
+  {
+   "qid": "daan-v1-shuliang-0013",
+   "stem": "甲单独完成一项任务需要10天，乙单独完成需要15天，甲乙合作完成该任务需要多少天？",
+   "options": [
+    "5天",
+    "6天",
+    "7天",
+    "8天"
+   ],
+   "answer": "B",
+   "explanation": "设工程总量为30，甲效率3、乙效率2，合作效率5，需要30/5=6天，故正确答案为B。",
+   "module": "数量关系",
+   "submodule": "工程问题",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  },
+  {
+   "qid": "daan-v1-changshi-0014",
+   "stem": "根据《中华人民共和国行政复议法》，公民、法人或者其他组织认为行政行为侵犯其合法权益的，原则上可以自知道或者应当知道该行政行为之日起多少日内提出行政复议申请？",
+   "options": [
+    "15日",
+    "30日",
+    "60日",
+    "90日"
+   ],
+   "answer": "C",
+   "explanation": "行政复议法规定原则上申请期限为60日，法律规定超过60日的除外，故正确答案为C。",
+   "module": "常识判断",
+   "submodule": "法律",
+   "year": 2025,
+   "source": "答岸开源示例 wookat/daan (MIT)",
+   "pool": false,
+   "candidate": true,
+   "gate": {
+    "dup": 1,
+    "complete": 1,
+    "blind": 1,
+    "media": 1
+   }
+  }
+ ]
+}

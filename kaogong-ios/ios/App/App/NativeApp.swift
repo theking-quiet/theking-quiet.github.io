@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v172" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v168" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -585,7 +585,43 @@ struct UiVersionPicker: View {
     }
 }
 let kDataBase = "https://theking-quiet.github.io/kaogong-100/data/"
-
+// v172 daan 接入:候选池/方法库(离线缓存只读;候选题不计入计分池与统计)
+func daanCacheURL(_ name: String) -> URL {
+    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
+}
+func daanFetchText(_ name: String) async throws -> String {
+    let f = daanCacheURL(name)
+    if let s = try? String(contentsOf: f, encoding: .utf8), !s.isEmpty { return s }
+    guard let u = URL(string: kDataBase + name) else { throw NSError(domain: "daan", code: 1) }
+    let (d, _) = try await URLSession.shared.data(from: u)
+    let s = String(data: d, encoding: .utf8) ?? ""
+    if !s.isEmpty { try? s.write(to: f, atomically: true, encoding: .utf8) }
+    return s
+}
+func daanCandidateQuestions() async throws -> [Question] {
+    let text = try await daanFetchText("daan-candidate-pool-v1.json")
+    guard let arr = (try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])?["questions"] as? [[String: Any]] else { return [] }
+    return arr.compactMap { e in
+        guard let qid = e["qid"] as? String, let stem = e["stem"] as? String,
+              let ops = e["options"] as? [String], let al = (e["answer"] as? String)?.first,
+              let ai = al.asciiValue, ai >= 65, ai <= 68,
+              let explain = e["explanation"] as? String, let mod = e["module"] as? String,
+              let seq = Int(qid.suffix(4))
+        else { return nil }
+        return Question(id: 88000000 + seq, s: stem, o: ops, a: Int(ai) - 65, w: explain, d: mod, real: nil, isoQid: qid)
+    }
+}
+struct DaanMethodDoc: Identifiable { let id: String; let module: String; let title: String; let body: String }
+func daanMethodsDocs() async throws -> [DaanMethodDoc] {
+    let text = try await daanFetchText("daan-methods-v1.json")
+    guard let docs = (try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])?["docs"] as? [[String: Any]] else { return [] }
+    return docs.compactMap { e in
+        guard let id = e["id"] as? String, let ti = e["title"] as? String,
+              let mo = e["module"] as? String, let bo = e["body"] as? String
+        else { return nil }
+        return DaanMethodDoc(id: id, module: mo, title: ti, body: bo)
+    }
+}
 struct Question: Codable, Identifiable {
     let id: Int
     let s: String
@@ -4763,6 +4799,7 @@ struct QuizView: View {
     var count: Int = 10
     var onFinish: ((Int, Int) -> Void)? = nil
     var biliMode: Bool = false // v169 B站看后练5题:完成页提示 5 题对 3 题才算看懂
+    var noStats: Bool = false // v172 候选题试练:不计入统计/错题本/复习队列
     @State var startAt = Date()
     @State var times: [Int] = []
     @State var reportedFinish = false
@@ -4782,10 +4819,6 @@ struct QuizView: View {
     @State var explainOpen = false
     @State private var hintTier: [Int: Int] = [:] // v130 三档提示
     @State var seenIds: Set<Int> = [] // v90 打开解析标记
-    @State var showScratch = false // v168 草稿纸半屏
-    @State var scratchStrokes: [[CGPoint]] = []
-    @State var scratchCur: [CGPoint] = []
-    @State var dailyMixNote = "" // v168 每日一练配比说明(实际抽成什么写什么)
 
     var body: some View {
         Group {
@@ -4860,16 +4893,10 @@ struct QuizView: View {
                             .font(.caption).foregroundColor(.secondary)
                         Spacer()
                         Text("已对 \(score)").font(.caption).foregroundColor(kTeal)
-                        Button("草稿") { showScratch = true }.font(.caption.bold()).foregroundColor(kTeal)
                         Text("看完解析点下一题")
                             .font(.caption2).foregroundColor(.secondary)
                     }
                     SafeProgressBar(value: Double(idx + (picked == nil ? 0 : 1)), total: Double(max(questions.count, 1)))
-                    if catKey == "__daily__" && !dailyMixNote.isEmpty {
-                        Text(dailyMixNote).font(.caption2).foregroundColor(kTeal)
-                            .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(kTeal.opacity(0.08)).cornerRadius(10)
-                    }
                     if let mat = q.d, !mat.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("材料").font(.headline).foregroundColor(kTeal)
@@ -4975,22 +5002,21 @@ struct QuizView: View {
             }
         }
         .onDisappear { flushPending() }
-        .sheet(isPresented: $showScratch) {
-            ScratchPadHalfView(strokes: $scratchStrokes, current: $scratchCur, onClose: { showScratch = false })
-        }
         } // v123 补 ScrollViewReader 闭合(此前 body 未关,后续函数被吞)
     }
     func flushPending() {
         if pending.isEmpty && !finished { return }
         let mod = catKey == "__daily__" ? "每日一练" : catKey
-        store.applyPendingAnswers(pending.map {
-            var qq = QuizQ(question: $0.1, module: mod)
-            qq.subcat = catKey.contains("/") ? catKey : nil
-            return PendingAnswer(id: $0.0, q: qq,
-                          correct: $0.2, secs: $0.3, errTag: pendingErr[$0.1.id], kind: "record",
-                          confidence: $0.4,
-                          seenAnswer: seenIds.contains($0.1.id), stage: "quiz")
-        })
+        if !noStats {
+            store.applyPendingAnswers(pending.map {
+                var qq = QuizQ(question: $0.1, module: mod)
+                qq.subcat = catKey.contains("/") ? catKey : nil
+                return PendingAnswer(id: $0.0, q: qq,
+                              correct: $0.2, secs: $0.3, errTag: pendingErr[$0.1.id], kind: "record",
+                              confidence: $0.4,
+                              seenAnswer: seenIds.contains($0.1.id), stage: "quiz")
+            })
+        }
         pending = []; pendingErr = [:]
         if finished && !reportedFinish { reportedFinish = true; onFinish?(score, questions.count) }
     }
@@ -5046,6 +5072,18 @@ struct QuizView: View {
     func load() async {
         flushPending()
         loading = true; error = nil; finished = false; idx = 0; score = 0; picked = nil; times = []; reportedFinish = false; startAt = Date()
+        if catKey == "__candidate__" {
+            // v172 daan 候选题试练:只读候选池;noStats=true 不计入统计/错题本/复习队列
+            do {
+                questions = try await daanCandidateQuestions()
+            } catch {
+                error = "候选题加载失败（首次需联网；之后离线可用）"
+                loading = false
+                return
+            }
+            loading = false
+            return
+        }
         do {
             let data = try await store.fetchData("fenbi-categories.json")
             // v143 索引/分片解码+过滤移后台,进二级页首帧先出骨架不卡
@@ -5077,66 +5115,6 @@ struct QuizView: View {
                     return all.filter { want.contains($0.id) && $0.o.count >= 2 && $0.a >= 0 && $0.a < $0.o.count && !$0.s.isEmpty && !kBadQ83.contains($0.id) && !kBadQ129.contains($0.id) && !kDeletedQ330.contains($0.id) && !(scoredEntry && isIsolatedQ($0.id)) } // v139 BADQ自由刷题三端同为不可见,已删330不进池
                         .map { q in kFixQ[q.id].map { Question(id: q.id, s: q.s, o: q.o, a: $0.0, w: $0.1, d: q.d, real: q.real) } ?? q }
                 }.value
-            }
-            if catKey == "__daily__" {
-                // v168 每日一练配比建议:复测3 + 弱项3 + 新2 + 保持2,样本不足处按混合题补,不硬凑;
-                // 每日一练不插题包槽位,保持配比干净(题包题照常在分类练习/模考出现)
-                dailyMixNote = ""
-                var out: [Question] = []
-                var used = Set<String>()
-                var notes: [String] = []
-                for en in store.reviewDue where out.count < 3 {
-                    if en.stem.isEmpty || en.options.count < 2 || en.answer < 0 || en.answer >= en.options.count || used.contains(en.stem) { continue }
-                    used.insert(en.stem)
-                    out.append(Question(id: en.qid, s: en.stem, o: en.options, a: en.answer, w: en.explain, d: en.material, real: nil))
-                }
-                if !out.isEmpty { notes.append("复测 \(out.count)") }
-                let mods = ["言语理解与表达", "判断推理", "数量关系", "资料分析", "常识判断", "政治理论"]
-                let stats = mods.map { ($0, store.doneOfCat($0), store.rightOfCat($0)) }
-                let weakMods: [String] = stats.filter { $0.1 >= 10 }
-                    .sorted { Double($0.2) / Double(max($0.1, 1)) < Double($1.2) / Double(max($1.1, 1)) }
-                    .prefix(2).map { $0.0 }
-                let newMods: [String] = [stats.min { $0.1 < $1.1 }?.0 ?? ""].filter { !$0.isEmpty }
-                let keepMods: [String] = stats.filter { $0.1 >= 10 }
-                    .sorted { Double($0.2) / Double(max($0.1, 1)) > Double($1.2) / Double(max($1.1, 1)) }
-                    .prefix(1).map { $0.0 }
-                func pickMods(_ ms: [String], _ want: Int) async -> [Question] {
-                    var got: [Question] = []
-                    if want <= 0 || ms.isEmpty { return got }
-                    let chunks = byChunk.keys.filter { ms.contains(chunkCatOf($0)) }.shuffled()
-                    for c in chunks {
-                        if got.count >= want { break }
-                        guard let data = try? await store.fetchData(c) else { continue }
-                        let ids = byChunk[c] ?? []
-                        let decoded = (try? JSONDecoder().decode([Question].self, from: data)) ?? []
-                        for q in decoded.filter({ ids.contains($0.id) && !kBadQ83.contains($0.id) && !kBadQ129.contains($0.id) && !kDeletedQ330.contains($0.id) && !isIsolatedQ($0.id) && $0.o.count >= 2 && $0.a >= 0 && $0.a < $0.o.count && $0.s.count >= 4 && !used.contains($0.s) }).shuffled() {
-                            if got.count >= want { break }
-                            if used.insert(q.s).inserted { got.append(q) }
-                        }
-                    }
-                    return got
-                }
-                let weakWant = min(3 + (3 - out.count), count)
-                let weakGot = await pickMods(weakMods, weakWant)
-                if !weakGot.isEmpty {
-                    out.append(contentsOf: weakGot)
-                    notes.append("弱项 \(weakGot.count)" + (weakMods.isEmpty ? "" : "（" + weakMods.map { String($0.prefix(2)) }.joined(separator: "、") + "）"))
-                } else if weakMods.isEmpty { notes.append("弱项 0（各模块样本不足 10 题，不硬排）") }
-                let newGot = await pickMods(newMods.filter { !weakMods.contains($0) }, min(2, count - out.count))
-                if !newGot.isEmpty { out.append(contentsOf: newGot); notes.append("新题 \(newGot.count)（" + newMods.joined(separator: "、") + "）") }
-                let keepGot = await pickMods(keepMods.filter { !weakMods.contains($0) && !newMods.contains($0) }, count - out.count)
-                if !keepGot.isEmpty { out.append(contentsOf: keepGot); notes.append("保持 \(keepGot.count)（" + keepMods.joined(separator: "、") + "）") }
-                if out.count < count {
-                    let rest = pool.shuffled().filter { !used.contains($0.s) }.prefix(count - out.count)
-                    out.append(contentsOf: rest)
-                    if !rest.isEmpty { notes.append("混合补 \(rest.count)") }
-                }
-                out = Array(out.shuffled().prefix(count))
-                dailyMixNote = "今日配比建议：" + notes.joined(separator: " · ") + "（样本不足的模块按混合题补，不硬凑弱项；题包题照常在分类练习/模考出现）"
-                guard !out.isEmpty else { throw NSError(domain: "kaogong", code: 2, userInfo: [NSLocalizedDescriptionKey: "该分类暂无可用题目，请重试"]) }
-                questions = out
-                loading = false
-                return
             }
             questions = Array(pool.shuffled().prefix(count))
             // v128 槽位注入题包 pool 题:10题占2道(1/5,封顶4),按本组模块长名抽;
@@ -5173,7 +5151,6 @@ struct TargetExportView: View {
     @AppStorage("native.targetSl") var targetSl = 60
     @State var hint = ""
     var body: some View {
-        TargetGapCardView(targetXz: targetXz, targetSl: targetSl)
         Stepper("行测目标分：\(targetXz)", value: $targetXz, in: 0...100)
         Stepper("申论目标分：\(targetSl)", value: $targetSl, in: 0...100)
         Button("导出进度摘要（复制）") {
@@ -6897,128 +6874,104 @@ struct EssayListView: View {
     }
 }
 
-struct MineView: View {
-    @EnvironmentObject var theme: ThemeStore
+// v172 我的页二级页:候选题/方法速查/设置/关于,一页一项不堆叠
+struct MineCandidateDetailView: View {
     @EnvironmentObject var store: Store
-    @AppStorage("kgNativeSlice") private var sliceOn = true // v144 切片开关(默认开)
+    @State private var qs: [Question] = []
+    @State private var note = "加载候选题包…（首次需联网，之后离线）"
+    var body: some View {
+        List {
+            Section {
+                Text("daan 候选池（隔离候选，不进计分池）").font(.subheadline).bold()
+                Text("四项门禁：去重 · 题干选项解析完整 · 答案双盲一致 · 图公式齐全；不合格进隔离清单。试练成绩不计入统计、错题本与复习队列。")
+                    .font(.caption).foregroundColor(.secondary)
+                Text(note).font(.subheadline).bold()
+                    .foregroundColor(note.contains("加载失败") || note.contains("暂为空") ? Color.secondary : kTeal)
+                if !qs.isEmpty {
+                    NavigationLink(destination: QuizView(catKey: "__candidate__", title: "新题候选 · 试练",
+                                                         count: qs.count, noStats: true).environmentObject(store)) {
+                        Text("开始试练（不计入统计）").font(.subheadline.bold())
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(kTeal).foregroundColor(.white).cornerRadius(12)
+                    }.buttonStyle(.plain)
+                }
+            }
+            if !qs.isEmpty {
+                Section("候选题预览") {
+                    ForEach(Array(qs.enumerated()), id: \.element.id) { i, q in
+                        Text("\(i + 1). \(q.s)").font(.caption).lineLimit(3)
+                    }
+                }
+            }
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
+        .background(Color(.systemGroupedBackground)).tightList()
+        .navigationTitle("新题候选 · 试练").navigationBarTitleDisplayMode(.inline)
+        .task {
+            do {
+                qs = try await daanCandidateQuestions()
+                note = qs.isEmpty ? "候选池暂为空" : "过四项门禁 \(qs.count) 题"
+            } catch {
+                note = "加载失败：首次需联网；有缓存时离线可用。"
+            }
+        }
+    }
+}
+
+struct MineMethodsDetailView: View {
+    @State private var docs: [DaanMethodDoc] = []
+    @State private var note = "加载方法库…（首次需联网，之后离线）"
+    var body: some View {
+        List {
+            Section {
+                Text(note).font(.caption).foregroundColor(.secondary)
+                ForEach(docs) { d in
+                    NavigationLink(destination: MethodDocView(doc: d)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(d.module).font(.caption).foregroundColor(kTeal).bold()
+                            Text(d.title).font(.subheadline).bold()
+                        }
+                    }
+                }
+            }
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
+        .background(Color(.systemGroupedBackground)).tightList()
+        .navigationTitle("方法速查 · 花生十三体系").navigationBarTitleDisplayMode(.inline)
+        .task {
+            do {
+                docs = try await daanMethodsDocs()
+                note = docs.isEmpty ? "方法库暂为空" : "花生十三体系 \(docs.count) 篇"
+            } catch {
+                note = "加载失败：首次需联网；有缓存时离线可用。"
+            }
+        }
+    }
+}
+
+struct MethodDocView: View {
+    let doc: DaanMethodDoc
+    var body: some View {
+        ScrollView {
+            Text(doc.body).font(.subheadline).lineSpacing(4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+        }
+        .navigationTitle(doc.title).navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct MineSettingsDetailView: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("kgNativeSlice") private var sliceOn = true
     @State private var sbKeyInput = ""
     @State private var dsKeyInput = ""
     @State private var keyHint = ""
-    @State private var showSettings = false
-    @State private var showStats = false // v154 我的页四卡展开
-    @State private var showBookmarks = false
-    @State private var showAbout = false
     @State private var syncCodeInput = ""
     @State private var syncSharedInput = false
     @State private var cacheHint = ""
-    @State private var showIsoImporter = false // v124 题包题包导入兜底(高级设置,不占首页)
-    private func mineStat(_ v: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(v).font(.headline).foregroundColor(kTeal)
-            Text(label).font(.caption).foregroundColor(.secondary)
-        }.frame(maxWidth: .infinity, alignment: .leading)
-         .padding(.vertical, 6)
-    }
-    private func mineGridCard(_ title: String, _ sub: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.headline).foregroundColor(kTeal).lineLimit(1)
-            Text(sub).font(.caption).foregroundColor(.secondary).lineLimit(2)
-                .multilineTextAlignment(.leading)
-        }.padding(14).frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
-         .v124Card(radius: 18).contentShape(Rectangle())
-    }
-    // v154 文库8我的页大圆角列表卡(只借布局):标题+副题+箭头
-    // v165 文库8我的页精致度(只借布局):左图标+标题副标题+独立细边框卡,无账户无赞助
-    private func mineListCard(_ title: String, _ sub: String, _ open: Bool) -> some View {
-        let icon = ["统计": "chart.bar", "书签": "bookmark", "设置": "gearshape", "关于": "info.circle"][title] ?? "circle"
-        return HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundColor(kTeal)
-                .frame(width: 38, height: 38)
-                .background(kTeal.opacity(0.10)).clipShape(RoundedRectangle(cornerRadius: 11))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline).foregroundColor(.primary)
-                Text(sub).font(.caption).foregroundColor(.secondary).lineLimit(2)
-            }
-            Spacer()
-            Image(systemName: open ? "chevron.down" : "chevron.right")
-                .font(.caption.bold()).foregroundColor(.secondary)
-        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-         .v124Card(radius: 18).contentShape(Rectangle())
-    }
+    @State private var showIsoImporter = false
     var body: some View {
-        // v143 派生计数每帧只算一次(原 wrongUnique/doneDisplay 等在概览+宫格重复全量去重)
-        let wrongN = store.wrongUnique
-        let pendingN = store.reviewPendingDisplay
-        let doneN = store.doneDisplay
-        let accText = store.accuracyDisplayText
-        return NavigationStack {
-            List {
-                // v154 我的页按文库8截图定版(只借布局不复制GPL):无账户无赞助入口
-                // v164/v165 单标题:导航大标题「我的」+英文小字一行,不叠卡片标题
-                Text("04 / PERSONAL ARCHIVE").font(.caption2.weight(.medium)).tracking(2.4)
-                    .foregroundColor(.secondary)
-                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 2, trailing: 16))
-                Section {
-                    Button { showStats.toggle() } label: {
-                        mineListCard("统计", "已做 \(doneN) 题 · 答对 \(store.rightDisplay) 题 · 答错 \(store.wrongAnswerDisplay) 题 · 正确率 \(accText)", showStats)
-                    }.buttonStyle(CardPressStyle())
-                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                    if showStats {
-                        HStack(spacing: 10) {
-                            mineStat("\(doneN) 题", "已做")
-                            mineStat("\(store.rightDisplay) 题", "答对")
-                            mineStat("\(store.wrongAnswerDisplay) 题", "答错")
-                        }
-                        Text("待复测 \(pendingN) 道 · 收藏 \(store.fav.count) 条 · 必修 \(v134RequiredPassedCount(store))/\(v134RequiredLessons().count) 课 · 弱项 \(store.redSpotCount)")
-                            .font(.caption).foregroundColor(.secondary)
-                        let nextLesson = lessonSequence().first { !store.isRoundPassed($0.id) } ?? kLessons.last
-                        if let l = nextLesson {
-                            NavigationLink(destination: LessonDetailView(lesson: l).environmentObject(store)) {
-                                Text("继续学习 · \(l.id) \(l.title) ›").font(.subheadline.bold())
-                                    .foregroundColor(kTeal).lineLimit(1)
-                            }
-                        }
-                        NavigationLink(destination: StatsDetailView().environmentObject(store)) {
-                            Text("学习数据详情 ›").font(.subheadline.bold()).foregroundColor(kTeal)
-                        }
-                    }
-                    Button { showBookmarks.toggle() } label: {
-                        mineListCard("书签", "错题本 \(wrongN) 道 · 收藏与笔记 \(store.fav.count) 条", showBookmarks)
-                    }.buttonStyle(CardPressStyle())
-                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                    if showBookmarks {
-                        NavigationLink(destination: WrongCategoryView().environmentObject(store)) {
-                            HStack { Text("错题本"); Spacer()
-                                Text("\(wrongN) 道 · 待复测 \(pendingN)").foregroundColor(.secondary) }
-                        }
-                        NavigationLink(destination: FavListView().environmentObject(store)) {
-                            HStack { Text("收藏与笔记"); Spacer()
-                                Text("\(store.fav.count) 条").foregroundColor(.secondary) }
-                        }
-                    }
-                    Button { showSettings.toggle() } label: {
-                        mineListCard("设置", store.syncStatus.isEmpty ? "同步 · 未同步" : "同步 · \(store.syncStatus)", showSettings)
-                    }.buttonStyle(CardPressStyle())
-                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                    Button { showAbout.toggle() } label: {
-                        mineListCard("关于", "版本与说明", showAbout)
-                    }.buttonStyle(CardPressStyle())
-                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                    if showAbout {
-                        HStack { Text("版本"); Spacer()
-                            Text(kAppVersion).foregroundColor(.secondary) }
-                        Text("66微课讲解+随堂测、模块刷题、模考、时政、申论写作+智能批改、收藏笔记、错题本、云同步。数据首次按需下载缓存，之后离线可用。")
-                            .font(.caption).foregroundColor(.secondary)
-                    }
-                }
-                // v164 去重复设置:上方设置卡展开此处内容,不再叠第二个「设置」折叠行
-                if showSettings {
-                    Section {
+        List {
+            Section {
                     UiVersionPicker()
                     TargetExportView()
                     Toggle("新版界面（行测/学习切片）", isOn: $sliceOn)
@@ -7147,12 +7100,11 @@ struct MineView: View {
                     if !store.isoStatus.isEmpty {
                         Text(store.isoStatus).font(.caption).foregroundColor(.secondary)
                     }
-                    }
-                }
-            }.listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Color(.systemGroupedBackground))
-            .tightList()
+            }
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
+        .background(Color(.systemGroupedBackground)).tightList()
+        .navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
+        .onAppear { syncSharedInput = store.syncShared }
             .fileImporter(isPresented: $showIsoImporter, allowedContentTypes: [.json],
                           allowsMultipleSelection: false) { result in
                 switch result {
@@ -7169,7 +7121,134 @@ struct MineView: View {
                     store.isoStatus = "没选上文件，再点一次「导入题包」试试。"
                 }
             }
-        .navigationTitle("我的")
+    }
+}
+
+struct MineAboutDetailView: View {
+    var body: some View {
+        List {
+            HStack { Text("版本"); Spacer()
+                Text(kAppVersion).foregroundColor(.secondary) }
+            Text("66微课讲解+随堂测、模块刷题、模考、时政、申论写作+智能批改、收藏笔记、错题本、云同步。数据首次按需下载缓存，之后离线可用。")
+                .font(.caption).foregroundColor(.secondary)
+            Text("题库与教学增强：daan（wookat/daan，MIT）候选题池与方法速查已接入；候选题只进隔离候选池，不计入计分池与统计。")
+                .font(.caption).foregroundColor(.secondary)
+        }.navigationTitle("关于")
+    }
+}
+
+struct MineView: View {
+    @EnvironmentObject var theme: ThemeStore
+    @EnvironmentObject var store: Store
+    @AppStorage("kgNativeSlice") private var sliceOn = true // v144 切片开关(默认开)
+    @State private var sbKeyInput = ""
+    @State private var dsKeyInput = ""
+    @State private var keyHint = ""
+    @State private var showSettings = false
+    @State private var showStats = false // v154 我的页四卡展开
+    @State private var showBookmarks = false
+    @State private var showAbout = false
+    @State private var syncCodeInput = ""
+    @State private var syncSharedInput = false
+    @State private var cacheHint = ""
+    @State private var showIsoImporter = false // v124 题包题包导入兜底(高级设置,不占首页)
+    private func mineStat(_ v: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(v).font(.headline).foregroundColor(kTeal)
+            Text(label).font(.caption).foregroundColor(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+         .padding(.vertical, 6)
+    }
+    private func mineGridCard(_ title: String, _ sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.headline).foregroundColor(kTeal).lineLimit(1)
+            Text(sub).font(.caption).foregroundColor(.secondary).lineLimit(2)
+                .multilineTextAlignment(.leading)
+        }.padding(14).frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
+         .v124Card(radius: 18).contentShape(Rectangle())
+    }
+    // v154 文库8我的页大圆角列表卡(只借布局):标题+副题+箭头
+    // v165 文库8我的页精致度(只借布局):左图标+标题副标题+独立细边框卡,无账户无赞助
+    private func mineListCard(_ title: String, _ sub: String, _ open: Bool) -> some View {
+        let icon = ["统计": "chart.bar", "书签": "bookmark", "设置": "gearshape", "关于": "info.circle"][title] ?? "circle"
+        return HStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundColor(kTeal)
+                .frame(width: 38, height: 38)
+                .background(kTeal.opacity(0.10)).clipShape(RoundedRectangle(cornerRadius: 11))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).foregroundColor(.primary)
+                Text(sub).font(.caption).foregroundColor(.secondary).lineLimit(2)
+            }
+            Spacer()
+            Image(systemName: open ? "chevron.down" : "chevron.right")
+                .font(.caption.bold()).foregroundColor(.secondary)
+        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+         .v124Card(radius: 18).contentShape(Rectangle())
+    }
+    var body: some View {
+        // v143 派生计数每帧只算一次(原 wrongUnique/doneDisplay 等在概览+宫格重复全量去重)
+        let wrongN = store.wrongUnique
+        let pendingN = store.reviewPendingDisplay
+        let doneN = store.doneDisplay
+        let accText = store.accuracyDisplayText
+        return NavigationStack {
+            List {
+                // v154 我的页按文库8截图定版(只借布局不复制GPL):无账户无赞助入口
+                // v164/v165 单标题:导航大标题「我的」+英文小字一行,不叠卡片标题
+                Text("04 / PERSONAL ARCHIVE").font(.caption2.weight(.medium)).tracking(2.4)
+                    .foregroundColor(.secondary)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 2, trailing: 16))
+                Section {
+                    NavigationLink(destination: TargetExportView().environmentObject(store)) {
+                        TargetGapCardView(targetXz: UserDefaults.standard.integer(forKey: "native.targetXz"),
+                                          targetSl: UserDefaults.standard.integer(forKey: "native.targetSl"))
+                    }.buttonStyle(.plain)
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                }
+                Section {
+                    NavigationLink(destination: StatsDetailView().environmentObject(store)) {
+                        mineListCard("统计", "已做 \(doneN) 题 · 答对 \(store.rightDisplay) 题 · 答错 \(store.wrongAnswerDisplay) 题 · 正确率 \(accText)", false)
+                    }.buttonStyle(CardPressStyle())
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                    NavigationLink(destination: WrongCategoryView().environmentObject(store)) {
+                        mineListCard("错题本", "\(wrongN) 道 · 待复测 \(pendingN)", false)
+                    }.buttonStyle(CardPressStyle())
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                    NavigationLink(destination: FavListView().environmentObject(store)) {
+                        mineListCard("收藏与笔记", "\(store.fav.count) 条", false)
+                    }.buttonStyle(CardPressStyle())
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                    NavigationLink(destination: MineCandidateDetailView().environmentObject(store)) {
+                        mineListCard("新题候选", "答岸(MIT)过门禁题 · 不计入统计", false)
+                    }.buttonStyle(CardPressStyle())
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                    NavigationLink(destination: MineMethodsDetailView().environmentObject(store)) {
+                        mineListCard("方法速查", "花生十三体系 21 篇 · 离线可读", false)
+                    }.buttonStyle(CardPressStyle())
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                    NavigationLink(destination: MineSettingsDetailView().environmentObject(store)) {
+                        mineListCard("设置", store.syncStatus.isEmpty ? "同步 · 未同步" : "同步 · \(store.syncStatus)", false)
+                    }.buttonStyle(CardPressStyle())
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                    NavigationLink(destination: MineAboutDetailView()) {
+                        mineListCard("关于", "版本与说明", false)
+                    }.buttonStyle(CardPressStyle())
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+            }
+        }.listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color(.systemGroupedBackground))
+            .tightList()
+.navigationTitle("我的")
         .keyboardDone()
             .navigationBarTitleDisplayMode(.large) // v147 苹果风大标题
             .onAppear { syncSharedInput = store.syncShared }
@@ -7666,9 +7745,6 @@ struct InstantQuizView: View {
     @State private var lastSecs = 0
     @State private var savedResumeIdx = -1
     @State private var hintTier: [Int: Int] = [:] // v130 三档提示
-    @State private var showScratch = false // v168 草稿纸半屏
-    @State private var scratchStrokes: [[CGPoint]] = []
-    @State private var scratchCur: [CGPoint] = []
     // 显示层真洗牌:种子=标题+题key+日期,同日续学同序,答案数据零改动
     func displayPerm(_ q: QuizQ) -> [Int] {
         v134OrderLocked(q.options) ? Array(q.options.indices)
@@ -7696,7 +7772,6 @@ struct InstantQuizView: View {
                         Spacer()
                         Text(hideExplain ? "独立作答 · 交卷看结果" : "已对 \(score)")
                             .font(.caption).foregroundColor(kTeal)
-                        Button("草稿") { showScratch = true }.font(.caption.bold()).foregroundColor(kTeal)
                     }
                     SafeProgressBar(value: Double(idx + (picked == nil ? 0 : 1)), total: Double(max(questions.count, 1)))
                     if let mat = q.material, !mat.isEmpty {
@@ -7789,9 +7864,6 @@ struct InstantQuizView: View {
             }
         }
         .onDisappear { flush() }
-        .sheet(isPresented: $showScratch) {
-            ScratchPadHalfView(strokes: $scratchStrokes, current: $scratchCur, onClose: { showScratch = false })
-        }
     }
     func bg(_ i: Int, _ q: QuizQ) -> Color {
         guard let p = picked else { return Color(.secondarySystemBackground) }
@@ -8198,235 +8270,6 @@ func t130Hints(_ module: String) -> [String] {
     default: return ["先圈题干限定与问法", "第一步：逐项对照排除", "方向：先排明显不对的，再比剩下两项"]
     }
 }
-// ================= v168 补全方法句 / 目标差距卡 / 草稿纸半屏 =================
-// v168 补全方法句:从「一句话方法」(lesson.sum)挖 2 个方法关键词,点选补全(零键盘),
-// 把"读一遍"变成提取练习;词典与安卓逐项同序,按出现位置取最近两个(长词优先),66课全覆盖
-let kClozeTerms: [String] = [
-    "语境","主题词","中心句","关键词","首句","代词","关联词","转折词","总结词","因果",
-    "结构","主旨","意图","引申","细节","排序","衔接","标题","搭配","轻重","范围","色彩","感情色彩","对象",
-    "望文生义","通读","排除法","排除","曲直","开闭","对称","封闭区域","笔画","奇点","交点","元素","位置",
-    "旋转","翻转","平移","样式","公共元素","要件","造句","词序","方向","二级辨析","定义判断","类比推理",
-    "论点","论据","搭桥","拆桥","他因","因果倒置","结论","翻译","逆否","箭头","矛盾","真话","假话","验算",
-    "确定信息","列表格","代入","方程","等量关系","份数","未知数","利润","利润率","成本","定价","售价","打折",
-    "速度","相对速度","相遇","追及","赋值","总量","效率","最小公倍数","排列","组合","顺序","分类","分步",
-    "补集","概率","对立面","现期","基期","增长量","增长率","基期量","公式","百化分","截位","直除","交叉相乘",
-    "差分法","比重","平均数","倍数","百分点","增速","分母","分子","审题","材料","要点","归纳","概括","对策",
-    "主体","手段","文种","格式","总括","分条","问题","原因","影响","做法","释义","表态","辩证","提纲","总分总",
-    "分论点","立意","论证","部门法","限定词","行为","处罚","复议","诉讼","时效","公示","对应","年代","朝代",
-    "原理","应用","河南","分界线","阶梯","秦岭淮河","归层","财政","货币","指标","政策","现象","概念","反射",
-    "折射","光合","呼吸","遗传","气候","制度","四大发明","作品","最坏","极端","差不变","守恒","余数","周期",
-    "循环节","路程","时间","工作总量","特值","条件","方式","客体","结果","程度","周长","面积","体积","验证",
-    "二级差","递推","最高效力","修宪","基本权利","活的灵魂","五位一体","四个全面","新发展理念"
-]
-let kClozeDistract: [String] = ["凭语感选", "逐字硬算", "先看选项猜", "只看半句", "平均用力", "跳过题干", "背答案口诀"]
-struct MethodClozeQ { let tokens: [String]; let chips: [String]; let blanked: String }
-func buildMethodCloze(_ lessonId: String, _ sum: String) -> MethodClozeQ? {
-    if sum.isEmpty { return nil }
-    // 位置用 UTF-16 偏移(NSString),与安卓 String.indexOf 同口径(方法句均为 BMP 字符)
-    let ns = sum as NSString
-    var hits: [(Int, String)] = []
-    for t in kClozeTerms {
-        let r = ns.range(of: t)
-        if r.location != NSNotFound { hits.append((r.location, t)) }
-    }
-    if hits.count < 2 { return nil }
-    hits.sort { $0.0 != $1.0 ? $0.0 < $1.0 : ($0.1 as NSString).length > ($1.1 as NSString).length }
-    var used = [Bool](repeating: false, count: ns.length)
-    var picked: [String] = []
-    for (idx, t) in hits {
-        let len = (t as NSString).length
-        let end = min(idx + len, ns.length)
-        var free = true
-        if idx < end { for i in idx..<end where used[i] { free = false; break } }
-        if !free { continue }
-        picked.append(t)
-        if idx < end { for i in idx..<end { used[i] = true } }
-        if picked.count == 2 { break }
-    }
-    if picked.count < 2 { return nil }
-    var blanked: String = sum
-    let mark1: String = "①＿＿"
-    let mark2: String = "②＿＿"
-    blanked = blanked.replacingOccurrences(of: picked[0], with: mark1)
-    blanked = blanked.replacingOccurrences(of: picked[1], with: mark2)
-    var seed: Int = 0
-    for sc in lessonId.unicodeScalars { seed += Int(sc.value) }
-    let d1: String = kClozeDistract[seed % kClozeDistract.count]
-    let d2: String = kClozeDistract[(seed + 3) % kClozeDistract.count]
-    var chips: [String] = []
-    if seed % 2 == 0 { chips = [picked[0], d1, picked[1], d2] } else { chips = [d1, picked[0], d2, picked[1]] }
-    return MethodClozeQ(tokens: picked, chips: chips, blanked: blanked)
-}
-struct MethodClozeCard: View {
-    let lessonId: String
-    let sum: String
-    let done: Bool
-    let onDone: () -> Void
-    @State private var filled = 0
-    @State private var warn = ""
-    var body: some View {
-        if let cz = buildMethodCloze(lessonId, sum) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("补全方法句 · 点词填空（不用键盘，补对才算记住）").font(.caption.bold()).foregroundColor(kTeal)
-                Text(display(cz)).font(.headline)
-                if filled < 2 {
-                    let rows = stride(from: 0, to: cz.chips.count, by: 2).map { Array(cz.chips[$0..<min($0 + 2, cz.chips.count)]) }
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        HStack(spacing: 8) {
-                            ForEach(Array(row.enumerated()), id: \.offset) { _, chip in
-                                let usedChip = (filled >= 1 && chip == cz.tokens[0]) || (filled >= 2 && chip == cz.tokens[1])
-                                Button(action: {
-                                    if chip == cz.tokens[min(filled, 1)] {
-                                        filled += 1; warn = ""
-                                        if filled >= 2 { onDone() }
-                                    } else {
-                                        warn = "这个词不在本课方法句里，再想想；先填第 " + (filled == 0 ? "①" : "②") + " 空。"
-                                    }
-                                }) {
-                                    Text(chip).font(.subheadline.bold())
-                                        .frame(maxWidth: .infinity, minHeight: 44)
-                                        .foregroundColor(usedChip ? .secondary : kTeal)
-                                        .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
-                                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator), lineWidth: 1))
-                                }.buttonStyle(NoFlashButtonStyle()).disabled(usedChip)
-                            }
-                        }
-                    }
-                }
-                if filled < 2 && !warn.isEmpty { Text(warn).font(.caption).foregroundColor(.red) }
-                if filled >= 2 { Text("✅ 补全了：记住这句 —— " + sum).font(.subheadline).foregroundColor(kTeal) }
-            }
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading).v124Card(radius: 16)
-            .onAppear { if done && filled < 2 { filled = 2 } }
-        } else if !sum.isEmpty {
-            Text(sum).font(.headline)
-        }
-    }
-    private func display(_ cz: MethodClozeQ) -> String {
-        var t = cz.blanked
-        if filled >= 1 { t = t.replacingOccurrences(of: "①＿＿", with: "「" + cz.tokens[0] + "」") }
-        if filled >= 2 { t = t.replacingOccurrences(of: "②＿＿", with: "「" + cz.tokens[1] + "」") }
-        return t
-    }
-}
-// v168 目标差距卡:目标分 vs 最近模考(百分制折算)/刷题正确率;样本不足明说,不硬估,不做考试日倒数
-struct TargetGapCardView: View {
-    @EnvironmentObject var store: Store
-    let targetXz: Int
-    let targetSl: Int
-    // v172:逻辑拆到 computed var/函数,body 只剩 ViewBuilder,修 closure control flow 报错(CI 8327)
-    private var doneN: Int { store.doneDisplay }
-    private var accPct: Int {
-        let rightN = min(max(store.rightCount, 0), max(doneN, 0))
-        return doneN > 0 ? rightN * 100 / doneN : 0
-    }
-    private var mock: MockHistoryItem? { store.mockHistory.last(where: { $0.total >= 30 }) }
-    private var xzNow: Int? {
-        guard let m = mock else { return nil }
-        return Int((Double(m.score) * 100.0 / Double(m.total)).rounded())
-    }
-    private func weakList() -> [String] {
-        let mods = ["言语理解与表达", "判断推理", "数量关系", "资料分析", "常识判断", "政治理论"]
-        var rows: [(name: String, right: Int, done: Int, rate: Double)] = []
-        if let m = mock {
-            for (name, sc) in m.perMod where sc.t >= 5 {
-                rows.append((name: name, right: sc.s, done: sc.t, rate: Double(sc.s) / Double(max(sc.t, 1))))
-            }
-        } else {
-            for name in mods {
-                let done: Int = store.doneOfCat(name)
-                if done >= 10 {
-                    let right: Int = store.rightOfCat(name)
-                    rows.append((name: name, right: right, done: done, rate: Double(right) / Double(max(done, 1))))
-                }
-            }
-        }
-        rows.sort { $0.rate < $1.rate }
-        return rows.prefix(2).map { $0.name + " " + String($0.right) + "/" + String($0.done) }
-    }
-    var body: some View {
-        let weak = weakList()
-        VStack(alignment: .leading, spacing: 6) {
-            Text("目标差距卡").font(.headline)
-            Text("目标：行测 \(targetXz) 分 · 申论 \(targetSl) 分（百分制）").font(.caption).foregroundColor(.secondary)
-            if let m = mock, let now = xzNow {
-                let gap = targetXz - now
-                Text("最近模考折算 \(now) 分（\(m.score)/\(m.total) 题）· " + (gap > 0 ? "离目标还差 \(gap) 分" : "已达目标 \(-gap) 分"))
-                    .font(.subheadline.bold()).foregroundColor(gap > 0 ? kTeal : .green)
-                if !weak.isEmpty { Text("弱项模块：" + weak.joined(separator: "、")).font(.caption) }
-                if gap > 0 { Text("建议：本周先补 \(max(weak.count, 1)) 个弱项模块，每模块 ≥10 题（规则建议，不是承诺提分）。").font(.caption2).foregroundColor(.secondary) }
-            } else if doneN >= 30 {
-                Text("尚未模考，行测分差不估算；刷题正确率 \(accPct)%（已做 \(doneN) 题）。").font(.subheadline.bold())
-                if !weak.isEmpty { Text("按模块看：弱项 " + weak.joined(separator: "、") + "（样本≥10 题）").font(.caption) }
-                else { Text("各模块样本均不足 10 题，暂不排弱项。").font(.caption).foregroundColor(.secondary) }
-                Text("提示：做 1 次模考后，这里按百分制折算给你与目标的差距。").font(.caption2).foregroundColor(.secondary)
-            } else {
-                Text("样本不足：已做 \(doneN)/30 题、有效模考 0 次（需 ≥30 题），暂不估算与目标的差距。").font(.subheadline.bold())
-                Text("先做 2 组每日一练或 1 次模考，样本够了再看差距，不硬编数字。").font(.caption2).foregroundColor(.secondary)
-            }
-            Text("申论：缺百分制模考/批改样本，样本不足不估算（目标 \(targetSl) 分仅作记录）。").font(.caption2).foregroundColor(.secondary)
-        }
-        .padding().frame(maxWidth: .infinity, alignment: .leading).v124Card(radius: 16)
-    }
-}
-// v168 草稿纸半屏:关掉不清、本组题内保留,「清空」才清
-struct ScratchPadHalfView: View {
-    @Binding var strokes: [[CGPoint]]
-    @Binding var current: [CGPoint]
-    var onClose: () -> Void
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("草稿纸 · 半屏").font(.subheadline.bold())
-                Spacer()
-                Button("清空") { strokes = []; current = [] }.font(.subheadline.bold()).foregroundColor(.red)
-                Button("收起") { onClose() }.font(.subheadline.bold()).foregroundColor(kTeal)
-            }
-            ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground))
-                if strokes.isEmpty && current.isEmpty {
-                    Text("用手指在这里写、列式、打草稿；点「收起」不清，本组题内一直保留。")
-                        .font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center).padding(.horizontal, 16)
-                }
-                Canvas { context, _ in
-                    var path = Path()
-                    for st in strokes where !st.isEmpty {
-                        path.move(to: st[0])
-                        for p in st.dropFirst() { path.addLine(to: p) }
-                    }
-                    if !current.isEmpty {
-                        path.move(to: current[0])
-                        for p in current.dropFirst() { path.addLine(to: p) }
-                    }
-                    context.stroke(path, with: .color(Color.primary), lineWidth: 2.5)
-                }
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { v in current.append(v.location) }
-                    .onEnded { _ in
-                        if !current.isEmpty { strokes.append(current); current = [] }
-                    })
-            }
-        }
-        .padding(14)
-        .background(Color(.systemBackground))
-        .presentationDetents([.fraction(0.52)])
-        .presentationDragIndicator(.visible)
-    }
-}
-// v168 每日一练配比:分片文件名前缀 -> 模块名(与 Store.doneOfCat/rightOfCat 的键同名)
-func chunkCatOf(_ chunk: String) -> String {
-    switch chunk.split(separator: "-").first.map(String.init) ?? "" {
-    case "verbal": return "言语理解与表达"
-    case "logic": return "判断推理"
-    case "math": return "数量关系"
-    case "data": return "资料分析"
-    case "common": return "常识判断"
-    case "politics", "zhengzhi": return "政治理论"
-    default: return ""
-    }
-}
-
 func t130NextDays(step: Int, lapses: Int, reps: Int) -> Int { // 保底1/3/7/14;v167 修死分支:本次失败(lapses>0)0.7取早,走到第3档成功(reps>=3)1.2放长;旧版 min(base, est) 把放长压回 base 永远走不到
     let base = [1, 3, 7, 14][max(0, min(3, step))]
     if lapses > 0 { return max(1, Int((Double(base) * 0.7).rounded())) }
@@ -9025,7 +8868,6 @@ struct CoachSession: Codable {
     var demoPick: Int? = nil          // v76 示范先预测再揭晓
     var variantSeed: Int? = nil       // v77 防背答案:本轮选项洗牌种子,续学锁定,重开换新
     var drillDone: Bool? = nil        // v82 动手练点对才走(同步网页v81)
-    var clozeDone: Bool? = nil        // v168 补全方法句:两个空都点对才放行到照着做
     var shentiPhase: Int? = nil       // v82 申论审题四步 0判题型1圈限定2分段找点3定输出4完成
     var shentiType: Int? = nil
     var shentiLimits: [String]? = nil
@@ -10772,10 +10614,6 @@ return groups.map { ($0.title, $0.items) }
 private var stepTeach: some View {
         VStack(alignment: .leading, spacing: 12) {
             coachLine("刚才看老师做完了。现在只记一句话，记住就照着做。例：先圈限定，再逐项排除。")
-            if let sum = lesson.sum, !sum.isEmpty, buildMethodCloze(lesson.id, sum) != nil {
-                MethodClozeCard(lessonId: lesson.id, sum: sum, done: session.clozeDone == true,
-                                onDone: { session.clozeDone = true; persist() })
-            }
             card {
                 Text("记住这一句").font(.caption.bold()).foregroundColor(kTeal)
                 if let first = methodGroups.first, let item = first.items.first {
@@ -10837,8 +10675,7 @@ private var stepTeach: some View {
                     if session.drillDone == true { Text("✅ 动手练对了：\(dr.why)").font(.subheadline).foregroundColor(kTeal) }
                 }
             }
-            nextButton("记住了，照着做", enabled: (coachDrill(lesson.id, session.variantSeed ?? 1) == nil || session.drillDone == true)
-                       && (lesson.sum.map { buildMethodCloze(lesson.id, $0) == nil || session.clozeDone == true } ?? true)) { goStep(2) }
+            nextButton("记住了，照着做", enabled: coachDrill(lesson.id, session.variantSeed ?? 1) == nil || session.drillDone == true) { goStep(2) }
         }
     }
     private var stepDemo: some View {
