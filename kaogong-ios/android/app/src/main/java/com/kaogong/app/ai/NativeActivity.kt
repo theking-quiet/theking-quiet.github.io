@@ -204,7 +204,7 @@ val AppTypography = Typography(
 )
 // 卡片统一：白/深面 + 1dp 细边框 + 16dp 圆角（iOS 式细分隔、克制层次）
 @Composable
-fun Modifier.cardSurface(radius: Dp = 20.dp): Modifier = this
+fun Modifier.cardSurface(radius: Dp = 22.dp): Modifier = this
     // v147 苹果风:大圆角+柔和投影+细分隔线(原 1dp 硬边框)
     .shadow(2.dp, RoundedCornerShape(radius), clip = false)
     .clip(RoundedCornerShape(radius))
@@ -267,7 +267,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v153" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v155" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -4886,7 +4886,19 @@ fun TopBar(title: String, onBack: (() -> Unit)? = null) {
     // v147 苹果风:一级页大标题(28sp 粗体、无分隔线),二级页小标题+返回
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
         if (onBack == null) {
-            Text(title, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold,
+            // v155 文库8风五页统一英文小字(只借布局):行测00/申论01/学习02/课程03/我的04
+            val english = when {
+                title.startsWith("行测") -> "00 / APTITUDE TEST"
+                title.startsWith("申论") -> "01 / ESSAY"
+                title.startsWith("考公学习") -> "02 / STUDY"
+                title.startsWith("课程") -> "03 / COURSES"
+                title.startsWith("我的") -> "04 / PERSONAL ARCHIVE"
+                else -> ""
+            }
+            if (english.isNotEmpty()) Text(english, fontSize = 11.sp, letterSpacing = 2.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp).padding(top = 10.dp))
+            Text(title, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.fillMaxWidth()
@@ -5154,7 +5166,7 @@ fun LoopStepsBar() {
 }
 @Composable
 fun HomeToolCard(title: String, sub: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.cardSurface(14.dp).clickable(role = Role.Button) { onClick() }
+    Column(modifier.cardSurface(22.dp).clickable(role = Role.Button) { onClick() }
         .padding(horizontal = 14.dp, vertical = 12.dp).heightIn(min = 64.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Teal, maxLines = 1,
@@ -7788,88 +7800,102 @@ fun EssayListView(cat: String, entries: List<EssayEntry>, openEntry: (EssayEntry
 @Composable
 fun MineView(store: Store, openWrongCats: () -> Unit, openFavs: () -> Unit, openLesson: (Lesson) -> Unit = {},
              sliceOn: Boolean = true, onSliceToggle: (Boolean) -> Unit = {}) {
+    var showStats by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
+    @Composable fun MineListCard(title: String, sub: String, open: Boolean, onClick: () -> Unit) {
+        Row(Modifier.fillMaxWidth().cardSurface(22.dp).clickable(role = Role.Button) { onClick() }
+            .padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text(sub, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(if (open) "▾" else "›", fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp),
             contentPadding = PaddingValues(top = 14.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                // v153 我的页文库8风(只借布局):大标题+英文小字/圆角卡/利落列表
-                Column(Modifier.fillMaxWidth().cardSurface(20.dp).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("我的", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                        Text("MY PROFILE", fontSize = 11.sp, letterSpacing = 2.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Row(Modifier.fillMaxWidth()) {
-                        MineStat("${store.doneDisplay} 题", "已做", Modifier.weight(1f))
-                        MineStat("${store.rightCount.coerceIn(0, store.doneDisplay)} 题", "答对", Modifier.weight(1f))
-                        MineStat("${store.wrongUniqueCount} 道", "错题", Modifier.weight(1f))
-                    }
-                    Text("正确率 ${store.accuracyText()} · 待复测 ${store.pendingReviewCount} 道 · 收藏 ${store.favs.size} 条 · 今天到期 ${store.reviewDue.size} 道",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (store.reviewDue.isEmpty()) "今天没有到期复测，继续当前微课一课即可。"
-                         else "先清到期复测，再继续当前微课。",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            item {
-                val gatePassed = remember(store.roundPassed) { mandatoryGatePassedCount(store) }
-                val todayLesson = remember(store.roundPassed, store.teach5) {
-                    coachTodayLesson(store)?.first }
-                val target = todayLesson ?: LESSONS.lastOrNull()
-                if (target != null) {
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                        .background(Teal).clickable(role = Role.Button) { openLesson(target) }
-                        .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("继续学习", fontWeight = FontWeight.Bold, fontSize = 17.sp,
-                                color = MaterialTheme.colorScheme.onPrimary)
-                            Text("${target.id} ${target.title} · 必修已过关 $gatePassed/48 课",
-                                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f))
-                        }
-                        Text("›", fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary)
-                    }
+                // v154 我的页按文库8截图定版(只借布局不复制GPL):无账户无赞助入口,悬浮底栏已有
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(vertical = 4.dp)) {
+                    Text("我的", fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    Text("04 / PERSONAL ARCHIVE", fontSize = 11.sp, letterSpacing = 2.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        HomeToolCard("错题本", "${store.wrongUniqueCount} 道 · 待复测 ${store.pendingReviewCount}",
-                            Modifier.weight(1f)) { openWrongCats() }
-                        HomeToolCard("收藏与笔记", "${store.favs.size} 条",
-                            Modifier.weight(1f)) { openFavs() }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        HomeToolCard("学习数据", "已做 ${store.doneDisplay} 题 · ${store.accuracyText()}",
-                            Modifier.weight(1f)) { showSettings = true }
-                        HomeToolCard("设置 / 同步", store.syncStatus.ifEmpty { "未同步" },
-                            Modifier.weight(1f)) { showSettings = true }
-                    }
-                }
-            }
-            item { TargetExportRow(store) }
-            item {
-                Column(Modifier.fillMaxWidth().cardSurface(18.dp).padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (showSettings) "设置 / 关于 ▾" else "设置 / 关于 ▸",
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable { showSettings = !showSettings }.padding(vertical = 10.dp))
-                    if (showSettings) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("新版界面（行测/学习切片）", fontWeight = FontWeight.Bold)
-                                Text("关掉只把行测和学习换回旧页，其余页不变。",
-                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    MineListCard("统计",
+                        "已做 ${store.doneDisplay} 题 · 答对 ${store.rightCount.coerceIn(0, store.doneDisplay)} 题 · 错题 ${store.wrongUniqueCount} 道 · 正确率 ${store.accuracyText()}",
+                        showStats) { showStats = !showStats }
+                    if (showStats) {
+                        Column(Modifier.fillMaxWidth().cardSurface(22.dp).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth()) {
+                                MineStat("${store.doneDisplay} 题", "已做", Modifier.weight(1f))
+                                MineStat("${store.rightCount.coerceIn(0, store.doneDisplay)} 题", "答对", Modifier.weight(1f))
+                                MineStat("${store.wrongUniqueCount} 道", "错题", Modifier.weight(1f))
                             }
-                            Switch(checked = sliceOn, onCheckedChange = onSliceToggle)
+                            Text("待复测 ${store.pendingReviewCount} 道 · 收藏 ${store.favs.size} 条 · 今天到期 ${store.reviewDue.size} 道",
+                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val gatePassed = remember(store.roundPassed) { mandatoryGatePassedCount(store) }
+                            val todayLesson = remember(store.roundPassed, store.teach5) {
+                                coachTodayLesson(store)?.first }
+                            val target = todayLesson ?: LESSONS.lastOrNull()
+                            if (target != null) Text("继续学习 · ${target.id} ${target.title} · 必修已过关 $gatePassed/48 课 ›",
+                                color = Teal, fontWeight = FontWeight.Bold, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable(role = Role.Button) { openLesson(target) }
+                                    .padding(vertical = 6.dp))
+                            TargetExportRow(store)
                         }
-                        SettingsSection(store)
                     }
-                    Spacer(Modifier.height(12.dp))
+                    MineListCard("书签",
+                        "错题本 ${store.wrongUniqueCount} 道 · 收藏与笔记 ${store.favs.size} 条",
+                        showBookmarks) { showBookmarks = !showBookmarks }
+                    if (showBookmarks) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            HomeToolCard("错题本", "${store.wrongUniqueCount} 道 · 待复测 ${store.pendingReviewCount}",
+                                Modifier.weight(1f)) { openWrongCats() }
+                            HomeToolCard("收藏与笔记", "${store.favs.size} 条",
+                                Modifier.weight(1f)) { openFavs() }
+                        }
+                    }
+                    MineListCard("设置",
+                        "同步 · ${store.syncStatus.ifEmpty { "未同步" }}",
+                        showSettings) { showSettings = !showSettings }
+                    if (showSettings) {
+                        Column(Modifier.fillMaxWidth().cardSurface(22.dp).padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("新版界面（行测/学习切片）", fontWeight = FontWeight.Bold)
+                                    Text("关掉只把行测和学习换回旧页，其余页不变。",
+                                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Switch(checked = sliceOn, onCheckedChange = onSliceToggle)
+                            }
+                            SettingsSection(store)
+                        }
+                    }
+                    MineListCard("关于", "版本与说明", showAbout) { showAbout = !showAbout }
+                    if (showAbout) {
+                        Column(Modifier.fillMaxWidth().cardSurface(22.dp).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth()) {
+                                Text("版本", Modifier.weight(1f))
+                                Text(APP_VERSION, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("66微课讲解+随堂测、模块刷题、模考、时政、申论写作+智能批改、收藏笔记、错题本、云同步。数据首次按需下载缓存，之后离线可用。",
+                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }
@@ -15800,7 +15826,7 @@ fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 Text("主库审核：通过 ${qLevels?.optInt("A") ?: 36424} · 待看 ${qLevels?.optInt("B") ?: 56} · 核对隔离 ${qLevels?.optInt("C") ?: 2466} · 答案有争议 ${qm?.optInt("disputed")?.takeIf { qm != null } ?: 193}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 Text("不计分题 ${gatedSetState.size + (BADQ83 + BADQ129 - gatedSetState).size} 道（核对隔离 ${gatedSetState.size} + 坏题隔离 ${(BADQ83 + BADQ129 - gatedSetState).size}，按当前名单实数算）不进过关/计分/复测，坏题自由刷题也不可见。已记录作答 ${store.attemptEvents.length()} 条 · 申论弱项按 70% 判断。",
 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-Text("数据版本 6 · 修订号 ${store.localRevision} · 应用 $APP_VERSION" +
+Text("数据版本 6 · 修订号 ${store.localRevision}" +
 if (store.syncConflicts.length() > 0) " · 同步冲突已合并 ${store.syncConflicts.length()} 次" else "",
 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

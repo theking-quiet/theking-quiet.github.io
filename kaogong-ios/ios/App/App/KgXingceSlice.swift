@@ -121,7 +121,13 @@ struct KgHumanHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.title3.weight(.bold))
+            // v155 文库8风五页统一:行测00/学习02英文小字(只借布局)
+            if title == "行测练哪一块" {
+                Text("00 / APTITUDE TEST").font(.caption2).tracking(2).foregroundColor(.secondary)
+            } else if title == "今天学什么" {
+                Text("02 / STUDY").font(.caption2).tracking(2).foregroundColor(.secondary)
+            }
+            Text(title).font(.title2.weight(.bold))
             Text(humanLine).font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
             Text("比如:\(example)").font(.caption).foregroundColor(.secondary)
@@ -130,7 +136,7 @@ struct KgHumanHeader: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background(Color(.secondarySystemBackground))
-        .cornerRadius(14)
+        .cornerRadius(22)
     }
 }
 
