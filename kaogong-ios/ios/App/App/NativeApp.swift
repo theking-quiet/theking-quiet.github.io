@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v161" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v162" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -3122,13 +3122,13 @@ struct RichText: View {
     struct Seg: Identifiable { let id: Int; let text: String?; let img: String?; let imgW: CGFloat }
     // 解析结果在 init 算一次存下:SwiftUI 重绘频繁,不能每次重编译正则重解析
     let segs: [Seg]
-    private static var segCache: [Int: [Seg]] = [:] // v159 解析缓存,重绘不重跑正则
+    private static var segCache: [String: [Seg]] = [:] // v162 原文作键防hash碰撞串题
     private static let imgRe = try! NSRegularExpression(pattern: "<img[^>]*src=\\\"([^\\\"]+)\\\"[^>]*>", options: .caseInsensitive)
     private static let widthRe = try! NSRegularExpression(pattern: "width=\\\"(\\d+)")
     init(html: String, font: Font = .body, imgMaxHeight: CGFloat = 240) {
         self.font = font
         self.imgMaxHeight = imgMaxHeight
-        if let c = Self.segCache[html.hashValue] { segs = c; return }
+        if let c = Self.segCache[html] { segs = c; return }
         var out: [Seg] = []
         let ns = html as NSString
         let re = Self.imgRe
@@ -3151,7 +3151,7 @@ struct RichText: View {
             if !t.isEmpty { out.append(Seg(id: out.count, text: t, img: nil, imgW: 0)) }
         }
         if out.isEmpty { out.append(Seg(id: 0, text: Self.clean(html), img: nil, imgW: 0)) }
-        segs = out; Self.segCache[html.hashValue] = out
+        segs = out; if Self.segCache.count > 500 { Self.segCache.removeAll() }; Self.segCache[html] = out // v162 缓存上限防内存涨
     }
     static func clean(_ raw: String) -> String {
         var t = raw
@@ -8635,7 +8635,8 @@ func brokenFormula(_ text: String) -> Bool {
     return pats.contains { text.contains($0) }
 }
 func coachValid(_ q: QuizQ) -> Bool {
-    !q.stem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    !q.explain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !q.stem.contains("[图]") && !q.options.contains { $0.contains("[图]") } // v162 无解析/无图不进带练
+        && !q.stem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         && q.options.count >= 2 && q.answer >= 0 && q.answer < q.options.count
         && !isIsolatedQ(q.qid ?? q.key)
         && !brokenFormula(q.stem) && !brokenFormula(q.explain)
@@ -15972,14 +15973,11 @@ extension Store {
 }
 
 // v123 题包渲染清洗:解析/题面里的 Markdown 图片源码不露给用户,占位[图]
+private let cleanIsoMdRe = try! NSRegularExpression(pattern: "!\\[[^\\]]*\\]\\([^)]*\\)") // v162 预编译
+private let cleanIsoImgRe = try! NSRegularExpression(pattern: "<img[^>]*>", options: .caseInsensitive)
 func cleanIsoText(_ text: String) -> String {
-    var out = text
-    if let re = try? NSRegularExpression(pattern: "!\\[[^\\]]*\\]\\([^)]*\\)") {
-        out = re.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: "[图]")
-    }
-    if let re = try? NSRegularExpression(pattern: "<img[^>]*>", options: .caseInsensitive) {
-        out = re.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: "[图]")
-    }
+    var out = cleanIsoMdRe.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "[图]")
+    out = cleanIsoImgRe.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: "[图]")
     return out
 }
 // v132 组卷页已删:河南题只按模块混入刷题/教学/模考(isoPoolQuestions 槽位注入保留),无单独入口。

@@ -141,9 +141,10 @@ val StrictLineBreak = LineBreak(
     strictness = LineBreak.Strictness.Strict,
     wordBreak = LineBreak.WordBreak.Default
 )
+private val noBreakRe1 = Regex("(?<=[0-9０-９.．])%") // v162 预编译,组合期不现编译
+private val noBreakRe2 = Regex("(?<=[0-9０-９.．])％")
 fun noBreakPercent(t: String): String =
-    t.replace(Regex("(?<=[0-9０-９.．])%"), "\u2060%")
-     .replace(Regex("(?<=[0-9０-９.．])％"), "\u2060％")
+    t.replace(noBreakRe1, "\u2060%").replace(noBreakRe2, "\u2060％")
 // 2026-12-21 安卓 UI 优化（四方评审）：完整蓝白灰配色，禁止 Material 默认紫基线漏出。
 // 此前只设 primary，其余 surfaceVariant/secondary/底栏容器全是默认淡紫，是紫卡根因。
 fun appLightColors() = lightColorScheme(
@@ -267,7 +268,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v161" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v162" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -3999,7 +4000,7 @@ fun NetImage(url: String, widthPx: Int, formula: Boolean = false, maxHeightDp: I
             // 先读缓存；缓存坏了删掉重下；下载失败自动重试一次
             for (tryNo in 0..1) {
                 try {
-                    val bytes = if (cache.exists() && cache.length() > 100) cache.readBytes() else {
+                    val bytes = if (cache.exists() && cache.length() in 101..8388608) cache.readBytes() else { // v162 图片8MB上限防OOM
                         val conn = URL(url).openConnection() as HttpURLConnection
                         conn.connectTimeout = 15000; conn.readTimeout = 30000
                         try {
@@ -4439,6 +4440,11 @@ fun InAppWebView(url: String, modifier: Modifier = Modifier) {
                             if (request?.isForMainFrame == true)
                                 loadError = "原文在App内没打开（网络或官方站限制），可重试或用下方浏览器兜底。"
                         }
+                        override fun onRenderProcessGone(view: WebView?,
+                            detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                            loadError = "原文页面被系统回收，可重试或用下方浏览器兜底。" // v162 防渲染进程崩溃杀App
+                            return true
+                        }
                     }
                     webChromeClient = object : WebChromeClient() {
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -4562,7 +4568,7 @@ fun RootContent(store: Store) {
     // v143 导航骨架门:目标页先出骨架一帧,重组合延后,按键不再像卡死
     val navToken = remember(current) { Any() } // v161 五页切换直达不闪骨架
     var shownNav by remember { mutableStateOf<Any?>(null) }
-    LaunchedEffect(navToken) { delay(16); shownNav = navToken }
+    LaunchedEffect(navToken) { shownNav = navToken } // v162 去骨架闪烁直达
 
     // v147 串行启动队列(根治三路并发):预取→题包→(自动同步开才)云同步→
     // 空闲后导入器最后跑。旧版 prefetch+pullIsoPack+cloudPull+导入器并发
@@ -4678,7 +4684,7 @@ fun RootContent(store: Store) {
                         { stack = emptyList(); tab = 2; coachTodayLesson(store)?.first?.let { push(Screen.Coach(it)) } })
                 else -> null
             }
-            if (shownNav !== navToken) {
+            if (false) { // v162 骨架门删除直达,shownNav保留兼容
                 NavSkeleton(navTitle(current, tab))
             } else if (guardLock != null) {
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -7551,7 +7557,7 @@ fun EssayView(store: Store, openList: (String, List<EssayEntry>) -> Unit, openEn
     }
     // v141 首帧先出带练骨架,二稿/诊断/账本聚合延后一帧且只算一次(旧版首屏重组反复全量算)
     var headReady by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(32); headReady = true }
+    LaunchedEffect(Unit) { headReady = true } // v162 去人为延迟闪整理中
     val head = remember(headReady, store.essayDue, store.aiGrades,
         store.teach5, store.essayWeak) {
         if (!headReady) null else EssayHeadData(
@@ -9505,14 +9511,16 @@ fun kgExplainBindLetters(w: String, options: List<String>): String {
     return stripExplainLetters(out)
 }
 // 解析去字母:洗牌后原字母指向已变,统一改人话指代,答案内容零改动
+private val stripRes = listOf( // v162 预编译
+    Regex("正确答案\\s*(为|是)?\\s*[A-H]") to "正确答案就是上面标对的那一项",
+    Regex("故答案\\s*(为|是)?\\s*[A-H]") to "故答案就是上面标对的那一项",
+    Regex("答案\\s*(为|是)\\s*[A-H]") to "答案就是上面标对的那一项",
+    Regex("(故|应|当)?选\\s*[A-H]\\s*项?") to "选上面标对的这一项",
+    Regex("对应\\s*[A-H]\\s*项?") to "对应上面标对的这一项",
+    Regex("[A-H]\\s*项") to "这一项")
 fun stripExplainLetters(w: String): String {
     var s = w
-    s = s.replace(Regex("正确答案\\s*(为|是)?\\s*[A-H]"), "正确答案就是上面标对的那一项")
-    s = s.replace(Regex("故答案\\s*(为|是)?\\s*[A-H]"), "故答案就是上面标对的那一项")
-    s = s.replace(Regex("答案\\s*(为|是)\\s*[A-H]"), "答案就是上面标对的那一项")
-    s = s.replace(Regex("(故|应|当)?选\\s*[A-H]\\s*项?"), "选上面标对的这一项")
-    s = s.replace(Regex("对应\\s*[A-H]\\s*项?"), "对应上面标对的这一项")
-    s = s.replace(Regex("[A-H]\\s*项"), "这一项")
+    for ((re, rep) in stripRes) s = s.replace(re, rep)
     return s
 }
 fun coachVariant(q: Question, seed: Long): Question {
@@ -9577,7 +9585,7 @@ fun brokenFormula(text: String): Boolean {
         .any { text.contains(it) }
 }
 fun coachValidQ(store: Store, q: Question): Boolean =
-    q.s.isNotBlank() && q.o.size >= 2 && q.a in q.o.indices &&
+    q.s.isNotBlank() && q.w.isNotBlank() && !q.s.contains("[图]") && q.o.none { it.contains("[图]") } && q.o.size >= 2 && q.a in q.o.indices && // v162 无解析/无图不进带练
         q.o.any { it.isNotBlank() } && !store.isBad(q.id) && !isIsolatedQ(q.id) &&
         !brokenFormula(q.s) && !brokenFormula(q.w) && q.o.none { brokenFormula(it) }
 
@@ -10273,7 +10281,7 @@ data class IsoQuestion(val qid: String, val stem: String, val options: List<Stri
     // 转刷题 Question:负哈希 id + isoQid 标记,mod 记长名供 doneByMod 对齐分类
     fun toQuestion(): Question = Question(
         isoStableId(qid), cleanIsoText(stem), options.map { cleanIsoText(it) }, answer,
-        cleanIsoText(explanation).ifEmpty { "本题原包未附解析，看考点与正确答案复盘。" } +
+        cleanIsoText(explanation) + // v162 缺解析不顶替文案
             if (kadian.isNotEmpty()) "\n考点：${cleanIsoText(kadian)}" else "",
         "", isoLongModule(module).ifEmpty { "综合" },
         subcat = module, isoQid = qid, henan = henan)
@@ -10309,7 +10317,7 @@ fun parseIsoPack(text: String): IsoPack? {
             if (q.has("year") && !q.isNull("year")) q.opt("year").toString() else "",
             kadian, i,
             // pool/henan 字段兼容——henan 缺失时按 hn- 前缀判来源标记
-            pool = q.optBoolean("pool", false),
+            pool = q.optBoolean("pool", false) && q.optString("explanation").ifEmpty { q.optString("explain") }.isNotBlank(), // v162 缺解析不进计分池
             henan = q.optBoolean("henan", qid.startsWith("hn-"))))
     }
     if (out.isEmpty()) return null
