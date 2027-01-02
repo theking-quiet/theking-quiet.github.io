@@ -284,5 +284,8 @@ struct KgFiveTabShell<Practice: View, Essay: View, Study: View, Courses: View, M
                 .tabItem { Label(KgTabSpec.mine.title, systemImage: KgTabSpec.mine.systemImage) }
                 .tag(KgTabSpec.mine.rawValue)
         }
+        // v165 悬浮小巧毛玻璃底栏(与 RootView 同规格,不改顺序/tag/默认页)
+        .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
     }
 }
