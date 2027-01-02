@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v169" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v170" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -8244,14 +8244,17 @@ func buildMethodCloze(_ lessonId: String, _ sum: String) -> MethodClozeQ? {
         if picked.count == 2 { break }
     }
     if picked.count < 2 { return nil }
-    var blanked = sum
-    for (i, t) in picked.enumerated() {
-        blanked = blanked.replacingOccurrences(of: t, with: (i == 0 ? "①" : "②") + "＿＿")
-    }
-    let seed = lessonId.unicodeScalars.reduce(0) { $0 + Int($1.value) }
-    let d1 = kClozeDistract[seed % kClozeDistract.count]
-    let d2 = kClozeDistract[(seed + 3) % kClozeDistract.count]
-    let chips = seed % 2 == 0 ? [picked[0], d1, picked[1], d2] : [d1, picked[0], d2, picked[1]]
+    var blanked: String = sum
+    let mark1: String = "①＿＿"
+    let mark2: String = "②＿＿"
+    blanked = blanked.replacingOccurrences(of: picked[0], with: mark1)
+    blanked = blanked.replacingOccurrences(of: picked[1], with: mark2)
+    var seed: Int = 0
+    for sc in lessonId.unicodeScalars { seed += Int(sc.value) }
+    let d1: String = kClozeDistract[seed % kClozeDistract.count]
+    let d2: String = kClozeDistract[(seed + 3) % kClozeDistract.count]
+    var chips: [String] = []
+    if seed % 2 == 0 { chips = [picked[0], d1, picked[1], d2] } else { chips = [d1, picked[0], d2, picked[1]] }
     return MethodClozeQ(tokens: picked, chips: chips, blanked: blanked)
 }
 struct MethodClozeCard: View {
