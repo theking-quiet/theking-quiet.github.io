@@ -222,6 +222,57 @@ struct KgReadingView: View {
     }
 }
 
+
+// v167 浮岛让位底栏(参考 xiaxia-motion 动效库 MIT,只借参数/布局思路,原生重写):
+// 悬浮小岛,选中项变宽露文字,其他只图标,宽度弹簧动画;减少动态时直接切换。
+final class KgTabBarVisibility: ObservableObject {
+    static let shared = KgTabBarVisibility()
+    @Published var hideCount = 0
+}
+struct KgFloatingIslandTabBar: View {
+    @Binding var selection: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var visibility = KgTabBarVisibility.shared
+    var body: some View {
+        if visibility.hideCount == 0 {
+            GeometryReader { geo in
+                HStack(spacing: 4) {
+                    ForEach(KgTabSpec.allCases, id: \.rawValue) { spec in
+                        let selected = selection == spec.rawValue
+                        Button {
+                            if reduceMotion { selection = spec.rawValue }
+                            else { withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { selection = spec.rawValue } }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: spec.systemImage).font(.system(size: 19, weight: .medium))
+                                if selected { Text(spec.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).transition(.opacity) }
+                            }
+                            .foregroundColor(selected ? Color.accentColor : Color.secondary)
+                            .frame(width: max(44, geo.size.width * (selected ? 0.32 : 0.17) - 7), height: 48)
+                            .background(selected ? Color.accentColor.opacity(0.14) : Color.clear)
+                            .clipShape(Capsule())
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(spec.title)
+                        .accessibilityAddTraits(selected ? [.isSelected] : [])
+                    }
+                }
+                .padding(6)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+                .shadow(color: Color.black.opacity(0.12), radius: 10, y: 4)
+            }
+            .frame(height: 60)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 8)
+            .transition(.opacity)
+        } else {
+            Color.clear.frame(height: 0)
+        }
+    }
+}
+
 // MARK: - 底栏五大项规格(行测/申论/学习中间默认/课程/我的)
 
 /// 底栏规格与现行 v141 一致:顺序与 tag 不可乱改(集成层 selectedTab 默认 2=学习)。
@@ -268,24 +319,23 @@ struct KgFiveTabShell<Practice: View, Essay: View, Study: View, Courses: View, M
 
     var body: some View {
         TabView(selection: $selection) {
-            practice()
+            practice().toolbar(.hidden, for: .tabBar)
                 .tabItem { Label(KgTabSpec.practice.title, systemImage: KgTabSpec.practice.systemImage) }
                 .tag(KgTabSpec.practice.rawValue)
-            essay()
+            essay().toolbar(.hidden, for: .tabBar)
                 .tabItem { Label(KgTabSpec.essay.title, systemImage: KgTabSpec.essay.systemImage) }
                 .tag(KgTabSpec.essay.rawValue)
-            study()
+            study().toolbar(.hidden, for: .tabBar)
                 .tabItem { Label(KgTabSpec.study.title, systemImage: KgTabSpec.study.systemImage) }
                 .tag(KgTabSpec.study.rawValue)
-            courses()
+            courses().toolbar(.hidden, for: .tabBar)
                 .tabItem { Label(KgTabSpec.courses.title, systemImage: KgTabSpec.courses.systemImage) }
                 .tag(KgTabSpec.courses.rawValue)
-            mine()
+            mine().toolbar(.hidden, for: .tabBar)
                 .tabItem { Label(KgTabSpec.mine.title, systemImage: KgTabSpec.mine.systemImage) }
                 .tag(KgTabSpec.mine.rawValue)
         }
-        // v165 悬浮小巧毛玻璃底栏(与 RootView 同规格,不改顺序/tag/默认页)
-        .toolbarBackground(.ultraThinMaterial, for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
+        // v167 浮岛让位:系统底栏隐藏,悬浮小岛接管(顺序/tag/默认页不变)
+        .safeAreaInset(edge: .bottom, spacing: 0) { KgFloatingIslandTabBar(selection: $selection) }
     }
 }
