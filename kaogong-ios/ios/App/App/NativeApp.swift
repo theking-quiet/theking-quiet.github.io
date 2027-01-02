@@ -9,7 +9,7 @@ import CommonCrypto
 import UniformTypeIdentifiers
 import Compression
 
-let kAppVersion = "v160" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
+let kAppVersion = "v161" // v147根治版(课程刷题解锁/同步默认关/串行启动/苹果UI);v138 用户面版本号只在「我的→设置/关于」显示；内部 v134.* 存储键保留兼容旧进度/同步，不改名
 // v137 计数集中常量:展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,已摊入各大类小类计数(见 kFenbiCats,数量4537)。
 let kBankTotalDisplay = 51423
@@ -7584,7 +7584,7 @@ struct InstantQuizView: View {
         // v149 选项跟手:选中反馈先出,会话写盘移后台,不堵点击帧
         let sid = UUID().uuidString
         let secs0 = lastSecs
-        DispatchQueue.global(qos: .utility).async { [store] in
+        DispatchQueue(label: "coach.save", qos: .utility).async { // v161 串行防旧覆盖新 [store] in
             _ = store.appendSessionAnswer(q: q, correct: ok, secs: secs0, kind: kind,
                                             errTag: err, confidence: conf,
                                             seenAnswer: !hideExplain, fallback: q.fallback,
@@ -10285,8 +10285,7 @@ return groups.map { ($0.title, $0.items) }
             let content = kgOptContent(q.options[i])
             let mine = (i == picked) ? "（你选的）" : ""
             if i == q.answer {
-                out.append("✓「\(content)」\(mine)：" + (strictReason(i) ?? sents.first
-                    ?? "解析没单独讲这一项；排除动作：拿它逐条对题干限定，都对得上才留。"))
+                out.append("✓「\(content)」\(mine)：" + (strictReason(i) ?? "解析没单独讲这一项；排除动作：拿它逐条对题干限定，都对得上才留。"))
             } else if let r = strictReason(i) {
                 out.append("✗「\(content)」\(mine)：\(r)")
             } else {

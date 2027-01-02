@@ -217,6 +217,8 @@ struct KgLegacyEntryCard: View {
                     .foregroundColor(.secondary)
             }
             .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle()) // v161 空白区也可点
             .background(Color(.secondarySystemBackground))
             .cornerRadius(14)
         }

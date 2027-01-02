@@ -267,7 +267,7 @@ fun AppProgress(progress: Float, modifier: Modifier = Modifier) {
 fun correctColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 // 间隔复习说明：当前是 1/3/7/14 固定档位到期复测，不冒充自适应间隔模型
-const val APP_VERSION = "v160" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
+const val APP_VERSION = "v161" // v143 三端一致;版本号只在「我的→设置/关于」内显示,首页/我的概览不露
 const val REVIEW_NOTE = "间隔复习：错题与收藏按 1/3/7/14 天到期复测，四档全过才移出队列；复测答错回退一档不清零。例：今天错的题，明天先复测一次。"
 // v137 计数口径(全端统一,集中常量):展示总数51423=主库38946+题包计分题12477;计分池48251。
 // 题包v11分布政治1342/常识1419/言语4526/数量523/判断4013/资料654,按小类占比摊入小类,大类=小类和(数量4537)。
@@ -4560,7 +4560,7 @@ fun RootContent(store: Store) {
         }
     }
     // v143 导航骨架门:目标页先出骨架一帧,重组合延后,按键不再像卡死
-    val navToken = remember(current, tab) { Any() }
+    val navToken = remember(current) { Any() } // v161 五页切换直达不闪骨架
     var shownNav by remember { mutableStateOf<Any?>(null) }
     LaunchedEffect(navToken) { delay(16); shownNav = navToken }
 
@@ -11235,7 +11235,7 @@ fun coachExplainLines(q: Question, picked: Int?, mod: String, title: String,
         val reason = strictReason(i)
         when {
             i == q.a -> out.add("✓「$content」$mine：" +
-                (reason ?: sents.firstOrNull() ?: "解析没单独讲这一项；排除动作：拿它逐条对题干限定，都对得上才留。"))
+                (reason ?: "解析没单独讲这一项；排除动作：拿它逐条对题干限定，都对得上才留。"))
             reason != null -> out.add("✗「$content」$mine：$reason")
             else -> {
                 val optNum = Regex("\\d+(?:\\.\\d+)?").find(content)?.value

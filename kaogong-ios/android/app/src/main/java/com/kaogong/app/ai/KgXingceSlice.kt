@@ -459,7 +459,7 @@ private fun KgSliceCore(
     modifier: Modifier = Modifier,
 ) {
     val ctx = LocalContext.current
-    var route by remember { mutableStateOf<KgSliceRoute>(KgSliceRoute.Root) }
+    var route by remember(tab) { mutableStateOf<KgSliceRoute>(KgSliceRoute.Root) } // v161 切页回根防串页
     var progress by remember { mutableStateOf(KgXingceProgress()) }
     var counts by remember { mutableStateOf<Map<String, Int>?>(null) }
     val scope = rememberCoroutineScope()
